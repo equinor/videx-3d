@@ -495,6 +495,13 @@ float sceneryVoidLidCurved(vec3 dir, float depth) {
   return b > 0.0 ? -c / (b + root) : root - b;
 }
 
+// Whether the void's lid goes on below the horizon, curving down with the globe to meet the
+// hollow's walls (inside its rim, the hollow drawn), or the depths lie there: outside the rim,
+// past the walls, the camera is in solid rock. The same for every pixel.
+bool sceneryVoidLidCurves() {
+  return uSceneryHollow.x > 0.5 && globeOn() && uHollowView.x > 0.5;
+}
+
 // Below the level, an endless lid overhead hides the sky and a bottomless gradient fills
 // the view below the horizon (`depths`, sceneryVoidDepths), as a layer over everything else
 // (premultiplied), as much as it has faded in (sceneryVoidUnder). The lid lies level over the
@@ -511,9 +518,8 @@ vec4 sceneryVoid(vec3 dir, vec3 origin, vec3 depths) {
   float y = dot(dir, globeCameraLook());
   // Rays that never reach the lid take the mirrored hit, so the derivatives stay continuous.
   float reach = depth / max(abs(y), 1e-6);
-  // The same for every pixel: the lid's derivatives stay sound. Outside the hollow's rim, past
-  // its walls, the camera is in solid rock, the void black there below the horizon.
-  bool curved = uSceneryHollow.x > 0.5 && globeOn() && uHollowView.x > 0.5;
+  // The same for every pixel: the lid's derivatives stay sound.
+  bool curved = sceneryVoidLidCurves();
   if(curved)
     reach = sceneryVoidLidCurved(dir, depth);
   vec3 ceiling = sceneryVoidCeiling(origin + dir * reach, reach);

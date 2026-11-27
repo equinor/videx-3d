@@ -776,17 +776,23 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
   water, the land, nor a trench's floor deeper than the camera — and a skirt is shaded as
   the lid it hangs from, so the cracks show none. Both materials are compiled with the
   stage; the frame shows one pair of meshes or the other (opaque and see-through).
-  - **It ends at the horizon:** inside the globe's sphere, ground higher than the camera
-    is met below its level only where the sphere curves it away, a band past the flat
-    lid's end. It is left to the void's depths, as the background's lid leaves it, so the
-    lid ends at the horizon as the flat one does; what lies deeper than the camera (a
-    trench's walls across the void) is still drawn there, fading with distance into the
-    depths the background draws below the horizon, not into the lid's horizon colour: a deep
-    basin's floor tens of kilometres off is gone, not pale streaks cut at its tiles'
-    edges. The debug tint (amber relief,
-    red background) shows the line, and `debug.relief` its tiles from below too. Leaving
-    out of the choice tiles wholly below the camera's level changed no count (the few at
-    the horizon are the ones overhead), so the choice is as above the ground.
+  - **Below the horizon (2026-11-27):** ground met below the camera's level is the lid
+    sloping down, or the globe curving it away. Outside the hollow's rim the background draws
+    the void's depths there, and all of it recedes into them by its distance (`hollowLidNear`),
+    eased in over three pixels under the horizon so the horizon shows no step: a deep basin's
+    floor tens of kilometres off is gone before its tiles end. Inside the rim the background's
+    lid goes on below the horizon, curving down to the walls (`sceneryVoidLidCurves`), and
+    ground higher than the camera met there only as the globe curves it away is left to it.
+    The debug tint (amber relief, red background) shows the line, and `debug.relief` its tiles
+    from below too. Leaving out of the choice tiles wholly below the camera's level changed no
+    count (the few at the horizon are the ones overhead), so the choice is as above the ground.
+  - ⚠️ From 2026-10-28 to 2026-11-27, ground higher than the camera met below its level was
+    left to the depths everywhere, so the lid ended at the horizon as the flat one does. Where
+    the seabed sloped down through the camera's level it cut a strip as wide as the globe's
+    drop there (distance / 2R: 0.6 px at 7 km), and the depths showed through as a dashed
+    black line between the lid and the slope below it (the seam audit, 1143 line pixels at
+    one pose; none since). With the hollow, deep ground did not fade at all and ended in a
+    jagged band where its tiles did.
   - ⚠️ Until 2026-10-28 the tops were drawn from below too, every pixel above the camera
     dropped (`reliefTileHiddenFromBelow`), and what lay deeper (a trench seen from the
     void) shaded as seen from above through the water: blue streaks along the horizon in

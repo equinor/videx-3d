@@ -10,7 +10,7 @@ and a `<GeoRelief />` with no layers is that flat seabed alone; without a `GeoRe
 sea has no seabed, and the void lies below the water. With a `Scenery` and its sea, below
 sea level it is the seabed, seen through the water as the stage's own seabed is; above sea
 level it is land, lit by the sky's sun and fading into the air as the far sea does. It
-covers everything out to the sea's horizon, the stage's own area and its occupants
+covers everything out to the horizon, the stage's own area and its occupants
 included, and on a curved globe falls away with the Earth's curve, so coasts and mountains
 stand on the horizon where they should. Without a `Scenery` it is drawn plainly, lit by the
 scene's lights, at an `opacity` of its own (and a `fieldOpacity` over the fields: the
@@ -157,6 +157,10 @@ stories add them over the demo reliefs as their own finest layers (`reliefLayers
   higher than the tiles' (0.5°, some 10 pixels, from 13 km up over 4 km of water; 2026-11-19).
   Left out wherever the tiles reach instead, it no longer covered the Earth while its tiles
   loaded, and from space the sky's glow at the Earth's edge showed across the whole of it.
+- Over a dry sea the tiles reach the seabed's horizon, not the sea's: their reach and the
+  horizon test (`geoTileInView`) measure it from the deepest ground in (the hub's `floor`, which
+  a draped `GeoTileLayer` takes too). Measured from the sea's, every tile past 3.6 km was left
+  out from 1 m up, and the sky's plain seabed showed as a wedge at the horizon (2026-11-27).
 - Under a relief the sky's own seabed shows only where no tile is drawn yet, or past their
   edge, and it is drawn last, behind them by depth, so it costs nothing where they are. It is
   drawn plain: in the relief's own look (`SceneryMaterial.seaReliefLooks`) by the ground
@@ -175,7 +179,9 @@ stories add them over the demo reliefs as their own finest layers (`reliefLayers
   under the relief the camera is in the ground, for the lighting and the void — below the
   sea, and in land above it too — and over it in the water, however deep (a trench below
   the sea's `depth`: `SceneryMaterial.seaTrench`). Under it the relief is the void's lid:
-  its undersides are drawn, shaded as the void's lid, and nothing above them is. In it
+  its undersides are drawn, shaded as the void's lid, and nothing above them is. Below the
+  horizon it recedes into the void's depths by its distance, or, inside the hollow's rim,
+  leaves the ground the globe curves away to the hollow's lid, which goes on there. In it
   above the sea's own seabed (`SceneryMaterial.seaBuried`) none of the sea or the
   overview is drawn: the sky shows the void as from just below the sea's seabed and the
   scene is lit as the subsurface, so from inside a hill the data is seen in rock rather

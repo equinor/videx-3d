@@ -536,20 +536,25 @@ export class GeoTileBounds {
 
   /**
    * Whether the tile may be seen from `eye`: its box in the frustum and, on a curved globe,
-   * not wholly past the horizon (as `geoTileInView` tests its nearest point, here by the
-   * angle it spans).
+   * not wholly past the horizon of the sphere `floor` over the sea (as `geoTileInView` tests
+   * its nearest point, here by the angle it spans).
    */
-  shows(key: number, eye: Vector3, frustum: Frustum): boolean {
+  shows(key: number, eye: Vector3, frustum: Frustum, floor = 0): boolean {
     const bounds = this.of(key);
     const globe = this.globe!;
     if (globe.enabled) {
-      const R = globe.radius;
+      const base = globe.radius + floor;
       toEye.subVectors(eye, globe.centre);
       const fromCentre = toEye.length();
-      if (fromCentre > R) {
-        const top = Math.max(bounds.top, 0);
+      if (fromCentre > base) {
+        const top = Math.max(bounds.top, floor);
         const angle = toEye.angleTo(bounds.toward) - bounds.spread;
-        if (angle > Math.acos(R / fromCentre) + Math.acos(R / (R + top)) + 1e-4)
+        if (
+          angle >
+          Math.acos(base / fromCentre) +
+            Math.acos(base / (globe.radius + top)) +
+            1e-4
+        )
           return false;
       }
     }

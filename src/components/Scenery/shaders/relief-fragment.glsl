@@ -120,17 +120,10 @@ vec3 reliefThroughAir(vec3 color, vec3 dir, float dist, float air) {
 
 #ifdef RELIEF_FROM_BELOW
 // The void's lid (sceneryVoidCeilingOver) as the underside facing `surface` shows it, `dist`
-// along `dir` at `world`: its shape in the raking light about the ground's own `up`, as much
-// as the lid has not receded (hollowLidNear). Below the horizon (a trench's floor deeper than
-// the camera) the plain lid fades into the depths the background draws there, not into its
-// horizon colour, so far off it is gone. By the camera's look up, as the background's, so it
-// is the same under any field. No derivatives: the lid's `footprint` is given.
-vec3 reliefVoidPlain(vec3 world, float dist, vec3 dir, float footprint, vec3 surface, vec3 up) {
-  float near = hollowLidNear(dist);
-  vec3 color = sceneryVoidCeilingOver(world, dist, footprint) * mix(1.0, sceneryVoidLidRake(surface, up), near);
-  if(uSceneryHollow.x < 0.5 && dot(dir, globeCameraLook()) < 0.0)
-    color += (sceneryVoidDepths(dir) - uSceneryVoidHorizonColor) * (1.0 - near);
-  return color;
+// away at `world`: its shape in the raking light about the ground's own `up`, as much as the
+// lid has not receded (hollowLidNear). No derivatives: the lid's `footprint` is given.
+vec3 reliefVoidPlain(vec3 world, float dist, float footprint, vec3 surface, vec3 up) {
+  return sceneryVoidCeilingOver(world, dist, footprint) * mix(1.0, sceneryVoidLidRake(surface, up), hollowLidNear(dist));
 }
 
 // From under the ground, the relief is the void's lid: what the camera sees of it is its
@@ -139,7 +132,8 @@ vec3 reliefVoidPlain(vec3 world, float dist, vec3 dir, float footprint, vec3 sur
 // background and a stage's flat seabed draw from below, facing the way it faces, so its
 // shape shows in the subsurface's raking light: where it lies level, the relief and the flat
 // lid past it meet in one colour. A skirt is shaded as the lid it hangs from, so a crack
-// between tiles shows none.
+// between tiles shows none. Below the horizon it recedes into what the background draws
+// there.
 void main() {
   #include <logdepthbuf_fragment>
   vec3 world = vReliefWorld;
@@ -152,22 +146,30 @@ void main() {
   vec3 up = normalize(vReliefUp);
   vec3 east = normalize(vReliefEast - up * dot(vReliefEast, up));
   vec3 surface = -normalize(east * tileNormal.x + up * tileNormal.y + cross(east, up) * tileNormal.z);
-  // Before any pixel leaves: the lid's derivatives.
+  // Before any pixel leaves: the lid's derivatives, and the angle a pixel spans.
   float lidFootprint = sceneryVoidLidFootprint(world);
+  float pixelAngle = length(fwidth(dir));
   // The cutaway bites the seabed from below too, as it does a stage's; not over an occupant.
   float seabed = height < 0.0 ? scenerySeaCutawaySeabed(scenerySeaCutawayAlong(cameraPosition, world)) : 1.0;
   #ifdef RELIEF_OCCUPANTS
   if(reliefOnOccupant(vReliefPlane))
     seabed = 1.0;
   #endif
-  // Below the camera's level, where the background draws the void's depths, only what lies
-  // deeper than the camera: a trench's walls seen across the void. Ground higher than the
-  // camera is met below its level only as the globe curves it away, past where the
-  // background's flat lid ends at the horizon: left to the depths, as the lid leaves it.
-  bool curvedAway = dot(dir, globeCameraUp()) <= 0.0 && height > scenerySeaCameraAltitude();
+  // Below the horizon. Inside the hollow's rim the background's lid goes on there, curving down
+  // to the walls: ground higher than the camera, met below its level only as the globe curves
+  // it away, is left to it. Elsewhere the background draws the depths there, and all of the
+  // lid below the horizon recedes into them by its distance, eased in over a few pixels under
+  // the horizon. No cut by height: a slope down through the camera's level is one surface, and
+  // a cut at the camera's height left a seam along it as wide as the globe's drop there.
+  bool lidCurves = sceneryVoidLidCurves();
+  bool curvedAway = lidCurves && dot(dir, globeCameraUp()) <= 0.0 && height > scenerySeaCameraAltitude();
   if(seabed < 1e-3 || curvedAway || reliefTileLeftToOther(vReliefWorld) || reliefCutAway())
     discard;
-  vec3 color = reliefVoidPlain(world, dist, dir, lidFootprint, surface, up);
+  vec3 color = reliefVoidPlain(world, dist, lidFootprint, surface, up);
+  if(!lidCurves) {
+    float below = clamp(-dot(dir, globeCameraLook()) / max(3.0 * pixelAngle, 1e-9), 0.0, 1.0);
+    color = mix(color, sceneryVoidDepths(dir), (1.0 - hollowLidNear(dist)) * below);
+  }
   #if defined(RELIEF_DEBUG_TILES) || defined(RELIEF_DEBUG_LAYERS)
   color = reliefTileDebug(color);
   #endif

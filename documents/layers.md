@@ -159,7 +159,8 @@ const shader: GeoTileLayerShader = {
   sampled in a branch.
 - **Out to the horizon** (`reach` `'horizon'`): tiles are chosen past the camera's far plane
   too — its plane left out of the culling — out to the globe's horizon, drawn at the far
-  plane's depth there (as `GeoTubes` and `GeoSymbols` are). Default `'far'`.
+  plane's depth there (as `GeoTubes` and `GeoSymbols` are). Default `'far'`. Draped over a dry
+  sea, the horizon is the seabed's, as the relief's tiles take it (relief.md).
 - ⚠️ **Not for lines or points.** Tiles are split by their texels' size on screen the same
   every way, but at a grazing angle a texel is squeezed one way, by up to tens of times.
   Anything only a few texels wide — a line, a dot — is then thinner than a pixel that way,

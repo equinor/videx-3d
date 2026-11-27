@@ -139,6 +139,35 @@ describe('geographic tiles seen', () => {
     expect(missed).toEqual([]);
     expect(farther).toEqual([]);
   });
+
+  it("keeps a dry sea's seabed past the sea's horizon, which water hides", () => {
+    const globe = new Globe();
+    globe.setDisc([-4000, -4000, 4000, 4000]);
+    globe.setFrame(FRAME);
+    const at = geoAt(globe, 0, 0);
+    // 10 m over the sea, looking at a seabed tile 60 km north, 2 km down: far past the
+    // sea's horizon (10 km: the flat disc's middle lies 2.5 m under the sphere's top), well
+    // inside the seabed's.
+    const eye = globe.geodetic(at.latitude, at.longitude, 10, new Vector3());
+    const north = at.latitude + 60000 / ((globe.radius * Math.PI) / 180);
+    const camera = new PerspectiveCamera(60, 1.5, 1, 1e9);
+    camera.position.copy(eye);
+    globe.upAt(eye, camera.up);
+    camera.lookAt(globe.geodetic(north, at.longitude, -2000, new Vector3()));
+    camera.updateMatrixWorld();
+    const frustum = new Frustum().setFromProjectionMatrix(
+      new Matrix4().multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+    );
+    const key = geoTileKeyAt(12, at.longitude, north);
+    const eyeAt = globe.geographic(eye);
+    const seen = (floor?: number) =>
+      geoTileInView(globe, key, frustum, eye, eyeAt, -2100, -1900, floor);
+    expect(seen()).toBe(false);
+    expect(seen(-2100)).toBe(true);
+  });
 });
 
 describe('geoWarp', () => {

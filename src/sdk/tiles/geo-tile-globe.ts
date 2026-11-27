@@ -244,8 +244,10 @@ export function geoTileDistance(
 /**
  * Whether a geographic tile reaching from `low` to `high` over the sea may be seen: some of
  * it in the frustum, and its nearest point to the eye (`geoTileNearest`) not past the
- * globe's horizon from `eye`, as far as ground `high` up shows over it. Bounded by points
- * over it, more the larger it is, and padded by the sphere's bulge between them.
+ * horizon from `eye` of the sphere `floor` over the sea — the lowest surface that hides
+ * what lies past it: the sea where it is water (0), the deepest ground over a dry sea — as
+ * far as ground `high` up shows over it. Bounded by points over it, more the larger it is,
+ * and padded by the sphere's bulge between them.
  *
  * @group Tiles
  */
@@ -257,21 +259,24 @@ export function geoTileInView(
   eyeAt: { latitude: number; longitude: number },
   low: number,
   high: number,
+  floor = 0,
 ): boolean {
   const centre = globe.centre;
-  const R = globe.radius;
+  const base = globe.radius + floor;
   toEye.subVectors(eye, centre);
   const fromCentre = toEye.length();
-  if (globe.enabled && fromCentre > R) {
-    // Ground `top` up is seen past the sea's horizon as far as the angle from the eye's
-    // foot at which its own horizon meets the eye's: acos(R / d) + acos(R / (R + top)).
-    const top = Math.max(high, 0);
+  if (globe.enabled && fromCentre > base) {
+    // Ground `top` over the floor is seen past its horizon as far as the angle from the
+    // eye's foot at which its own horizon meets the eye's: acos(B / d) + acos(B / (B + top)).
+    const top = Math.max(high, floor);
     globe.sphereAt(geoTileNearest(globe, key, eyeAt, nearest), 0, corner);
     corner.sub(centre);
     const angle = corner.angleTo(toEye);
     if (
       angle >
-      Math.acos(R / fromCentre) + Math.acos(R / (R + top)) + HORIZON_MARGIN
+      Math.acos(base / fromCentre) +
+        Math.acos(base / (globe.radius + top)) +
+        HORIZON_MARGIN
     )
       return false;
   }
@@ -298,7 +303,9 @@ export function geoTileInView(
     );
   // Between its points the sphere bulges out, most across a diagonal of their grid.
   const across = ((span / steps) * Math.SQRT2 * DEG) / 2;
-  box.expandByScalar((R + Math.max(high, 0)) * (1 - Math.cos(across)));
+  box.expandByScalar(
+    (globe.radius + Math.max(high, 0)) * (1 - Math.cos(across)),
+  );
   geometry.box = (geometry.box ?? new Box3()).copy(box);
   geometry.low = low;
   geometry.high = high;
@@ -384,6 +391,8 @@ export type GeoTileView = {
   seen: number;
   /** the sea's level: the world Y heights are measured from (usually `globe.level`) */
   level: number;
+  /** the lowest surface that hides what lies past its horizon, metres over the sea: 0 (the default) where the sea is water, the deepest ground over a dry one (see `geoTileInView`) */
+  floor?: number;
 };
 
 /**
@@ -446,6 +455,7 @@ export function geoTileLayout(view: GeoTileView): QuadtreeLayout {
         // A little lower, for the ground drawn a hair off the sphere.
         minY - view.level - geoTileWidth(view.globe, key) * 0.01,
         maxY - view.level,
+        view.floor,
       ),
     width: key => geoTileWidth(view.globe, key),
   };

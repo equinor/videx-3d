@@ -32,6 +32,8 @@ export type SceneryReliefDrawn = {
   /** the lowest and highest ground in so far, metres over the sea */
   lowest: number;
   highest: number;
+  /** the lowest surface that hides what lies past its horizon, metres over the sea, as the relief chose its tiles by: 0 where the sea is water, else `lowest` (see `geoTileInView`) */
+  floor: number;
   /** the lowest and highest ground over a geographic tile, metres over the sea, from the finest relief tile in over it; null where none is */
   rangeAt: (key: number) => [low: number, high: number] | null;
   /** the ground at a point (degrees), metres over the sea, from the finest relief tile in there, on its triangles; null where none is */
@@ -114,6 +116,7 @@ export class SceneryReliefHub {
         edges: drawn.edges,
         lowest: drawn.lowest,
         highest: drawn.highest,
+        floor: drawn.floor,
         rangeAt: drawn.rangeAt,
         heightAt: drawn.heightAt,
         tileAt: drawn.tileAt,

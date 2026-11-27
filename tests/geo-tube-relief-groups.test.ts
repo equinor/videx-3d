@@ -31,6 +31,7 @@ const relief = (keys: number[]): SceneryReliefDrawn => {
     ),
     lowest: 0,
     highest: 0,
+    floor: 0,
     rangeAt: () => null,
     heightAt: () => null,
     tileAt: () => null,

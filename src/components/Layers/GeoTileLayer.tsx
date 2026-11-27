@@ -487,7 +487,7 @@ export const GeoTileLayer = ({
         shows: (key: number) =>
           !!source?.covers(key) &&
           bounds.distance(key, layout.eye) <= layout.seen &&
-          bounds.shows(key, layout.eye, frustum),
+          bounds.shows(key, layout.eye, frustum, layout.floor),
       },
       // What the tiles were last chosen for: chosen again only when it changes. What was
       // chosen to draw, and what to keep in or load.
@@ -684,7 +684,7 @@ export const GeoTileLayer = ({
     // still costs nothing, once the swaps' blends are done.
     const { streamer, slotIn, resident } = streaming;
     const e = view.matrix.elements;
-    const chosenKey = `${e.join(',')}|${canvas.width}x${canvas.height}x${viewport.dpr}|${resident.changes}|${laid}|${relief ? relief.resident : '-'}|${texelPixels}|${fallbackPixels}|${minDepth}|${maxDepth}|${reach}|${globe.version}`;
+    const chosenKey = `${e.join(',')}|${canvas.width}x${canvas.height}x${viewport.dpr}|${resident.changes}|${laid}|${relief ? `${relief.resident},${relief.floor}` : '-'}|${texelPixels}|${fallbackPixels}|${minDepth}|${maxDepth}|${reach}|${globe.version}`;
     const choose = chosenKey !== view.chosen.key;
     if (!choose && !transitions.active) return;
     view.chosen.key = chosenKey;
@@ -700,18 +700,20 @@ export const GeoTileLayer = ({
       layout.altitude = altitude;
       layout.level = level;
       // No farther than the camera sees (unless reaching for the horizon), nor past the
-      // globe's horizon.
+      // horizon of what hides the ground beyond it: draped, as the relief chose its tiles by
+      // (the sea where it is water, the deepest ground over a dry one), else the sea.
       const far = pastFar
         ? Infinity
         : ((camera as { far?: number }).far ?? Infinity);
+      const hiding = relief?.floor ?? 0;
+      const over = altitude - hiding;
+      layout.floor = hiding;
       layout.seen = globe.enabled
         ? Math.min(
             far,
             globe.discRadius +
-              Math.sqrt(
-                2 * globe.radius * Math.max(altitude, 0) + altitude * altitude,
-              ) +
-              Math.sqrt(2 * globe.radius * Math.max(high, 0)),
+              Math.sqrt(2 * globe.radius * Math.max(over, 0) + over * over) +
+              Math.sqrt(2 * globe.radius * Math.max(high - hiding, 0)),
           )
         : far;
 

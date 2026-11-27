@@ -862,16 +862,21 @@ export const SceneryStageReliefTiles = ({
     // drawn again, when the key below has changed and it chooses afresh.
     if (!visible) return;
 
-    // No farther than can be seen: past the globe's horizon, the highest ground's own, and
-    // the disc's flat sea, over which a view runs on level.
+    // No farther than can be seen: past the horizon of what hides the ground beyond it — the
+    // sea where it is water, else the deepest ground in (a dry sea's seabed is seen far past
+    // the sea's own horizon) — the highest ground's own, and the disc's flat sea, over which
+    // a view runs on level. Without a sky there is no water.
+    const wet = scenery?.seaWater ?? false;
+    const floor = wet ? 0 : streaming.reached.lowest;
     let seen = reach;
     let horizon = Infinity;
     if (globe.enabled) {
       const R = globe.radius;
+      const over = altitude - floor;
       horizon =
         globe.discRadius +
-        Math.sqrt(2 * R * Math.max(altitude, 0) + altitude * altitude) +
-        Math.sqrt(2 * R * Math.max(streaming.reached.highest, 0));
+        Math.sqrt(2 * R * Math.max(over, 0) + over * over) +
+        Math.sqrt(2 * R * Math.max(streaming.reached.highest - floor, 0));
       seen = Math.min(reach, horizon);
     }
     // The ground in view reaches past the tiles: with a sky, the overview draws it.
@@ -880,8 +885,7 @@ export const SceneryStageReliefTiles = ({
     // from half the reach: cells as fine on screen as its (as it last chose them), and every
     // tile split by them where it colours by height — with the water off, or above the sea —
     // so the two meet at the same detail. Nearer, as before. Not if that would want more
-    // than their share of the slots (below). Without a sky there is no water.
-    const wet = scenery?.seaWater ?? false;
+    // than their share of the slots (below).
     overviewState.handover = wet
       ? OVERVIEW_HANDOVER_MIN
       : OVERVIEW_HANDOVER_MIN_DRY;
@@ -956,6 +960,7 @@ export const SceneryStageReliefTiles = ({
     view.layout.altitude = altitude;
     view.layout.seen = seen;
     view.layout.level = level;
+    view.layout.floor = floor;
     const layout = view.tiles;
 
     // Nothing moved, nothing came in or went, nothing asked for changed: the tiles chosen,
@@ -1056,6 +1061,7 @@ export const SceneryStageReliefTiles = ({
       overview.layout.altitude = altitude;
       overview.layout.seen = horizon;
       overview.layout.level = level;
+      overview.layout.floor = floor;
       overview.reach =
         reach *
         Math.max(
@@ -1364,6 +1370,7 @@ export const SceneryStageReliefTiles = ({
             edges: edgeArray,
             lowest: streaming.reached.lowest,
             highest: streaming.reached.highest,
+            floor,
             rangeAt: streaming.rangeAt,
             heightAt: streaming.heightAt,
             tileAt: streaming.tileAt,

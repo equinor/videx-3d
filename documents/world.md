@@ -768,7 +768,9 @@ night side dark, the sea lit where it lies), a physical atmosphere left for the 
   from an offset). Tested by brute force (`tests/sky-relief-geo.test.ts`): eyes from
   100 m to 20 000 km, tiles of every depth, each sampled densely: any of it in the frustum
   and over the sea's sphere keeps it, and its distance is never too long. The old tests
-  failed it from 10 km up, a whole root missed from 2000 km.
+  failed it from 10 km up, a whole root missed from 2000 km. Over a dry sea the sphere is the
+  deepest ground's, not the sea's (`floor`, 2026-11-27): no water hides the seabed past the
+  sea's horizon.
 - **Across a coast, the cells:** a tile across sea level is split for its cells whatever
   `minSlope` says (tiles.md, `rough`): from 18 000 km 24 tiles of 78 km cells, not the two
   roots.
