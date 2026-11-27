@@ -50,6 +50,7 @@ Then `screenshot_page`.
 | `profile({frames, warmup, groups, timeout})` | frame GPU ms (timer query) and main-thread ms as median/p90, bake frames apart; with `groups` (`{ name: object => boolean }`) a second pass times those objects' draws |
 | `globe.orbit({at: [x, z], height, azimuth, polar, distance, transition})` | `camera.orbit` about the point `height` over the sea at map X/Z, its angles about the globe's up there (a story with a `Scenery`) |
 | `globe.place(x, z, height)` / `globe.foot(p)` / `globe.altitude(p)` / `globe.up(p)` | the sky's globe in plain arrays: a point over the sea, the map point under `p`, its height over the sea, up there; `null` without a `Scenery` |
+| `seamAudit.census()` / `frame({hide, at})` / `owners({tolerance})` | seams in the next frame, without looking: see [Seam audit](#seam-audit) |
 
 ⚠️ Under a `Scenery` far from the field (beyond its stage), **scene Y is not altitude**: the
 sea lies on a globe, 3 km below Y = 0 at 200 km. Pose there with `globe.orbit` or
@@ -151,6 +152,32 @@ find what holds the others from a heap snapshot's retainer paths.
   and what binds it registers its renderer (`watchSharedTextures`, `drawsSharedTextures`,
   `useSharedTextures`), so it is disposed — and uploaded again where still drawn — as a
   renderer loses its context.
+
+### Seam audit
+
+Bleed-through, gaps and seam lines are measured with `window.videx3d.seamAudit`
+(`src/storybook/debug/seam-audit.ts`), every draw sorted into a group (`seamGroupOf`: the
+sky's layers, the stage, the relief's tiles from above and below, the overview, the
+column, wellbores …). It reads the drawing buffer in an R3F after-effect, the default
+pipeline only (an OIT pipeline's output pass covers every pixel).
+
+- `census()`: objects per group, and a few of those left in `other`, to refine the grouping.
+- `frame({ hide, at })`: one frame, the groups in `hide` left out, the scene's own
+  background colour too. `gaps.none` counts pixels nothing drew (alpha 0: the canvas is
+  cleared each frame); `lines` 1–2 px lines unlike the pixels two away on both sides, which
+  are alike (relative to their brightness, so a dark line on the void's dark lid counts);
+  `samples` the RGBA at the `at` pixels (rows from the top).
+- `owners()`: the whole frame, then each group present drawn alone, matched by colour.
+  Per group: pixels it covers, where it alone is what shows (`seen`) and where others
+  drawn alike show the same (`alike`, never counted as bleed); `bleed` counts a background
+  group seen where solid ground draws and does not match. Animated draws (waves, clouds)
+  give `mixed` pixels.
+
+⚠️ Hiding is by `object.layers.set(30)`: the `Scenery` sets `.visible` itself each frame.
+To find what a pixel is, swap a draw's `fragmentShader` for one that writes what it knows
+(skirt or not, its height against the camera's, its distance) into the colour, sample it
+with `frame({ at })`, then restore it; that told the void lid's dashed line apart from its
+skirts in one run (tiles.md, "Below the horizon").
 
 ## Frame-time tour (performance)
 

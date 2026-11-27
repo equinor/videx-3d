@@ -6,6 +6,7 @@ import type { CloudBench } from './cloud-bench';
 import type { Videx3dGlobe } from './globe';
 import type { ProfileOptions, ProfileResult } from './profile';
 import type { SeaBench } from './sea-bench';
+import type { SeamAudit } from './seam-audit';
 
 /**
  * What an agent (or a curious human) can reach from the browser console.
@@ -39,6 +40,8 @@ export type Videx3dHandle = {
   seaBench: SeaBench;
   /** the OIT occlusion stamp's debug story: its pass, and each annotation's expected and measured state (see `occlusion-stamp-debug.tsx`) */
   occlusionStamp: OcclusionStampHandle;
+  /** where draws meet: gaps, seam lines, and who is seen where each group drawn alone (see `seam-audit.ts`) */
+  seamAudit: SeamAudit;
 };
 
 declare global {

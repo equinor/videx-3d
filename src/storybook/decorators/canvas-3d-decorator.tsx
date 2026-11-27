@@ -7,6 +7,7 @@ import { PI2, type Vec3 } from '../../sdk';
 import { CameraManager } from '../../sdk/managers/CameraManager';
 import { videx3dGlobe } from '../debug/globe';
 import { profileFrames } from '../debug/profile';
+import { createSeamAudit } from '../debug/seam-audit';
 import {
   getStoryArgs,
   registerVidex3d,
@@ -35,6 +36,7 @@ const Videx3dBridge = ({ manager }: { manager: CameraManager }) => {
         getArgs: getStoryArgs,
         profile: options => profileFrames(gl, scene, options),
         globe: videx3dGlobe(scene, manager),
+        seamAudit: createSeamAudit(gl, scene),
       }),
     [scene, gl, manager],
   );
