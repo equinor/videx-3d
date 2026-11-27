@@ -2,7 +2,7 @@
 
 `<CameraNavigation>` adds keyboard and mouse navigation on top of the camera's orbit controls:
 move around with keys, look around with the mouse, place a new point to orbit about, jump home and
-back, and keep views on number keys. Over a [`World`](./georeferencing.md), it also takes you to
+back, and keep views on number keys. Over a [`World`](./georeferencing.md), it also flies you to
 the ground or the sea where you click, and Home shows the whole Earth.
 
 It is optional, and it changes nothing until a key is pressed. Every key can be changed.
@@ -38,9 +38,11 @@ gives the keys back.
 | Shift (held) | move four times faster (`sprint`) |
 | + / - | double / halve the speed (`speed` is metres a second at 1×) |
 | F | fly mode: the mouse turns the view where the camera is. Esc or F leaves it |
-| T | target mode: place a new point to orbit about (see below) |
-| Shift+click | go to the ground or the sea where you click (over a `World`) |
-| Home | the whole Earth over a curved globe; otherwise the view it started in (`home`) |
+| T | target mode: the same keys move the point the camera orbits about (see below) |
+| Shift+click | fly to the ground or the sea where you click (over a `World`) |
+| Shift+Ctrl+click | the same, there at once |
+| Home | fly to the whole Earth over a curved globe; otherwise to the view it started in (`home`) |
+| Ctrl+Home | the same, there at once |
 | Backspace | back to the view before the last jump; again, further back |
 | Shift+0–9 | keep the view on that number |
 | 0–9 | go to the view kept on that number |
@@ -56,21 +58,29 @@ stop, orbiting turns the view about what is in front of you.
 Press F, and the mouse turns the view without moving the camera: the controls pause, and the
 pointer is captured where the browser allows it. The moving keys still work, so this is the way to
 fly through a scene. Esc or F leaves fly mode, and orbiting goes on about a point `distance`
-ahead.
+ahead. In target mode, it swings the target with the view (see below).
 
 ### Target mode
 
-Press T, and a marker appears `distance` ahead. The arrows move it: ↑ forward along the view, ↓
-back toward the camera, ← and → to the sides (Shift faster). Its size is in metres (2% of
-`distance`), so it shrinks as it moves away and grows as it comes near; far off, it keeps a few
-pixels across. A click, Enter or T makes it the new point to orbit about: the camera stays where
-it is and turns to it. Esc cancels.
+Press T, and the point the camera orbits about (its target) moves `distance` ahead, shown by a
+marker; the view stays as it was. While target mode is on, the moving keys move the target
+itself instead of the camera: W farther along the view, S nearer (never closer than 1 m), A and D
+to the sides, ↑ and ↓ (PgUp, PgDn) up and down, Shift faster. The camera stays where it is and
+the view follows the target, and the mouse orbits, pans and zooms about it as usual, so you can
+judge where it is from any side as you place it. With F on too, the mouse swings the target
+about the camera, as far off as it is.
+
+The marker's size is in metres (2% of `distance`), so it shrinks as it moves away and grows as it
+comes near; far off, it keeps a few pixels across. T again keeps the target and leaves target
+mode, and fly mode with it. Esc puts the target and the view back as they were before T.
 
 ### Jumps and views
 
-Home, Shift+click, a view kept on a number key, level, north and a new target are jumps: Backspace
-goes back to the view before each, up to the last 50. The views on the number keys are kept while
-the component is mounted. Ctrl+0–9 is not used, as browsers keep it for switching tabs.
+Home, Shift+click, a view kept on a number key, level, north and target mode are jumps: Backspace
+goes back to the view before each, up to the last 50. Home and Shift+click fly there (with Ctrl,
+at once), the camera's up turning as it goes where the globe's differs; the others, and
+Backspace, go at once. The views on the number keys are kept while the component is mounted.
+Ctrl+0–9 is not used, as browsers keep it for switching tabs.
 
 ## Over a World
 
@@ -78,15 +88,40 @@ Inside a [`World`](./georeferencing.md), up, down and north are the globe's wher
 and the camera's up follows the globe as you move far, so the horizon stays level.
 
 - **Shift+click** follows the view down to the ground (the `GeoRelief`'s, as drawn) or the sea, and
-  goes there: the camera ends up `distance` from that point, about 30° above it, raised further
-  where the ground in between would hide it. The globe, the sea and the relief far off are drawn
-  in the background, so this follows the globe itself, wherever the click is. A Shift+click on an
-  object the scene picks (one with a click handler, in an `EventEmitter`) is left to that object.
-- **Home** over a curved globe (`globe` on) shows the whole Earth from 4000 km, orbiting about its
-  centre and its poles. Backspace brings you back.
+  flies there; Shift+Ctrl+click goes there at once. The camera ends up `distance` from that
+  point, about 30° above it, facing the way the click looks (looking steeply down, the way the
+  top of the view faces, so the flight barely rolls), raised further where the ground in between
+  would hide it. The globe, the sea and the relief far off are drawn in the background, so this
+  follows the globe itself, wherever the click is. A Shift+click on an object the scene picks
+  (one with a click handler, in an `EventEmitter`) is left to that object.
+- **Home** over a curved globe (`globe` on) flies out to the whole Earth from 4000 km (Ctrl+Home
+  goes at once), orbiting about its centre and its poles. Backspace brings you back.
 
 `CameraNavigation` finds the `World` drawn in the same scene, so it can sit outside it, beside the
 scene's content.
+
+## Going to your own objects
+
+To do the same on the objects you pick (a surface, a zone), give them a click handler that sends a
+`CameraFocusAtPointEvent` to the [`CameraManager`](./camera.md), flying unless Ctrl is held:
+
+```tsx
+<Surface
+  meta={meta}
+  onPointerClick={(event: EventEmitterCallbackEvent) => {
+    if (!event.position || !event.keys.shiftKey) return;
+    dispatchEvent(
+      new CameraFocusAtPointEvent({
+        point: event.position,
+        distance: 1000,
+        transition: !event.keys.ctrlKey,
+      }),
+    );
+  }}
+/>
+```
+
+The stories do this on their surfaces.
 
 ## Changing the keys
 
@@ -113,19 +148,21 @@ A key is written as:
 - or one character, matched as typed (`'+'`, `'?'`): for keys whose place differs between layouts;
 - after any modifiers it needs: `'Shift+Digit1'`, `'Ctrl+KeyL'`.
 
-In `saveView` and `recallView`, `#` stands for any digit (`'Shift+Digit#'`). `boost` and `goThere`
-are modifiers (`'Shift'`, `'Alt'`, `'Ctrl'`, `'Meta'`), held while moving and while clicking.
+In `saveView` and `recallView`, `#` stands for any digit (`'Shift+Digit#'`). `boost`, `goThere`
+and `instant` are modifiers (`'Shift'`, `'Alt'`, `'Ctrl'`, `'Meta'`): `boost` held while moving,
+`goThere` while clicking, and `instant` with it, or with Home, to go there at once rather than
+fly.
 
 ## Options
 
 | Prop | Default | |
 | --- | --- | --- |
 | `bindings` | the keys above | changes to the keys |
-| `speed` | 200 | metres a second at 1× |
+| `speed` | 800 | metres a second at 1× |
 | `sprint` | 4 | how many times faster with Shift |
-| `distance` | 1000 | metres ahead the orbit point is kept while moving, and the marker placed |
+| `distance` | 1000 | metres ahead the orbit point is kept while moving, and put by target mode |
 | `lookSpeed` | 0.15 | degrees the view turns per pixel in fly mode |
-| `home` | the starting view | where Home goes without a curved globe (`{ position, target }`) |
+| `home` | the starting view | where Home flies to without a curved globe (`{ position, target }`) |
 | `enabled` | true | listen to the keys and the pointer |
 | `help` | false | show the keys from the start |
 
@@ -145,5 +182,6 @@ detach();
 ```
 
 Its methods (`home`, `previous`, `save`, `recall`, `level`, `faceNorth`, `jump`, `setFlyMode`,
-`setTargetMode`) can be called from buttons of your own; a `jump` can be gone back from with
-Backspace like any other.
+`setTargetMode`, `cancel`) can be called from buttons of your own, and `flying` and `targeting`
+tell which modes are on; a `jump` can be gone back from with Backspace like any other.
+`setTargetMode(false)` keeps the target; `cancel()` puts it back.

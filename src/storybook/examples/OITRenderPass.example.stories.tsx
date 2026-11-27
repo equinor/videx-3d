@@ -33,7 +33,6 @@ import {
   AnnotationsPass,
   BasicTrajectory,
   BoxGrid,
-  CameraFocusAtPointEvent,
   CompletionTools,
   Distance,
   EventEmitterCallbackEvent,
@@ -64,6 +63,7 @@ import { useSurfaceMetaDict } from '../hooks/useSurfaceMeta.tsx';
 import { useWellboreHeaders } from '../hooks/useWellboreHeaders.tsx';
 import storyArgs from '../story-args.json';
 import { orderArgs } from '../components/order-controls';
+import { flyToOnShiftClick } from '../components/fly-to-on-shift-click';
 
 const gridCellSize = 1000;
 const colorScale = scaleOrdinal([
@@ -629,16 +629,7 @@ const Example = (args: ExampleProps) => {
                   doubleSide
                   renderOrder={999 - index}
                   precomputeNormals={args.precomputeSurfaceNormals}
-                  onPointerClick={(e: EventEmitterCallbackEvent) => {
-                    if (e.position && e.keys.shiftKey) {
-                      dispatchEvent(
-                        new CameraFocusAtPointEvent({
-                          point: e.position,
-                          distance: 1000,
-                        }),
-                      );
-                    }
-                  }}
+                  onPointerClick={flyToOnShiftClick}
                 />
               </UtmPosition>
             ))}
@@ -692,7 +683,7 @@ const Example = (args: ExampleProps) => {
  * modes and to see what the pass costs: the output panel counts the objects it puts in each of
  * its groups, and `profileTail` adds the GPU time of each step. The wellbores are drawn as in the
  * Wells example: click one to select it and fly to it, hover to highlight it; space shows or
- * hides the labels. Shift+click a surface to fly to that point.
+ * hides the labels. Shift+click a surface to fly to that point (Shift+Ctrl+click: at once).
  */
 const meta = {
   title: 'Examples/OIT Rendering Pipeline',

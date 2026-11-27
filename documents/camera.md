@@ -11,7 +11,7 @@ a camera move.
 | Event | Method | What it does |
 | --- | --- | --- |
 | `camera-set-position` | `setTarget` | pan so a point becomes the pivot, without changing distance or heading |
-| `camera-focus-point` | — | keep the heading, fly closer to a point |
+| `camera-focus-point` | — | keep the heading, fly closer to a point (`transition: false`: there at once) |
 | `camera-look-at` | `lookAt` | state the whole pose: position and target |
 | `camera-fly-to` | `flyTo` | travel the long way: retreat, swing, approach |
 

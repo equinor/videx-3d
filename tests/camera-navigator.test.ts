@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Vector3 } from 'three';
+import { PerspectiveCamera, Ray, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   isControlTarget,
@@ -10,18 +10,26 @@ import {
   CameraNavigator,
   type CameraNavigatorOptions,
 } from '../src/sdk/managers/CameraNavigator';
+import type { CameraView } from '../src/sdk/utils/camera';
 
-// Controls that take a pose at once, as camera-controls do without a transition.
+// Controls that take a pose at once, as camera-controls do without a transition; whether one
+// was asked for is kept. With `flies`, a transition waits for `land`.
 class FakeControls {
   enabled = true;
   readonly position = new Vector3();
   readonly target = new Vector3();
-  constructor(private readonly camera: PerspectiveCamera) {}
-  getPosition(out: Vector3) {
-    return out.copy(this.position);
+  readonly endPosition = new Vector3();
+  readonly endTarget = new Vector3();
+  lastTransition = false;
+  constructor(
+    private readonly camera: PerspectiveCamera,
+    private readonly flies = false,
+  ) {}
+  getPosition(out: Vector3, end = true) {
+    return out.copy(end ? this.endPosition : this.position);
   }
-  getTarget(out: Vector3) {
-    return out.copy(this.target);
+  getTarget(out: Vector3, end = true) {
+    return out.copy(end ? this.endTarget : this.target);
   }
   setLookAt(
     px: number,
@@ -30,9 +38,17 @@ class FakeControls {
     tx: number,
     ty: number,
     tz: number,
+    transition = false,
   ) {
-    this.position.set(px, py, pz);
-    this.target.set(tx, ty, tz);
+    this.lastTransition = transition;
+    this.endPosition.set(px, py, pz);
+    this.endTarget.set(tx, ty, tz);
+    if (!transition || !this.flies) this.land(1);
+  }
+  // `share` of the flight still to go gone, the camera looking at the target with its up.
+  land(share: number) {
+    this.position.lerp(this.endPosition, share);
+    this.target.lerp(this.endTarget, share);
     this.camera.position.copy(this.position);
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld();
@@ -56,9 +72,9 @@ const press = (
 });
 
 // A camera at the origin looking along -Z at a target 500 m away.
-function setUp(options: CameraNavigatorOptions = {}) {
+function setUp(options: CameraNavigatorOptions = {}, flies = false) {
   const camera = new PerspectiveCamera();
-  const controls = new FakeControls(camera);
+  const controls = new FakeControls(camera, flies);
   controls.setLookAt(0, 0, 0, 0, 0, -500);
   const navigator = new CameraNavigator(camera, controls, options);
   navigator.update(0);
@@ -147,7 +163,7 @@ describe('camera bindings', () => {
 
 describe('CameraNavigator', () => {
   it('moves along the view at its speed, the target kept ahead', () => {
-    const { controls, navigator } = setUp();
+    const { controls, navigator } = setUp({ speed: 200 });
     navigator.keyDown(press('KeyW', 'w'));
     navigator.update(0.1);
     expect(xyz(controls.position)).toEqual(at(0, 0, -20));
@@ -173,9 +189,15 @@ describe('CameraNavigator', () => {
     expect(xyz(controls.position)).toEqual(at(200, 0, 0));
     navigator.previous();
     expect(xyz(controls.position)).toEqual(at(100, 0, 0));
-    // Home without a `home`: the view at the first frame.
+    // Home without a `home`: the view at the first frame, flown to; with Ctrl, at once.
     navigator.home();
     expect(xyz(controls.target)).toEqual(at(0, 0, -500));
+    expect(controls.lastTransition).toBe(true);
+    navigator.jump({ position: [100, 0, 0], target: [100, 0, -100] });
+    // Its fields inherited, as a KeyboardEvent's are.
+    navigator.keyDown(Object.create(press('Home', 'Home', { ctrlKey: true })));
+    expect(xyz(controls.target)).toEqual(at(0, 0, -500));
+    expect(controls.lastTransition).toBe(false);
   });
 
   it('keeps a view on Shift and a digit, and goes to it on the digit', () => {
@@ -201,30 +223,143 @@ describe('CameraNavigator', () => {
     expect(xyz(controls.position)).toEqual(at(0, 0, 0));
     expect(xyz(controls.target, 3)).toEqual(at(1000, 0, 0, 3));
     navigator.keyDown(press('Escape', 'Escape'));
-    expect(navigator.mode).toBe('orbit');
+    expect(navigator.flying).toBe(false);
     expect(controls.enabled).toBe(true);
   });
 
-  it('places a new target with the arrows, the camera staying put', () => {
-    const { controls, navigator } = setUp();
+  it('moves the target itself in target mode, the camera staying put', () => {
+    const { controls, navigator } = setUp({ speed: 200 });
     navigator.keyDown(press('KeyT', 't'));
-    expect(navigator.mode).toBe('target');
-    expect(xyz(navigator.marker)).toEqual(at(0, 0, -1000));
-    // ↑ moves the marker forward, not the camera up.
-    navigator.keyDown(press('ArrowUp', 'ArrowUp'));
+    expect(navigator.targeting).toBe(true);
+    expect(controls.enabled).toBe(true);
+    // Put 1 km ahead, the view as it was.
+    expect(xyz(controls.target)).toEqual(at(0, 0, -1000));
+    // W moves the target farther, D to the right, the camera staying where it is.
+    navigator.keyDown(press('KeyW', 'w'));
     navigator.update(0.1);
-    expect(xyz(navigator.marker)).toEqual(at(0, 0, -1020));
-    expect(xyz(controls.position)).toEqual(at(0, 0, 0));
-    navigator.keyUp(press('ArrowUp', 'ArrowUp'));
-    navigator.keyDown(press('Enter', 'Enter'));
-    expect(navigator.mode).toBe('orbit');
+    navigator.keyUp(press('KeyW', 'w'));
     expect(xyz(controls.target)).toEqual(at(0, 0, -1020));
+    navigator.keyDown(press('KeyD', 'd'));
+    navigator.update(0.1);
+    navigator.keyUp(press('KeyD', 'd'));
+    expect(xyz(controls.target)).toEqual(at(20, 0, -1020));
+    expect(xyz(navigator.marker)).toEqual(at(20, 0, -1020));
+    expect(xyz(controls.position)).toEqual(at(0, 0, 0));
+    // T again keeps it; Backspace goes back to the view before T.
+    navigator.keyDown(press('KeyT', 't'));
+    expect(navigator.targeting).toBe(false);
+    expect(xyz(controls.target)).toEqual(at(20, 0, -1020));
     navigator.previous();
     expect(xyz(controls.target)).toEqual(at(0, 0, -500));
-    // Esc leaves it as it was.
-    navigator.setTargetMode(true);
+  });
+
+  it('puts the target back on Esc, and keeps it ahead of the camera', () => {
+    const { controls, navigator } = setUp({ speed: 20000 });
+    navigator.keyDown(press('KeyT', 't'));
+    // S for 2 km: no closer than 1 m in front.
+    navigator.keyDown(press('KeyS', 's'));
+    navigator.update(0.1);
+    navigator.keyUp(press('KeyS', 's'));
+    expect(xyz(controls.target)).toEqual(at(0, 0, -1));
     navigator.keyDown(press('Escape', 'Escape'));
+    expect(navigator.targeting).toBe(false);
     expect(xyz(controls.target)).toEqual(at(0, 0, -500));
+    expect(navigator.views).toHaveLength(0);
+  });
+
+  it('swings the target with the view in fly mode inside target mode', () => {
+    const { controls, navigator } = setUp({ speed: 200, lookSpeed: 0.15 });
+    navigator.keyDown(press('KeyT', 't'));
+    navigator.keyDown(press('KeyW', 'w'));
+    navigator.update(0.1);
+    navigator.keyUp(press('KeyW', 'w'));
+    navigator.keyDown(press('KeyF', 'f'));
+    expect(navigator.flying).toBe(true);
+    expect(controls.enabled).toBe(false);
+    // Turned 90° to the right, from -Z to +X: the target with it, as far off as it was.
+    navigator.look(600, 0);
+    navigator.update(0.016);
+    expect(xyz(controls.position)).toEqual(at(0, 0, 0));
+    expect(xyz(controls.target, 3)).toEqual(at(1020, 0, 0, 3));
+    // F again: the target kept, still in target mode.
+    navigator.keyDown(press('KeyF', 'f'));
+    expect(navigator.flying).toBe(false);
+    expect(navigator.targeting).toBe(true);
+    expect(controls.enabled).toBe(true);
+    expect(xyz(controls.target, 3)).toEqual(at(1020, 0, 0, 3));
+    // Esc with both on ends both, the target and the view as before T.
+    navigator.keyDown(press('KeyF', 'f'));
+    navigator.keyDown(press('Escape', 'Escape'));
+    expect(navigator.flying).toBe(false);
+    expect(navigator.targeting).toBe(false);
+    expect(controls.enabled).toBe(true);
+    expect(xyz(controls.target)).toEqual(at(0, 0, -500));
+  });
+
+  it('turns the up as a flight to another up goes, and lands with it', () => {
+    const { camera, controls, navigator } = setUp({}, true);
+    navigator.jump(
+      { position: [0, 0, 1000], target: [0, 0, 0], up: [1, 0, 0] },
+      true,
+    );
+    // At its start, the up as it was: no roll in the first frame.
+    navigator.update(0);
+    expect(xyz(camera.up)).toEqual(at(0, 1, 0));
+    // Halfway, turned halfway.
+    controls.land(0.5);
+    navigator.update(0);
+    expect(xyz(camera.up)).toEqual(at(Math.SQRT1_2, Math.SQRT1_2, 0));
+    controls.land(1);
+    navigator.update(0);
+    expect(xyz(camera.up)).toEqual(at(1, 0, 0));
+    // Backspace: at once, the up as it was.
+    navigator.previous();
+    expect(xyz(camera.up)).toEqual(at(0, 1, 0));
+    expect(xyz(controls.position)).toEqual(at(0, 0, 0));
+  });
+
+  it('turns the up with the view in a flight, never along it', () => {
+    // Out to space over a globe at 58° N: the view turns straight down within the first half of
+    // the flight, the up from the ground's to the Earth's axis, 32° from it.
+    const { camera, controls, navigator } = setUp({}, true);
+    const lat = (58 * Math.PI) / 180;
+    navigator.jump(
+      {
+        position: [0, 4e6, 0],
+        target: [0, -6.371e6, 0],
+        up: [0, Math.sin(lat), -Math.cos(lat)],
+      },
+      true,
+    );
+    controls.land(0.5);
+    navigator.update(0);
+    const view = controls.target.clone().sub(controls.position).normalize();
+    expect(Math.abs(camera.up.clone().normalize().dot(view))).toBeLessThan(0.1);
+    controls.land(1);
+    navigator.update(0);
+    expect(xyz(camera.up, 3)).toEqual(at(0, Math.sin(lat), -Math.cos(lat), 3));
+  });
+
+  it('flies where goThere finds, at once with Ctrl, and leaves the click where it finds nothing', () => {
+    let found: CameraView | null = {
+      position: [0, 100, 0],
+      target: [0, 0, -100],
+    };
+    const { controls, navigator } = setUp({ goThere: () => found });
+    const ray = new Ray(new Vector3(), new Vector3(0, 0, -1));
+    navigator.keyDown(press('ShiftLeft', 'Shift', { shiftKey: true }));
+    expect(navigator.goThereAlong(ray)).toBe(true);
+    expect(controls.lastTransition).toBe(true);
+    expect(xyz(controls.position)).toEqual(at(0, 100, 0));
+    navigator.previous();
+    navigator.keyDown(
+      press('ControlLeft', 'Control', { shiftKey: true, ctrlKey: true }),
+    );
+    expect(navigator.goThereAlong(ray)).toBe(true);
+    expect(controls.lastTransition).toBe(false);
+    expect(xyz(controls.position)).toEqual(at(0, 100, 0));
+    found = null;
+    expect(navigator.goThereAlong(ray)).toBe(false);
   });
 
   it('levels the horizon and faces north about the up it is given', () => {

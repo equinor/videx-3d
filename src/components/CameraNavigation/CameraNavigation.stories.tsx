@@ -15,10 +15,10 @@ const TOWERS: [number, number, number, string][] = [
 /**
  * Keyboard and mouse navigation on top of the camera's orbit controls (drei's
  * `CameraControls`): move with W/A/S/D, the arrows and PgUp/PgDn, turn the view with the
- * mouse in fly mode (F), place a new target (T), jump home and back (Home, Backspace), keep
- * views on number keys (Shift+0–9, then 0–9), level the horizon (L) and face north (N). Over a
- * `World`, Shift+click goes to the ground or the sea, and Home shows the whole Earth. Every key
- * can be changed (`bindings`).
+ * mouse in fly mode (F), place a new target (T), fly home (Home; Ctrl+Home at once) and come
+ * back (Backspace), keep views on number keys (Shift+0–9, then 0–9), level the horizon (L) and
+ * face north (N). Over a `World`, Shift+click flies to the ground or the sea (Shift+Ctrl+click
+ * goes at once), and Home shows the whole Earth. Every key can be changed (`bindings`).
  *
  * Every story here has it already: the canvas decorator sets one up. This page turns that off
  * and shows the component on its own, its keys listed (`help`). Click in the view first, so the
@@ -43,13 +43,14 @@ type Story = StoryObj<typeof meta>;
 
 /**
  * A 20 km grid with five towers. Click in the view, then move with W/A/S/D (Shift faster, +
- * and - to change the speed), press F and move the mouse to look around, or T and the arrows
- * to place a new target. Set the base `speed`, the `sprint` factor, how far ahead the target
- * is kept (`distance`) and how fast the mouse turns the view (`lookSpeed`).
+ * and - to change the speed), press F and move the mouse to look around, or T and the same keys
+ * to move the target (T again keeps it, Esc puts it back). Set the base `speed`, the `sprint`
+ * factor, how far ahead the target is kept (`distance`) and how fast the mouse turns the view
+ * (`lookSpeed`).
  */
 export const Default: Story = {
   args: {
-    speed: 200,
+    speed: 800,
     sprint: 4,
     distance: 1000,
     lookSpeed: 0.15,
@@ -57,7 +58,7 @@ export const Default: Story = {
     enabled: true,
   },
   argTypes: {
-    speed: { control: { type: 'range', min: 10, max: 2000, step: 10 } },
+    speed: { control: { type: 'range', min: 50, max: 5000, step: 50 } },
     sprint: { control: { type: 'range', min: 1, max: 20, step: 1 } },
     distance: { control: { type: 'range', min: 50, max: 5000, step: 50 } },
     lookSpeed: { control: { type: 'range', min: 0.02, max: 0.5, step: 0.01 } },

@@ -23,6 +23,8 @@ export const cameraFlyToEventType = 'camera-fly-to' as const;
 export interface CameraFocusAtPointEventDetails {
   point: Vec3;
   distance?: number;
+  /** fly there. Default true; false goes there at once. */
+  transition?: boolean;
   callback?: () => void;
 }
 

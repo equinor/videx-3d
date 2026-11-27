@@ -32,7 +32,6 @@ import {
   wellboreSelectedEventType,
 } from '../../events/wellbore-events';
 import {
-  CameraFocusAtPointEvent,
   CompletionTools,
   Distance,
   EventEmitterCallbackEvent,
@@ -47,6 +46,7 @@ import {
 } from '../../sdk/materials/surface-detail';
 import { Vec2, Vec3 } from '../../sdk/types/common';
 import { AnnotationsDecorator } from '../decorators/annotations-decorator.tsx';
+import { flyToOnShiftClick } from '../components/fly-to-on-shift-click';
 import { Canvas3dDecorator } from '../decorators/canvas-3d-decorator';
 import { DataProviderDecorator } from '../decorators/data-provider-decorator';
 import { EventEmitterDecorator } from '../decorators/event-emitter-decorator.tsx';
@@ -289,16 +289,7 @@ const Example = (args: ExampleProps) => {
                 args.surfaceDetail === 'none' ? undefined : args.surfaceDetail
               }
               doubleSide
-              onPointerClick={(e: EventEmitterCallbackEvent) => {
-                if (e.position && e.keys.shiftKey) {
-                  dispatchEvent(
-                    new CameraFocusAtPointEvent({
-                      point: e.position,
-                      distance: 1000,
-                    }),
-                  );
-                }
-              }}
+              onPointerClick={flyToOnShiftClick}
             />
           </UtmPosition>
         )}
@@ -653,8 +644,8 @@ const commonArgs = {
 /**
  * The demo field on a dark background. Pick a surface (`surfaceId`) and try its colours
  * (`useColorRamp`, `colorRamp`, `opacity`), contours (`showContours`) and close-up relief
- * (`surfaceDetail`); Shift+click the surface to fly to that point. `showSeismic` draws a seismic
- * section along the selected wellbore.
+ * (`surfaceDetail`); Shift+click the surface to fly to that point (Shift+Ctrl+click: at once).
+ * `showSeismic` draws a seismic section along the selected wellbore.
  */
 export const Default: Story = {
   args: {

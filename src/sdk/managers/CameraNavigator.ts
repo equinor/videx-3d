@@ -1,4 +1,4 @@
-import { Camera, Ray, Raycaster, Vector2, Vector3 } from 'three';
+import { Camera, Quaternion, Ray, Raycaster, Vector2, Vector3 } from 'three';
 import { applyCameraUp, type CameraView } from '../utils/camera';
 import {
   type CameraKeyPress,
@@ -34,6 +34,8 @@ export type NavigableControls = {
     targetZ: number,
     enableTransition?: boolean,
   ): unknown;
+  /** after a flight is set, turns it the short way round (camera-controls have it) */
+  normalizeRotations?(): unknown;
 };
 
 /**
@@ -54,20 +56,15 @@ export function navigableControls(controls: unknown): NavigableControls | null {
 }
 
 /**
- * What a {@link CameraNavigator} is doing: orbiting (the controls' own), flying (the mouse
- * turns the view) or placing a new target.
- *
- * @group Managers
- */
-export type CameraNavigationMode = 'orbit' | 'fly' | 'target';
-
-/**
  * What a {@link CameraNavigator} tells its host, for what it shows (`onChange`).
  *
  * @group Managers
  */
 export type CameraNavigatorState = {
-  mode: CameraNavigationMode;
+  /** fly mode: the mouse turns the view */
+  fly: boolean;
+  /** target mode: a marker is being placed */
+  target: boolean;
   /** the speed, as a factor of `speed` (1, 2, 4 … or ½, ¼ …) */
   speed: number;
   /** the keys are to be shown */
@@ -86,7 +83,7 @@ export type CameraNavigatorState = {
 export type CameraNavigatorOptions = {
   /** changes to the default keys (`DEFAULT_CAMERA_BINDINGS`) */
   bindings?: CameraNavigationBindingsInput;
-  /** metres a second, at speed 1. Default 200 */
+  /** metres a second, at speed 1. Default 800 */
   speed?: number;
   /** how many times faster while `boost` (Shift) is held. Default 4 */
   sprint?: number;
@@ -98,7 +95,7 @@ export type CameraNavigatorOptions = {
   upAt?: (point: Vector3, out: Vector3) => Vector3;
   /** north, level, at a point: the scene's −Z without it */
   northAt?: (point: Vector3, out: Vector3) => Vector3;
-  /** the view `home` goes to; null for the view at the first frame */
+  /** the view `home` flies to; null for the view at the first frame */
   home?: () => CameraView | null;
   /** where `goThere` (Shift+click) takes the camera, for a view along `ray`; null to leave the click alone */
   goThere?: (ray: Ray) => CameraView | null;
@@ -113,6 +110,10 @@ const HISTORY = 50;
 const SPEED_LEVELS = [-12, 16] as const;
 const STEEPEST = (89 * Math.PI) / 180;
 const UP_DRIFT = Math.cos((0.2 * Math.PI) / 180);
+// Metres the target is kept ahead of the camera in target mode.
+const MIN_REACH = 1;
+// A flight whose view turns less than this (radians) turns its up as the flight goes instead.
+const MIN_SWEEP = (5 * Math.PI) / 180;
 
 const HELD_ACTIONS = [
   'forward',
@@ -121,11 +122,26 @@ const HELD_ACTIONS = [
   'right',
   'up',
   'down',
-  'targetForward',
-  'targetBackward',
-  'targetLeft',
-  'targetRight',
 ] as const;
+
+// A flight to a view with another up. The camera's up on screen turns from the start's to the
+// landing view's as far as the view's direction has turned (or, turning little, as the flight
+// goes): so it never comes near the direction looked in, where a roll has no meaning.
+type UpTurn = {
+  // the view's up, the controls' once landed
+  to: Vector3;
+  // the camera's up on screen at the start, and its turn to the landing view's
+  from: Vector3;
+  rotation: Quaternion;
+  startDirection: Vector3;
+  // radians the view's direction turns in the flight
+  sweep: number;
+  progress: number;
+  startPosition: Vector3;
+  startTarget: Vector3;
+  endPosition: Vector3;
+  endTarget: Vector3;
+};
 
 const position = new Vector3();
 const target = new Vector3();
@@ -135,6 +151,11 @@ const up = new Vector3();
 const move = new Vector3();
 const heading = new Vector3();
 const scratch = new Vector3();
+const turnPosition = new Vector3();
+const turnTarget = new Vector3();
+const turnDirection = new Vector3();
+const settledUp = new Vector3();
+const upTurned = new Quaternion();
 const ndc = new Vector2();
 const raycaster = new Raycaster();
 
@@ -147,8 +168,11 @@ const raycaster = new Raycaster();
  * canvas and call {@link update} each frame.
  *
  * Moving keeps the target `distance` ahead, so the view orbits a point in front of the camera
- * once you stop. Over a globe, give it `upAt` and `northAt`: up and down, level and north are
- * then the globe's where the camera is, and the camera's up follows it.
+ * once you stop. In target mode the same keys move the target itself, the camera staying
+ * where it is and the view following it, while the controls orbit about it; in fly mode there,
+ * the mouse swings it about the camera. A flight to a view with another up (Home over a globe)
+ * turns the camera's up as it goes. Over a globe, give it `upAt` and `northAt`: up and down,
+ * level and north are then the globe's where the camera is, and the camera's up follows it.
  *
  * @see documents/camera-navigation.md
  *
@@ -157,8 +181,6 @@ const raycaster = new Raycaster();
 export class CameraNavigator {
   private bindings: CameraNavigationBindings;
   private keys: Record<CameraNavigationKeyAction, ParsedCameraKey[]>;
-  // The keys that move the marker, which move only it in target mode.
-  private markerKeys: Set<string>;
   // A key or a click with Alt is bound: Alt then kept from the browser's menu.
   private usesAlt: boolean;
   private options: CameraNavigatorOptions;
@@ -170,7 +192,11 @@ export class CameraNavigator {
     metaKey: false,
   };
   private speedLevel = 0;
-  private current: CameraNavigationMode = 'orbit';
+  private flyOn = false;
+  private targetOn = false;
+  // The view before target mode, for `cancel` to put back.
+  private targetFrom: CameraView | null = null;
+  private upTurn: UpTurn | null = null;
   private readonly history: CameraView[] = [];
   private readonly slots = new Map<number, CameraView>();
   private moving = false;
@@ -182,7 +208,7 @@ export class CameraNavigator {
   private messageCount = 0;
   private start: CameraView | null = null;
   private element: HTMLElement | null = null;
-  /** The marker's place in target mode; read only. */
+  /** Where the target is in target mode, for a marker; read only. */
   readonly marker = new Vector3();
 
   constructor(
@@ -193,7 +219,6 @@ export class CameraNavigator {
     this.options = options;
     this.bindings = resolveCameraBindings(options.bindings);
     this.keys = parseBindings(this.bindings);
-    this.markerKeys = markerKeysOf(this.keys);
     this.usesAlt = usesAlt(this.bindings, this.keys);
   }
 
@@ -204,7 +229,6 @@ export class CameraNavigator {
     if (rebind) {
       this.bindings = resolveCameraBindings(options.bindings);
       this.keys = parseBindings(this.bindings);
-      this.markerKeys = markerKeysOf(this.keys);
       this.usesAlt = usesAlt(this.bindings, this.keys);
     }
   }
@@ -214,9 +238,14 @@ export class CameraNavigator {
     return this.bindings;
   }
 
-  /** what it is doing */
-  get mode(): CameraNavigationMode {
-    return this.current;
+  /** fly mode is on: the mouse turns the view */
+  get flying(): boolean {
+    return this.flyOn;
+  }
+
+  /** target mode is on: the moving keys move the target */
+  get targeting(): boolean {
+    return this.targetOn;
   }
 
   /** the speed, as a factor of `speed` */
@@ -265,11 +294,14 @@ export class CameraNavigator {
       }
     };
     const pointerMove = (event: PointerEvent) => {
-      if (this.current === 'fly') this.look(event.movementX, event.movementY);
+      if (this.flyOn) this.look(event.movementX, event.movementY);
     };
+    // The pointer let go of while flying: by the browser, for Esc, as Esc; with the window's
+    // focus gone (another window), only fly mode ends, so a target being placed is kept.
     const lockChange = () => {
-      if (this.current === 'fly' && document.pointerLockElement !== element)
-        this.setFlyMode(false);
+      if (!this.flyOn || document.pointerLockElement === element) return;
+      if (document.hasFocus()) this.cancel();
+      else this.setFlyMode(false);
     };
     view.addEventListener('keydown', keyDown);
     view.addEventListener('keyup', keyUp);
@@ -287,7 +319,9 @@ export class CameraNavigator {
       element.removeEventListener('pointermove', pointerMove);
       document.removeEventListener('pointerlockchange', lockChange);
       this.release();
-      if (this.current !== 'orbit') this.endMode();
+      this.settleUp(false);
+      this.setFlyMode(false);
+      this.setTargetMode(false);
       this.element = null;
     };
   }
@@ -313,18 +347,14 @@ export class CameraNavigator {
     const heldKey = HELD_ACTIONS.some(name => action(name));
     if (repeat) return heldKey || action('faster') || action('slower');
 
-    if (this.current === 'target') {
-      if (action('targetSet') || action('targetMode')) {
-        this.setTarget();
-        return true;
-      }
-      if (action('cancel')) {
-        this.setTargetMode(false);
-        return true;
-      }
-    }
-    if (this.current === 'fly' && (action('cancel') || action('flyMode'))) {
+    // Target mode again: done, the target kept.
+    if (this.targetOn && action('targetMode')) {
       this.setFlyMode(false);
+      this.setTargetMode(false);
+      return true;
+    }
+    if ((this.flyOn || this.targetOn) && action('cancel')) {
+      this.cancel();
       return true;
     }
     const saved = digit('saveView');
@@ -337,11 +367,20 @@ export class CameraNavigator {
       this.recall(recalled);
       return true;
     }
-    if (action('home')) this.home();
+    // Home with `instant` held goes there at once: its keys as they would match without it.
+    const instant = this.bindings.instant;
+    const plain =
+      instant && this.isHeld(instant) ? without(press, instant) : null;
+    if (
+      plain &&
+      this.keys.home.some(key => matchCameraKey(key, plain) !== false)
+    )
+      this.home(false);
+    else if (action('home')) this.home();
     else if (action('previous')) this.previous();
     else if (action('faster')) this.changeSpeed(1);
     else if (action('slower')) this.changeSpeed(-1);
-    else if (action('flyMode')) this.setFlyMode(true);
+    else if (action('flyMode')) this.setFlyMode(!this.flyOn);
     else if (action('targetMode')) this.setTargetMode(true);
     else if (action('level')) this.level();
     else if (action('north')) this.faceNorth();
@@ -366,21 +405,33 @@ export class CameraNavigator {
   }
 
   /**
-   * The main button pressed on the canvas at `clientX`, `clientY`: in target mode, sets the
-   * target; with `goThere` (Shift) held, goes there.
+   * The main button pressed on the canvas at `clientX`, `clientY`: with `goThere` (Shift)
+   * held, goes there (see {@link goThereAlong}).
    *
    * @returns whether it was taken: the host should then keep the controls and the scene from it
    */
   pointerDown(clientX: number, clientY: number): boolean {
-    if (this.current === 'target') {
-      this.setTarget();
-      return true;
-    }
-    if (!this.options.goThere || !this.isHeld(this.bindings.goThere))
-      return false;
-    const view = this.goThereAt(clientX, clientY);
+    const element = this.element;
+    if (!element || !this.isHeld(this.bindings.goThere)) return false;
+    const rect = element.getBoundingClientRect();
+    ndc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    raycaster.setFromCamera(ndc, this.camera);
+    return this.goThereAlong(raycaster.ray);
+  }
+
+  /**
+   * Go where the view along `ray` meets what `goThere` finds: a flight there, or at once with
+   * `instant` (Ctrl) held.
+   *
+   * @returns whether it went: false where `goThere` found nothing, or leaves the click alone
+   */
+  goThereAlong(ray: Ray): boolean {
+    const view = this.options.goThere?.(ray);
     if (!view) return false;
-    this.jump(view);
+    this.jump(view, !this.isHeld(this.bindings.instant));
     return true;
   }
 
@@ -392,35 +443,26 @@ export class CameraNavigator {
 
   /** One frame, `delta` seconds after the last: move by the keys held. */
   update(delta: number) {
-    const dt = Math.min(Math.max(delta, 0), 0.1);
+    this.turnUp();
+    this.step(Math.min(Math.max(delta, 0), 0.1));
+    if (this.targetOn) this.controls.getTarget(this.marker, false);
+  }
+
+  private step(dt: number) {
     this.controls.getPosition(position);
     this.controls.getTarget(target);
     if (!this.start) this.start = this.view();
     this.frame(position, target, forward, right, up);
 
-    if (this.current === 'fly' && (this.lookX !== 0 || this.lookY !== 0)) {
+    if (this.flyOn && (this.lookX !== 0 || this.lookY !== 0)) {
+      // In target mode the target swings with the view, as far off as it is.
+      const reach = this.targetOn ? position.distanceTo(target) : this.distance;
       this.turnView(forward, up);
       this.lookX = 0;
       this.lookY = 0;
-      target.copy(position).addScaledVector(forward, this.distance);
+      target.copy(position).addScaledVector(forward, reach);
       this.place(position, target);
       this.frame(position, target, forward, right, up);
-    }
-
-    const speed =
-      (this.options.speed ?? 200) *
-      this.speed *
-      (this.isHeld(this.bindings.boost) ? (this.options.sprint ?? 4) : 1);
-    const step = speed * dt;
-
-    if (this.current === 'target') {
-      move.set(0, 0, 0);
-      if (this.isDown('targetForward')) move.add(forward);
-      if (this.isDown('targetBackward')) move.sub(forward);
-      if (this.isDown('targetRight')) move.add(right);
-      if (this.isDown('targetLeft')) move.sub(right);
-      if (move.lengthSq() > 0)
-        this.marker.addScaledVector(move.normalize(), step);
     }
 
     move.set(0, 0, 0);
@@ -438,23 +480,58 @@ export class CameraNavigator {
       this.moving = false;
       return;
     }
+    const speed =
+      (this.options.speed ?? 800) *
+      this.speed *
+      (this.isHeld(this.bindings.boost) ? (this.options.sprint ?? 4) : 1);
+    move.normalize().multiplyScalar(speed * dt);
+
+    // In target mode the keys move the target itself, the camera staying where it is.
+    if (this.targetOn) {
+      this.moveTarget(move);
+      this.moving = false;
+      return;
+    }
     if (!this.moving) {
       // The target `distance` ahead while moving, so the view turns about it once stopped.
       target.copy(position).addScaledVector(forward, this.distance);
       this.moving = true;
     }
-    move.normalize().multiplyScalar(step);
     position.add(move);
     target.add(move);
     this.place(position, target);
     this.followUp(position);
   }
 
-  /** Go to `view`, remembering where it was for {@link previous}. */
-  jump(view: CameraView) {
+  // The target moved by `by`, the view turning to it: kept `MIN_REACH` ahead of the camera and
+  // short of straight up or down, so the view never turns over. Uses the frame of `step`.
+  private moveTarget(by: Vector3) {
+    heading.subVectors(target, position).add(by);
+    const ahead = heading.dot(forward);
+    if (ahead < MIN_REACH) heading.addScaledVector(forward, MIN_REACH - ahead);
+    const reach = heading.length();
+    const pitch = Math.asin(Math.min(Math.max(heading.dot(up) / reach, -1), 1));
+    if (Math.abs(pitch) > STEEPEST) {
+      const steepest = Math.sign(pitch) * STEEPEST;
+      scratch.copy(heading).addScaledVector(up, -heading.dot(up));
+      if (scratch.lengthSq() < 1e-12) scratch.crossVectors(up, right);
+      scratch.normalize();
+      heading
+        .copy(scratch)
+        .multiplyScalar(Math.cos(steepest) * reach)
+        .addScaledVector(up, Math.sin(steepest) * reach);
+    }
+    this.place(position, target.copy(position).add(heading));
+  }
+
+  /**
+   * Go to `view`, remembering where it was for {@link previous}: at once, or a flight there
+   * with `smooth`. Ends target mode.
+   */
+  jump(view: CameraView, smooth = false) {
     this.remember();
-    if (this.current === 'target') this.endMode();
-    this.apply(view);
+    if (this.targetOn) this.setTargetMode(false);
+    this.apply(view, smooth);
     this.moving = false;
   }
 
@@ -465,15 +542,18 @@ export class CameraNavigator {
       this.notify('No earlier view');
       return;
     }
-    if (this.current === 'target') this.endMode();
-    this.apply(view);
+    if (this.targetOn) this.setTargetMode(false);
+    this.apply(view, false);
     this.moving = false;
   }
 
-  /** Home: the `home` view, or the view at the first frame. */
-  home() {
+  /**
+   * Home: the `home` view, or the view at the first frame. A flight there, or at once without
+   * `smooth` (the Home key with `instant`, Ctrl, held).
+   */
+  home(smooth = true) {
     const view = this.options.home?.() ?? this.start;
-    if (view) this.jump(view);
+    if (view) this.jump(view, smooth);
   }
 
   /** Keep the view now on `slot` (0–9), while this navigator lives. */
@@ -535,24 +615,35 @@ export class CameraNavigator {
 
   /**
    * Fly mode on or off: the controls pause, and the mouse turns the view where the camera is
-   * (the pointer captured where the browser allows it, else as it moves over the canvas).
+   * (the pointer captured where the browser allows it, else as it moves over the canvas). In
+   * target mode, the target swings with the view.
    */
   setFlyMode(on: boolean) {
-    if (on === (this.current === 'fly')) return;
+    if (on === this.flyOn) return;
+    const document = this.element?.ownerDocument;
     if (!on) {
-      this.endMode();
+      this.flyOn = false;
+      this.controls.enabled = this.controlsEnabled;
+      if (document?.pointerLockElement === this.element)
+        document?.exitPointerLock?.();
+      this.changed();
       return;
     }
-    if (this.current === 'target') this.endMode();
-    this.beginMode('fly');
-    // The target ahead, so the view turns about the camera.
-    this.controls.getPosition(position);
-    this.controls.getTarget(target);
-    this.frame(position, target, forward, right, up);
-    this.place(
-      position,
-      target.copy(position).addScaledVector(forward, this.distance),
-    );
+    this.controlsEnabled = this.controls.enabled;
+    this.controls.enabled = false;
+    this.flyOn = true;
+    this.lookX = 0;
+    this.lookY = 0;
+    // The target ahead, so the view turns about the camera; in target mode, where it is.
+    if (!this.targetOn) {
+      this.controls.getPosition(position);
+      this.controls.getTarget(target);
+      this.frame(position, target, forward, right, up);
+      this.place(
+        position,
+        target.copy(position).addScaledVector(forward, this.distance),
+      );
+    }
     const element = this.element as
       | (HTMLElement & { requestPointerLock?: () => unknown })
       | null;
@@ -562,37 +653,45 @@ export class CameraNavigator {
     } catch {
       // Refused: the mouse turns the view as it moves over the canvas instead.
     }
+    this.changed();
   }
 
   /**
-   * Target mode on or off: the controls pause, and a marker `distance` ahead is moved by the
-   * keys; {@link setTarget} makes it the target.
+   * Target mode on or off. On, the target is put `distance` ahead, the view as it was, and the
+   * moving keys move it, the view following it (Backspace goes back to the view before, as one
+   * step). Off, the target is kept; {@link cancel} puts it back instead.
    */
   setTargetMode(on: boolean) {
-    if (on === (this.current === 'target')) return;
-    if (!on) {
-      this.endMode();
-      return;
-    }
-    if (this.current === 'fly') this.endMode();
-    this.controls.getPosition(position);
-    this.controls.getTarget(target);
-    this.frame(position, target, forward, right, up);
-    this.marker.copy(position).addScaledVector(forward, this.distance);
-    this.beginMode('target');
+    if (on === this.targetOn) return;
+    if (on) {
+      this.remember();
+      this.targetFrom = this.history[this.history.length - 1];
+      this.controls.getPosition(position);
+      this.controls.getTarget(target);
+      this.frame(position, target, forward, right, up);
+      this.place(
+        position,
+        target.copy(position).addScaledVector(forward, this.distance),
+      );
+      this.marker.copy(target);
+      this.moving = false;
+    } else this.targetFrom = null;
+    this.targetOn = on;
+    this.changed();
   }
 
-  /** In target mode: the marker becomes the target, the camera staying where it is. */
-  setTarget() {
-    if (this.current !== 'target') return;
-    this.controls.getPosition(position);
-    const view: CameraView = {
-      position: position.toArray(),
-      target: this.marker.toArray(),
-      up: this.camera.up.toArray(),
-    };
-    this.endMode();
-    this.jump(view);
+  /**
+   * End fly mode and target mode; from target mode, the target and the view put back at once as
+   * they were before it.
+   */
+  cancel() {
+    const from = this.targetOn ? this.targetFrom : null;
+    this.setFlyMode(false);
+    this.setTargetMode(false);
+    if (!from) return;
+    if (this.history[this.history.length - 1] === from) this.history.pop();
+    this.apply(from, false);
+    this.moving = false;
   }
 
   /** Show or hide the keys. */
@@ -601,13 +700,13 @@ export class CameraNavigator {
     this.changed();
   }
 
-  /** The view now. */
+  /** The view now: where a flight lands, while one is under way. */
   view(): CameraView {
     this.controls.getPosition(scratch);
     const view: CameraView = {
       position: scratch.toArray(),
       target: this.controls.getTarget(scratch).toArray(),
-      up: this.camera.up.toArray(),
+      up: (this.upTurn?.to ?? this.camera.up).toArray(),
     };
     return view;
   }
@@ -624,16 +723,8 @@ export class CameraNavigator {
     return this.modifiers.metaKey;
   }
 
-  // An action's key held. In target mode the keys that move the marker move only it; out of
-  // it, the marker's actions are idle.
   private isDown(action: (typeof HELD_ACTIONS)[number]) {
-    const marker = action.startsWith('target');
-    if (marker && this.current !== 'target') return false;
-    const keys =
-      this.current === 'target' && !marker
-        ? this.keys[action].filter(key => !this.markerKeys.has(keyId(key)))
-        : this.keys[action];
-    return heldCameraKey(keys, this.held);
+    return heldCameraKey(this.keys[action], this.held);
   }
 
   private setModifiers(state: CameraModifiers) {
@@ -694,28 +785,96 @@ export class CameraNavigator {
       applyCameraUp(this.camera, this.controls, up);
   }
 
-  private apply(view: CameraView) {
-    if (view.up)
-      applyCameraUp(this.camera, this.controls, scratch.set(...view.up));
-    void this.controls.setLookAt(...view.position, ...view.target, false);
+  // The view: its up, then the move, at once or a flight (`smooth`). A flight to another up
+  // turns the camera's as it goes (`turnUp`): set at once, the view would roll in the first
+  // frame (35° flying out to the Earth from Volve, 165° flying back down).
+  private apply(view: CameraView, smooth: boolean) {
+    this.settleUp(false);
+    const to = view.up ? new Vector3(...view.up).normalize() : null;
+    const turning = !!to && smooth && this.camera.up.dot(to) < UP_DRIFT;
+    if (to && !turning) applyCameraUp(this.camera, this.controls, to);
+    const startPosition = this.controls.getPosition(new Vector3(), false);
+    const startTarget = this.controls.getTarget(new Vector3(), false);
+    void this.controls.setLookAt(...view.position, ...view.target, smooth);
+    if (smooth) this.controls.normalizeRotations?.();
+    if (!to || !turning) return;
+    const endPosition = this.controls.getPosition(new Vector3(), true);
+    const endTarget = this.controls.getTarget(new Vector3(), true);
+    const startDirection = startTarget.clone().sub(startPosition).normalize();
+    const endDirection = endTarget.clone().sub(endPosition).normalize();
+    // The ups on screen: the camera's now, and the landing view's.
+    const from = new Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const landing = to
+      .clone()
+      .addScaledVector(endDirection, -to.dot(endDirection));
+    if (landing.lengthSq() < 1e-8) landing.copy(from);
+    this.upTurn = {
+      to,
+      from,
+      rotation: new Quaternion().setFromUnitVectors(from, landing.normalize()),
+      startDirection,
+      sweep: startDirection.angleTo(endDirection),
+      progress: 0,
+      startPosition,
+      startTarget,
+      endPosition,
+      endTarget,
+    };
   }
 
+  // In a flight to another up: the camera's up on screen turned as far as the view has, which the
+  // controls draw the view with. Landed, the view's up is the controls' own; taken over by another
+  // move (a drag, the keys), it is too, the camera held where it is.
+  private turnUp() {
+    const turn = this.upTurn;
+    if (!turn) return;
+    this.controls.getPosition(turnPosition, true);
+    this.controls.getTarget(turnTarget, true);
+    if (
+      turnPosition.distanceToSquared(turn.endPosition) > 1e-6 ||
+      turnTarget.distanceToSquared(turn.endTarget) > 1e-6
+    ) {
+      this.settleUp(false);
+      return;
+    }
+    this.controls.getPosition(turnPosition, false);
+    this.controls.getTarget(turnTarget, false);
+    const left = Math.max(
+      remaining(turnPosition, turn.startPosition, turn.endPosition),
+      remaining(turnTarget, turn.startTarget, turn.endTarget),
+    );
+    if (left === 0) {
+      this.settleUp(true);
+      return;
+    }
+    let progress = 1 - left;
+    if (turn.sweep > MIN_SWEEP) {
+      turnDirection.subVectors(turnTarget, turnPosition).normalize();
+      progress = Math.min(
+        turnDirection.angleTo(turn.startDirection) / turn.sweep,
+        1,
+      );
+    }
+    turn.progress = Math.max(turn.progress, progress);
+    upTurned.identity().slerp(turn.rotation, turn.progress);
+    this.camera.up.copy(turn.from).applyQuaternion(upTurned);
+  }
+
+  // The flight's up, the view's, handed to the controls; not landed, the camera held where it is.
+  private settleUp(landed: boolean) {
+    const turn = this.upTurn;
+    if (!turn) return;
+    this.upTurn = null;
+    if (!landed) {
+      this.controls.getPosition(turnPosition, false);
+      this.controls.getTarget(turnTarget, false);
+      this.place(turnPosition, turnTarget);
+    }
+    applyCameraUp(this.camera, this.controls, settledUp.copy(turn.to));
+  }
   private remember() {
     this.history.push(this.view());
     if (this.history.length > HISTORY) this.history.shift();
-  }
-
-  private goThereAt(clientX: number, clientY: number): CameraView | null {
-    const goThere = this.options.goThere;
-    const element = this.element;
-    if (!goThere || !element) return null;
-    const rect = element.getBoundingClientRect();
-    ndc.set(
-      ((clientX - rect.left) / rect.width) * 2 - 1,
-      -((clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    raycaster.setFromCamera(ndc, this.camera);
-    return goThere(raycaster.ray);
   }
 
   private changeSpeed(by: number) {
@@ -729,25 +888,6 @@ export class CameraNavigator {
     );
   }
 
-  private beginMode(mode: CameraNavigationMode) {
-    this.controlsEnabled = this.controls.enabled;
-    this.controls.enabled = false;
-    this.current = mode;
-    this.lookX = 0;
-    this.lookY = 0;
-    this.changed();
-  }
-
-  private endMode() {
-    const was = this.current;
-    this.current = 'orbit';
-    this.controls.enabled = this.controlsEnabled;
-    const document = this.element?.ownerDocument;
-    if (was === 'fly' && document?.pointerLockElement === this.element)
-      document.exitPointerLock?.();
-    this.changed();
-  }
-
   private notify(message: string) {
     this.message = message;
     this.messageCount++;
@@ -756,7 +896,8 @@ export class CameraNavigator {
 
   private changed() {
     this.options.onChange?.({
-      mode: this.current,
+      fly: this.flyOn,
+      target: this.targetOn,
       speed: this.speed,
       help: this.helpShown,
       message: this.message,
@@ -765,12 +906,22 @@ export class CameraNavigator {
   }
 }
 
+const MODIFIER_BINDINGS = new Set(['boost', 'goThere', 'instant']);
+
+// The share of the way from `start` to `end` still to go at `now`: 0 there.
+function remaining(now: Vector3, start: Vector3, end: Vector3): number {
+  const left = now.distanceTo(end);
+  if (left < 1e-6) return 0;
+  const whole = start.distanceTo(end);
+  return whole > 0 ? Math.min(left / whole, 1) : 0;
+}
+
 function parseBindings(
   bindings: CameraNavigationBindings,
 ): Record<CameraNavigationKeyAction, ParsedCameraKey[]> {
   const parsed = {} as Record<CameraNavigationKeyAction, ParsedCameraKey[]>;
   for (const [action, keys] of Object.entries(bindings)) {
-    if (action === 'boost' || action === 'goThere') continue;
+    if (MODIFIER_BINDINGS.has(action)) continue;
     parsed[action as CameraNavigationKeyAction] = (keys as string[]).map(
       parseCameraKey,
     );
@@ -778,7 +929,21 @@ function parseBindings(
   return parsed;
 }
 
-const keyId = (key: ParsedCameraKey) => `${key.code ?? ''}|${key.key ?? ''}`;
+// `press` as it would be without `modifier` held. Its fields copied one by one: a
+// `KeyboardEvent`'s are getters on its prototype, which a spread leaves out.
+function without(
+  press: CameraKeyPress,
+  modifier: CameraModifier,
+): CameraKeyPress {
+  return {
+    code: press.code,
+    key: press.key,
+    shiftKey: press.shiftKey && modifier !== 'Shift',
+    altKey: press.altKey && modifier !== 'Alt',
+    ctrlKey: press.ctrlKey && modifier !== 'Ctrl',
+    metaKey: press.metaKey && modifier !== 'Meta',
+  };
+}
 
 function usesAlt(
   bindings: CameraNavigationBindings,
@@ -787,19 +952,7 @@ function usesAlt(
   return (
     bindings.goThere === 'Alt' ||
     bindings.boost === 'Alt' ||
+    bindings.instant === 'Alt' ||
     Object.values(keys).some(list => list.some(key => key.alt))
-  );
-}
-
-function markerKeysOf(
-  keys: Record<CameraNavigationKeyAction, ParsedCameraKey[]>,
-): Set<string> {
-  return new Set(
-    [
-      ...keys.targetForward,
-      ...keys.targetBackward,
-      ...keys.targetLeft,
-      ...keys.targetRight,
-    ].map(keyId),
   );
 }

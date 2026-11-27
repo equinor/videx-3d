@@ -17,9 +17,9 @@ import { Scenery, SceneryClouds, ScenerySea, Weather, weatherPresetOf } from '@e
 
 The story is `Components/Scenery/Clouds` (`Local`, `Global`, and `FromSpace`, the whole Earth
 from far out). Like every story, its camera moves with keys too
-([camera navigation](./camera-navigation.md)): Home shows the whole Earth from 4000 km, orbiting
-about its poles; Shift+click on the ground or the sea goes there; Backspace comes back. Its
-weather controls:
+([camera navigation](./camera-navigation.md)): Home flies out to the whole Earth from 4000 km
+(Ctrl+Home at once), orbiting about its poles; Shift+click on the ground or the sea flies there
+(Shift+Ctrl+click at once); Backspace comes back. Its weather controls:
 
 - **`weatherMode`**: `local` or `global` (see "The weather"); the panel's weather row adds `off`
   (`cloudsEnabled`): the clouds hidden, still compiled (`enabled`), so the frame shows what the

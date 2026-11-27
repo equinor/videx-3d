@@ -18,7 +18,9 @@ import { demoCrs } from '../../storybook/data/demo-crs';
 import { createDemoMultiPolygon } from '../../storybook/data/demo-polygons';
 import { Canvas3dDecorator } from '../../storybook/decorators/canvas-3d-decorator';
 import { DataProviderDecorator } from '../../storybook/decorators/data-provider-decorator';
+import { EventEmitterDecorator } from '../../storybook/decorators/event-emitter-decorator';
 import { GeneratorsProviderDecorator } from '../../storybook/decorators/generators-provider-decorator';
+import { flyToOnShiftClick } from '../../storybook/components/fly-to-on-shift-click';
 import { useFieldOutline } from '../../storybook/hooks/useFieldOutline';
 import {
   useSurfaceMeta,
@@ -115,6 +117,7 @@ const SurfaceStory = ({
           <Surface
             {...props}
             meta={meta}
+            onPointerClick={flyToOnShiftClick}
             rampMin={meta.displayMin + (props.rampMin || 0)}
             rampMax={meta.displayMax + (props.rampMax || 0)}
             detail={
@@ -308,7 +311,8 @@ const detailed = { if: { arg: 'detailPreset', neq: 'none' } };
  * `rampMin` and `rampMax` move the ramp's ends, in metres; `useColorRamp` off for a plain
  * `color`), with contour lines and their depths (the Contours group). Set how closely the mesh
  * follows the grid (`maxError`), whether no-data holes are cut or filled (`cutHoles`, smoothed
- * by `edgeSmoothing`), and add relief up close (the Detail group; zoom in).
+ * by `edgeSmoothing`), and add relief up close (the Detail group; zoom in). Shift+click the
+ * surface to fly to that point, Shift+Ctrl+click to go there at once.
  */
 export const Default: Story = {
   args: {
@@ -517,6 +521,7 @@ export const Default: Story = {
     },
   },
   decorators: [
+    EventEmitterDecorator,
     Canvas3dDecorator,
     GeneratorsProviderDecorator,
     DataProviderDecorator,

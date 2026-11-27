@@ -19,11 +19,39 @@ const BOX = {
   whiteSpace: 'nowrap',
 } as const;
 
-const MODE_TEXT = {
-  fly: 'Fly mode: the mouse turns the view. Esc or F leaves it.',
-  target:
-    'Target: the arrows move it, Shift faster. Click, Enter or T sets it; Esc cancels.',
-} as const;
+const first = (list: CameraKey[]) =>
+  list.length ? describeCameraKey(list[0]) : '';
+const either = (...keys: string[]) => keys.filter(Boolean).join(' or ');
+
+// A line for each mode on, with its keys: both shown while flying in target mode.
+function modeLines(
+  state: CameraNavigatorState,
+  bindings: CameraNavigationBindings,
+): string[] {
+  const cancel = first(bindings.cancel);
+  const lines: string[] = [];
+  if (state.fly) {
+    const leave = either(first(bindings.flyMode), cancel);
+    lines.push(
+      `Fly mode: the mouse turns the view.${leave ? ` ${leave} leaves it.` : ''}`,
+    );
+  }
+  if (state.target) {
+    const keep = first(bindings.targetMode);
+    const parts = [
+      `Target mode: the move keys move the target${bindings.boost ? `, ${bindings.boost} faster` : ''}.`,
+    ];
+    const ends = [
+      keep && `${keep} keeps it`,
+      cancel && `${cancel} puts it back`,
+    ]
+      .filter(Boolean)
+      .join(', ');
+    if (ends) parts.push(`${ends}.`);
+    lines.push(parts.join(' '));
+  }
+  return lines;
+}
 
 // Each row of the keys shown: what it does, and its keys.
 function helpRows(
@@ -47,10 +75,21 @@ function helpRows(
   if (bindings.boost) rows.push(['Faster while held', bindings.boost]);
   row('Speed ×2, ÷2', bindings.faster, bindings.slower);
   row('Fly mode: the mouse turns the view', bindings.flyMode);
-  row('Target mode: place a new target', bindings.targetMode);
-  if (goThere && bindings.goThere)
-    rows.push(['Go to the ground or sea', `${bindings.goThere}+click`]);
+  row('Target mode: the move keys move the target', bindings.targetMode);
+  if (goThere && bindings.goThere) {
+    rows.push(['Fly to the ground or sea', `${bindings.goThere}+click`]);
+    if (bindings.instant && bindings.instant !== bindings.goThere)
+      rows.push([
+        'Go there at once',
+        `${bindings.goThere}+${bindings.instant}+click`,
+      ]);
+  }
   row('Home', bindings.home);
+  if (bindings.instant)
+    row(
+      'Home at once',
+      bindings.home.map(key => `${bindings.instant}+${key}`),
+    );
   row('Back to the view before', bindings.previous);
   row('Save a view, go to it', bindings.saveView, bindings.recallView);
   row('Level the horizon', bindings.level);
@@ -88,6 +127,8 @@ export class NavigationUi {
       top: '12px',
       transform: 'translateX(-50%)',
       padding: '4px 10px',
+      whiteSpace: 'pre',
+      textAlign: 'center',
       display: 'none',
     });
     this.help = document.createElement('div');
@@ -115,11 +156,9 @@ export class NavigationUi {
         this.notice.style.display = 'none';
       }, CAMERA_NAVIGATOR_NOTICE * 1000);
     }
-    if (state.mode === 'orbit') this.mode.style.display = 'none';
-    else {
-      this.mode.textContent = MODE_TEXT[state.mode];
-      this.mode.style.display = '';
-    }
+    const lines = modeLines(state, bindings);
+    this.mode.textContent = lines.join('\n');
+    this.mode.style.display = lines.length ? '' : 'none';
     if (
       state.help &&
       (bindings !== this.shownBindings || goThere !== this.shownGoThere)

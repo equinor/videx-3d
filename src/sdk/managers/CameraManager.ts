@@ -155,6 +155,7 @@ async function focusAtPoint(
   point: Vec3,
   distance: number,
   controls: CameraControls,
+  transition = true,
 ) {
   cameraTarget.set(...point);
   controls.getPosition(cameraPosition);
@@ -176,17 +177,17 @@ async function focusAtPoint(
   direction.normalize();
   cameraPosition.copy(cameraTarget).addScaledVector(direction, -useDistance);
 
-  const transition = controls.setLookAt(
+  const flight = controls.setLookAt(
     cameraPosition.x,
     cameraPosition.y,
     cameraPosition.z,
     cameraTarget.x,
     cameraTarget.y,
     cameraTarget.z,
-    true,
+    transition,
   );
   normalizeRotations(controls);
-  return transition;
+  return flight;
 }
 
 function setPosition(point: Vec3, controls: CameraControls) {
@@ -276,6 +277,7 @@ export class CameraManager {
           event.detail.point as Vec3,
           event.detail.distance || 200,
           this.controls,
+          event.detail.transition ?? true,
         ).then(() => {
           if (callback) callback();
         });

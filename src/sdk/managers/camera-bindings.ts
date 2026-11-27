@@ -16,7 +16,8 @@
 export type CameraKey = string;
 
 /**
- * A modifier held with the pointer: `boost` while moving, `goThere` while clicking.
+ * A modifier: `boost` held while moving, `goThere` while clicking, and `instant` with
+ * `goThere`, or with Home, to go there at once rather than fly.
  *
  * @group Managers
  */
@@ -25,9 +26,10 @@ export type CameraModifier = 'Shift' | 'Alt' | 'Ctrl' | 'Meta';
 /**
  * The actions of {@link CameraNavigator} that keys do.
  *
- * - held: `forward`, `backward`, `left`, `right`, `up`, `down` (the camera) and `targetForward`,
- *   `targetBackward`, `targetLeft`, `targetRight` (the marker, in target mode);
- * - pressed: the rest.
+ * - held: `forward`, `backward`, `left`, `right`, `up`, `down`: the camera, or in target
+ *   mode the target;
+ * - pressed: the rest (`targetMode` turns target mode on and off, `cancel` puts the target
+ *   back).
  *
  * @group Managers
  */
@@ -42,11 +44,6 @@ export type CameraNavigationKeyAction =
   | 'slower'
   | 'flyMode'
   | 'targetMode'
-  | 'targetForward'
-  | 'targetBackward'
-  | 'targetLeft'
-  | 'targetRight'
-  | 'targetSet'
   | 'cancel'
   | 'home'
   | 'previous'
@@ -58,7 +55,8 @@ export type CameraNavigationKeyAction =
 
 /**
  * Which keys do what, for {@link CameraNavigator}: each action's keys, and the modifiers held
- * to move faster (`boost`) and to go where you click (`goThere`). `null` turns one off.
+ * to move faster (`boost`), to go where you click (`goThere`, a flight) and, with it or with
+ * `home`'s keys, to go there at once (`instant`). `null` turns one off.
  *
  * @group Managers
  */
@@ -68,6 +66,7 @@ export type CameraNavigationBindings = Record<
 > & {
   boost: CameraModifier | null;
   goThere: CameraModifier | null;
+  instant: CameraModifier | null;
 };
 
 /**
@@ -81,6 +80,7 @@ export type CameraNavigationBindingsInput = {
 } & {
   boost?: CameraModifier | false;
   goThere?: CameraModifier | false;
+  instant?: CameraModifier | false;
 };
 
 /**
@@ -99,11 +99,6 @@ export const DEFAULT_CAMERA_BINDINGS: Readonly<CameraNavigationBindings> = {
   slower: ['-'],
   flyMode: ['KeyF'],
   targetMode: ['KeyT'],
-  targetForward: ['ArrowUp'],
-  targetBackward: ['ArrowDown'],
-  targetLeft: ['ArrowLeft'],
-  targetRight: ['ArrowRight'],
-  targetSet: ['Enter', 'NumpadEnter'],
   cancel: ['Escape'],
   home: ['Home'],
   previous: ['Backspace'],
@@ -114,6 +109,7 @@ export const DEFAULT_CAMERA_BINDINGS: Readonly<CameraNavigationBindings> = {
   help: ['?'],
   boost: 'Shift',
   goThere: 'Shift',
+  instant: 'Ctrl',
 };
 
 /** The default bindings with `changes` over them. */
@@ -123,7 +119,7 @@ export function resolveCameraBindings(
   const bindings = { ...DEFAULT_CAMERA_BINDINGS } as CameraNavigationBindings;
   for (const [action, value] of Object.entries(changes)) {
     if (value === undefined) continue;
-    if (action === 'boost' || action === 'goThere') {
+    if (action === 'boost' || action === 'goThere' || action === 'instant') {
       bindings[action] = value === false ? null : (value as CameraModifier);
       continue;
     }

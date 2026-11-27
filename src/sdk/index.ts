@@ -79,7 +79,6 @@ export {
 export {
   CameraNavigator,
   navigableControls,
-  type CameraNavigationMode,
   type CameraNavigatorOptions,
   type CameraNavigatorState,
   type NavigableControls,

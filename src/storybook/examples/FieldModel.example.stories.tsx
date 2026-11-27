@@ -46,6 +46,7 @@ import { SurfaceZoneMetrics } from '../../sdk/geometries/surface-zone';
 import { WellboreFence } from '../../sdk/geometries/wellbore-fence';
 import { ResourceMonitor } from '../../storybook/components/ResourceMonitor';
 import { SeabedFacility } from '../../storybook/components/SeabedFacility';
+import { flyToOnShiftClick } from '../../storybook/components/fly-to-on-shift-click';
 import {
   SCENERY_DEMO_RELIEF_LAYERS,
   sceneryArgs,
@@ -262,14 +263,6 @@ const OFF_STAGE: SceneryStageOccupantState = {
 
 const peelOf = (peel: number, layers: number) =>
   peel > 0 ? Math.min(Math.round(peel), layers) : undefined;
-
-/** Shift+click flies to the point picked on the column, its cut faces included. */
-const focusOnShiftClick = (event: EventEmitterCallbackEvent) => {
-  if (!event.position || !event.keys.shiftKey) return;
-  dispatchEvent(
-    new CameraFocusAtPointEvent({ point: event.position, distance: 1000 }),
-  );
-};
 
 // The OIT pipeline (SMAA) for `pipeline: 'oit'`, with its tuning controls (Diagnostics).
 const ZonePipeline = ({
@@ -1600,7 +1593,7 @@ const FieldColumnStory = (props: FieldColumnStoryProps) => {
                     cullHiddenCaps={props.cullHiddenCaps}
                     cullOffscreen={props.cullOffscreen}
                     onPointerClick={
-                      props.zonePicking ? focusOnShiftClick : undefined
+                      props.zonePicking ? flyToOnShiftClick : undefined
                     }
                     onBuild={m =>
                       report(
@@ -1621,7 +1614,7 @@ const FieldColumnStory = (props: FieldColumnStoryProps) => {
                   cullHiddenCaps={props.cullHiddenCaps}
                   cullOffscreen={props.cullOffscreen}
                   onPointerClick={
-                    props.zonePicking ? focusOnShiftClick : undefined
+                    props.zonePicking ? flyToOnShiftClick : undefined
                   }
                   onBuild={report}
                 />
@@ -2618,7 +2611,7 @@ export const Default: Story = {
         },
         zonePicking: {
           description:
-            'Register the zones with the event emitter: Shift+click on a cap, a wall or the cut face flies to the picked point. Off by default, because a registered block hides what is behind it from picking, so the wells inside it can no longer be clicked through it. What the cut removes is not picked.',
+            'Register the zones with the event emitter: Shift+click on a cap, a wall or the cut face flies to the picked point (Shift+Ctrl+click: at once). Off by default, because a registered block hides what is behind it from picking, so the wells inside it can no longer be clicked through it. What the cut removes is not picked.',
           table: { category: 'Interaction' },
         },
         stats: {

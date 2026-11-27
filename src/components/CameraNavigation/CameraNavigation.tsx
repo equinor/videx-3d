@@ -29,7 +29,7 @@ import { registerSceneNavigator } from './scene-navigator';
 export type CameraNavigationProps = {
   /** Changes to the default keys (`DEFAULT_CAMERA_BINDINGS`): an action's keys, or `false` to turn it off. */
   bindings?: CameraNavigationBindingsInput;
-  /** Metres a second at speed 1; + and - double and halve it. Default 200. */
+  /** Metres a second at speed 1; + and - double and halve it. Default 800. */
   speed?: number;
   /** How many times faster while Shift is held. Default 4. */
   sprint?: number;
@@ -37,7 +37,7 @@ export type CameraNavigationProps = {
   distance?: number;
   /** Degrees the view turns per pixel the mouse moves in fly mode. Default 0.15. */
   lookSpeed?: number;
-  /** The view Home goes to without a curved globe. Default: the view at the first frame. */
+  /** The view Home flies to without a curved globe. Default: the view at the first frame. */
   home?: CameraView;
   /** Listen to the keys and the pointer. Default true. */
   enabled?: boolean;
@@ -59,12 +59,14 @@ const MARKER_MIN_PIXELS = 3;
  * - W/A/S/D move, ↑/↓ and PgUp/PgDn go up and down, Shift held moves faster, + and - double
  *   and halve the speed;
  * - F: fly mode, the mouse turns the view where the camera is (Esc or F leaves it);
- * - T: target mode, the arrows move a marker, and a click, Enter or T makes it the target
- *   (Esc cancels);
- * - Shift+click: over a `World`, go to the ground or the sea where you click; a click on an
- *   object the scene picks (an `EventEmitter`'s) is left to it;
- * - Home: over a curved globe, the whole Earth; otherwise `home`, or the view it started in.
- *   Backspace goes back to the view before a jump;
+ * - T: target mode, the same keys move the target itself, the camera staying where it is and the
+ *   view following it, while the mouse orbits, pans and zooms about it (and in fly mode swings
+ *   it about the camera); T again keeps it, Esc puts it back;
+ * - Shift+click: over a `World`, fly to the ground or the sea where you click, Shift+Ctrl+click
+ *   to go there at once; a click on an object the scene picks (an `EventEmitter`'s) is left to
+ *   it;
+ * - Home: fly over a curved globe to the whole Earth, otherwise to `home` or the view it
+ *   started in; Ctrl+Home goes at once. Backspace goes back to the view before a jump;
  * - Shift+0–9 keeps the view on a number key, 0–9 goes back to it;
  * - L levels the horizon, N faces north, ? shows the keys.
  *
@@ -147,11 +149,16 @@ export const CameraNavigation = ({
           drawn?.highest ?? 0,
         );
         if (!point) return null;
+        // Facing the way the click looks; looking steeply down, the way the top of the view
+        // faces, so the flight there barely rolls (a click straight down has no way of its own).
+        const heading = new Vector3(0, 1, 0)
+          .applyQuaternion(camera.quaternion)
+          .add(ray.direction);
         return overlookView(
           world.globe,
           heightAt,
           point,
-          ray.direction,
+          heading,
           props.current.distance ?? 1000,
         );
       },
@@ -198,7 +205,7 @@ export const CameraNavigation = ({
     navigator.update(delta);
     const mesh = marker.current;
     if (!mesh) return;
-    mesh.visible = navigator.mode === 'target';
+    mesh.visible = navigator.targeting;
     if (mesh.visible) {
       mesh.position.copy(navigator.marker);
       const reach = camera.position.distanceTo(navigator.marker);

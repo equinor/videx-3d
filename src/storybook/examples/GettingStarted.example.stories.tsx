@@ -27,6 +27,7 @@ import { WellMapDecorator } from '../decorators/well-map-decorator';
 import { useSurfaceMetaDict } from '../hooks/useSurfaceMeta';
 import { useWellboreHeaders } from '../hooks/useWellboreHeaders';
 import storyArgs from '../story-args.json';
+import { flyToOnShiftClick } from '../components/fly-to-on-shift-click';
 
 // A colour per sidetrack, the main bore first: the selected well's, in the scene and the map.
 const colorScale = scaleOrdinal([
@@ -107,6 +108,7 @@ const GettingStarted = ({
               opacity={surfaceOpacity}
               contours={contours && { interval: 10, major: 5 }}
               doubleSide
+              onPointerClick={flyToOnShiftClick}
             />
           </UtmPosition>
         )}
@@ -179,7 +181,8 @@ const GettingStarted = ({
  *   sidetrack, and the `WellMap` on the left lays out its wellbores by depth: drag its handle to
  *   move along them.
  * - **A depth surface**: the top of the reservoir, coloured by depth (`Surface`), with depth
- *   contour lines if you turn them on.
+ *   contour lines if you turn them on. Shift+click it to fly to that point (Shift+Ctrl+click to
+ *   go there at once).
  * - **A box grid** around the wells (`BoxGrid`), its axes in UTM coordinates and depth.
  *
  * Besides orbiting with the mouse, every story here moves with keys (`CameraNavigation`): W/A/S/D
