@@ -36,6 +36,7 @@ gives the keys back.
 | A / D | move left / right |
 | E / Q, ↑ / ↓ | move straight up / down |
 | Shift (held) | move four times faster (`sprint`) |
+| Alt (held) | move four times slower (`crawl`), for fine placement; the other keys work as without it |
 | + / - | double / halve the speed (`speed` is metres a second at 1×) |
 | F | fly mode: the mouse turns the view where the camera is. Esc or F leaves it |
 | T | target mode: the same keys move the point the camera orbits about (see below) |
@@ -67,10 +68,10 @@ below).
 Press T, and the point the camera orbits about (its target) moves `distance` ahead, shown by a
 marker; the view stays as it was. While target mode is on, the moving keys move the target
 itself instead of the camera: W farther along the view, S nearer (never closer than 1 m), A and D
-to the sides, E and Q (↑, ↓) up and down, Shift faster. The camera stays where it is and the view
-follows the target, and the mouse orbits, pans and zooms about it as usual, so you can judge
-where it is from any side as you place it. With F on too, the mouse swings the target about the
-camera, as far off as it is.
+to the sides, E and Q (↑, ↓) up and down, Shift faster, Alt slower. The camera stays where it is
+and the view follows the target, and the mouse orbits, pans and zooms about it as usual, so you
+can judge where it is from any side as you place it. With F on too, the mouse swings the target
+about the camera, as far off as it is.
 
 The marker's size is in metres (2% of `distance`), so it shrinks as it moves away and grows as it
 comes near; far off, it keeps a few pixels across. Where something in front hides it, it shows
@@ -152,10 +153,13 @@ A key is written as:
 - or one character, matched as typed (`'+'`, `'?'`): for keys whose place differs between layouts;
 - after any modifiers it needs: `'Shift+Digit1'`, `'Ctrl+KeyL'`.
 
-In `saveView` and `recallView`, `#` stands for any digit (`'Shift+Digit#'`). `boost`, `goThere`
-and `instant` are modifiers (`'Shift'`, `'Alt'`, `'Ctrl'`, `'Meta'`): `boost` held while moving,
-`goThere` while clicking, and `instant` with it, or with Home, to go there at once rather than
-fly.
+In `saveView` and `recallView`, `#` stands for any digit (`'Shift+Digit#'`). `boost`,
+`precision`, `goThere` and `instant` are modifiers (`'Shift'`, `'Alt'`, `'Ctrl'`, `'Meta'`):
+`boost` and `precision` held while moving, to move faster or slower, `goThere` while clicking,
+and `instant` with it, or with Home, to go there at once rather than fly. With `precision`
+held, the other keys do what they do without it. Ctrl is not a good choice for `boost` or
+`precision`: the browser keeps some of its keys (Ctrl+W closes the tab), so moving stops while
+Ctrl is held.
 
 ## Options
 
@@ -164,6 +168,7 @@ fly.
 | `bindings` | the keys above | changes to the keys |
 | `speed` | 800 | metres a second at 1× |
 | `sprint` | 4 | how many times faster with Shift |
+| `crawl` | 4 | how many times slower with Alt |
 | `distance` | 1000 | metres ahead the orbit point is kept while moving, and put by target mode |
 | `lookSpeed` | 0.15 | degrees the view turns per pixel in fly mode |
 | `lookSmoothing` | 0.05 | seconds the mouse's turn in fly mode eases out over; 0 turns at once |

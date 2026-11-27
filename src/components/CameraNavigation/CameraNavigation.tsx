@@ -33,6 +33,8 @@ export type CameraNavigationProps = {
   speed?: number;
   /** How many times faster while Shift is held. Default 4. */
   sprint?: number;
+  /** How many times slower while Alt is held, for fine placement. Default 4. */
+  crawl?: number;
   /** Metres ahead the target is kept while moving, and placed at in target mode. Default 1000. */
   distance?: number;
   /** Degrees the view turns per pixel the mouse moves in fly mode. Default 0.15. */
@@ -59,8 +61,8 @@ const MARKER_COLOR = '#ffd54f';
 /**
  * Keyboard and mouse navigation for the scene's camera, on top of its orbit controls:
  *
- * - W/A/S/D move, E/Q and ↑/↓ go up and down, Shift held moves faster, + and - double and halve
- *   the speed;
+ * - W/A/S/D move, E/Q and ↑/↓ go up and down, Shift held moves faster and Alt slower, + and -
+ *   double and halve the speed;
  * - F: fly mode, the mouse turns the view where the camera is (Esc or F leaves it);
  * - T: target mode, the same keys move the target itself, the camera staying where it is and the
  *   view following it, while the mouse orbits, pans and zooms about it (and in fly mode swings
@@ -94,6 +96,7 @@ export const CameraNavigation = ({
   bindings,
   speed,
   sprint,
+  crawl,
   distance,
   lookSpeed,
   lookSmoothing,
@@ -123,6 +126,7 @@ export const CameraNavigation = ({
       bindings,
       speed,
       sprint,
+      crawl,
       distance,
       lookSpeed,
       lookSmoothing,
@@ -172,6 +176,7 @@ export const CameraNavigation = ({
       bindings,
       speed,
       sprint,
+      crawl,
       distance,
       lookSpeed,
       lookSmoothing,

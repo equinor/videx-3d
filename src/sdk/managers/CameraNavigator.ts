@@ -1,6 +1,7 @@
 import { Camera, Quaternion, Ray, Raycaster, Vector2, Vector3 } from 'three';
 import { applyCameraUp, type CameraView } from '../utils/camera';
 import {
+  CAMERA_MODIFIER_ACTIONS,
   type CameraKeyPress,
   type CameraModifier,
   type CameraModifiers,
@@ -87,6 +88,8 @@ export type CameraNavigatorOptions = {
   speed?: number;
   /** how many times faster while `boost` (Shift) is held. Default 4 */
   sprint?: number;
+  /** how many times slower while `precision` (Alt) is held. Default 4 */
+  crawl?: number;
   /** metres ahead the target is kept while moving, and placed at in target mode. Default 1000 */
   distance?: number;
   /** degrees the view turns per pixel the mouse moves in fly mode. Default 0.15 */
@@ -336,11 +339,20 @@ export class CameraNavigator {
   keyDown(press: CameraKeyPress, repeat = false): boolean {
     this.setModifiers(press);
     if (!repeat) this.held.set(press.code, press.key);
+    // With `precision` held (to move slower), the keys do what they do without it, and are
+    // taken: so the browser does not act on Alt+D (its address bar), Alt+F (its menu) and such.
+    const precision = this.bindings.precision;
+    const relaxed =
+      precision && this.isHeld(precision) ? without(press, precision) : null;
+    const matches = (key: ParsedCameraKey) => {
+      const match = matchCameraKey(key, press);
+      return match !== false || !relaxed ? match : matchCameraKey(key, relaxed);
+    };
     const action = (name: CameraNavigationKeyAction) =>
-      this.keys[name].some(key => matchCameraKey(key, press) !== false);
+      this.keys[name].some(key => matches(key) !== false);
     const digit = (name: CameraNavigationKeyAction) => {
       for (const key of this.keys[name]) {
-        const match = matchCameraKey(key, press);
+        const match = matches(key);
         if (typeof match === 'number') return match;
       }
       return null;
@@ -497,9 +509,10 @@ export class CameraNavigator {
       return;
     }
     const speed =
-      (this.options.speed ?? 800) *
-      this.speed *
-      (this.isHeld(this.bindings.boost) ? (this.options.sprint ?? 4) : 1);
+      ((this.options.speed ?? 800) *
+        this.speed *
+        (this.isHeld(this.bindings.boost) ? (this.options.sprint ?? 4) : 1)) /
+      (this.isHeld(this.bindings.precision) ? (this.options.crawl ?? 4) : 1);
     move.normalize().multiplyScalar(speed * dt);
 
     // In target mode the keys move the target itself, the camera staying where it is.
@@ -919,8 +932,6 @@ export class CameraNavigator {
   }
 }
 
-const MODIFIER_BINDINGS = new Set(['boost', 'goThere', 'instant']);
-
 // The share of the way from `start` to `end` still to go at `now`: 0 there.
 function remaining(now: Vector3, start: Vector3, end: Vector3): number {
   const left = now.distanceTo(end);
@@ -934,7 +945,7 @@ function parseBindings(
 ): Record<CameraNavigationKeyAction, ParsedCameraKey[]> {
   const parsed = {} as Record<CameraNavigationKeyAction, ParsedCameraKey[]>;
   for (const [action, keys] of Object.entries(bindings)) {
-    if (MODIFIER_BINDINGS.has(action)) continue;
+    if (CAMERA_MODIFIER_ACTIONS.has(action)) continue;
     parsed[action as CameraNavigationKeyAction] = (keys as string[]).map(
       parseCameraKey,
     );
@@ -963,9 +974,12 @@ function usesAlt(
   keys: Record<CameraNavigationKeyAction, ParsedCameraKey[]>,
 ): boolean {
   return (
-    bindings.goThere === 'Alt' ||
-    bindings.boost === 'Alt' ||
-    bindings.instant === 'Alt' ||
+    [
+      bindings.boost,
+      bindings.precision,
+      bindings.goThere,
+      bindings.instant,
+    ].includes('Alt') ||
     Object.values(keys).some(list => list.some(key => key.alt))
   );
 }

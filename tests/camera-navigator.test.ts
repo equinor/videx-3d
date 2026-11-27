@@ -178,6 +178,25 @@ describe('CameraNavigator', () => {
     expect(xyz(controls.position)).toEqual(at(0, 0, -180));
   });
 
+  it('moves slower with Alt held, in target mode too, the other keys as without it', () => {
+    const { controls, navigator } = setUp({ speed: 200 });
+    const alt = { altKey: true };
+    navigator.keyDown(press('AltLeft', 'Alt', alt));
+    // Alt+W: taken, at a quarter of the speed.
+    expect(navigator.keyDown(press('KeyW', 'w', alt))).toBe(true);
+    navigator.update(0.1);
+    navigator.keyUp(press('KeyW', 'w', alt));
+    expect(xyz(controls.position)).toEqual(at(0, 0, -5));
+    // Alt+D (the browser's address bar) taken too; Alt+T turns target mode on.
+    expect(navigator.keyDown(press('KeyD', 'd', alt))).toBe(true);
+    navigator.keyUp(press('KeyD', 'd', alt));
+    navigator.keyDown(press('KeyT', 't', alt));
+    expect(navigator.targeting).toBe(true);
+    navigator.keyDown(press('KeyW', 'w', alt));
+    navigator.update(0.1);
+    expect(xyz(controls.target)).toEqual(at(0, 0, -1010));
+  });
+
   it('goes back through the views it jumped from', () => {
     const { controls, navigator } = setUp();
     navigator.save(1);

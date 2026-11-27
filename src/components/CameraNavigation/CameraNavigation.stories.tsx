@@ -42,16 +42,17 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * A 20 km grid with five towers. Click in the view, then move with W/A/S/D (Shift faster, +
- * and - to change the speed), press F and move the mouse to look around, or T and the same keys
- * to move the target (T again keeps it, Esc puts it back). Set the base `speed`, the `sprint`
- * factor, how far ahead the target is kept (`distance`), and how fast the mouse turns the view
- * (`lookSpeed`) and how smoothly (`lookSmoothing`).
+ * A 20 km grid with five towers. Click in the view, then move with W/A/S/D (Shift faster, Alt
+ * slower, + and - to change the speed), press F and move the mouse to look around, or T and the
+ * same keys to move the target (T again keeps it, Esc puts it back). Set the base `speed`, the
+ * `sprint` and `crawl` factors, how far ahead the target is kept (`distance`), and how fast the
+ * mouse turns the view (`lookSpeed`) and how smoothly (`lookSmoothing`).
  */
 export const Default: Story = {
   args: {
     speed: 800,
     sprint: 4,
+    crawl: 4,
     distance: 1000,
     lookSpeed: 0.15,
     lookSmoothing: 0.05,
@@ -61,6 +62,7 @@ export const Default: Story = {
   argTypes: {
     speed: { control: { type: 'range', min: 50, max: 5000, step: 50 } },
     sprint: { control: { type: 'range', min: 1, max: 20, step: 1 } },
+    crawl: { control: { type: 'range', min: 1, max: 20, step: 1 } },
     distance: { control: { type: 'range', min: 50, max: 5000, step: 50 } },
     lookSpeed: { control: { type: 'range', min: 0.02, max: 0.5, step: 0.01 } },
     lookSmoothing: {

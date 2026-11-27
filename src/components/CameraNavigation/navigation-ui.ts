@@ -38,8 +38,12 @@ function modeLines(
   }
   if (state.target) {
     const keep = first(bindings.targetMode);
+    const pace = [
+      bindings.boost && `${bindings.boost} faster`,
+      bindings.precision && `${bindings.precision} slower`,
+    ].filter(Boolean);
     const parts = [
-      `Target mode: the move keys move the target${bindings.boost ? `, ${bindings.boost} faster` : ''}.`,
+      `Target mode: the move keys move the target${pace.map(p => `, ${p}`).join('')}.`,
     ];
     const ends = [
       keep && `${keep} keeps it`,
@@ -73,6 +77,7 @@ function helpRows(
   ]);
   row('Up, down', [...bindings.up, ...bindings.down]);
   if (bindings.boost) rows.push(['Faster while held', bindings.boost]);
+  if (bindings.precision) rows.push(['Slower while held', bindings.precision]);
   row('Speed ×2, ÷2', bindings.faster, bindings.slower);
   row('Fly mode: the mouse turns the view', bindings.flyMode);
   row('Target mode: the move keys move the target', bindings.targetMode);
