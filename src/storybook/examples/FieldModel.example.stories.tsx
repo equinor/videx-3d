@@ -263,9 +263,9 @@ const OFF_STAGE: SceneryStageOccupantState = {
 const peelOf = (peel: number, layers: number) =>
   peel > 0 ? Math.min(Math.round(peel), layers) : undefined;
 
-/** ctrl+click flies to the point picked on the column, its cut faces included. */
-const focusOnCtrlClick = (event: EventEmitterCallbackEvent) => {
-  if (!event.position || !event.keys.ctrlKey) return;
+/** Shift+click flies to the point picked on the column, its cut faces included. */
+const focusOnShiftClick = (event: EventEmitterCallbackEvent) => {
+  if (!event.position || !event.keys.shiftKey) return;
   dispatchEvent(
     new CameraFocusAtPointEvent({ point: event.position, distance: 1000 }),
   );
@@ -1600,7 +1600,7 @@ const FieldColumnStory = (props: FieldColumnStoryProps) => {
                     cullHiddenCaps={props.cullHiddenCaps}
                     cullOffscreen={props.cullOffscreen}
                     onPointerClick={
-                      props.zonePicking ? focusOnCtrlClick : undefined
+                      props.zonePicking ? focusOnShiftClick : undefined
                     }
                     onBuild={m =>
                       report(
@@ -1621,7 +1621,7 @@ const FieldColumnStory = (props: FieldColumnStoryProps) => {
                   cullHiddenCaps={props.cullHiddenCaps}
                   cullOffscreen={props.cullOffscreen}
                   onPointerClick={
-                    props.zonePicking ? focusOnCtrlClick : undefined
+                    props.zonePicking ? focusOnShiftClick : undefined
                   }
                   onBuild={report}
                 />
@@ -2618,7 +2618,7 @@ export const Default: Story = {
         },
         zonePicking: {
           description:
-            'Register the zones with the event emitter: ctrl+click on a cap, a wall or the cut face flies to the picked point. Off by default, because a registered block hides what is behind it from picking, so the wells inside it can no longer be clicked through it. What the cut removes is not picked.',
+            'Register the zones with the event emitter: Shift+click on a cap, a wall or the cut face flies to the picked point. Off by default, because a registered block hides what is behind it from picking, so the wells inside it can no longer be clicked through it. What the cut removes is not picked.',
           table: { category: 'Interaction' },
         },
         stats: {

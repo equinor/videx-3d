@@ -1,6 +1,5 @@
 import type { StorybookConfig } from '@storybook/react-vite';
 import { fileURLToPath } from 'node:url';
-import { addons } from 'storybook/manager-api';
 import { mergeConfig } from 'vite';
 
 // Never imported by a story: coverage reports, raw data imports, probes and build output.
@@ -42,9 +41,5 @@ const config: StorybookConfig = {
     },
   },
 };
-
-addons.setConfig({
-  enableShortcuts: false,
-});
 
 export default config;

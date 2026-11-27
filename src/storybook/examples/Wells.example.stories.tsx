@@ -290,7 +290,7 @@ const Example = (args: ExampleProps) => {
               }
               doubleSide
               onPointerClick={(e: EventEmitterCallbackEvent) => {
-                if (e.position && e.keys.ctrlKey) {
+                if (e.position && e.keys.shiftKey) {
                   dispatchEvent(
                     new CameraFocusAtPointEvent({
                       point: e.position,
@@ -653,7 +653,7 @@ const commonArgs = {
 /**
  * The demo field on a dark background. Pick a surface (`surfaceId`) and try its colours
  * (`useColorRamp`, `colorRamp`, `opacity`), contours (`showContours`) and close-up relief
- * (`surfaceDetail`); ctrl+click the surface to fly to that point. `showSeismic` draws a seismic
+ * (`surfaceDetail`); Shift+click the surface to fly to that point. `showSeismic` draws a seismic
  * section along the selected wellbore.
  */
 export const Default: Story = {

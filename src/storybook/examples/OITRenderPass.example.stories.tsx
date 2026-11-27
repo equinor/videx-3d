@@ -630,7 +630,7 @@ const Example = (args: ExampleProps) => {
                   renderOrder={999 - index}
                   precomputeNormals={args.precomputeSurfaceNormals}
                   onPointerClick={(e: EventEmitterCallbackEvent) => {
-                    if (e.position && e.keys.ctrlKey) {
+                    if (e.position && e.keys.shiftKey) {
                       dispatchEvent(
                         new CameraFocusAtPointEvent({
                           point: e.position,
@@ -692,7 +692,7 @@ const Example = (args: ExampleProps) => {
  * modes and to see what the pass costs: the output panel counts the objects it puts in each of
  * its groups, and `profileTail` adds the GPU time of each step. The wellbores are drawn as in the
  * Wells example: click one to select it and fly to it, hover to highlight it; space shows or
- * hides the labels.
+ * hides the labels. Shift+click a surface to fly to that point.
  */
 const meta = {
   title: 'Examples/OIT Rendering Pipeline',
