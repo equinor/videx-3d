@@ -100,7 +100,7 @@ export class NavigationUi {
     parent.append(this.notice, this.mode, this.help);
   }
 
-  /** Show `state`; the keys as `bindings` has them, Alt+click among them where it goes somewhere. */
+  /** Show `state`; the keys as `bindings` has them, the click to go there among them where it goes somewhere. */
   update(
     state: CameraNavigatorState,
     bindings: CameraNavigationBindings,

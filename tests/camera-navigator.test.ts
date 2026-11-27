@@ -178,6 +178,19 @@ describe('CameraNavigator', () => {
     expect(xyz(controls.target)).toEqual(at(0, 0, -500));
   });
 
+  it('keeps a view on Shift and a digit, and goes to it on the digit', () => {
+    const { controls, navigator } = setUp();
+    const shift = { shiftKey: true };
+    navigator.keyDown(press('ShiftLeft', 'Shift', shift));
+    navigator.keyDown(press('Digit3', '#', shift));
+    navigator.keyUp(press('Digit3', '#', shift));
+    navigator.keyUp(press('ShiftLeft', 'Shift'));
+    navigator.jump({ position: [100, 0, 0], target: [100, 0, -100] });
+    expect(xyz(controls.position)).toEqual(at(100, 0, 0));
+    navigator.keyDown(press('Digit3', '3'));
+    expect(xyz(controls.position)).toEqual(at(0, 0, 0));
+  });
+
   it('turns the view where the camera is in fly mode', () => {
     const { controls, navigator } = setUp({ lookSpeed: 0.15 });
     navigator.setFlyMode(true);

@@ -39,10 +39,10 @@ gives the keys back.
 | + / - | double / halve the speed (`speed` is metres a second at 1×) |
 | F | fly mode: the mouse turns the view where the camera is. Esc or F leaves it |
 | T | target mode: place a new point to orbit about (see below) |
-| Alt+click | go to the ground or the sea where you click (over a `World`) |
+| Shift+click | go to the ground or the sea where you click (over a `World`) |
 | Home | the whole Earth over a curved globe; otherwise the view it started in (`home`) |
 | Backspace | back to the view before the last jump; again, further back |
-| Alt+0–9 | keep the view on that number |
+| Shift+0–9 | keep the view on that number |
 | 0–9 | go to the view kept on that number |
 | L | level the horizon, keeping the heading |
 | N | face north, keeping the angle to the horizon |
@@ -68,7 +68,7 @@ it is and turns to it. Esc cancels.
 
 ### Jumps and views
 
-Home, Alt+click, a view kept on a number key, level, north and a new target are jumps: Backspace
+Home, Shift+click, a view kept on a number key, level, north and a new target are jumps: Backspace
 goes back to the view before each, up to the last 50. The views on the number keys are kept while
 the component is mounted. Ctrl+0–9 is not used, as browsers keep it for switching tabs.
 
@@ -77,9 +77,11 @@ the component is mounted. Ctrl+0–9 is not used, as browsers keep it for switch
 Inside a [`World`](./georeferencing.md), up, down and north are the globe's where the camera is,
 and the camera's up follows the globe as you move far, so the horizon stays level.
 
-- **Alt+click** follows the view down to the ground (the `GeoRelief`'s, as drawn) or the sea, and
+- **Shift+click** follows the view down to the ground (the `GeoRelief`'s, as drawn) or the sea, and
   goes there: the camera ends up `distance` from that point, about 30° above it, raised further
-  where the ground in between would hide it.
+  where the ground in between would hide it. The globe, the sea and the relief far off are drawn
+  in the background, so this follows the globe itself, wherever the click is. A Shift+click on an
+  object the scene picks (one with a click handler, in an `EventEmitter`) is left to that object.
 - **Home** over a curved globe (`globe` on) shows the whole Earth from 4000 km, orbiting about its
   centre and its poles. Backspace brings you back.
 
@@ -109,9 +111,9 @@ A key is written as:
 - a `KeyboardEvent.code` (`'KeyW'`, `'ArrowUp'`, `'PageUp'`, `'Home'`, `'Digit1'`): the key's
   place on the keyboard, the same on any layout;
 - or one character, matched as typed (`'+'`, `'?'`): for keys whose place differs between layouts;
-- after any modifiers it needs: `'Alt+Digit1'`, `'Ctrl+KeyL'`.
+- after any modifiers it needs: `'Shift+Digit1'`, `'Ctrl+KeyL'`.
 
-In `saveView` and `recallView`, `#` stands for any digit (`'Alt+Digit#'`). `boost` and `goThere`
+In `saveView` and `recallView`, `#` stands for any digit (`'Shift+Digit#'`). `boost` and `goThere`
 are modifiers (`'Shift'`, `'Alt'`, `'Ctrl'`, `'Meta'`), held while moving and while clicking.
 
 ## Options

@@ -16,8 +16,8 @@ const TOWERS: [number, number, number, string][] = [
  * Keyboard and mouse navigation on top of the camera's orbit controls (drei's
  * `CameraControls`): move with W/A/S/D, the arrows and PgUp/PgDn, turn the view with the
  * mouse in fly mode (F), place a new target (T), jump home and back (Home, Backspace), keep
- * views on number keys (Alt+0–9, then 0–9), level the horizon (L) and face north (N). Over a
- * `World`, Alt+click goes to the ground or the sea, and Home shows the whole Earth. Every key
+ * views on number keys (Shift+0–9, then 0–9), level the horizon (L) and face north (N). Over a
+ * `World`, Shift+click goes to the ground or the sea, and Home shows the whole Earth. Every key
  * can be changed (`bindings`).
  *
  * Every story here has it already: the canvas decorator sets one up. This page turns that off

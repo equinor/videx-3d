@@ -16,6 +16,7 @@ import {
   traceGlobeSurface,
 } from '../../sdk/projection/globe-views';
 import { cameraPixelSize, type CameraView } from '../../sdk/utils/camera';
+import { sceneEmitter } from '../EventEmitter/scene-emitter';
 import { sceneWorld } from '../World/world-scene';
 import { NavigationUi } from './navigation-ui';
 import { registerSceneNavigator } from './scene-navigator';
@@ -60,10 +61,11 @@ const MARKER_MIN_PIXELS = 3;
  * - F: fly mode, the mouse turns the view where the camera is (Esc or F leaves it);
  * - T: target mode, the arrows move a marker, and a click, Enter or T makes it the target
  *   (Esc cancels);
- * - Alt+click: over a `World`, go to the ground or the sea where you click;
+ * - Shift+click: over a `World`, go to the ground or the sea where you click; a click on an
+ *   object the scene picks (an `EventEmitter`'s) is left to it;
  * - Home: over a curved globe, the whole Earth; otherwise `home`, or the view it started in.
  *   Backspace goes back to the view before a jump;
- * - Alt+0–9 keeps the view on a number key, 0–9 goes back to it;
+ * - Shift+0–9 keeps the view on a number key, 0–9 goes back to it;
  * - L levels the horizon, N faces north, ? shows the keys.
  *
  * Every key can be changed (`bindings`). It needs drei's `CameraControls` as the default
@@ -132,6 +134,8 @@ export const CameraNavigation = ({
         return props.current.home ?? null;
       },
       goThere: (ray: Ray) => {
+        // A click that reaches one of the scene's objects is theirs (a wellbore, a surface).
+        if (sceneEmitter(scene)?.pointerOverClickable()) return null;
         const world = sceneWorld(scene);
         if (!world) return null;
         const drawn = world.tiles.current;

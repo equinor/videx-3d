@@ -100,7 +100,7 @@ export type CameraNavigatorOptions = {
   northAt?: (point: Vector3, out: Vector3) => Vector3;
   /** the view `home` goes to; null for the view at the first frame */
   home?: () => CameraView | null;
-  /** where `goThere` (Alt+click) takes the camera, for a view along `ray`; null for nowhere */
+  /** where `goThere` (Shift+click) takes the camera, for a view along `ray`; null to leave the click alone */
   goThere?: (ray: Ray) => CameraView | null;
   /** told whenever its state changes */
   onChange?: (state: CameraNavigatorState) => void;
@@ -159,6 +159,8 @@ export class CameraNavigator {
   private keys: Record<CameraNavigationKeyAction, ParsedCameraKey[]>;
   // The keys that move the marker, which move only it in target mode.
   private markerKeys: Set<string>;
+  // A key or a click with Alt is bound: Alt then kept from the browser's menu.
+  private usesAlt: boolean;
   private options: CameraNavigatorOptions;
   private readonly held = new Map<string, string>();
   private readonly modifiers: CameraModifiers = {
@@ -192,6 +194,7 @@ export class CameraNavigator {
     this.bindings = resolveCameraBindings(options.bindings);
     this.keys = parseBindings(this.bindings);
     this.markerKeys = markerKeysOf(this.keys);
+    this.usesAlt = usesAlt(this.bindings, this.keys);
   }
 
   /** Change its options; the keys only when `bindings` is given. */
@@ -202,6 +205,7 @@ export class CameraNavigator {
       this.bindings = resolveCameraBindings(options.bindings);
       this.keys = parseBindings(this.bindings);
       this.markerKeys = markerKeysOf(this.keys);
+      this.usesAlt = usesAlt(this.bindings, this.keys);
     }
   }
 
@@ -246,7 +250,7 @@ export class CameraNavigator {
     const keyUp = (event: KeyboardEvent) => {
       this.keyUp(event);
       // Alt pressed and let go alone takes the focus to the browser's menu (Windows).
-      if (event.key === 'Alt' && !isControlTarget(event.target))
+      if (this.usesAlt && event.key === 'Alt' && !isControlTarget(event.target))
         event.preventDefault();
     };
     const blur = () => this.release();
@@ -342,7 +346,7 @@ export class CameraNavigator {
     else if (action('level')) this.level();
     else if (action('north')) this.faceNorth();
     else if (action('help')) this.toggleHelp();
-    else return heldKey || press.key === 'Alt';
+    else return heldKey || (this.usesAlt && press.key === 'Alt');
     return true;
   }
 
@@ -363,7 +367,7 @@ export class CameraNavigator {
 
   /**
    * The main button pressed on the canvas at `clientX`, `clientY`: in target mode, sets the
-   * target; with `goThere` (Alt) held, goes there.
+   * target; with `goThere` (Shift) held, goes there.
    *
    * @returns whether it was taken: the host should then keep the controls and the scene from it
    */
@@ -775,6 +779,17 @@ function parseBindings(
 }
 
 const keyId = (key: ParsedCameraKey) => `${key.code ?? ''}|${key.key ?? ''}`;
+
+function usesAlt(
+  bindings: CameraNavigationBindings,
+  keys: Record<CameraNavigationKeyAction, ParsedCameraKey[]>,
+): boolean {
+  return (
+    bindings.goThere === 'Alt' ||
+    bindings.boost === 'Alt' ||
+    Object.values(keys).some(list => list.some(key => key.alt))
+  );
+}
 
 function markerKeysOf(
   keys: Record<CameraNavigationKeyAction, ParsedCameraKey[]>,

@@ -17,6 +17,7 @@ import {
   pickDue,
 } from './pick-schedule';
 import { PickingHelper, PickResult } from './picking-helper';
+import { registerSceneEmitter } from './scene-emitter';
 
 const CLICK_SPEED = 300;
 const MOVE_THRESHOLD = 10;
@@ -279,6 +280,22 @@ export const EventEmitter = ({
       update,
     };
   }, [eventState, update]);
+
+  // The scene hears whether a click now would reach an object (`sceneEmitter`): the last pick's.
+  useEffect(
+    () =>
+      registerSceneEmitter(scene, {
+        pointerOverClickable: () => {
+          const match = eventState.currentResult.match;
+          if (!eventState.over || !match) return false;
+          const listener = eventState.pickingHelper.getListener(
+            match.emitter.listener,
+          );
+          return !!listener?.handlers.click;
+        },
+      }),
+    [scene, eventState],
+  );
 
   // wire up pointer and keyboard listeners (and dispose the picking helper on unmount)
   useEffect(() => {

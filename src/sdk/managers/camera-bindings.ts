@@ -8,8 +8,8 @@
 /**
  * A key, as {@link CameraNavigationBindings} write it: a `KeyboardEvent.code` (`'KeyW'`,
  * `'ArrowUp'`, `'PageUp'`, `'Home'`), or one character matched as typed (`'+'`, `'?'`: the same
- * on any keyboard layout), after the modifiers it needs (`'Alt+Digit1'`, `'Ctrl+KeyL'`). In
- * `saveView` and `recallView`, `#` stands for any digit: `'Alt+Digit#'`.
+ * on any keyboard layout), after the modifiers it needs (`'Shift+Digit1'`, `'Ctrl+KeyL'`). In
+ * `saveView` and `recallView`, `#` stands for any digit: `'Shift+Digit#'`.
  *
  * @group Managers
  */
@@ -107,13 +107,13 @@ export const DEFAULT_CAMERA_BINDINGS: Readonly<CameraNavigationBindings> = {
   cancel: ['Escape'],
   home: ['Home'],
   previous: ['Backspace'],
-  saveView: ['Alt+Digit#', 'Alt+Numpad#'],
+  saveView: ['Shift+Digit#', 'Shift+Numpad#'],
   recallView: ['Digit#', 'Numpad#'],
   level: ['KeyL'],
   north: ['KeyN'],
   help: ['?'],
   boost: 'Shift',
-  goThere: 'Alt',
+  goThere: 'Shift',
 };
 
 /** The default bindings with `changes` over them. */
