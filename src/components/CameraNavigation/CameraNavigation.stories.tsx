@@ -14,7 +14,7 @@ const TOWERS: [number, number, number, string][] = [
 
 /**
  * Keyboard and mouse navigation on top of the camera's orbit controls (drei's
- * `CameraControls`): move with W/A/S/D, the arrows and PgUp/PgDn, turn the view with the
+ * `CameraControls`): move with W/A/S/D, E/Q and the arrows, turn the view with the
  * mouse in fly mode (F), place a new target (T), fly home (Home; Ctrl+Home at once) and come
  * back (Backspace), keep views on number keys (Shift+0–9, then 0–9), level the horizon (L) and
  * face north (N). Over a `World`, Shift+click flies to the ground or the sea (Shift+Ctrl+click
@@ -45,8 +45,8 @@ type Story = StoryObj<typeof meta>;
  * A 20 km grid with five towers. Click in the view, then move with W/A/S/D (Shift faster, +
  * and - to change the speed), press F and move the mouse to look around, or T and the same keys
  * to move the target (T again keeps it, Esc puts it back). Set the base `speed`, the `sprint`
- * factor, how far ahead the target is kept (`distance`) and how fast the mouse turns the view
- * (`lookSpeed`).
+ * factor, how far ahead the target is kept (`distance`), and how fast the mouse turns the view
+ * (`lookSpeed`) and how smoothly (`lookSmoothing`).
  */
 export const Default: Story = {
   args: {
@@ -54,6 +54,7 @@ export const Default: Story = {
     sprint: 4,
     distance: 1000,
     lookSpeed: 0.15,
+    lookSmoothing: 0.05,
     help: true,
     enabled: true,
   },
@@ -62,6 +63,9 @@ export const Default: Story = {
     sprint: { control: { type: 'range', min: 1, max: 20, step: 1 } },
     distance: { control: { type: 'range', min: 50, max: 5000, step: 50 } },
     lookSpeed: { control: { type: 'range', min: 0.02, max: 0.5, step: 0.01 } },
+    lookSmoothing: {
+      control: { type: 'range', min: 0, max: 0.3, step: 0.01 },
+    },
   },
   render: args => (
     <>

@@ -34,7 +34,7 @@ gives the keys back.
 | --- | --- |
 | W / S | move forward / back, along the view |
 | A / D | move left / right |
-| ↑ / ↓, PgUp / PgDn | move straight up / down |
+| E / Q, ↑ / ↓ | move straight up / down |
 | Shift (held) | move four times faster (`sprint`) |
 | + / - | double / halve the speed (`speed` is metres a second at 1×) |
 | F | fly mode: the mouse turns the view where the camera is. Esc or F leaves it |
@@ -56,23 +56,27 @@ stop, orbiting turns the view about what is in front of you.
 ### Fly mode
 
 Press F, and the mouse turns the view without moving the camera: the controls pause, and the
-pointer is captured where the browser allows it. The moving keys still work, so this is the way to
-fly through a scene. Esc or F leaves fly mode, and orbiting goes on about a point `distance`
-ahead. In target mode, it swings the target with the view (see below).
+pointer is captured where the browser allows it. The turn eases out over a moment
+(`lookSmoothing`, 0.05 s), as the mouse's movement reaches the frames unevenly. The moving keys
+still work, so this is the way to fly through a scene. Esc or F leaves fly mode, and orbiting goes
+on about a point `distance` ahead. In target mode, it swings the target with the view (see
+below).
 
 ### Target mode
 
 Press T, and the point the camera orbits about (its target) moves `distance` ahead, shown by a
 marker; the view stays as it was. While target mode is on, the moving keys move the target
 itself instead of the camera: W farther along the view, S nearer (never closer than 1 m), A and D
-to the sides, ↑ and ↓ (PgUp, PgDn) up and down, Shift faster. The camera stays where it is and
-the view follows the target, and the mouse orbits, pans and zooms about it as usual, so you can
-judge where it is from any side as you place it. With F on too, the mouse swings the target
-about the camera, as far off as it is.
+to the sides, E and Q (↑, ↓) up and down, Shift faster. The camera stays where it is and the view
+follows the target, and the mouse orbits, pans and zooms about it as usual, so you can judge
+where it is from any side as you place it. With F on too, the mouse swings the target about the
+camera, as far off as it is.
 
 The marker's size is in metres (2% of `distance`), so it shrinks as it moves away and grows as it
-comes near; far off, it keeps a few pixels across. T again keeps the target and leaves target
-mode, and fly mode with it. Esc puts the target and the view back as they were before T.
+comes near; far off, it keeps a few pixels across. Where something in front hides it, it shows
+faintly through, so you can tell when the target has gone behind what you want to orbit about.
+T again keeps the target and leaves target mode, and fly mode with it. Esc puts the target and
+the view back as they were before T.
 
 ### Jumps and views
 
@@ -133,8 +137,8 @@ The stories do this on their surfaces.
   bindings={{
     forward: ['KeyW', 'ArrowUp'],
     backward: ['KeyS', 'ArrowDown'],
-    up: ['KeyE', 'PageUp'],
-    down: ['KeyQ', 'PageDown'],
+    up: 'KeyR',
+    down: 'KeyC',
     north: false,
     goThere: 'Shift',
   }}
@@ -162,6 +166,7 @@ fly.
 | `sprint` | 4 | how many times faster with Shift |
 | `distance` | 1000 | metres ahead the orbit point is kept while moving, and put by target mode |
 | `lookSpeed` | 0.15 | degrees the view turns per pixel in fly mode |
+| `lookSmoothing` | 0.05 | seconds the mouse's turn in fly mode eases out over; 0 turns at once |
 | `home` | the starting view | where Home flies to without a curved globe (`{ position, target }`) |
 | `enabled` | true | listen to the keys and the pointer |
 | `help` | false | show the keys from the start |

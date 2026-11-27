@@ -214,7 +214,10 @@ describe('CameraNavigator', () => {
   });
 
   it('turns the view where the camera is in fly mode', () => {
-    const { controls, navigator } = setUp({ lookSpeed: 0.15 });
+    const { controls, navigator } = setUp({
+      lookSpeed: 0.15,
+      lookSmoothing: 0,
+    });
     navigator.setFlyMode(true);
     expect(controls.enabled).toBe(false);
     // 600 px right at 0.15°/px: 90° to the right, from -Z to +X.
@@ -225,6 +228,21 @@ describe('CameraNavigator', () => {
     navigator.keyDown(press('Escape', 'Escape'));
     expect(navigator.flying).toBe(false);
     expect(controls.enabled).toBe(true);
+  });
+
+  it("eases the mouse's turn out over lookSmoothing, to all of it", () => {
+    const { controls, navigator } = setUp({
+      lookSpeed: 0.15,
+      lookSmoothing: 0.05,
+    });
+    navigator.setFlyMode(true);
+    // 600 px, 90° in all: after one time constant, 1 - 1/e of it.
+    navigator.look(600, 0);
+    navigator.update(0.05);
+    const turned = (t: Vector3) => (Math.atan2(t.x, -t.z) * 180) / Math.PI;
+    expect(turned(controls.target)).toBeCloseTo(90 * (1 - Math.exp(-1)), 3);
+    for (let i = 0; i < 40; i++) navigator.update(0.05);
+    expect(xyz(controls.target, 3)).toEqual(at(1000, 0, 0, 3));
   });
 
   it('moves the target itself in target mode, the camera staying put', () => {
@@ -268,7 +286,11 @@ describe('CameraNavigator', () => {
   });
 
   it('swings the target with the view in fly mode inside target mode', () => {
-    const { controls, navigator } = setUp({ speed: 200, lookSpeed: 0.15 });
+    const { controls, navigator } = setUp({
+      speed: 200,
+      lookSpeed: 0.15,
+      lookSmoothing: 0,
+    });
     navigator.keyDown(press('KeyT', 't'));
     navigator.keyDown(press('KeyW', 'w'));
     navigator.update(0.1);

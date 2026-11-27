@@ -91,6 +91,8 @@ export type CameraNavigatorOptions = {
   distance?: number;
   /** degrees the view turns per pixel the mouse moves in fly mode. Default 0.15 */
   lookSpeed?: number;
+  /** seconds the mouse's turn in fly mode eases out over (a time constant); 0 turns at once. Default 0.05 */
+  lookSmoothing?: number;
   /** up at a point: the scene's +Y without it */
   upAt?: (point: Vector3, out: Vector3) => Vector3;
   /** north, level, at a point: the scene's −Z without it */
@@ -435,7 +437,7 @@ export class CameraNavigator {
     return true;
   }
 
-  /** Turn the view in fly mode, by the mouse's movement in pixels. */
+  /** Turn the view in fly mode, by the mouse's movement in pixels: eased out over `lookSmoothing`. */
   look(dx: number, dy: number) {
     this.lookX += dx;
     this.lookY += dy;
@@ -455,11 +457,25 @@ export class CameraNavigator {
     this.frame(position, target, forward, right, up);
 
     if (this.flyOn && (this.lookX !== 0 || this.lookY !== 0)) {
+      // The mouse's movement spent over time, easing out: its samples reach the frames unevenly
+      // (2, 3, 2 … a frame), and turned at once, the view judders whatever the frame rate.
+      const smoothing = this.options.lookSmoothing ?? 0.05;
+      const share = smoothing > 0 ? 1 - Math.exp(-dt / smoothing) : 1;
+      let dx = this.lookX * share;
+      let dy = this.lookY * share;
+      // The last hundredth of a pixel at once, so it comes to rest.
+      if (
+        Math.abs(this.lookX - dx) < 0.01 &&
+        Math.abs(this.lookY - dy) < 0.01
+      ) {
+        dx = this.lookX;
+        dy = this.lookY;
+      }
+      this.lookX -= dx;
+      this.lookY -= dy;
       // In target mode the target swings with the view, as far off as it is.
       const reach = this.targetOn ? position.distanceTo(target) : this.distance;
-      this.turnView(forward, up);
-      this.lookX = 0;
-      this.lookY = 0;
+      this.turnView(forward, up, dx, dy);
       target.copy(position).addScaledVector(forward, reach);
       this.place(position, target);
       this.frame(position, target, forward, right, up);
@@ -754,19 +770,16 @@ export class CameraNavigator {
     outRight.normalize();
   }
 
-  // Turn `dir` by the mouse's movement: about up, and toward or away from it.
-  private turnView(dir: Vector3, upward: Vector3) {
+  // Turn `dir` by `dx`, `dy` pixels of the mouse's movement: about up, and toward or away from it.
+  private turnView(dir: Vector3, upward: Vector3, dx: number, dy: number) {
     const rate = ((this.options.lookSpeed ?? 0.15) * Math.PI) / 180;
     const pitch = Math.asin(Math.min(Math.max(dir.dot(upward), -1), 1));
     heading.copy(dir).addScaledVector(upward, -dir.dot(upward));
     if (heading.lengthSq() < 1e-10)
       heading.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
     heading.addScaledVector(upward, -heading.dot(upward)).normalize();
-    heading.applyAxisAngle(upward, -this.lookX * rate);
-    const turned = Math.min(
-      Math.max(pitch - this.lookY * rate, -STEEPEST),
-      STEEPEST,
-    );
+    heading.applyAxisAngle(upward, -dx * rate);
+    const turned = Math.min(Math.max(pitch - dy * rate, -STEEPEST), STEEPEST);
     dir
       .copy(heading)
       .multiplyScalar(Math.cos(turned))

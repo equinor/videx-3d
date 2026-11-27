@@ -1,6 +1,6 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Mesh, Ray, Vector3 } from 'three';
+import { GreaterDepth, Group, Ray, Vector3 } from 'three';
 import { createLayers, LAYERS } from '../../layers/layers';
 import type { CameraNavigationBindingsInput } from '../../sdk/managers/camera-bindings';
 import {
@@ -37,6 +37,8 @@ export type CameraNavigationProps = {
   distance?: number;
   /** Degrees the view turns per pixel the mouse moves in fly mode. Default 0.15. */
   lookSpeed?: number;
+  /** Seconds the mouse's turn in fly mode eases out over; 0 turns at once. Default 0.05. */
+  lookSmoothing?: number;
   /** The view Home flies to without a curved globe. Default: the view at the first frame. */
   home?: CameraView;
   /** Listen to the keys and the pointer. Default true. */
@@ -52,12 +54,13 @@ const SCENE_NORTH = new Vector3(0, 0, -1);
 const MARKER_SIZE = 0.02;
 // Never smaller on screen than this radius, in pixels, so it stays in sight far off.
 const MARKER_MIN_PIXELS = 3;
+const MARKER_COLOR = '#ffd54f';
 
 /**
  * Keyboard and mouse navigation for the scene's camera, on top of its orbit controls:
  *
- * - W/A/S/D move, ↑/↓ and PgUp/PgDn go up and down, Shift held moves faster, + and - double
- *   and halve the speed;
+ * - W/A/S/D move, E/Q and ↑/↓ go up and down, Shift held moves faster, + and - double and halve
+ *   the speed;
  * - F: fly mode, the mouse turns the view where the camera is (Esc or F leaves it);
  * - T: target mode, the same keys move the target itself, the camera staying where it is and the
  *   view following it, while the mouse orbits, pans and zooms about it (and in fly mode swings
@@ -93,6 +96,7 @@ export const CameraNavigation = ({
   sprint,
   distance,
   lookSpeed,
+  lookSmoothing,
   home,
   enabled = true,
   help = false,
@@ -103,7 +107,7 @@ export const CameraNavigation = ({
   const scene = useThree(state => state.scene);
   const height = useThree(state => state.size.height);
   const [navigator, setNavigator] = useState<CameraNavigator | null>(null);
-  const marker = useRef<Mesh>(null);
+  const marker = useRef<Group>(null);
   const markerLayers = useMemo(() => createLayers(LAYERS.OVERLAY), []);
   // What shows the navigator's state, made with it.
   const show = useRef<((state: CameraNavigatorState) => void) | null>(null);
@@ -121,6 +125,7 @@ export const CameraNavigation = ({
       sprint,
       distance,
       lookSpeed,
+      lookSmoothing,
       upAt: (point, out) => {
         const world = sceneWorld(scene);
         return world ? world.globe.upAt(point, out) : out.copy(SCENE_UP);
@@ -163,7 +168,16 @@ export const CameraNavigation = ({
         );
       },
     }),
-    [bindings, speed, sprint, distance, lookSpeed, scene, camera],
+    [
+      bindings,
+      speed,
+      sprint,
+      distance,
+      lookSpeed,
+      lookSmoothing,
+      scene,
+      camera,
+    ],
   );
 
   useEffect(() => {
@@ -203,13 +217,13 @@ export const CameraNavigation = ({
   useFrame((_, delta) => {
     if (!navigator) return;
     navigator.update(delta);
-    const mesh = marker.current;
-    if (!mesh) return;
-    mesh.visible = navigator.targeting;
-    if (mesh.visible) {
-      mesh.position.copy(navigator.marker);
+    const shown = marker.current;
+    if (!shown) return;
+    shown.visible = navigator.targeting;
+    if (shown.visible) {
+      shown.position.copy(navigator.marker);
       const reach = camera.position.distanceTo(navigator.marker);
-      mesh.scale.setScalar(
+      shown.scale.setScalar(
         Math.max(
           (distance ?? 1000) * MARKER_SIZE,
           cameraPixelSize(camera, height, reach) * MARKER_MIN_PIXELS,
@@ -218,22 +232,28 @@ export const CameraNavigation = ({
     }
   }, -2);
 
+  // In sight, and fainter where something in front hides it: so it shows how deep it lies.
   return (
-    <mesh
-      ref={marker}
-      visible={false}
-      layers={markerLayers}
-      renderOrder={1000}
-      frustumCulled={false}
-    >
-      <sphereGeometry args={[1, 16, 12]} />
-      <meshBasicMaterial
-        color="#ffd54f"
-        transparent
-        opacity={0.9}
-        depthTest={false}
-        depthWrite={false}
-      />
-    </mesh>
+    <group ref={marker} visible={false}>
+      <mesh layers={markerLayers} renderOrder={1000} frustumCulled={false}>
+        <sphereGeometry args={[1, 16, 12]} />
+        <meshBasicMaterial
+          color={MARKER_COLOR}
+          transparent
+          opacity={0.9}
+          depthWrite={false}
+        />
+      </mesh>
+      <mesh layers={markerLayers} renderOrder={1000} frustumCulled={false}>
+        <sphereGeometry args={[1, 16, 12]} />
+        <meshBasicMaterial
+          color={MARKER_COLOR}
+          transparent
+          opacity={0.25}
+          depthFunc={GreaterDepth}
+          depthWrite={false}
+        />
+      </mesh>
+    </group>
   );
 };
