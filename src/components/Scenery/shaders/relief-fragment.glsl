@@ -245,8 +245,10 @@ void main() {
   // No nearer than uReliefHandoverMin of the reach along the sea, where its tiles start.
   float handover = min(deepest.z > 0.5 ? 1e30 : deepest.x, dist / uReliefHandoverMin);
   // Only where the sea is met past the tiles, and a tile is in, outside the hollow's open
-  // opening. Every derivative is taken above.
-  if(altitude <= 0.0 || hit.z > 0.5 || handover < uReliefReach || merged.w <= 0.0 || hollowIn > 0.0)
+  // opening. Every derivative is taken above. From below the sea's level only over a dry sea,
+  // whose air reaches down to its bed: seen as from the level (`hit`, `deepest` above), which
+  // from a few hundred metres down puts the far ground a fraction of a degree off where it lies.
+  if((altitude <= 0.0 && uScenerySeaWater > 0.5) || hit.z > 0.5 || handover < uReliefReach || merged.w <= 0.0 || hollowIn > 0.0)
     discard;
   float west = reliefAtlasGround(atlasAt - vec2(span.x, 0.0)).x;
   float east = reliefAtlasGround(atlasAt + vec2(span.x, 0.0)).x;
@@ -369,7 +371,11 @@ void main() {
     // through it (documents/tiles.md, "Land past the horizon stays behind").
     if(altitude > 0.0 && dist < sea * 1.0001)
       gl_FragDepth = reliefDepthAt(dir, sea * 1.0001);
-  } else if(altitude > 0.0) {
+  } else if(altitude > 0.0 || !water) {
+    // In the air: above the sea, or anywhere over a dry sea's bed, its level no surface of
+    // anything (relief.md: a dry seabed fades through the air). Until 2026-11-27 only from above
+    // the sea's level: below it the seabed showed unhazed, a step darker as the camera crossed
+    // the level.
     color = skyFromSpaceOver(reliefThroughAir(color, dir, dist, hollowAirAt(hollowIn)), lit, world);
     // Also where the land only just clears the sea: there the two depths tie, and the sea
     // won. Land met in front of the sea clears it, however near: its own depth lay within the
@@ -383,11 +389,13 @@ void main() {
     // over open water well in front. Land past the horizon used to keep its own depth for the
     // stage's sea to hide, but the stage leaves a few pixels at the horizon to the background,
     // and none far off or from space.
-    float ground = reliefTileGroundAt(cameraPosition + dir * sea);
-    bool clears = height >= 0.0 && (sea >= dist || ground > 0.5 || (ground < -0.5 && dist - sea < 2.0 * reliefTileCell()));
-    if(water && sea < dist * 1.0001 && clears)
-      gl_FragDepth = reliefDepthAt(dir, min(sea, dist) * (1.0 - RELIEF_DEPTH_TIE));
-    beyond = water && seaHit.z < 0.5 && sea < dist && !clears;
+    if(water) {
+      float ground = reliefTileGroundAt(cameraPosition + dir * sea);
+      bool clears = height >= 0.0 && (sea >= dist || ground > 0.5 || (ground < -0.5 && dist - sea < 2.0 * reliefTileCell()));
+      if(sea < dist * 1.0001 && clears)
+        gl_FragDepth = reliefDepthAt(dir, min(sea, dist) * (1.0 - RELIEF_DEPTH_TIE));
+      beyond = seaHit.z < 0.5 && sea < dist && !clears;
+    }
   }
   // Bitten through: the void, as the background draws it through the gap.
   if(seabed < 1.0)
