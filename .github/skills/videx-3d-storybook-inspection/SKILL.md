@@ -102,7 +102,9 @@ coordinates yourself.
   URL args once the page is up.
 - Story ids used here: `examples-field-model--default` (the zone stack on the demo field;
   `--with-scenery` under a sky), `debug-scenery-stage--default` (a stage of any size with every
-  option and debug view; dev Storybook only), `components-scenery-relief--default`,
+  option and debug view; dev Storybook only), `debug-scenery-relief-tiles--default` (the relief's
+  tiles under a `Scenery`: `tileDebug` tile and layer views, `tileStats`, the debug panel's places;
+  `--short-far-plane`, `--earth`; dev Storybook only), `components-scenery-relief--default`,
   `debug-scenery-cloud-bench--default` (the 3D clouds alone, fixed 1280 × 720 at 1; time them
   with `window.videx3d.cloudBench`: `pass`, `frames`, `count`, `ab` — documents/clouds.md,
   "Measuring"), `debug-water-sea-bench--default` / `--stand-alone-ocean` (the Scenery's sea or

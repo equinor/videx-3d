@@ -4,8 +4,9 @@
 > (the sky on a fixed globe), then [overlays](#8-overlays-shapes-on-the-relief-the-sea-and-the-seabed),
 > are next.** What a user needs is in [relief.md](./relief.md), [data.md](./data.md),
 > [scenery.md](./scenery.md) and the [zone stack's documents](./zone-stack/index.md); this stays
-> the maintainers' design and its record. Early testing happens in the Storybook story
-> `Spikes/Scenery/ReliefTiles` (see [Order of work](#10-order-of-work)).
+> the maintainers' design and its record. The tiles are debugged in the development Storybook's
+> `Debug/Scenery/Relief tiles` story: the tile and layer views (`debug`), and what the tiles draw
+> and hold (`onStats`).
 
 - [Why](#why)
 - [Decisions](#decisions)
@@ -783,7 +784,7 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
     floor tens of kilometres off is gone before its tiles end. Inside the rim the background's
     lid goes on below the horizon, curving down to the walls (`sceneryVoidLidCurves`), and
     ground higher than the camera met there only as the globe curves it away is left to it.
-    The debug tint (amber relief, red background) shows the line, and `debug.relief` its tiles
+    The debug tint (amber relief, red background) shows the line, and `GeoRelief`'s `debug` its tiles
     from below too. Leaving out of the choice tiles wholly below the camera's level changed no
     count (the few at the horizon are the ones overhead), so the choice is as above the ground.
   - ⚠️ From 2026-10-28 to 2026-11-27, ground higher than the camera met below its level was
@@ -810,7 +811,7 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
   is opaque and nothing opens it, the background's water layer draws the water's own view
   under the stage too, so the pixel or so a relief deeper or shallower than the sea's
   depth leaves short of the horizon shows water, not the void (a black hairline).
-- **Debug (built 2026-10-25):** `debug.relief`: `'tiles'` tints each tile by its depth
+- **Debug (built 2026-10-25):** `GeoRelief`'s `debug`: `'tiles'` tints each tile by its depth
   and outlines it, `'layers'` colours each node by the layer that gave it (grey for the
   base; the tiles' layer ids are uploaded as a third texture, 1 byte a node). An
   `'error'` view is left out: the error is a tile's, which `'tiles'` already shows by

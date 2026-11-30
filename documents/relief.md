@@ -292,7 +292,7 @@ How the relief looks is data, not shader code: changing any of it uploads a smal
 - **`layerLooks`**: a look of its own for a layer, by its id, `{ color?, contours? }`,
   each falling back to the relief's. A local survey can be a rainbow over its depths with
   5 m contours while the regional data stays a terrain ramp. Each tile node keeps the
-  layer that gave most of it (as `debug.relief: 'layers'` shows), so the look changes
+  layer that gave most of it (as `debug: 'layers'` shows), so the look changes
   where one layer's data takes over from another's, node by node: a hard edge, at the
   tile's resolution. The overview past the tiles takes them the same way, pixel by pixel.
   Up to 31 layers have looks of their own; past that a layer takes the relief's.
