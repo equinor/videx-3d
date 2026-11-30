@@ -35,10 +35,17 @@ export type ReliefMeta = {
  * The argument of `relief-values`: a window of one level of a relief's grid.
  *
  * Level 0 is the grid itself. Each level up holds a value per 2 x 2 of the level below,
- * their mean where they are not `NaN` (`NaN` where none is), lying at the centre of the
- * block of grid nodes it stands for: a level is `ceil(size / 2^level)` values along each
- * axis. The values come row-major from the northern row, in metres above mean sea level,
- * positive up, `NaN` where there is none, and past the level's edge.
+ * lying at the centre of the block of grid nodes it stands for: the mean of the grid's
+ * values in that block that are not `NaN`, and `NaN` where fewer than half of them hold
+ * data — so a layer's edge and its holes stay where its data puts them, at every level.
+ * A level is `ceil(size / 2^level)` values along each axis (a block at the grid's edge is
+ * cut by it, and counts only the values it holds). The values come row-major from the
+ * northern row, in metres above mean sea level, positive up, `NaN` where there is none,
+ * and past the level's edge.
+ *
+ * A store whose levels hold a value wherever any value under it holds data (as averaging
+ * overviews usually do) still works, but its layers' edges and holes then move with the
+ * level a tile reads, and the coast with them.
  *
  * @group Data
  */

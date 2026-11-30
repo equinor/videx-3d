@@ -86,8 +86,18 @@ export function reliefMapToNode(meta: ReliefMeta, x: number, y: number): Vec2 {
   ];
 }
 
-// Every level built so far, per grid of values: level 0 is the values themselves.
-const pyramids = new WeakMap<Float32Array, Float32Array[]>();
+/**
+ * Every level built so far, per grid of values (level 0 is the values themselves); and for
+ * the coarsest of them, per value, the mean of the grid's values under it that hold data
+ * (`NaN` where none does) and how many do: the next level is built from those, as its
+ * published values may be `NaN` over data.
+ */
+type ReliefPyramid = {
+  levels: Float32Array[];
+  mean: Float32Array;
+  valid: Float64Array | null;
+};
+const pyramids = new WeakMap<Float32Array, ReliefPyramid>();
 
 /**
  * Level `level` of a relief held whole (see {@link ReliefWindow}), row-major from the
@@ -98,15 +108,20 @@ const pyramids = new WeakMap<Float32Array, Float32Array[]>();
  */
 export function reliefLevel(data: ReliefData, level: number): Float32Array {
   const { values, meta } = data;
-  let levels = pyramids.get(values);
-  if (!levels) {
-    levels = [values];
-    pyramids.set(values, levels);
+  const [nx, ny] = meta.grid.size;
+  let pyramid = pyramids.get(values);
+  if (!pyramid) {
+    pyramid = { levels: [values], mean: values, valid: null };
+    pyramids.set(values, pyramid);
   }
+  const { levels } = pyramid;
   for (let k = levels.length; k <= level; k++) {
     const [w0, h0] = reliefLevelSize(meta, k - 1);
     const [w1, h1] = reliefLevelSize(meta, k);
-    const below = levels[k - 1];
+    const { mean: below, valid: belowValid } = pyramid;
+    const step = 2 ** k;
+    const mean = new Float32Array(w1 * h1);
+    const valid = new Float64Array(w1 * h1);
     const next = new Float32Array(w1 * h1);
     for (let j = 0; j < h1; j++) {
       for (let i = 0; i < w1; i++) {
@@ -119,15 +134,28 @@ export function reliefLevel(data: ReliefData, level: number): Float32Array {
             const x = 2 * i + a;
             if (x >= w0) break;
             const value = below[y * w0 + x];
-            if (value === value) {
-              sum += value;
-              n++;
+            const count = belowValid
+              ? belowValid[y * w0 + x]
+              : value === value
+                ? 1
+                : 0;
+            if (count > 0) {
+              sum += count * value;
+              n += count;
             }
           }
         }
-        next[j * w1 + i] = n > 0 ? sum / n : NaN;
+        // The grid's values under it: a block `step` wide, cut at the grid's edge.
+        const under =
+          Math.min(step, nx - i * step) * Math.min(step, ny - j * step);
+        const at = j * w1 + i;
+        mean[at] = n > 0 ? sum / n : NaN;
+        valid[at] = n;
+        next[at] = n > 0 && 2 * n >= under ? mean[at] : NaN;
       }
     }
+    pyramid.mean = mean;
+    pyramid.valid = valid;
     levels.push(next);
   }
   return levels[level];

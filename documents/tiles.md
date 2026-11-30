@@ -99,7 +99,10 @@ export type ReliefMeta = {
 
 /** The argument of `relief-values`: a window of one level of the grid. */
 export type ReliefWindow = {
-  /** 0 is the grid itself; each level up averages 2 x 2 values of the one below */
+  /**
+   * 0 is the grid itself; each level up holds a value per 2 x 2 of the one below: the
+   * mean of the grid's values under it that hold data, NaN where fewer than half do
+   */
   level: number;
   /** the first value: column from the west, row from the NORTH, in the level's own grid */
   first: Vec2;
@@ -420,8 +423,9 @@ tile's cells, over a flat base or smooth data, averages away there, so the tile 
 no error and was never split (StageDebug's 16 km ground stayed on the 65 km roots until
 the camera was within 1.2 km). So each layer also bounds its detail once, when the reader
 prepares it, from the coarse level its edge distance is read from (at most 512 values a
-side): each level above it averaged from the one under it, and per value the most the
-values under it lie off its surface, read bilinearly as a tile reads it, plus their own.
+side): each level above it built from the one under it as the store's are, and per value
+the most the values under it lie off its surface, read bilinearly as a tile reads it, plus
+their own.
 A plane lies on every level's surface and has none; a hill narrower than a level's values
 is all detail there. A tile's error is the larger of its measured gap and the most detail
 of the level under its own, over its footprint, of any layer under it. Finer than that
@@ -442,6 +446,32 @@ level, the tile reads the data itself.
   smooth finer one.
 - **Skirts** drop by the tile's error, so they now close the cracks a coarse tile leaves
   against finer neighbours where its layers hold detail.
+
+**A layer's edges and holes stay put across levels (2026-11-30).** A level's value was the
+mean of whatever data lay under it, so one value of the grid in the 4^L under it made a
+value at level L: a layer's edges and holes grew with every level, and with them the coast
+where a layer with sea alone (`NaN` over land, as EMODnet) lies over one with land. The
+coast moved each time a tile read a finer level. Now a value is the mean of the grid's
+values under it that hold data, `NaN` where fewer than half do (`reliefLevel`, and the
+`ReliefWindow` contract). The feather's edge distance, read from a coarse level, moved with
+the old rule too, and no longer does.
+
+- **Measured** over the demo reliefs at the Jæren coast (58.71°N 5.53°E, 11 × 11 km,
+  EMODnet over ETOPO 15″ feathered over 1500 m, 12.6 km of coast), the coast's offset
+  from the full-resolution one, mean / worst: depth 9 (635 m cells) 134 / 440 m before,
+  96 / 389 now; depth 10, 43 / 242 → 31 / 168; 11, 15 / 42 → 9 / 34; 12, 5.1 / 33 →
+  2.6 / 11. A tile's swap from depth 10 to 11 moved it 47 m on average (236 at worst), now
+  29 (168). Weighting each coarse value by its exact share of data instead (a coverage
+  channel in `relief-values`) measured the same within 2 m. What remains is the tiles'
+  own: full-resolution data at every level still leaves 25 m at depth 10.
+- A store whose levels hold a value wherever any data lies under it (as averaging
+  overviews usually do) still works, with the coast as before.
+- **Too small to keep:** a layer, or a patch of one, under half of every value of the
+  level a tile reads is no longer in that level, where it was smeared over it before. A
+  tile told whether there is finer data under it by the data in its window; where the
+  window holds none, it now takes the layer's lowest and highest data under it from the
+  layer's detail (which counts any data, from the level its edge distance is read from),
+  so such a tile still splits for it (`tests/relief-tiles.test.ts`).
 
 ### Sampling the same ground elsewhere
 

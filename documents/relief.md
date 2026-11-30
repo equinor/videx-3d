@@ -58,11 +58,15 @@ Each layer is a relief in the store, as two data sets (see [Data](./data.md)):
   longitude/latitude).
 - `relief-values`: a `Float32Array` of metres above mean sea level, positive up, `NaN`
   where there is none, row-major from the northern row, for a window of the grid
-  (`ReliefWindow`): a level of it (each level averages 2 x 2 of the one below) and a block
+  (`ReliefWindow`): a level of it (each level holds, per 2 x 2 of the one below, the mean
+  of the grid's values under it that hold data, `NaN` where fewer than half do) and a block
   of that level. The tiles ask for blocks of 128 x 128 at any level, so a store can cache
   by level and block. A store holding a relief whole answers with `reliefWindow`;
   `gridToRelief`, `irapbinToRelief`, `surfaceToRelief` and `functionRelief` (sdk) make
-  one from what a host has.
+  one from what a host has. A store whose levels hold a value wherever any data lies under
+  it (as averaging overviews usually do) still works, but a layer's edges and holes then
+  grow with each level, and the coast moves as finer tiles load (see
+  [tiles.md](./tiles.md#building-one)).
 
 One grid may hold both land and seabed: ETOPO 2022 (NOAA, public domain) and GEBCO run
 from the deepest seabed to the mountain tops. A layer fades in over its `feather` (scene

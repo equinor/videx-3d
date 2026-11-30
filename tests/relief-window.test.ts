@@ -92,10 +92,11 @@ describe('reliefLevel', () => {
     expect(level[5]).toBe(204);
   });
 
-  it('averages only what holds data, and is NaN where nothing does', () => {
+  it('averages what holds data where at least half does, and is NaN elsewhere', () => {
     const relief = gridToRelief(
       {
-        values: [NaN, 4, NaN, NaN, NaN, NaN, NaN, NaN],
+        // Block 0: 4 and 6 hold data, two of four. Block 1: 1 alone, one of four.
+        values: [NaN, 4, 1, NaN, 6, NaN, NaN, NaN],
         size: [4, 2],
         origin: [0, 0],
         cell: [1, 1],
@@ -103,7 +104,44 @@ describe('reliefLevel', () => {
       },
       { id: 'r', name: 'R' },
     );
-    expect(Array.from(reliefLevel(relief, 1))).toEqual([4, NaN]);
+    expect(Array.from(reliefLevel(relief, 1))).toEqual([5, NaN]);
+  });
+
+  it('counts the grid values under a coarse value, not the level below', () => {
+    // 4 x 4, quarter by quarter: 0 four times; 8 once (too little for level 1); 4 twice;
+    // 4 twice. Nine of sixteen hold data.
+    const _ = NaN;
+    const relief = gridToRelief(
+      {
+        values: [0, 0, 8, _, 0, 0, _, _, 4, _, 4, _, 4, _, 4, _],
+        size: [4, 4],
+        origin: [0, 0],
+        cell: [1, 1],
+        crs: 'x',
+        rows: 'north',
+      },
+      { id: 'r', name: 'R' },
+    );
+    expect(Array.from(reliefLevel(relief, 1))).toEqual([0, NaN, 4, 4]);
+    // The mean of the nine, the 8 under a NaN of level 1 included; not of level 1's values.
+    expect(reliefLevel(relief, 2)[0]).toBeCloseTo(24 / 9, 6);
+  });
+
+  it('keeps a block cut by the grid’s edge by the values it holds', () => {
+    // 3 x 1: block 1 is column 2 alone, which holds data.
+    const relief = gridToRelief(
+      {
+        values: [NaN, NaN, 7],
+        size: [3, 1],
+        origin: [0, 0],
+        cell: [1, 1],
+        crs: 'x',
+      },
+      { id: 'r', name: 'R' },
+    );
+    expect(Array.from(reliefLevel(relief, 1))).toEqual([NaN, 7]);
+    // Level 2: one of the three values holds data.
+    expect(Array.from(reliefLevel(relief, 2))).toEqual([NaN]);
   });
 
   it('builds each level once, and keeps it with the values', () => {

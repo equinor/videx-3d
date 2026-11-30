@@ -173,12 +173,21 @@ type Read = (
 /**
  * How far a layer's data strays from the surface of each of its levels: per value of
  * each level from `base` + 1 up, the most the data at level `base` under it lies off that
- * level's surface (see `reliefDetail`). Finer than `base`, a tile reads the data itself.
+ * level's surface (see `reliefDetail`), and the lowest and highest of that data. Finer
+ * than `base`, a tile reads the data itself.
  */
 type ReliefDetail = {
   base: number;
-  /** level `base` + 1 + k at k */
-  levels: { size: Vec2; detail: Float32Array }[];
+  /**
+   * level `base` + 1 + k at k; `low` and `high` count any data under a value, even where
+   * too little of it for the level to hold a value there (Infinity and -Infinity for none)
+   */
+  levels: {
+    size: Vec2;
+    detail: Float32Array;
+    low: Float32Array;
+    high: Float32Array;
+  }[];
 };
 
 /**
@@ -684,10 +693,11 @@ function sampleLevel(
 
 /**
  * The detail of a layer from `values`, its level `base` (`w` x `h`, NaN for no data), up
- * to `maxLevel`: each coarser level averaged from the one under it, as the store's are,
- * and per value the most its 2 x 2 under it lie off its surface (read bilinearly, as a
- * tile reads it), plus their own. A plane lies on every level's surface, so it has none;
- * a hill narrower than a level's values is all detail there.
+ * to `maxLevel`: each coarser level built from the one under it as the store's are (the
+ * mean of the values under it that hold data, NaN where fewer than half do; counted in
+ * `base`'s values), and per value the most its 2 x 2 under it lie off its surface (read
+ * bilinearly, as a tile reads it), plus their own. A plane lies on every level's surface,
+ * so it has none; a hill narrower than a level's values is all detail there.
  */
 function reliefDetail(
   values: Float32Array,
@@ -698,30 +708,53 @@ function reliefDetail(
 ): ReliefDetail {
   const levels: ReliefDetail['levels'] = [];
   let below = values;
+  // The values under each of `below` that hold data, and their mean, unless `below` is `values`.
+  let belowMean: Float32Array | null = null;
+  let belowValid: Float64Array | null = null;
+  let belowLow: Float32Array | null = null;
+  let belowHigh: Float32Array | null = null;
   let belowDetail: Float32Array | null = null;
   let bw = w;
   let bh = h;
   for (let level = base + 1; level <= maxLevel; level++) {
     const lw = Math.ceil(bw / 2);
     const lh = Math.ceil(bh / 2);
+    const step = 2 ** (level - base);
     const average = new Float32Array(lw * lh);
+    const mean = new Float32Array(lw * lh);
+    const valid = new Float64Array(lw * lh);
+    const low = new Float32Array(lw * lh);
+    const high = new Float32Array(lw * lh);
     for (let j = 0; j < lh; j++) {
       for (let i = 0; i < lw; i++) {
         let sum = 0;
         let count = 0;
+        let lowest = Infinity;
+        let highest = -Infinity;
         for (let b = 0; b < 2; b++) {
           const row = 2 * j + b;
           if (row >= bh) continue;
           for (let a = 0; a < 2; a++) {
             const col = 2 * i + a;
             if (col >= bw) continue;
-            const value = below[row * bw + col];
-            if (value !== value) continue;
-            sum += value;
-            count++;
+            const k = row * bw + col;
+            const value = belowMean ? belowMean[k] : below[k];
+            const n = belowValid ? belowValid[k] : value === value ? 1 : 0;
+            if (n <= 0) continue;
+            sum += n * value;
+            count += n;
+            lowest = Math.min(lowest, belowLow ? belowLow[k] : value);
+            highest = Math.max(highest, belowHigh ? belowHigh[k] : value);
           }
         }
-        average[j * lw + i] = count > 0 ? sum / count : NaN;
+        const under =
+          Math.min(step, w - i * step) * Math.min(step, h - j * step);
+        const k = j * lw + i;
+        mean[k] = count > 0 ? sum / count : NaN;
+        valid[k] = count;
+        average[k] = count > 0 && 2 * count >= under ? mean[k] : NaN;
+        low[k] = lowest;
+        high[k] = highest;
       }
     }
     // Value (col, row) under lies at ((col - 0.5) / 2, (row - 0.5) / 2) of this level.
@@ -745,8 +778,12 @@ function reliefDetail(
         if (off > detail[k]) detail[k] = off;
       }
     }
-    levels.push({ size: [lw, lh], detail });
+    levels.push({ size: [lw, lh], detail, low, high });
     below = average;
+    belowMean = mean;
+    belowValid = valid;
+    belowLow = low;
+    belowHigh = high;
     belowDetail = detail;
     bw = lw;
     bh = lh;
@@ -755,18 +792,19 @@ function reliefDetail(
 }
 
 /**
- * The most detail of `level` over `range` (the grid's columns and rows, fractional): how
- * far the data there may lie off that level's surface. 0 at or under the detail's base.
+ * Each value of `level` of a layer's detail over `range` (the grid's columns and rows,
+ * fractional), by its index into `entry`'s arrays; none at or under the detail's base.
  * With `wrap` (the grid's columns round the Earth), the columns are taken round.
  */
-function footprintDetail(
+function forFootprint(
   detail: ReliefDetail,
   level: number,
   range: [number, number, number, number],
-  wrap = 0,
-): number {
+  wrap: number,
+  visit: (entry: ReliefDetail['levels'][number], index: number) => void,
+) {
   const entry = detail.levels[level - detail.base - 1];
-  if (!entry) return 0;
+  if (!entry) return;
   const [w, h] = entry.size;
   const [i0, j0] = reliefNodeToLevel(level, range[0], range[1]);
   const [i1, j1] = reliefNodeToLevel(level, range[2], range[3]);
@@ -774,7 +812,6 @@ function footprintDetail(
   const last = wrap
     ? Math.min(Math.ceil(i1), first + w - 1)
     : Math.min(Math.ceil(i1), w - 1);
-  let most = 0;
   for (
     let j = Math.max(Math.floor(j0), 0);
     j <= Math.min(Math.ceil(j1), h - 1);
@@ -782,11 +819,46 @@ function footprintDetail(
   ) {
     for (let k = first; k <= last; k++) {
       const i = wrap ? ((k % w) + w) % w : k;
-      const value = entry.detail[j * w + i];
-      if (value > most) most = value;
+      visit(entry, j * w + i);
     }
   }
+}
+
+/**
+ * The most detail of `level` over `range` (the grid's columns and rows, fractional): how
+ * far the data there may lie off that level's surface. 0 at or under the detail's base.
+ */
+function footprintDetail(
+  detail: ReliefDetail,
+  level: number,
+  range: [number, number, number, number],
+  wrap = 0,
+): number {
+  let most = 0;
+  forFootprint(detail, level, range, wrap, (entry, k) => {
+    if (entry.detail[k] > most) most = entry.detail[k];
+  });
   return most;
+}
+
+/**
+ * The lowest and highest data under `range` (the grid's columns and rows, fractional) at
+ * `level`: any data, even where too little of it for the level to hold a value. Null
+ * where there is none, and at or under the detail's base.
+ */
+function footprintRange(
+  detail: ReliefDetail,
+  level: number,
+  range: [number, number, number, number],
+  wrap = 0,
+): [number, number] | null {
+  let low = Infinity;
+  let high = -Infinity;
+  forFootprint(detail, level, range, wrap, (entry, k) => {
+    if (entry.low[k] < low) low = entry.low[k];
+    if (entry.high[k] > high) high = entry.high[k];
+  });
+  return low <= high ? [low, high] : null;
 }
 
 // Bilinear in a grid of `w` x `h` floats, clamped to it.
@@ -901,6 +973,12 @@ type LayerRead = {
   halfWindow: LevelWindow;
   /** with `halves`: how far the data under the grid may lie off `halfLevel`'s surface */
   detail: number;
+  /**
+   * the lowest and highest data under the grid, from `window`; where the window holds
+   * none, any data its level holds too little of to keep (a layer, or a patch of one,
+   * under half of a value there), from the layer's detail. Null for none
+   */
+  data: [number, number] | null;
   /** metres between the layer's own nodes, at the grid's middle */
   spacing: number;
   /** the most of the layer's cells one of the grid's spans, along its columns or its rows, at its middle */
@@ -1002,6 +1080,11 @@ function readReliefLayers(
           halves && layer.detail
             ? footprintDetail(layer.detail, halfLevel, range, layer.wrap)
             : 0,
+        data:
+          windowRange(window) ??
+          (layer.detail
+            ? footprintRange(layer.detail, level, range, layer.wrap)
+            : null),
         spacing,
         across,
         weightAt,
@@ -1477,9 +1560,9 @@ async function buildTile(
         halves[k] += (sample[0] - halves[k]) * weight;
       }
     }
-    // A layer smaller than a cell may give no node at all: its data in the window, not
+    // A layer smaller than a cell may give no node at all: its data under the tile, not
     // what the nodes took, tells whether there is anything finer under the tile.
-    const range = windowRange(read.window);
+    const range = read.data;
     if (!range) continue;
     const finer = read.across * FINER > 1;
     const coast =

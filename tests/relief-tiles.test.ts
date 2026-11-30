@@ -261,6 +261,36 @@ describe('buildReliefTile', () => {
     );
     expect(plain.error).toBeLessThan(0.01);
   });
+
+  it('sees a layer too small for the level it reads to hold a value of', async () => {
+    // A 300 m patch, 50 m above a flat seabed: under half of every value of the 1.28 km
+    // level a root reads it at, so that level holds none of it; the layer's detail does.
+    const patch = grid(
+      'patch',
+      () => -50,
+      10,
+      (x, y) => x >= 500 && x <= 800 && y >= -800 && y <= -500,
+    );
+    const { reader } = storeOf(
+      grid('flat', () => -100),
+      patch,
+    );
+    const root = await buildReliefTile(
+      reader,
+      source([{ id: 'flat' }, { id: 'patch' }], -100),
+      tileKey(0, 0, 0),
+      CELLS,
+      ROOT,
+    );
+    expect(root.max).toBeLessThan(-95);
+    expect(root.error).toBeGreaterThan(45);
+    expect(root.reads?.find(read => read.layer === 1)).toMatchObject({
+      finer: true,
+      gave: 0,
+      low: -50,
+      high: -50,
+    });
+  });
 });
 
 describe('sampleReliefSource', () => {
