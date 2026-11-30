@@ -62,11 +62,15 @@ export const SceneryArgsFeatures = ({
   const cutaway = sceneryCutawayFromArgs(args);
   const voidBackground = sceneryVoidBackgroundFromArgs(args);
   // Kept out of a story's re-render every frame (a clock's): made again only as they change.
-  const { clouds: preset, cloudsQuality } = args;
+  const { clouds: preset, cloudsQuality, cloudsShadows } = args;
   const cloudsElement = useMemo(() => {
-    const props = sceneryCloudsFromArgs({ clouds: preset, cloudsQuality });
+    const props = sceneryCloudsFromArgs({
+      clouds: preset,
+      cloudsQuality,
+      cloudsShadows,
+    });
     return props && <SceneryClouds {...props} />;
-  }, [preset, cloudsQuality]);
+  }, [preset, cloudsQuality, cloudsShadows]);
   return (
     <>
       {graticule && <GeoGraticule {...graticule} />}

@@ -43,6 +43,7 @@ const GLOBAL_WIND = { speed: 10, from: 240 };
 
 type ClockArgs = {
   quality: SceneryCloudsQuality;
+  shadows: boolean;
   minutes: number;
   timeScale: number;
 } & SceneryGlobalReliefArgs;
@@ -52,6 +53,7 @@ const CloudsScene = ({
   weather,
   sun,
   quality,
+  shadows,
   minutes,
   timeScale,
   relief,
@@ -60,7 +62,7 @@ const CloudsScene = ({
     <Weather weather={weather} time={minutes * 60} timeScale={timeScale}>
       <Scenery sun={sun} onProgress={reportSceneryProgress}>
         <ScenerySea level={0} depth={DEPTH} />
-        <SceneryClouds quality={quality} />
+        <SceneryClouds quality={quality} shadows={shadows} />
       </Scenery>
     </Weather>
     {relief && <SceneryGlobalRelief depth={DEPTH} />}
@@ -78,6 +80,7 @@ const LocalClouds = ({
   sunAzimuth,
   sunElevation,
   quality,
+  shadows,
   minutes,
   timeScale,
   relief,
@@ -89,6 +92,7 @@ const LocalClouds = ({
       weather={weather}
       sun={{ azimuth: sunAzimuth, elevation: sunElevation }}
       quality={quality}
+      shadows={shadows}
       minutes={minutes}
       timeScale={timeScale}
       relief={relief}
@@ -107,6 +111,7 @@ const GlobalClouds = ({
   decks,
   seed,
   quality,
+  shadows,
   minutes,
   timeScale,
   relief,
@@ -119,6 +124,7 @@ const GlobalClouds = ({
     <CloudsScene
       weather={weather}
       quality={quality}
+      shadows={shadows}
       minutes={minutes}
       timeScale={timeScale}
       relief={relief}
@@ -146,6 +152,12 @@ const clockArgTypes: ArgTypes<ClockArgs> = {
       'How much they spend for how they look (`quality`, `CLOUDS_QUALITY`): the share of the screen\u2019s resolution they are marched at, how finely, and their shadows\u2019 map. MEDIUM is sized for a mid-range laptop.',
     table: { category: 'Clouds' },
   },
+  shadows: {
+    control: { type: 'boolean' },
+    description:
+      'Their shadows on the sea and the relief (`shadows`): a map about the camera, drawn anew as it moves on and as the clouds form and fade (every frame under a fast clock), some 0.5 ms a drawing at 512\u00b2 and 1.2\u20131.7 ms at 1024\u00b2 (RTX A1000). Off, none, and the light stays dimmed by the clouds everywhere.',
+    table: { category: 'Clouds' },
+  },
   minutes: range(
     0,
     240,
@@ -165,6 +177,7 @@ const clockArgTypes: ArgTypes<ClockArgs> = {
 
 const clockArgs: ClockArgs = {
   quality: sceneryDefaults.clouds.quality,
+  shadows: sceneryDefaults.clouds.shadows,
   minutes: 0,
   timeScale: 1,
   ...sceneryGlobalReliefArgs,
@@ -177,7 +190,8 @@ const clockArgs: ClockArgs = {
  * whole Earth.
  *
  * The weather's clock moves them: they drift with its wind, form and fade. In every story, jump
- * the clock on (`minutes`), set its pace (`timeScale`) and choose the clouds' `quality`.
+ * the clock on (`minutes`), set its pace (`timeScale`), choose the clouds' `quality` and turn
+ * their `shadows` on the sea off or on.
  */
 const meta = {
   title: 'Components/Scenery/Clouds',

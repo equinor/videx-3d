@@ -1326,7 +1326,10 @@ void main() {
    * them before {@link set} switches to them, or the first frame drawn with them compiles them,
    * standing the page for seconds.
    */
-  programsOf(global: boolean, shapeReads: 1 | 2): readonly Mesh[] {
+  programsOf(
+    global: boolean,
+    shapeReads: 1 | 2,
+  ): readonly [march: Mesh, bake: Mesh, shadow: Mesh] {
     const programs = this.programsFor(global, shapeReads);
     return [programs.march, programs.bake, programs.shadow];
   }
@@ -2306,6 +2309,15 @@ void main() {
   }
 
   /**
+   * No shadows ({@link shadow} null) until {@link updateShadow} draws them anew: none asked for
+   * (`SceneryClouds`' `shadows`), or none to draw. In the frame loop.
+   */
+  dropShadow() {
+    this.shadow = null;
+    this.shadowDrawn.valid = false;
+  }
+
+  /**
    * Draw the clouds' shadows ({@link shadow}) about the foot of `camera` when it has moved far
    * enough from where they were drawn, the light has turned, the clouds or the ground changed,
    * or the clouds have drifted or formed and faded enough since: the quality's `shadowSize`²
@@ -2327,8 +2339,7 @@ void main() {
       (settings.global && !this.weather.ready) ||
       altitude > SHADOW_HIGHEST
     ) {
-      this.shadow = null;
-      drawn.valid = false;
+      this.dropShadow();
       return;
     }
     const reachNow = MathUtils.clamp(

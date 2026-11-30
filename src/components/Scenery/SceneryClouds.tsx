@@ -96,6 +96,7 @@ export const SceneryClouds = ({
   debug = NO_DEBUG,
   lightMap = sceneryDefaults.clouds.lightMap,
   temporal,
+  shadows = sceneryDefaults.clouds.shadows,
 }: SceneryCloudsProps) => {
   const registry = useContext(SceneryRegistryContext);
   const gl = useThree(state => state.gl);
@@ -230,10 +231,10 @@ export const SceneryClouds = ({
   const lit = lightMap && lightReady;
 
   // The programs drawn, the weather's mode's (local or global) and the quality's reads of the
-  // shape (a march program each): switched once those (the march's, its bake's and its shadows',
-  // and a global weather's maps') are compiled off the main thread, the clouds drawn as they were
-  // meanwhile. Compiled by the first frame drawn with them, they stood the page for 9–13 s on
-  // Iris Xe.
+  // shape (a march program each): switched once those (the march's, its bake's and, while asked
+  // for, its shadows', and a global weather's maps') are compiled off the main thread, the clouds
+  // drawn as they were meanwhile. Compiled by the first frame drawn with them, they stood the page
+  // for 9–13 s on Iris Xe.
   const weatherMode = global ? 'global' : 'local';
   const shapeReads = cloudsQuality(quality).shapeReads;
   const mode = `${weatherMode} ${shapeReads}`;
@@ -242,8 +243,11 @@ export const SceneryClouds = ({
     if (!volume || mode === drawnMode) return;
     let current = true;
     const isGlobal = weatherMode === 'global';
+    const [march, bake, shadow] = volume.programsOf(isGlobal, shapeReads);
     const meshes = [
-      ...volume.programsOf(isGlobal, shapeReads),
+      march,
+      bake,
+      ...(shadows ? [shadow] : []),
       ...(isGlobal ? volume.weatherGenerators(gl) : []),
     ];
     const waits = meshes
@@ -257,7 +261,7 @@ export const SceneryClouds = ({
     return () => {
       current = false;
     };
-  }, [gl, camera, volume, mode, drawnMode, weatherMode, shapeReads]);
+  }, [gl, camera, volume, mode, drawnMode, weatherMode, shapeReads, shadows]);
 
   useLayoutEffect(() => {
     if (!volume || mode !== drawnMode) return;
@@ -344,9 +348,6 @@ export const SceneryClouds = ({
       precompile(gl, volume.rebuild, camera, OWN_SCENE, 'offscreen', {
         priority: PRECOMPILE_PRIORITY.background,
       }),
-      precompile(gl, volume.shadowMesh, camera, OWN_SCENE, 'offscreen', {
-        priority: PRECOMPILE_PRIORITY.background,
-      }),
     ].filter(wait => wait !== null);
     // Its noise drawn once its generator is compiled, before it shows.
     const show = () => {
@@ -360,6 +361,33 @@ export const SceneryClouds = ({
       current = false;
     };
   }, [gl, scene, camera, volume]);
+
+  // Their shadows' program, the mode's drawn, compiled while they are asked for (`shadows`): the
+  // mode it was compiled for, so a mode switch compiles it again before they are drawn.
+  const [shadowsFor, setShadowsFor] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (!volume || !shadows) return;
+    let current = true;
+    const wait = precompile(
+      gl,
+      volume.shadowMesh,
+      camera,
+      OWN_SCENE,
+      'offscreen',
+      {
+        priority: PRECOMPILE_PRIORITY.background,
+      },
+    );
+    if (!wait) setShadowsFor(drawnMode);
+    else
+      wait.then(() => {
+        if (current) setShadowsFor(drawnMode);
+      });
+    return () => {
+      current = false;
+    };
+  }, [gl, camera, volume, shadows, drawnMode]);
+  const shadowsDrawn = shadows && shadowsFor === drawnMode;
 
   // As the scenery's own clouds' layer is shown: where the camera's zone shows the sky. They
   // drift and change on the Weather's clock, without one on their own.
@@ -381,8 +409,11 @@ export const SceneryClouds = ({
     volume.shows = drawn;
     volume.updateLight(gl, delta);
     volume.updateBakes();
-    // Not drawn where nothing reads them (below the seabed); drawn anew once read again.
-    if (registry.view.shadows) volume.updateShadow(gl, state.camera);
+    // Not drawn where nothing reads them (below the seabed); drawn anew once read again. None
+    // asked for, none. While their program compiles for a new mode, the map drawn stands.
+    if (!shadows) volume.dropShadow();
+    else if (shadowsDrawn && registry.view.shadows)
+      volume.updateShadow(gl, state.camera);
     volume.updateReflection();
   });
 

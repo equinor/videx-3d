@@ -887,8 +887,10 @@ the zone, `background`, `debug.hide`).
   (the terrain's, under the relief) across each layer in 8 samples (`SHADOW_SAMPLES`), each read
   with the lumps the view's march reads where a texel resolves them, with the march's own
   coverage, weather and terrain (`cloud-march.glsl` under `CLOUD_SHADOW`: one source,
-  so the shadows are the clouds'): 0.5 ms a drawing at 512² (RTX A1000); 1024² draws four times
-  the texels, some 2 ms (estimated, not measured). Until 2026-11-18 it read 2
+  so the shadows are the clouds'): 0.34–0.5 ms a drawing at 512² and 1.2–1.7 ms at 1024² (RTX
+  A1000, `few-high`, `scattered` and `unsettled`, 2026-11-28; about three times that on an
+  integrated GPU). Read by the sea and the relief, nothing measurable (within ±0.03 ms of
+  their draws). Until 2026-11-18 it read 2
   samples without the lumps: a broken field's clouds averaged into a faint haze, fair cumulus
   covering a fifth of the sky shading 1% of the sea and letting 60% of the light through at most;
   now their cores let none through. ⚠️ The square's texel grows with the camera's height (at 512²
@@ -930,6 +932,12 @@ the zone, `background`, `debug.hide`).
   light (`sceneBlinnPhongShaded`), land only (the
   seabed is lit through the water). None from over 400 km up, nor below the seabed (the
   subsurface's light); not on what the host draws (it takes the dimmed light).
+- **Shadows off** (`shadows` false, 2026-11-28): no map is drawn, nor its program compiled
+  (compiled off the main thread as they are turned on, and again for a new mode, the map drawn
+  standing meanwhile), and the scene's light stays dimmed by the share they let through, as past
+  the map's square. For a weaker GPU under a fast clock or a moving sun, where the map is drawn
+  anew some 1–4 times a second, or every frame from 600× on (a timelapse at `high` on an
+  integrated GPU: some 4–5 ms a frame). Moving 1–2 km up it is drawn some 1.2 times a second.
 
 ## Measured
 

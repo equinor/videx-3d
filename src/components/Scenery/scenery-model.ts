@@ -229,6 +229,15 @@ export type SceneryCloudsProps = {
    * `'moving'` at low and medium, `'still'` at high and ultra
    */
   temporal?: SceneryCloudsTemporal;
+  /**
+   * their shadows on the sea and the relief: a map about the camera, drawn anew as the camera
+   * moves on (some 1.2 times a second 1–2 km up), the light turns or the clouds form and fade
+   * (every frame under a fast clock). A drawing costs some 0.5 ms at the quality's 512² (`low`,
+   * `medium`) and 1.2–1.7 ms at 1024² (`high`, `ultra`) on an RTX A1000, about three times that on
+   * an integrated GPU; reading it, nothing measurable. Off, nothing is drawn or compiled for them,
+   * and the scene's light stays dimmed by the share they let through everywhere. Default true
+   */
+  shadows?: boolean;
 };
 
 /**
@@ -661,6 +670,7 @@ export const sceneryDefaults = {
     quality: 'medium' as SceneryCloudsQuality,
     dominance: 0.8,
     lightMap: false,
+    shadows: true,
   },
   air: { scaleHeight: 8000, visibility: 60000, haze: 0.75, hazeHeight: 1500 },
   colors: {

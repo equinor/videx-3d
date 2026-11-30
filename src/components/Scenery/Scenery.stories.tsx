@@ -460,6 +460,7 @@ export const Timelapse: StoryObj<TimelapseArgs> = {
       'Degrees north. Far north in June the sun never sets; in December it never rises.',
     ),
     clouds: sharedArgTypes.clouds,
+    cloudsShadows: sharedArgTypes.cloudsShadows,
     globe: sharedArgTypes.globe,
     tanker: toggle(
       'Sea',

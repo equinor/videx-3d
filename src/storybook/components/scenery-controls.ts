@@ -127,6 +127,7 @@ export type SceneryArgs = {
   // Clouds (sceneryCloudsFromArgs)
   clouds: SkyPreset;
   cloudsQuality: SceneryCloudsQuality;
+  cloudsShadows: boolean;
   sky: boolean;
   /** with the sky off, the void's gradient behind the scene (`VoidBackground`) */
   voidBackground: boolean;
@@ -279,6 +280,7 @@ export const sceneryArgs: SceneryArgs = {
   skyHorizonBlend: sceneryDefaults.horizonBlend,
   clouds: 'clear',
   cloudsQuality: sceneryDefaults.clouds.quality,
+  cloudsShadows: sceneryDefaults.clouds.shadows,
   sea: true,
   // As `WaterMaterial`'s own defaults.
   windSpeed: DEFAULT_WATER_WIND_SPEED,
@@ -580,15 +582,19 @@ const swellFromArgs = (args: SceneryArgs): WeatherSwell[] =>
 
 /**
  * A `SceneryClouds`' props from {@link SceneryArgs}: a sky preset's layers at the quality
- * chosen; null for `clear`, or with no preset (its control hidden with the sky off).
- * With a `Weather` around the Scenery they take its wind and gusts.
+ * chosen, their shadows or none; null for `clear`, or with no preset (its control hidden with
+ * the sky off). With a `Weather` around the Scenery they take its wind and gusts.
  */
 export const sceneryCloudsFromArgs = (
-  args: Pick<SceneryArgs, 'clouds' | 'cloudsQuality'>,
+  args: Pick<SceneryArgs, 'clouds' | 'cloudsQuality' | 'cloudsShadows'>,
 ): SceneryCloudsProps | null =>
   !args.clouds || args.clouds === 'clear'
     ? null
-    : { layers: args.clouds, quality: args.cloudsQuality };
+    : {
+        layers: args.clouds,
+        quality: args.cloudsQuality,
+        shadows: args.cloudsShadows,
+      };
 
 /**
  * The water of {@link SceneryArgs} as any sea takes it: a `ScenerySea`'s, and a
@@ -1039,6 +1045,13 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
       'How much the clouds spend for how they look (`quality`, `CLOUDS_QUALITY`): the share of the screen\u2019s resolution, how finely they are marched, how often they read the shape (once at LOW and MEDIUM: a march program each, compiled as the quality switches, the clouds drawn as they were meanwhile), how much of it a frame (`temporal`), and their shadows\u2019 map (512\u00b2 at LOW and MEDIUM, 1024\u00b2 at HIGH and ULTRA: as sharp from some 6.5 km up as 512\u00b2 from 2 km).',
     if: { arg: 'sky' },
     table: { category: CLOUDS },
+  },
+  cloudsShadows: {
+    ...toggle(
+      CLOUDS,
+      'The clouds\u2019 shadows on the sea and the relief (`shadows`): a map about the camera, drawn anew as it moves on (some 1.2 times a second 1\u20132 km up) and every frame under a fast clock, some 0.5 ms a drawing at 512\u00b2 and 1.2\u20131.7 ms at 1024\u00b2 (RTX A1000). Off, none, and the light stays dimmed by the clouds everywhere.',
+    ),
+    if: { arg: 'sky' },
   },
   sea: toggle(
     SEA,
