@@ -80,6 +80,14 @@ const SKY_PLANET_COUNT = 5;
 // An empty rectangle: nothing is on a stage.
 const NO_STAGE = [1, 1, -1, -1] as const;
 
+// No clouds' shadows: a reach of 0 (cloud-shadow.glsl). Read, never written: the uniforms take
+// a shadow's own vectors by reference (setCloudShadow).
+const NO_CLOUD_SHADOW = {
+  place: new Vector4(0, 0, 0, 0),
+  east: new Vector3(1, 0, 0),
+  north: new Vector3(0, 0, -1),
+} as const;
+
 // The look the background's seabed takes under a relief until it hands its own over
 // (seaReliefLooks), in relief-look.glsl's rows: the land flat grey, no contours, and the seabed
 // the sea's own colour, plain.
@@ -401,11 +409,12 @@ export class SceneryMaterial extends ShaderMaterial {
         uScenerySeaCloudMap: new Uniform<CubeTexture | null>(null),
         uScenerySeaCloudEarth: new Uniform(new Matrix3()),
         uScenerySeaCloudFar: new Uniform(new Vector4(0, 0, 1, 0)),
-        // The clouds' shadows (cloud-shadow.glsl, setCloudShadow).
+        // The clouds' shadows (cloud-shadow.glsl, setCloudShadow): the shadow's own vectors while
+        // there is one, these without.
         uSkyCloudShadow: new Uniform<Texture | null>(null),
-        uSkyCloudShadowPlace: new Uniform(new Vector4()),
-        uSkyCloudShadowEast: new Uniform(new Vector3(1, 0, 0)),
-        uSkyCloudShadowNorth: new Uniform(new Vector3(0, 0, -1)),
+        uSkyCloudShadowPlace: new Uniform(NO_CLOUD_SHADOW.place),
+        uSkyCloudShadowEast: new Uniform(NO_CLOUD_SHADOW.east),
+        uSkyCloudShadowNorth: new Uniform(NO_CLOUD_SHADOW.north),
         uSkyCloudShadowLight: new Uniform(new Vector2(1, 0)),
         // The colours the air fades what it hazes into, by bearing about the camera
         // (SkyAirColors, sky-air-colors.glsl): its lookup, and its bearings' frame.
@@ -1375,7 +1384,10 @@ export class SceneryMaterial extends ShaderMaterial {
    * (cloud-shadow.glsl): `shadow`, their map about the camera, or null for none; `dimmed`, the
    * share of the light the scene's light was already dimmed to, which the map's share
    * replaces where they read it, and which stands past the map; and `strength`, how much they
-   * apply (0 where the scene's light is not the sky's).
+   * apply (0 where the scene's light is not the sky's). Its place and axes are read by
+   * reference, kept up to date by its owner: called before the owner draws the map anew in the
+   * same frame, the map is still read where it lies (an owner mounted after the scenery runs
+   * its frame callback after the scenery's).
    */
   setCloudShadow(
     shadow: ScenerySkyShadow | null,
@@ -1383,18 +1395,11 @@ export class SceneryMaterial extends ShaderMaterial {
     strength: number,
   ) {
     const u = this.uniforms;
+    const own = shadow ?? NO_CLOUD_SHADOW;
     u.uSkyCloudShadow.value = shadow?.texture ?? null;
-    const place = u.uSkyCloudShadowPlace.value as Vector4;
-    if (shadow) {
-      place.set(
-        shadow.centre.x,
-        shadow.centre.y,
-        shadow.centre.z,
-        shadow.reach,
-      );
-      (u.uSkyCloudShadowEast.value as Vector3).copy(shadow.east);
-      (u.uSkyCloudShadowNorth.value as Vector3).copy(shadow.north);
-    } else place.w = 0;
+    u.uSkyCloudShadowPlace.value = own.place;
+    u.uSkyCloudShadowEast.value = own.east;
+    u.uSkyCloudShadowNorth.value = own.north;
     (u.uSkyCloudShadowLight.value as Vector2).set(dimmed, strength);
   }
 

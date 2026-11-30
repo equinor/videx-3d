@@ -448,6 +448,10 @@ const LIGHT_SLANT: Readonly<Record<CloudType, number>> = {
 // read over half its stretch or a texel: 2 averaged a fair cumulus with the clear air about it
 // (its darkest texel let 63% of the sun through, 2026-11-18); 8 read it over a texel.
 const SHADOW_SAMPLES = 8;
+// The map's middle lies on a grid of cells this share of its side (32 texels at 512², 64 at
+// 1024²), so its mipmaps up to that cell's (which the sea and the relief read far off) cover
+// the same ground in a map drawn again.
+const SHADOW_SNAP = 1 / 16;
 const SHADOW_REACH = [20000, 200000, 8] as const;
 const SHADOW_MOVE = 0.1;
 const SHADOW_TURN = 6e-4;
@@ -758,6 +762,8 @@ export class CloudsRenderer implements ScenerySkyOverlay {
   readonly placeMap = new CloudPlaceMap();
   // Counts the settings set: the light maps are drawn anew for each.
   private settingsSerial = 0;
+  // The settings (settingsSerial) whose levels the march last laid out (updateLevels).
+  private levelsFor = -1;
   // Each level's wind on the field: the way it blows toward (east, north) times its speed (m/s).
   private readonly levelWinds = Array.from(
     { length: CLOUDS_LEVELS },
@@ -929,16 +935,28 @@ export class CloudsRenderer implements ScenerySkyOverlay {
     },
   );
   private readonly shadowScene = new Scene();
-  // What the shadows were drawn for.
+  // What the shadows were drawn for: the march's layout of the levels (levelsFor) and the cover
+  // maps' versions among it.
   private readonly shadowDrawn = {
     valid: false,
     version: -1,
+    levels: -1,
+    cover: -1,
+    place: -1,
     terrain: -1,
     globe: -1,
     light: new Vector3(),
     centre: new Vector3(),
     reach: 0,
     time: 0,
+  };
+  // The shadows handed out (shadow), one object for good: the scenery's uniforms hold its
+  // vectors.
+  private readonly shadowState: ScenerySkyShadow = {
+    texture: this.shadowTarget.texture,
+    place: new Vector4(),
+    east: new Vector3(),
+    north: new Vector3(),
   };
   // A global weather's cover over the scene (readSceneCover): low, thickness, middle, high, -1
   // until read; what it was read for.
@@ -1701,7 +1719,10 @@ void main() {
     );
     // Each type's row: a global weather's levels' place by place, a local one's over the ground.
     this.updateTypes();
-    if (settings.global) return true;
+    if (settings.global) {
+      this.levelsFor = this.settingsSerial;
+      return true;
+    }
     settings.levels.slice(0, CLOUDS_LEVELS).forEach(({ layer, look }, k) => {
       const stats = source.statistics(look.masses)!;
       const cover = MathUtils.clamp(layer.cover, 0, 1);
@@ -1724,6 +1745,7 @@ void main() {
       (u.uCloudNeeds.value[k] as Vector4).set(base, top, edge, round);
       (u.uCloudLooks.value[k] as Vector4).y = lumps;
     });
+    this.levelsFor = this.settingsSerial;
     return true;
   }
 
@@ -2315,7 +2337,7 @@ void main() {
       SHADOW_REACH[1],
     );
     // The reach drawn while the camera's height keeps it within a fifth: a move alone redraws on
-    // the same texel, so on the same grid (below).
+    // the same cells, so on the same grid (below).
     const reach =
       drawn.valid &&
       Math.abs(Math.log(reachNow / Math.max(drawn.reach, 1))) <= Math.log(1.2)
@@ -2342,31 +2364,39 @@ void main() {
       .copy(this.frameE)
       .multiplyScalar(wind.x)
       .addScaledVector(this.frameN, wind.y);
-    // On a whole texel along east and north of the lowest level's clouds where their wind has
-    // carried them (the map is carried with them between drawings, below), so a map drawn again,
-    // about a new middle or later, reads them at the points it read before: off that grid, each
-    // drawing read their lumps at other points, and the shadows changed as the camera moved
-    // (2026-11-19).
+    // On a whole cell (SHADOW_SNAP) along east and north of the lowest level's clouds where their
+    // wind has carried them (the map is carried with them between drawings, below), so a map
+    // drawn again, about a new middle or later, reads them at the points it read before, and its
+    // mipmaps average the same texels: off that grid, each drawing read their lumps at other
+    // points, and the shadows changed as the camera moved (2026-11-19); on a grid of single
+    // texels, the coarser mipmaps averaged other texels, and the shadows far off shifted at
+    // each drawing (up to 0.4 of the light, 2026-11-28).
     const shadowSize = this.shadowTarget.width;
-    const texel = (2 * reach) / shadowSize;
+    const cell = 2 * reach * SHADOW_SNAP;
     const swept = shadowCarried.copy(shadowDrift).multiplyScalar(this.time);
     const alongEast = centre.dot(eastward) - swept.dot(eastward);
     const alongNorth = centre.dot(north) - swept.dot(north);
     centre
       .addScaledVector(
         eastward,
-        Math.round(alongEast / texel) * texel - alongEast,
+        Math.round(alongEast / cell) * cell - alongEast,
       )
       .addScaledVector(
         north,
-        Math.round(alongNorth / texel) * texel - alongNorth,
+        Math.round(alongNorth / cell) * cell - alongNorth,
       );
     const elapsed = Math.abs(this.time - drawn.time);
     const lowest = settings.levels[0];
     const lived = lowest ? elapsed / Math.max(lowest.look.lifetime, 1) : 0;
+    // The cover maps it reads as shown now: a local weather's once a new drawing has faded in
+    // (drawn while it fades, it would hold it half in), a global one's place map at once.
+    const cover = this.coverMap.fading ? drawn.cover : this.coverMap.version;
     const stale =
       !drawn.valid ||
       drawn.version !== this.version ||
+      drawn.levels !== this.levelsFor ||
+      drawn.cover !== cover ||
+      drawn.place !== this.placeMap.version ||
       drawn.terrain !== this.terrain.version ||
       drawn.globe !== globe.version ||
       drawn.light.dot(light) < 1 - SHADOW_TURN ||
@@ -2374,7 +2404,12 @@ void main() {
       shadowDrift.length() * elapsed > SHADOW_MOVE * drawn.reach ||
       lived > SHADOW_LIVED ||
       Math.abs(Math.log(reach / Math.max(drawn.reach, 1))) > Math.log(1.2);
-    if (stale) {
+    // New settings are laid out by the march (`set`, then the render's updateLevels), after this
+    // in the frame: drawn before, with the levels of the settings before, the shadows held the
+    // clouds before (a preset changed) until the camera moved on. The map shown waits for them;
+    // with none, it is drawn now and again once they are.
+    const laidOut = this.levelsFor === this.settingsSerial;
+    if (stale && (laidOut || !drawn.valid)) {
       this.scenery.syncCamera(camera);
       this.updateCamera(camera, shadowSize);
       const u = this.shadowUniforms;
@@ -2392,26 +2427,31 @@ void main() {
       });
       drawn.valid = true;
       drawn.version = this.version;
+      drawn.levels = this.levelsFor;
+      drawn.cover = cover;
+      drawn.place = this.placeMap.version;
       drawn.terrain = this.terrain.version;
       drawn.globe = globe.version;
       drawn.light.copy(light);
       drawn.centre.copy(centre);
       drawn.reach = reach;
       drawn.time = this.time;
-      const shadow = (this.shadow ??= {
-        texture: this.shadowTarget.texture,
-        centre: new Vector3(),
-        east: new Vector3(),
-        north: new Vector3(),
-        reach: 0,
-      });
-      shadow.east.copy(eastward);
-      shadow.north.copy(north);
-      shadow.reach = reach;
+      this.shadowState.east.copy(eastward);
+      this.shadowState.north.copy(north);
     }
-    this.shadow?.centre
+    if (!drawn.valid) return;
+    // Carried with the wind since drawn; in place, for the scenery's uniforms read it by
+    // reference (ScenerySkyShadow).
+    const shadow = (this.shadow = this.shadowState);
+    shadowCarried
       .copy(drawn.centre)
       .addScaledVector(shadowDrift, this.time - drawn.time);
+    shadow.place.set(
+      shadowCarried.x,
+      shadowCarried.y,
+      shadowCarried.z,
+      drawn.reach,
+    );
   }
 
   /**

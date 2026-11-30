@@ -154,6 +154,11 @@ export class CloudFieldMap {
     return this.drawing !== null;
   }
 
+  /** Whether the newer drawing is still fading in over the older: what the march reads moves on every frame. */
+  get fading(): boolean {
+    return this.fadeShare() < 1;
+  }
+
   /**
    * Drawn anew from the next {@link update} on, as if what it is drawn from had changed, the
    * one shown let go at once: to time a drawing whole (the debug benches).

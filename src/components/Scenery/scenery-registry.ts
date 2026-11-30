@@ -5,6 +5,7 @@ import type {
   Matrix3,
   Texture,
   Vector3,
+  Vector4,
   WebGLRenderer,
 } from 'three';
 import type { SceneryMaterial } from './scenery-material';
@@ -59,14 +60,16 @@ export type SceneryView = {
 /**
  * The shadows of what draws itself in a scenery's sky (`ScenerySkyOverlay.shadow`): over a
  * square about the camera's foot, the share of the light that reaches the ground (r, 0 to 1),
- * texel by texel along `east` and `north` from `-reach` to `reach` about `centre` (world).
+ * texel by texel along `east` and `north` from `-reach` to `reach` about its middle (world):
+ * `place` holds both, the middle in xyz and the reach in w. Its owner keeps `texture` and the
+ * vectors up to date in place, so what reads them by reference (the scenery's uniforms) reads
+ * them as drawn whichever frame callback runs first.
  */
 export type ScenerySkyShadow = {
   texture: Texture;
-  centre: Vector3;
+  place: Vector4;
   east: Vector3;
   north: Vector3;
-  reach: number;
 };
 
 /**

@@ -894,17 +894,30 @@ the zone, `background`, `debug.hide`).
   now their cores let none through. ⚠️ The square's texel grows with the camera's height (at 512²
   79 m from near the sea, 140 m from 2 km; at 1024² half that, 140 m only from some 6.5 km), and
   where it no longer resolves the lumps small clouds' shadows fade again. Drawn again only once the camera's foot is a tenth of the
-  reach from its middle, the light has turned 2° (1° until 2026-11-18: 7 drawings a second in a
-  timelapse), or the clouds, the terrain or the globe
+  reach from its middle (in practice once its middle moves a cell, below), the light has turned
+  2° (1° until 2026-11-18: 7 drawings a second in a timelapse), or the clouds, the terrain or
+  the globe
   changed, or the clouds have drifted a tenth of it or lived a fiftieth of their lifetime; none
   at rest, nor where nothing reads them (below the seabed). Between, the map is
-  carried with the lowest level's wind. Its middle lies on a whole texel of a grid carried with
-  that wind, and its reach is kept while the camera's height keeps it within a fifth, so a map
-  drawn again reads the clouds at the points the one before did; and it is read on its mipmaps
-  over the reader's pixel (`skyCloudLightAt`'s `pixel`). Until 2026-11-19 each drawing was
-  centred anywhere and read at its finest, and once the shadows had their lumps they flickered
-  as the camera orbited: changing at each drawing, and shimmering far off, where a pixel spans
-  many texels. The sea
+  carried with the lowest level's wind. Its middle lies on a grid carried with that wind, of
+  cells a sixteenth of its side (32 texels at 512², `SHADOW_SNAP`), and its reach is kept while
+  the camera's height keeps it within a fifth, so a map drawn again reads the clouds at the
+  points the one before did, and its mipmaps up to that cell's average the same texels; and it
+  is read on its mipmaps over the reader's pixel (`skyCloudLightAt`'s `pixel`). Until
+  2026-11-19 each drawing was centred anywhere and read at its finest, and once the shadows had
+  their lumps they flickered as the camera orbited: changing at each drawing, and shimmering
+  far off, where a pixel spans many texels. Until 2026-11-28 the grid's cells were single
+  texels: the finest level held, but the coarser mipmaps the sea reads far off averaged other
+  texels at each drawing, and the shadows there shifted as the camera moved (up to 0.4 of the
+  light at the same point).
+  New settings (another preset) are drawn once the march has laid out their levels, and again
+  once a new cover map has faded in (`CloudFieldMap.fading`) or a global weather's place map is
+  drawn anew: drawn at once, in the frame loop before the march, the shadows held the clouds
+  before until the camera moved on (2026-11-28). The scenery's uniforms take the map's place and
+  axes by reference (`ScenerySkyShadow.place`, kept in place): copied in the `Scenery`'s frame
+  callback, a `SceneryClouds` mounted after it (back from `clear`) drew the map anew after the
+  copy, and for a frame at each drawing the sea read it where the one before had lain, the whole
+  pattern shifted by the distance moved (2026-11-28). The sea
   and the relief scale the dimmed light (`cloud-shadow.glsl`) by the map's share over the share
   it was dimmed to, so a sunlit patch is lit by the whole sun and a shaded one by what gets
   through; toward the square's sides, and past it, the dimmed light stands. In shadow the
