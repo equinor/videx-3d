@@ -134,6 +134,34 @@ export type ReliefTile = {
    * from what is around it however flat — split by its cells' size on screen, as a coast is
    */
   edge: boolean;
+  /** each layer with data under it, as it was read: what made it a leaf or not */
+  reads?: ReliefTileRead[];
+};
+
+/**
+ * A layer as a tile read it (`ReliefTile.reads`): whether its data lets the tile be split.
+ *
+ * @group Geometries
+ */
+export type ReliefTileRead = {
+  /** the layer's index in the relief's layers */
+  layer: number;
+  /** the level of its data read, 0 its finest */
+  level: number;
+  /** metres between its nodes there, along its finer axis */
+  spacing: number;
+  /** the most of its cells one of the tile's cells spans, along the tile's columns or its rows */
+  across: number;
+  /** the lowest and highest of its data read under the tile, metres over the sea */
+  low: number;
+  high: number;
+  /** of the tile's nodes, its border of one included: how many it gave anything, and how many all of theirs */
+  gave: number;
+  whole: number;
+  /** its data is finer than the tile's cells (`across` over 1 / FINER): the tile is not a leaf */
+  finer: boolean;
+  /** its data crosses the sea's level with too few of the tile's cells to one of its (COAST_CELLS): the tile is not a leaf */
+  coast: boolean;
 };
 
 type Read = (
@@ -1404,6 +1432,7 @@ async function buildTile(
   const layers = new Uint8Array(nodes * nodes);
   let leaf = true;
   let edge = false;
+  const tileReads: ReliefTileRead[] = [];
   // The data of the layers that lie wholly between its nodes, lowest and highest.
   let betweenMin = Infinity;
   let betweenMax = -Infinity;
@@ -1451,7 +1480,11 @@ async function buildTile(
     // A layer smaller than a cell may give no node at all: its data in the window, not
     // what the nodes took, tells whether there is anything finer under the tile.
     const range = windowRange(read.window);
-    if (range && read.across * FINER > 1) {
+    if (!range) continue;
+    const finer = read.across * FINER > 1;
+    const coast =
+      !finer && read.across * COAST_CELLS > 1 && range[0] < 0 && range[1] > 0;
+    if (finer) {
       leaf = false;
       if (whole < nodes * nodes) edge = true;
       if (gives === 0) {
@@ -1459,13 +1492,19 @@ async function buildTile(
         betweenMin = Math.min(betweenMin, range[0] - read.detail);
         betweenMax = Math.max(betweenMax, range[1] + read.detail);
       }
-    } else if (
-      range &&
-      read.across * COAST_CELLS > 1 &&
-      range[0] < 0 &&
-      range[1] > 0
-    )
-      leaf = false;
+    } else if (coast) leaf = false;
+    tileReads.push({
+      layer: read.index,
+      level: read.level,
+      spacing: read.spacing,
+      across: read.across,
+      low: range[0],
+      high: range[1],
+      gave: gives,
+      whole,
+      finer,
+      coast,
+    });
   }
 
   // The tile's own nodes, and the gap at its half-cell points between the merged data
@@ -1530,5 +1569,6 @@ async function buildTile(
     error: heightsOnly ? 0 : error,
     leaf,
     edge,
+    reads: tileReads,
   };
 }

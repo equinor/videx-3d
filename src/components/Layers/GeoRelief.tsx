@@ -122,11 +122,22 @@ export type GeoReliefProps = {
    */
   fieldOpacity?: number;
   /**
-   * `'tiles'` tints each tile by its depth and outlines it; `'layers'` colours each node by
-   * the layer that gave it (grey for the flat base). Recompiles its material
+   * `'tiles'` tints each tile by its depth and outlines it, in red where its data says it is a
+   * leaf (nothing finer lies under it); `'layers'` colours each node by the layer that gave it
+   * (grey for the flat base). Recompiles its material. Either way, Alt+click a tile for its
+   * account in the browser's console: its data, each layer under it, and why the view's
+   * choice splits it or not
    */
   debug?: SceneryReliefTileDebug;
-  /** Told what the tiles draw and hold, every few frames */
+  /**
+   * Draw the tiles by hand, a debugging aid: from when it is set, the tiles drawn stay as they
+   * are whatever the view, none chosen. Ctrl+click one to draw its four children instead (a
+   * leaf's too, to compare), Ctrl+right-click to draw its parent in place of it and its
+   * siblings; Alt+click accounts for it in the console, as with `debug`. Unset, the view
+   * chooses again
+   */
+  manualTiles?: boolean;
+  /** Told what the tiles draw and hold, every few frames, and the tile last clicked */
   onStats?: (stats: SceneryReliefTileStats) => void;
   /**
    * told the relief's sampler (see `ReliefSampler`), for what is placed on
@@ -199,6 +210,7 @@ export const GeoRelief = ({
   opacity = 1,
   fieldOpacity = 1,
   debug,
+  manualTiles = false,
   onStats,
   onSampler,
   onProgress,
@@ -381,6 +393,7 @@ export const GeoRelief = ({
         fieldOpacity={fieldOpacity}
         seabed={ground.seabed}
         debug={debug}
+        manualTiles={manualTiles}
         grounds={stage?.grounds}
         groundLive={stage?.groundLive ?? false}
         occupants={stage?.occupants}

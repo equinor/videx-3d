@@ -304,16 +304,18 @@ vec3 reliefDebugHue(float t) {
   return clamp(abs(fract(t + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
 }
 
-// The debug view (SceneryStageDebug.relief) over the shaded `color`.
+// The debug view (GeoRelief's `debug`) over the shaded `color`.
 vec3 reliefTileDebug(vec3 color) {
   #ifdef RELIEF_DEBUG_TILES
-  // By the tile's depth, its border a line a pixel or two wide.
-  float depth = vReliefTileDepthCell.x;
+  // By the tile's depth, its border a line a pixel or two wide: red where its data says it is
+  // a leaf (nothing finer under it), white where it may be split.
+  float depth = floor(vReliefTileDepthCell.x);
+  bool leaf = fract(vReliefTileDepthCell.x) > 0.25;
   vec3 tint = reliefDebugHue(depth * 0.13);
   vec2 cell = vReliefTileNode - 1.5;
   vec2 edge = min(cell, uReliefTileCells - cell) / max(fwidth(cell), vec2(1e-6));
   float line = 1.0 - smoothstep(0.5, 1.5, min(edge.x, edge.y));
-  return mix(mix(color, tint * 0.5, 0.6), vec3(1.0), line);
+  return mix(mix(color, tint * 0.5, 0.6), leaf ? vec3(1.0, 0.1, 0.05) : vec3(1.0), line);
   #else
   // By the layer that gave the nearest node: grey for the base, where none did.
   float id = texelFetch(uReliefTileLayers, ivec3(ivec2(vReliefTileNode), int(vReliefTileSlot + 0.5)), 0).r * 255.0;

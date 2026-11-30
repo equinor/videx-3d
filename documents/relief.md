@@ -194,7 +194,15 @@ stories add them over the demo reliefs as their own finest layers (`reliefLayers
   [layers.md](./layers.md#when-a-layer-is-drawn)).
 - From in the water, land is seen through the water as the seabed is.
 - `visible={false}` hides it, its tiles kept in; `debug` shows its tiles by depth
-  (`'tiles'`) or which layer gave each node (`'layers'`).
+  (`'tiles'`, outlined in red where a tile's data says it is a leaf) or which layer gave each
+  node (`'layers'`). With `debug` or `manualTiles`, Alt+click a tile for its account in the
+  browser's console: its data, each layer under it (its spacing, its cells per tile cell, and
+  whether it lets the tile split for finer data or for a coast), and why the view's choice
+  splits it or not. `manualTiles` draws the tiles by hand: those drawn when it is set stay,
+  whatever the view; Ctrl+click a tile for its four children, Ctrl+right-click for its parent.
+  `onStats` reports what is drawn and held, how many of the tiles drawn are leaves, and the
+  tile last clicked, including after loading or a manual change settles with the view held
+  still. The `Debug/Scenery/Relief tiles` story (development Storybook) has them all.
 - Its tiles loading reports through its own `onProgress` (`ProgressStore.source`), not the
   `Scenery`'s; under a `Scenery`, so does its overview's compile past the tiles' reach,
   started as soon as the background is drawn, so the far ground is ready when first in view.

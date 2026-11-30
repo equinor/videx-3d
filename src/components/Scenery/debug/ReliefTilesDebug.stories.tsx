@@ -56,8 +56,9 @@ const POSITIONS: Record<string, [number, number]> = {
   Lysefjord: [256000, -62000],
 };
 
-// What the tiles draw and hold, as two lines of text over the canvas, bottom left: told every few
-// frames (`onStats`), so written straight into the element rather than through React.
+// What the tiles draw and hold, as text over the canvas, bottom left, and the tile last clicked:
+// told every few frames (`onStats`), so written straight into the element rather than through
+// React.
 function useTileStats(shown: boolean) {
   const gl = useThree(state => state.gl);
   const element = useRef<HTMLDivElement | null>(null);
@@ -68,6 +69,7 @@ function useTileStats(shown: boolean) {
       position: 'absolute',
       left: '10px',
       bottom: '10px',
+      maxWidth: '70%',
       zIndex: '10',
       padding: '4px 8px',
       font: '12px monospace',
@@ -75,7 +77,7 @@ function useTileStats(shown: boolean) {
       background: 'rgba(0, 0, 0, 0.55)',
       borderRadius: '3px',
       pointerEvents: 'none',
-      whiteSpace: 'pre',
+      whiteSpace: 'pre-wrap',
     });
     (gl.domElement.parentElement ?? document.body).appendChild(host);
     element.current = host;
@@ -86,13 +88,17 @@ function useTileStats(shown: boolean) {
   }, [gl, shown]);
   return useCallback((stats: SceneryReliefTileStats) => {
     if (!element.current) return;
-    const cell =
-      stats.cell >= 1000
-        ? `${(stats.cell / 1000).toFixed(1)} km`
-        : `${stats.cell.toFixed(0)} m`;
+    const metres = (value: number) =>
+      value >= 1000
+        ? `${(value / 1000).toFixed(1)} km`
+        : `${value.toFixed(0)} m`;
+    const picked = stats.picked;
     element.current.textContent =
-      `tiles ${stats.drawn}  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.depth} (${cell} cells)\n` +
-      `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  loading ${stats.loading}  ·  waiting ${stats.queued}`;
+      `tiles ${stats.drawn} (${stats.leaves} leaves)  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.depth} (${metres(stats.cell)} cells)\n` +
+      `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  loading ${stats.loading}  ·  waiting ${stats.queued}` +
+      (picked
+        ? `\npicked ${picked.key}: depth ${picked.depth} (${metres(picked.cell)} cells)  ·  ${picked.leaf ? 'leaf' : 'not a leaf'}${picked.edge ? '  ·  edge' : ''}  ·  ${picked.layers.join(', ')}\n${picked.splits ? 'splits' : 'not split'}: ${picked.why}`
+        : '');
   }, []);
 }
 
@@ -103,6 +109,7 @@ type ReliefTilesArgs = {
   baseDepth: number;
   stageWidth: number;
   tileDebug: 'none' | SceneryReliefTileDebug;
+  tileManual: boolean;
   tileStats: boolean;
   hide: string[];
   panel: boolean;
@@ -154,6 +161,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
             cellPixels={args.cellPixels}
             transition={args.transition}
             debug={args.tileDebug === 'none' ? undefined : args.tileDebug}
+            manualTiles={args.tileManual}
             onStats={args.tileStats ? onStats : undefined}
             visible={hide.relief}
           />
@@ -167,10 +175,11 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
  * The relief drawn from tiles (`<GeoRelief>`) under a `Scenery`, to debug them: the demo reliefs
  * merged about the field, a stage over it, and the sea, the void and the sky as the scenery's
  * controls set them. See which tiles are drawn and how deep (`tileDebug` `tiles`: each tinted by
- * its depth and outlined), which relief gave the ground (`layers`: grey for the flat base), and
- * what they draw and hold (`tileStats`, bottom left). Set the levels of detail (`pixelError`,
- * `cellPixels`), how a swap between them blends (`transition`), and fly from the field over the
- * Norwegian Trench to the fjords with the debug `panel`.
+ * its depth and outlined, red where it is a leaf), which relief gave the ground (`layers`: grey
+ * for the flat base), and what they draw and hold (`tileStats`, bottom left). Alt+click a tile
+ * for its account in the browser's console; draw the tiles by hand with `tileManual`. Set the
+ * levels of detail (`pixelError`, `cellPixels`), how a swap between them blends (`transition`),
+ * and fly from the field over the Norwegian Trench to the fjords with the debug `panel`.
  */
 const meta = {
   title: 'Debug/Scenery/Relief tiles',
@@ -207,6 +216,7 @@ const meta = {
         baseDepth: DEPTH,
         stageWidth: 16,
         tileDebug: 'none',
+        tileManual: false,
         tileStats: true,
         hide: [],
         panel: true,
@@ -253,12 +263,17 @@ const meta = {
           control: { type: 'inline-radio' },
           options: ['none', 'tiles', 'layers'],
           description:
-            'A debug view of the tiles (`debug`): TILES tints each tile by its depth and outlines it; LAYERS colours the ground by the relief that gave it, grey for the flat base. Recompiles the relief\u2019s materials.',
+            'A debug view of the tiles (`debug`): TILES tints each tile by its depth and outlines it, in red where its data says it is a leaf (nothing finer under it); LAYERS colours the ground by the relief that gave it, grey for the flat base. Recompiles the relief\u2019s materials. With either, Alt+click a tile for its account in the browser\u2019s console: its data, each layer under it, and why the view splits it or not.',
+          table: { category: 'Debug' },
+        },
+        tileManual: {
+          description:
+            'Draw the tiles by hand (`manualTiles`): the tiles drawn now stay whatever the view. Ctrl+click a tile to draw its four children instead (a leaf\u2019s too, to compare), Ctrl+right-click to draw its parent in place of it and its siblings, Alt+click for its account in the console. Off, the view chooses again.',
           table: { category: 'Debug' },
         },
         tileStats: {
           description:
-            'What the tiles draw and hold, bottom left (`onStats`): tiles and triangles drawn, the deepest tile and its cells, and tiles in, their memory, loading and waiting.',
+            'What the tiles draw and hold, bottom left (`onStats`): tiles drawn and how many are leaves, triangles, the deepest tile and its cells, tiles in, their memory, loading and waiting; and the tile last clicked.',
           table: { category: 'Debug' },
         },
         hide: sceneryHideArgType,

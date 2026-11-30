@@ -200,6 +200,28 @@ describe('buildGeoReliefTile', () => {
     expect(coarse.leaf).toBe(false);
   });
 
+  it('tells, layer by layer, what lets it split: finer data, a coast, or neither', async () => {
+    const reader = storeOf(utmPlane());
+    const source = { layers: [{ id: 'plane' }], base: -120 };
+    // As above: split at depth 10 for the plane's finer data, at 13 for its coast, a leaf at 14.
+    const [coarse, coast, fine] = await Promise.all(
+      [10, 13, 14].map(depth =>
+        buildGeoReliefTile(reader, source, geoTileKeyAt(depth, LON, LAT)),
+      ),
+    );
+    expect(coarse.reads).toMatchObject([
+      { layer: 0, finer: true, coast: false },
+    ]);
+    expect(coarse.reads![0].across).toBeGreaterThan(1 / 0.75);
+    expect(coast.reads).toMatchObject([
+      { layer: 0, finer: false, coast: true },
+    ]);
+    expect(fine.reads).toMatchObject([
+      { layer: 0, finer: false, coast: false },
+    ]);
+    expect(fine.leaf).toBe(true);
+  });
+
   it('stops splitting only where its children would draw the same coast', async () => {
     // Rough ground about the sea's level, 0.02° cells: a coast at every scale down to them.
     const cell = 0.02;

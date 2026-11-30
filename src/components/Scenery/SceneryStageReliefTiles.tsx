@@ -30,6 +30,7 @@ import type { HeightFieldClip } from '../../sdk/materials/height-field-clip';
 import {
   type QuadtreeLayout,
   type QuadtreeSelection,
+  type QuadtreeTileInfo,
   selectPinnedTiles,
   selectQuadtreeTiles,
 } from '../../sdk/tiles/quadtree';
@@ -50,6 +51,8 @@ import {
   GeoTileView,
 } from '../../sdk/tiles/geo-tile-globe';
 import {
+  tileAddress,
+  tileChildren,
   tileDepth,
   tileNearestIn,
   tileParent,
@@ -71,6 +74,12 @@ import type { SceneryReliefLoading } from './scenery-progress';
 import type { SceneryReliefHub } from './scenery-relief-hub';
 import { geoWarp } from './scenery-relief-geo';
 import { SceneryReliefAtlas } from './scenery-relief-atlas';
+import {
+  manualReliefCoarser,
+  manualReliefFiner,
+  manualReliefSelection,
+  reliefRayDistance,
+} from './scenery-relief-manual';
 import {
   createReliefSampler,
   ReliefPins,
@@ -121,6 +130,8 @@ const CELL_MIN_SLOPE = 0.01;
 const GROUND_PIXEL_ERROR = 0.5;
 // Frames between reports.
 const STATS_EVERY = 15;
+// What a click on a tile does (see the clicks after the frame loop).
+type TileClick = 'inspect' | 'finer' | 'coarser';
 // The deepest tile the overview past the tiles' reach draws: 180° / 2^14 / 32, about 38 m
 // cells north–south. A wide region is drawn coarser (see OVERVIEW_MAX_ENTRIES).
 const OVERVIEW_MAX_DEPTH = 14;
@@ -188,6 +199,27 @@ function overviewRegion(draw: number[]) {
 }
 
 /**
+ * A relief tile clicked in a debug view (`GeoRelief`'s `debug` or `manualTiles`), in short: the
+ * full account goes to the console.
+ *
+ * @group Components
+ */
+export type SceneryReliefTilePick = {
+  key: number;
+  depth: number;
+  /** its cells' width north–south, metres */
+  cell: number;
+  /** what its data says (the tile drawn in its place while it is not in) */
+  leaf: boolean;
+  edge: boolean;
+  /** the layers that gave its nodes, by id, most nodes first; `base` where none did */
+  layers: string[];
+  /** whether the view's choice would split it, and why (or why not), as last chosen */
+  splits: boolean;
+  why: string;
+};
+
+/**
  * What a stage's tiled relief draws and holds, for a debug view.
  *
  * @group Components
@@ -196,6 +228,8 @@ export type SceneryReliefTileStats = {
   /** tiles drawn this frame, and their triangles */
   drawn: number;
   triangles: number;
+  /** of the tiles drawn, those whose data says nothing finer lies under them (`leaf`) */
+  leaves: number;
   /** the deepest tile drawn, and its cells' width */
   depth: number;
   cell: number;
@@ -205,6 +239,8 @@ export type SceneryReliefTileStats = {
   queued: number;
   /** what the tiles in hold, in bytes */
   bytes: number;
+  /** the tile last clicked (see `GeoRelief`'s `manualTiles`) */
+  picked?: SceneryReliefTilePick;
 };
 
 type SceneryStageReliefTilesProps = {
@@ -261,8 +297,15 @@ type SceneryStageReliefTilesProps = {
   fieldOpacity?: number;
   /** without a sky, the seabed's look (with one, the sky's: the same, from the relief) */
   seabed?: ReliefSeabed;
-  /** a debug view of the tiles */
+  /** a debug view of the tiles; Alt+click a tile for its account in the console */
   debug?: SceneryReliefTileDebug;
+  /**
+   * Tiles drawn by hand, a debugging aid: from when it is set, the tiles drawn stay as they
+   * are whatever the view, none chosen; Ctrl+click one to draw its four children instead (a
+   * leaf's too), Ctrl+right-click to draw its parent in place of it and its siblings. Off, the
+   * view chooses again. Alt+click accounts for a tile in the console, as with `debug`.
+   */
+  manualTiles?: boolean;
   /**
    * Hand out the ground as drawn over each of these regions (min X, min Z, max X, max Z),
    * as a `HeightFieldClip`, and null once gone. Over a region a tile's error then shows
@@ -321,6 +364,7 @@ export const SceneryStageReliefTiles = ({
   fieldOpacity = 1,
   seabed,
   debug,
+  manualTiles = false,
   grounds,
   groundLive = false,
   occupants,
@@ -703,6 +747,12 @@ export const SceneryStageReliefTiles = ({
     [streaming],
   );
   const frame = useRef(0);
+  // The tiles drawn by hand (`manualTiles`): the view's choice when it is set, then changed only
+  // by clicks (each a new `version`); a new streamer takes them afresh.
+  const manual = useRef({ tiles: null as Set<number> | null, version: 0 });
+  useEffect(() => {
+    manual.current.tiles = null;
+  }, [streaming]);
   const view = useMemo(() => {
     const frustum = new Frustum();
     const eye = { latitude: 0, longitude: 0 };
@@ -781,6 +831,20 @@ export const SceneryStageReliefTiles = ({
       hollowHoldsKey: '',
       // The fills chosen this frame: each tile not in, and the ancestor it is drawn from.
       fillSource: new Map<number, number>(),
+      // Per tile drawn, the tile whose data is drawn over it (a fill's, its source): what a
+      // click finds the ground and the tile under the pointer by.
+      drawnData: new Map<number, number>(),
+      // The overview's last choice: with the tiles drawn by hand (`manualTiles`), held.
+      lastOverview: null as QuadtreeSelection | null,
+      // How the view chose last (see the frame loop), for a click's account of a tile.
+      choice: null as {
+        perUnit: (distance: number) => number;
+        cellLimit: ((distance: number) => number) | null;
+        info: (key: number) => QuadtreeTileInfo | undefined;
+      } | null,
+      // The tile last clicked, and the stats last told (see `onStats`).
+      picked: undefined as SceneryReliefTilePick | undefined,
+      stats: null as SceneryReliefTileStats | null,
       // What the tiles were last chosen for (see the frame loop): nothing changed, nothing to do.
       chosen: {
         key: '',
@@ -977,7 +1041,10 @@ export const SceneryStageReliefTiles = ({
       view.regions.boxes,
     );
     const regionKey = `${view.regions.boxes.map(box => box.join(',')).join(';')}|${globe.version}`;
-    const chosenKey = `${e.join(',')}|${size.width}x${size.height}x${viewport.dpr}|${streaming.resident.changes}|${y}|${seen}|${pixelError}|${cellPixels}|${transition}|${under}|${globe.version}|${groundsKey}|${groundLive}|${visible}|${!!seeThroughMaterial}|${seeAll}|${regionKey}|${wet}|${!!scenery}|${opening}`;
+    // By hand: none chosen, the set kept; off, the view chooses again.
+    if (!manualTiles) manual.current.tiles = null;
+    const manualSet = manual.current.tiles;
+    const chosenKey = `${e.join(',')}|${size.width}x${size.height}x${viewport.dpr}|${streaming.resident.changes}|${y}|${seen}|${pixelError}|${cellPixels}|${transition}|${under}|${globe.version}|${groundsKey}|${groundLive}|${visible}|${!!seeThroughMaterial}|${seeAll}|${regionKey}|${wet}|${!!scenery}|${opening}|${manualTiles ? manual.current.version : -1}`;
     if (
       chosenKey === view.chosen.key &&
       pinnedNow === view.chosen.pins &&
@@ -1023,20 +1090,42 @@ export const SceneryStageReliefTiles = ({
         // toward its parent where a coarser one touches it (reliefTileEdges), and so meets it.
         balance: geoTileNeighbours,
       });
-    let selection = choose();
-    // Taking the overview's detail, they may hold no more than what the overview leaves of
-    // the streamer's budget (drawn, gone through and wanted; prefetches aside, at priority
-    // below 0): past it they are chosen again as before, rather than load tiles and let them
-    // go in turn (2939 asked for, 2026-10-30).
-    const held =
-      selection.draw.length +
-      selection.split.size +
-      selection.want.filter(({ priority }) => priority >= 0).length;
-    if (easing && held > slots * (STREAM_SHARE - OVERVIEW_SLOT_SHARE)) {
-      easing = false;
+    let selection: QuadtreeSelection;
+    if (manualSet) {
+      selection = manualReliefSelection(
+        manualSet,
+        key => (slotOf.get(key) ?? -1) >= 0,
+      );
+    } else {
       selection = choose();
+      // Taking the overview's detail, they may hold no more than what the overview leaves
+      // of the streamer's budget (drawn, gone through and wanted; prefetches aside, at
+      // priority below 0): past it they are chosen again as before, rather than load tiles
+      // and let them go in turn (2939 asked for, 2026-10-30).
+      const held =
+        selection.draw.length +
+        selection.split.size +
+        selection.want.filter(({ priority }) => priority >= 0).length;
+      if (easing && held > slots * (STREAM_SHARE - OVERVIEW_SLOT_SHARE)) {
+        easing = false;
+        selection = choose();
+      }
+      streaming.split = selection.split;
+      // Set just now: what the view chose is drawn by hand from here on.
+      if (manualTiles) {
+        manual.current.tiles = new Set([
+          ...selection.draw,
+          ...selection.fills.map(({ key }) => key),
+        ]);
+        manual.current.version++;
+      }
     }
-    streaming.split = selection.split;
+    // How it chose, for a click's account of a tile: as the view would, by hand too.
+    view.choice = {
+      perUnit,
+      cellLimit: under ? null : easing ? tileCellPixels : () => cellPixels,
+      info: tilesInfo,
+    };
     // The deepest ground in view, metres over the sea (0 or below): of the tiles drawn (a fill
     // by its source) and the overview's as it last chose them, where a view past the reach can
     // meet ground. Where the overview hands over follows it. Not of every tile in
@@ -1053,7 +1142,13 @@ export const SceneryStageReliefTiles = ({
     // Past the tiles' reach, while the ground in view lies farther: the overview's tiles,
     // by the same rules, out to the horizon and no deeper than its index allows.
     let overviewSelection: QuadtreeSelection | null = null;
-    if (overviewState.beyond && visible) {
+    if (manualSet) {
+      // By hand, as it last chose: its tiles kept in, none wanted.
+      overviewSelection = view.lastOverview && {
+        ...view.lastOverview,
+        want: [],
+      };
+    } else if (overviewState.beyond && visible) {
       overview.frustum.copy(view.frustum);
       overview.frustum.planes[4].set(NO_PLANE_NORMAL, 1);
       overview.layout.globe = globe;
@@ -1140,8 +1235,10 @@ export const SceneryStageReliefTiles = ({
           overview.lowest,
           streamer.get(key)?.min ?? 0,
         );
+      view.lastOverview = chosen;
     } else {
       overview.lowest = 0;
+      view.lastOverview = null;
     }
     // The overview's index over the region its tiles cover, built again only when they
     // change; tiles deeper than the region allows (the last choice's, past its attempts)
@@ -1272,6 +1369,8 @@ export const SceneryStageReliefTiles = ({
     const edgeArray = edges.array as Float32Array;
     const drawnKeys = view.drawnKeys;
     drawnKeys.length = 0;
+    const drawnData = view.drawnData;
+    drawnData.clear();
     // How deep the data drawn over each tile is: what its neighbours' edges meet.
     const drawnDepth = view.drawnDepth;
     drawnDepth.clear();
@@ -1300,6 +1399,7 @@ export const SceneryStageReliefTiles = ({
     let count = 0;
     let drawn = -1;
     let deepest = 0;
+    let leaves = 0;
     for (let at = 0; at < order.length; at++) {
       if (at === kept) drawn = count;
       const { key, from, blend, proxy } = order[at];
@@ -1311,8 +1411,10 @@ export const SceneryStageReliefTiles = ({
       if (!tile || slot === undefined || slot < 0) continue;
       const depth = tileDepth(key);
       deepest = Math.max(deepest, tileDepth(data));
+      if (proxy === undefined && tile.leaf) leaves++;
       geoTileOffsets(globe, key, array, 4 * count, chiArray, 3 * count);
-      array[4 * count + 2] = depth;
+      // Its depth, + 0.5 where its data says it is a leaf: only the debug view reads it.
+      array[4 * count + 2] = depth + (tile.leaf ? 0.5 : 0);
       array[4 * count + 3] = slot;
       // Deep enough to close the crack to a neighbour a level coarser.
       const parent =
@@ -1351,6 +1453,7 @@ export const SceneryStageReliefTiles = ({
       edgeArray[2 * count] = mask;
       edgeArray[2 * count + 1] = mask & TILE_EDGE_SIDES ? parentSlot : -1;
       drawnKeys.push(key);
+      drawnData.set(key, data);
       count++;
     }
     geometry.instanceCount = drawn < 0 ? count : drawn;
@@ -1509,22 +1612,298 @@ export const SceneryStageReliefTiles = ({
       handout.clip.setLive(groundLive && visible);
     }
 
-    if (stats.current && frame.current++ % STATS_EVERY === 0) {
-      const streamed = streamer.stats;
-      stats.current({
-        drawn: count,
-        triangles: count * TILE_TRIANGLES,
-        depth: deepest,
-        cell:
-          ((180 / 2 ** deepest / RELIEF_TILE_CELLS) * Math.PI * globe.radius) /
-          180,
-        resident: streamed.resident,
-        loading: streamed.loading,
-        queued: streamed.queued,
-        bytes: streamed.bytes,
-      });
-    }
+    const streamed = streamer.stats;
+    view.stats = {
+      drawn: count,
+      triangles: count * TILE_TRIANGLES,
+      leaves,
+      depth: deepest,
+      cell:
+        ((180 / 2 ** deepest / RELIEF_TILE_CELLS) * Math.PI * globe.radius) /
+        180,
+      resident: streamed.resident,
+      loading: streamed.loading,
+      queued: streamed.queued,
+      bytes: streamed.bytes,
+      picked: view.picked,
+    };
   });
+
+  // Report on rendered frames, even when the tile choice above is cached.
+  useFrame(() => {
+    if (!stats.current || !view.stats || frame.current++ % STATS_EVERY !== 0)
+      return;
+    const streamed = streaming.streamer.stats;
+    view.stats = {
+      ...view.stats,
+      resident: streamed.resident,
+      loading: streamed.loading,
+      queued: streamed.queued,
+      bytes: streamed.bytes,
+      picked: view.picked,
+    };
+    stats.current(view.stats);
+  });
+
+  // Clicks on the canvas, while a debug view or the tiles drawn by hand are on: Alt+click
+  // accounts for the tile drawn under the pointer in the console; by hand, Ctrl+click draws it
+  // finer and Ctrl+right-click coarser. A drag is the camera's.
+  const get = useThree(state => state.get);
+  const pick = useRef<(event: MouseEvent, action: TileClick) => void>(() => {});
+  useEffect(() => {
+    // The tile `key` drawn: what it is, what its data says, and whether the view's choice
+    // splits it (as `selectQuadtreeTiles` does, before its hysteresis, finer regions and
+    // balance).
+    const reliefTileAccount = (key: number) => {
+      const { streamer, slotOf } = streaming;
+      const data = view.drawnData.get(key) ?? key;
+      const tile = streamer.get(data);
+      const names = source.layers.map(layer => layer.id);
+      const nameOf = (index: number) => names[index] ?? `layer ${index}`;
+      // Its own nodes by the layer that gave each.
+      const given = new Map<string, number>();
+      if (tile) {
+        const n = tile.cells + 3;
+        for (let v = 1; v <= tile.cells + 1; v++) {
+          for (let u = 1; u <= tile.cells + 1; u++) {
+            const id = tile.layers[v * n + u];
+            const name = id === 0 ? 'base' : nameOf(id - 1);
+            given.set(name, (given.get(name) ?? 0) + 1);
+          }
+        }
+      }
+      const layers = [...given].sort((a, b) => b[1] - a[1]);
+      const depth = tileDepth(key);
+      const stateOf = (at: number) => {
+        const held = streamer.get(at);
+        if (held) return held.leaf ? 'in, a leaf' : 'in';
+        return streamer.pending(at) ?? 'not in';
+      };
+
+      let splits = false;
+      let why: string;
+      let verdict: Record<string, unknown> | null = null;
+      const choice = view.choice;
+      const known = data === key ? choice?.info(key) : undefined;
+      if (data !== key) {
+        why = `not in (${stateOf(key)}): drawn from ${data}, depth ${tileDepth(data)}, meanwhile`;
+      } else if (!known || !choice) {
+        why = 'not in';
+      } else {
+        const distance = view.tiles.distance(key, known.minY, known.maxY);
+        const scale = choice.perUnit(distance);
+        const errorPixels = known.error * scale;
+        const cellMetres = view.tiles.width(key) / RELIEF_TILE_CELLS;
+        const cellShown = cellMetres * scale;
+        const cellLimit = choice.cellLimit?.(distance) ?? null;
+        const sloped =
+          !!known.rough || known.error > (CELL_MIN_SLOPE * cellMetres) / 2;
+        const byError = errorPixels > pixelError;
+        const byCells = cellLimit !== null && sloped && cellShown > cellLimit;
+        splits = !known.leaf && depth < MAX_DEPTH && (byError || byCells);
+        why = known.leaf
+          ? tile?.leaf
+            ? 'a leaf: no layer under it is finer than its cells, nor crosses the sea there too coarse for them'
+            : 'inside the open hollow, seen from over it'
+          : depth >= MAX_DEPTH
+            ? 'the deepest level'
+            : byError
+              ? `its error shows ${errorPixels.toFixed(1)} px, over ${pixelError}`
+              : byCells
+                ? `its cells span ${cellShown.toFixed(1)} px, over ${cellLimit!.toFixed(1)}`
+                : `under both limits: error ${errorPixels.toFixed(2)} px of ${pixelError}, cells ${cellShown.toFixed(1)} px of ${cellLimit === null ? 'none (from below)' : cellLimit.toFixed(1)}${sloped || cellLimit === null ? '' : ', flat: the cell limit does not apply'}`;
+        verdict = {
+          distance,
+          pixelsPerMetre: scale,
+          errorPixels,
+          pixelError,
+          cellMetres,
+          cellPixels: cellShown,
+          cellLimit,
+          rough: known.rough,
+          sloped,
+        };
+      }
+
+      const [, column, row] = tileAddress(key);
+      const [west, north, span] = geoTileRegion(key);
+      const reads = (tile?.reads ?? []).map(read => ({
+        layer: nameOf(read.layer),
+        level: read.level,
+        spacing: Math.round(read.spacing),
+        across: Number(read.across.toFixed(3)),
+        finer: read.finer,
+        coast: read.coast,
+        low: Math.round(read.low),
+        high: Math.round(read.high),
+        gave: read.gave,
+        whole: read.whole,
+      }));
+      const summary: SceneryReliefTilePick = {
+        key,
+        depth,
+        cell:
+          ((180 / 2 ** depth / RELIEF_TILE_CELLS) * Math.PI * globe.radius) /
+          180,
+        leaf: tile?.leaf ?? false,
+        edge: tile?.edge ?? false,
+        layers: layers.map(([name]) => name),
+        splits,
+        why,
+      };
+      const details = {
+        key,
+        depth,
+        column,
+        row,
+        degrees: { west, north, south: north - span, east: west + span },
+        cellMetres: summary.cell,
+        state:
+          data === key
+            ? `drawn, slot ${slotOf.get(key) ?? -1}`
+            : `filled from ${data}`,
+        manual: manual.current.tiles !== null,
+        splitLastChoice: streaming.split.has(key),
+        data: tile && {
+          key: data,
+          leaf: tile.leaf,
+          edge: tile.edge,
+          error: tile.error,
+          min: tile.min,
+          max: tile.max,
+        },
+        nodesByLayer: Object.fromEntries(layers),
+        verdict,
+        parent:
+          depth > 0 ? `${tileParent(key)}: ${stateOf(tileParent(key))}` : null,
+        children: tileChildren(key).map(child => `${child}: ${stateOf(child)}`),
+      };
+      return { summary, details, reads };
+    };
+    pick.current = (event, action) => {
+      if (!globe.frame) return;
+      const { streamer } = streaming;
+      const { camera } = get();
+      const rect = gl.domElement.getBoundingClientRect();
+      const direction = new Vector3(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        1 - ((event.clientY - rect.top) / rect.height) * 2,
+        0.5,
+      )
+        .unproject(camera)
+        .sub(camera.position)
+        .normalize();
+      // The tile drawn over a point, and the ground there as it is drawn.
+      const there = { latitude: 0, longitude: 0 };
+      const drawnAt = (longitude: number, latitude: number) => {
+        for (let depth = MAX_DEPTH; depth >= 0; depth--) {
+          const square = geoTileKeyAt(depth, longitude, latitude);
+          if (view.drawnData.has(square)) return square;
+        }
+        return null;
+      };
+      const distance = reliefRayDistance(
+        camera.position,
+        direction,
+        camera.far,
+        at => {
+          const { longitude, latitude } = globe.geographic(at, there);
+          const square = drawnAt(longitude, latitude);
+          const tile =
+            square === null
+              ? undefined
+              : streamer.get(view.drawnData.get(square)!);
+          return tile
+            ? globe.altitude(at) -
+                geoReliefTileHeightAt(tile, longitude, latitude, true)
+            : null;
+        },
+      );
+      if (distance === null) {
+        console.info('GeoRelief: no tile drawn under the pointer');
+        return;
+      }
+      const hit = globe.geographic(
+        camera.position.clone().addScaledVector(direction, distance),
+        there,
+      );
+      const key = drawnAt(hit.longitude, hit.latitude);
+      if (key === null) return;
+      const account = reliefTileAccount(key);
+      if (action !== 'inspect') {
+        const manualKeys = manual.current.tiles;
+        const changed =
+          !!manualKeys &&
+          (action === 'finer'
+            ? manualReliefFiner(manualKeys, key, MAX_DEPTH)
+            : manualReliefCoarser(manualKeys, key));
+        if (!changed) {
+          console.info(
+            `GeoRelief: tile ${key} (depth ${tileDepth(key)}) cannot be drawn ${action}`,
+          );
+          return;
+        }
+        manual.current.version++;
+      }
+      const verb =
+        action === 'inspect'
+          ? 'tile'
+          : action === 'finer'
+            ? 'drawn finer:'
+            : 'drawn coarser:';
+      console.groupCollapsed(
+        `GeoRelief ${verb} ${key}, depth ${account.summary.depth}, ${account.summary.leaf ? 'a leaf' : 'not a leaf'}; ${account.summary.splits ? 'splits' : 'not split'}: ${account.summary.why}`,
+      );
+      console.log(account.details);
+      if (account.reads.length) console.table(account.reads);
+      console.groupEnd();
+      view.picked = account.summary;
+      if (stats.current && view.stats)
+        stats.current({ ...view.stats, picked: account.summary });
+    };
+  });
+  const clicks = !!debug || manualTiles;
+  useEffect(() => {
+    if (!clicks) return;
+    const element = gl.domElement;
+    let down: { x: number; y: number; button: number } | null = null;
+    const onDown = (event: PointerEvent) => {
+      down = { x: event.clientX, y: event.clientY, button: event.button };
+    };
+    const onUp = (event: PointerEvent) => {
+      const pressed = down;
+      down = null;
+      if (
+        !pressed ||
+        pressed.button !== event.button ||
+        Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 4
+      )
+        return;
+      const action: TileClick | null =
+        event.altKey && !event.ctrlKey
+          ? 'inspect'
+          : event.ctrlKey && !event.altKey && manualTiles
+            ? event.button === 0
+              ? 'finer'
+              : event.button === 2
+                ? 'coarser'
+                : null
+            : null;
+      if (action) pick.current(event, action);
+    };
+    // By hand a Ctrl+right-click is a click, not the page's menu.
+    const onMenu = (event: MouseEvent) => {
+      if (event.ctrlKey && manualTiles) event.preventDefault();
+    };
+    element.addEventListener('pointerdown', onDown);
+    element.addEventListener('pointerup', onUp);
+    element.addEventListener('contextmenu', onMenu);
+    return () => {
+      element.removeEventListener('pointerdown', onDown);
+      element.removeEventListener('pointerup', onUp);
+      element.removeEventListener('contextmenu', onMenu);
+    };
+  }, [gl, clicks, manualTiles]);
 
   // Shown each frame: the tops from above the ground, the undersides from under it; and
   // past the tiles' reach, the overview. With a sky, each draw sets its camera's uniforms.

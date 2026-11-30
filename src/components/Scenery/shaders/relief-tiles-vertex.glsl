@@ -17,8 +17,9 @@ uniform float uReliefTileCells;
 
 attribute float reliefSkirt; // 1 on a skirt's lower edge
 // The tile on the conformal sphere, from the disc's centre (Globe.sphereOffset): its west
-// and east edges' longitude, its depth and its slot; and its north edge's, middle's and
-// south edge's latitude.
+// and east edges' longitude, its depth (+ 0.5 where its data says it is a leaf, which only
+// the debug view reads) and its slot; and its north edge's, middle's and south edge's
+// latitude.
 attribute vec4 reliefTile;
 attribute vec3 reliefTileChi;
 attribute float reliefTileSkirt; // how far its skirt drops
@@ -42,7 +43,7 @@ flat varying float vReliefTileSlot;
 // middle's and south edge's latitude (the attributes').
 flat varying vec2 vReliefTileLongitude;
 flat varying vec3 vReliefTileLatitude;
-// Its depth, and its cells' width along a meridian.
+// Its depth (+ 0.5 for a leaf), and its cells' width along a meridian.
 flat varying vec2 vReliefTileDepthCell;
 flat varying vec4 vReliefTileFrom;
 flat varying float vReliefTileBlend;

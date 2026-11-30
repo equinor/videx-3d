@@ -5,8 +5,9 @@
 > are next.** What a user needs is in [relief.md](./relief.md), [data.md](./data.md),
 > [scenery.md](./scenery.md) and the [zone stack's documents](./zone-stack/index.md); this stays
 > the maintainers' design and its record. The tiles are debugged in the development Storybook's
-> `Debug/Scenery/Relief tiles` story: the tile and layer views (`debug`), and what the tiles draw
-> and hold (`onStats`).
+> `Debug/Scenery/Relief tiles` story: the tile and layer views (`debug`), a tile's account
+> (Alt+click), the tiles drawn by hand (`manualTiles`), and what the tiles draw and hold
+> (`onStats`).
 
 - [Why](#why)
 - [Decisions](#decisions)
@@ -816,6 +817,22 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
   base; the tiles' layer ids are uploaded as a third texture, 1 byte a node). An
   `'error'` view is left out: the error is a tile's, which `'tiles'` already shows by
   depth.
+  - **Leaves (2026-11-30):** `'tiles'` outlines a tile in red where its data says it is a leaf.
+    The flag rides on the tile's depth in its instance data (`reliefTile.z` + 0.5), which only
+    the debug view reads. `onStats` counts the leaves drawn.
+  - **A tile's account (2026-11-30):** with `debug` or `manualTiles`, Alt+click logs the tile
+    drawn under the pointer (found by stepping the pointer's ray against the drawn tiles'
+    heights, `reliefRayDistance`): its key and square, its data (`leaf`, `edge`, error, range),
+    its nodes by layer, its parent's and children's state, and the choice's verdict as
+    `selectQuadtreeTiles` makes it (before its hysteresis, finer regions and balance). Each
+    built tile carries `reads`: per layer with data under it, the level read, its spacing,
+    `across` (its cells per tile cell), and whether it made the tile split for finer data
+    (`across` over 1 / `FINER`) or for a coast (`COAST_CELLS`).
+  - **By hand (2026-11-30):** `manualTiles` takes the tiles drawn when it is set and stops
+    choosing (the overview held as last chosen): Ctrl+click draws a tile's four children, a
+    leaf's too, Ctrl+right-click its parent in place of everything under it
+    (`scenery-relief-manual.ts`). The tiles missing are loaded and filled from an ancestor
+    meanwhile, as the view's choice does. Neighbours may then lie more than a level apart.
 
 ### The Earth's curve, and what lies on it (built 2026-10-25; a fixed globe since 2026-10-26)
 

@@ -66,4 +66,7 @@ export * from './scenery-relief-source';
 export type { ReliefContourLabels } from './scenery-relief-look';
 export type { ReliefProgressLabels } from './scenery-progress';
 export type { SceneryReliefTileDebug } from './scenery-relief-tiles';
-export type { SceneryReliefTileStats } from './SceneryStageReliefTiles';
+export type {
+  SceneryReliefTilePick,
+  SceneryReliefTileStats,
+} from './SceneryStageReliefTiles';
