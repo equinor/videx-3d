@@ -15,6 +15,23 @@ vec3 sceneryVoidDepths(vec3 dir) {
   return uSceneryHollow.x > 0.5 ? vec3(0.0) : sceneryVoidDepthsGradient(dot(dir, globeCameraLook()));
 }
 
+uniform mat4 uSceneryStageInverseProjection; // the camera drawing: its projection's inverse (SceneryMaterial.prepareDraw)
+uniform vec4 uSceneryStageViewport; // the pixels being drawn: x, y, width, height
+
+// The view ray through this pixel, from its place on the screen: what the stage's sea and the
+// relief both meet the sea along, so the two find the same point. ⚠️ Not from a drawn world
+// point minus the camera: far from the scene's origin (240 km off, fp32 keeps 1.5 cm) that
+// turned the relief's ray 1e-4 rad from the stage's, and looking level from a few metres up
+// moved where it met the sea by 0.6 %, hundreds of times the land's tie with it: the coast
+// fought (2026-12-01). Nor interpolated across far-reaching triangles, metres off. Built in
+// view space: there no large world coordinates cancel.
+vec3 sceneryViewRay() {
+  vec2 ndc = (gl_FragCoord.xy - uSceneryStageViewport.xy) / uSceneryStageViewport.zw * 2.0 - 1.0;
+  // A point on the ray, whichever way the depth range runs.
+  vec4 point = uSceneryStageInverseProjection * vec4(ndc, 0.0, 1.0);
+  return normalize(transpose(mat3(viewMatrix)) * (point.xyz / point.w));
+}
+
 uniform vec3 uSceneryNorth; // normalised, perpendicular to uSceneryUp
 uniform vec3 uSceneryEast;
 uniform float uSkySunRadiance; // disc multiplier; > 1 only when tone mapped

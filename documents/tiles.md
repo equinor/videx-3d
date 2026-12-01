@@ -1126,14 +1126,23 @@ and the sea hold still against each other as the camera moves or turns.
   `Wgs84Position` place flat ([world.md, For a host](./world.md#for-a-host)).
 - **Land past the horizon stays behind.** Where the triangles miss the curved sea, the
   relief brings land in front of the sea it should clear. Where the tile holds the point the
-  view meets the sea, its ground there decides: land, or open water with the land past the
-  horizon, reached only under the sea where the coarse tiles' chords sag. Where it does
-  not, land met within two of its cells of the sea stands for that point; farther, the sea
-  is met over open water well in front. Land past the horizon is discarded rather than left
+  view meets the sea and it is land, the land stands in front of the sea. Otherwise land met
+  within two of its cells of the sea stands for that point; farther, it lies past the
+  horizon, reached only under the sea where the coarse tiles' chords sag, and the sea is met
+  over open water well in front. Land past the horizon is discarded rather than left
   for the stage's sea to hide by depth: the stage leaves a few pixels at the horizon to the
   background, and claims nothing far off or from space, so tiles behind the Earth's bulge
   showed there as dark dashes (2026-10-27). (Judged by the fragment's own height alone, the
   UK's coast showed as bright streaks below the horizon from 300 km off.)
+  - **The coast seen from low down (2026-12-01).** The leeway of two cells used to hold only
+    where the tile did not hold the sea's point. Over its own water it did not: looking almost
+    level from a few metres up, the view meets the water just off a coast whose triangles dip
+    under the sea just past it (finer heights than triangles, `detail`), and that land was
+    taken past the horizon — a sawtooth of the background along the waterline, following the
+    triangles. Now the leeway holds over the tile's water too. A test by the horizon's distance
+    (the camera's and the land's, √(2Rh) each) was tried instead and left out: it pulled low
+    land far off to where its view meets the sea, under the nearer shore, and drew it over
+    that shore.
 - **The coast's ties with the sea (2026-11-17).** The stage's sea writes its exact depth, the
   relief its triangles', and at the coast the two lie within what the depth buffer tells apart
   (a logarithmic one some 1e-6 of the distance): they fought, the coast speckled as the view
@@ -1155,6 +1164,13 @@ and the sea hold still against each other as the camera moves or turns.
     one, or a reversed one drawn into a float depth texture. A linear one, or a reversed one
     with the canvas's fixed-point buffer, ties them (the seabed speckles through the sea, the
     coast's land sinks under it): [architecture.md, Depth buffers](./architecture.md#depth-buffers).
+  - **Both need the relief to meet the sea where the stage's sea does (2026-12-01).** The
+    relief took its view ray as its drawn point minus the camera; the stage rebuilds it from
+    the pixel's place on the screen. 240 km from the scene's origin, where fp32 keeps 1.5 cm,
+    the two rays parted by 1e-4 rad, and looking almost level from 4 m up the relief met the
+    sea 0.6 % off the stage's point — hundreds of times the land's tie: the low land just
+    past a coast fought the sea, speckled. Both now take `sceneryViewRay` (scenery.glsl), its
+    uniforms set for every draw by `SceneryMaterial.prepareDraw`.
 - **Skirts are shaded as the edge they hang from (2026-11-17)**, not at their own height,
   except where one hangs from land down under the sea (seabed there, under the water). Seen
   through the cracks a coarser tile's straight edge leaves under its finer neighbour's as the

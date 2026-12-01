@@ -1443,12 +1443,11 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uScenerySeaStageReach.value = reach;
   }
 
-  /** For stage geometry, which rebuilds each pixel's view ray: call before drawing it. */
+  /**
+   * For stage geometry, which rebuilds each pixel's view ray: call before drawing it. The same
+   * as {@link prepareDraw}, which sets that ray's uniforms for every draw.
+   */
   setStageView(renderer: WebGLRenderer, camera: Camera) {
-    renderer.getCurrentViewport(this.uniforms.uSceneryStageViewport.value);
-    this.uniforms.uSceneryStageInverseProjection.value.copy(
-      camera.projectionMatrixInverse,
-    );
     this.prepareDraw(renderer, camera);
   }
 
@@ -1471,11 +1470,16 @@ export class SceneryMaterial extends ShaderMaterial {
 
   /**
    * Everything this sky's shaders read of `camera`, for a mesh it is about to draw: its
-   * uniforms ({@link syncCamera}) and the air's colours as seen from there
-   * ({@link airColors}), drawn at most once per render for its place. Call it before each mesh
-   * drawn with them is drawn, as {@link onBeforeDraw} does.
+   * uniforms ({@link syncCamera}), the viewport and projection each pixel's view ray is rebuilt
+   * from (`sceneryViewRay`: the stage's sea and the relief meet the sea along the same ray), and
+   * the air's colours as seen from there ({@link airColors}), drawn at most once per render for
+   * its place. Call it before each mesh drawn with them is drawn, as {@link onBeforeDraw} does.
    */
   prepareDraw(renderer: WebGLRenderer, camera: Camera) {
+    renderer.getCurrentViewport(this.uniforms.uSceneryStageViewport.value);
+    this.uniforms.uSceneryStageInverseProjection.value.copy(
+      camera.projectionMatrixInverse,
+    );
     this.syncCamera(camera);
     this.airColors.update(renderer, camera);
   }

@@ -207,9 +207,9 @@ void main() {
   #endif
 
   vec3 world = vReliefWorld;
-  vec3 toPoint = world - cameraPosition;
-  float dist = length(toPoint);
-  vec3 dir = toPoint / max(dist, 1e-6);
+  float dist = length(world - cameraPosition);
+  // Along the ray the stage's sea is met on, which decides with it which shows (sceneryViewRay).
+  vec3 dir = sceneryViewRay();
   vec2 xz = vReliefPlane;
   #endif
   // Well inside the hollow's open opening the ground is peeled away: there a whole quad
@@ -384,16 +384,21 @@ void main() {
     // depth buffer's grain of the sea's, and the two fought along every coast, speckled as tiles
     // loaded and blended (until 2026-11-17 the ground where the view met the sea, behind it,
     // decided this too, and over open water it was left to the fight). Land met past the sea:
-    // where the tile holds the point the view meets the sea, its ground there decides: land in
-    // front of the sea, or open water, and the land met past it lies past the horizon, reached
-    // only under the sea where the coarse tiles' chords sag. Where it does not, land met within
-    // a couple of its cells of the sea stands for the sea's point, and past that the sea is met
-    // over open water well in front. Land past the horizon used to keep its own depth for the
-    // stage's sea to hide, but the stage leaves a few pixels at the horizon to the background,
-    // and none far off or from space.
+    // where the tile holds the point the view meets the sea and it is land, the land stands in
+    // front of the sea. Otherwise — the point open water, or off the tile — land met within a
+    // couple of its cells of the sea stands for the sea's point: a coast whose triangles dip
+    // under the sea just past it, the view meeting the water just off it. Farther, the land
+    // met past the sea lies past the horizon, reached only under the sea where the coarse
+    // tiles' chords sag. Until 2026-12-01 the leeway was off the tile only: over the tile's
+    // own water, the land along every coast seen from low down, meeting the sea a few metres
+    // short of it at a grazing angle, was taken past the horizon and left a sawtooth of the
+    // background. (A test by the horizon's distance instead drew low land far off over nearer
+    // land: pulled to where its view meets the sea, under the nearer shore.) Land past the
+    // horizon used to keep its own depth for the stage's sea to hide, but the stage leaves a
+    // few pixels at the horizon to the background, and none far off or from space.
     if(water) {
       float ground = reliefTileGroundAt(cameraPosition + dir * sea);
-      bool clears = height >= 0.0 && (sea >= dist || ground > 0.5 || (ground < -0.5 && dist - sea < 2.0 * reliefTileCell()));
+      bool clears = height >= 0.0 && (sea >= dist || ground > 0.5 || dist - sea < 2.0 * reliefTileCell());
       if(sea < dist * 1.0001 && clears)
         gl_FragDepth = reliefDepthAt(dir, min(sea, dist) * (1.0 - RELIEF_DEPTH_TIE));
       beyond = seaHit.z < 0.5 && sea < dist && !clears;

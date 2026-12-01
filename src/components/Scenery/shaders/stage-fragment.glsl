@@ -9,8 +9,6 @@
 #include ./scenery.glsl
 #include ../../../sdk/materials/shaderLib/depth.glsl
 
-uniform mat4 uSceneryStageInverseProjection;
-uniform vec4 uSceneryStageViewport; // the pixels being drawn: x, y, width, height
 #ifdef STAGE_CURVED_DEPTH
 // three declares it for the vertex shader only, and sets it here by its name.
 uniform mat4 projectionMatrix;
@@ -23,20 +21,12 @@ varying vec3 vViewPosition;
 #include ../../../sdk/materials/shaderLib/oit.glsl
 #endif
 
-// The view ray through this pixel. ⚠️ Not from vStageWorld: across the stage's
-// far-reaching triangles, an interpolated position is metres off and seams the ripples.
-// ⚠️ And built in view space: a world point minus the camera cancels away float precision.
-vec3 stageViewRay() {
-  vec2 ndc = (gl_FragCoord.xy - uSceneryStageViewport.xy) / uSceneryStageViewport.zw * 2.0 - 1.0;
-  // A point on the ray, whichever way the depth range runs.
-  vec4 point = uSceneryStageInverseProjection * vec4(ndc, 0.0, 1.0);
-  return normalize(transpose(mat3(viewMatrix)) * (point.xyz / point.w));
-}
-
 void main() {
   #include <logdepthbuf_fragment>
 
-  vec3 dir = stageViewRay();
+  // ⚠️ Not from vStageWorld: across the stage's far-reaching triangles, an interpolated
+  // position is metres off and seams the ripples (sceneryViewRay).
+  vec3 dir = sceneryViewRay();
   float blend = max(uSkyHorizonBlend, fwidth(dot(dir, globeCameraLook())));
   #if defined(STAGE_SURFACE)
   // How far apart two pixels look (radians), for easing the horizon: before anything branches.
