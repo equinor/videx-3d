@@ -7,8 +7,8 @@
 // (`TileTransitions`) instead of a settled region at a time (`TileCommits`), and
 // `RELIEF_PROBE_WORKERS` how many workers build tiles (1), and `RELIEF_PROBE_PREDICT=0`
 // chooses a level at a time as tiles come in, not on down by the guess (`predict`).
-// `RELIEF_PROBE_PREFETCH` fetches the next zoom-out's level ahead once the view has settled
-// (`settled`, as the stage), always (`1`) or never (`0`); `RELIEF_PROBE_ROUGH=ancestor`
+// `RELIEF_PROBE_PREFETCH` fetches the next zoom-out's level ahead always (`1`, as the
+// stage), once the view has settled (`settled`) or never (`0`); `RELIEF_PROBE_ROUGH=ancestor`
 // takes the guess's coast rule from the whole ancestor, not the guessed tile's square.
 //
 // The worker is one thread: a tile builds when the worker is free, taking as long as its
@@ -73,7 +73,7 @@ const BY_TILE = process.env.RELIEF_PROBE_SWAPS === 'transitions';
 const WORKERS = Number(process.env.RELIEF_PROBE_WORKERS ?? 1);
 const PREDICT = process.env.RELIEF_PROBE_PREDICT !== '0';
 // Prefetch: once the view has settled (as the stage), always, or never ('0').
-const PREFETCH = process.env.RELIEF_PROBE_PREFETCH ?? 'settled';
+const PREFETCH = process.env.RELIEF_PROBE_PREFETCH ?? '1';
 // The guess's coast rule from the whole ancestor ('ancestor'), as before, or its square.
 const ROUGH_FROM_ANCESTOR = process.env.RELIEF_PROBE_ROUGH === 'ancestor';
 const TILE_BYTES = (RELIEF_TILE_CELLS * DETAIL + 3) ** 2 * (4 + 4 + 1);

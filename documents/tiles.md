@@ -778,12 +778,13 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
     - **Prefetch:** each drawn tile's parent and the parent's siblings are wanted last
       (`prefetch`, `PREFETCH_TILE_PRIORITY`), and kept in once loaded, so a zoom-out finds
       the next level in, and what turns into view is drawn meanwhile from them rather than
-      from a tile levels coarser. **The relief fetches ahead only once its view has settled
-      (2026-12-01):** nothing wanted at priority 0 or more, no swap under way. With
-      prediction the parent level was never loaded; a prefetched tile tells more than the
-      guess the choice went down by, and chose the view again after it settled — a second
-      swap (244 → 205 tiles after a cold start) — until a guess's splits were held while
-      the view is still ([predicted descent](#predicted-descent-2026-12-01)).
+      from a tile levels coarser. With prediction the parent level was never loaded; a
+      prefetched tile tells more than the guess the choice went down by, and chose the view
+      again after it settled — a second swap (244 → 205 tiles after a cold start) — until a
+      guess's splits were held while the view is still
+      ([predicted descent](#predicted-descent-2026-12-01)). Since, the relief fetches ahead
+      always: fetching only once the view had settled left zoom-outs slower (1.05 s against
+      0.73 s to settle in the probe) and drawn from coarser stand-ins meanwhile.
     - **The frustum** is built from the camera's matrices of this frame
       (`camera.updateMatrixWorld()` first): controls move the camera before the frame loop
       but leave its matrices to the render. Measured, it changed nothing in the story; kept,
@@ -1082,14 +1083,15 @@ Measured in the probe (`tests/relief-tile-ladder.test.ts`, 3 workers, the machin
 |--|--|--|--|
 | level by level | 1.37 s / 128 / 223 | 1.02 s / 80 / 242 | 0 |
 | predicted, prefetch once settled | 1.10–1.37 s / 141 / 234 | 1.05 s / 98 / 329 | 0 |
-| predicted, prefetch always | 1.10 s / 141 / 234 | 0.73 s / 92 / 308 | 0 |
+| predicted, prefetch always (the stage's) | 1.10 s / 141 / 234 | 0.73 s / 92 / 308 | 0 |
 
 Each coast point swapped once on the cold start in all. With builds this fast and three
 workers the ladder of levels costs little in the probe; the guess pays where a level costs
 more than a build: in the browser, each level waits for a message to the worker, the store's
 answer on the main thread and the next frame.
 
-- In Chrome (RTX A1000, 1860 × 1265, detail 2), a 2-second fly-in from 300 to 6 km after a
+- In Chrome (RTX A1000, 1860 × 1265, detail 2), prefetching once settled, a 2-second fly-in
+  from 300 to 6 km after a
   page reload settled 54–488 ms after the camera stopped (prefetch off before: 144–512 ms);
   three 2-second zoom-outs from 6 to 300 km settled 0.74–1.00 s after the stop (0.64–1.26 s),
   0.1–3.1 % of the tiles drawn meanwhile from one two or more levels coarser, 15 % in the

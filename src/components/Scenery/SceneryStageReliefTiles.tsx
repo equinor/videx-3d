@@ -846,9 +846,6 @@ export const SceneryStageReliefTiles = ({
       // Soft swaps between levels of detail; the relief appears at once where nothing was.
       // Swaps between levels of detail, a region at a time once it has settled.
       commits: new TileCommits(transition, settleTimeout),
-      // Whether the view had settled last frame: nothing wanted (prefetches aside) and no
-      // swap under way. Only then is the next zoom-out's level fetched ahead.
-      settled: false,
       // The view's matrix the tiles were last chosen with: a guess's splits are held only
       // while it is still (`guessed`).
       choicePose: '',
@@ -1100,7 +1097,7 @@ export const SceneryStageReliefTiles = ({
     // By hand: none chosen, the set kept; off, the view chooses again.
     if (!manualTiles) manual.current.tiles = null;
     const manualSet = manual.current.tiles;
-    const chosenKey = `${e.join(',')}|${size.width}x${size.height}x${viewport.dpr}|${streaming.resident.changes}|${y}|${seen}|${pixelError}|${cellPixels}|${transition}|${settleTimeout}|${under}|${globe.version}|${groundsKey}|${groundLive}|${visible}|${!!seeThroughMaterial}|${seeAll}|${regionKey}|${wet}|${!!scenery}|${opening}|${manualTiles ? manual.current.version : -1}|${view.settled}`;
+    const chosenKey = `${e.join(',')}|${size.width}x${size.height}x${viewport.dpr}|${streaming.resident.changes}|${y}|${seen}|${pixelError}|${cellPixels}|${transition}|${settleTimeout}|${under}|${globe.version}|${groundsKey}|${groundLive}|${visible}|${!!seeThroughMaterial}|${seeAll}|${regionKey}|${wet}|${!!scenery}|${opening}|${manualTiles ? manual.current.version : -1}`;
     if (
       chosenKey === view.chosen.key &&
       pinnedNow === view.chosen.pins &&
@@ -1145,11 +1142,11 @@ export const SceneryStageReliefTiles = ({
         })),
         layout,
         // After a zoom-out, finer tiles in stay drawn; the squares still loading are filled
-        // from the nearest tile in over them. Once the view has settled, the level a
-        // zoom-out goes to next is fetched ahead, last: drawn in the meantime over what turns
-        // into view, never choosing the view again (`guessed`).
+        // from the nearest tile in over them. The level a zoom-out goes to next is fetched
+        // ahead, last: drawn in the meantime over what turns into view, never choosing a still
+        // view again (`guessed`).
         fill: true,
-        prefetch: view.settled,
+        prefetch: true,
         // No tile more than a level coarser than one touching it: each blends its edges
         // toward its parent where a coarser one touches it (reliefTileEdges), and so meets it.
         balance: geoTileNeighbours,
@@ -1352,8 +1349,6 @@ export const SceneryStageReliefTiles = ({
       neighbours: geoTileNeighbours,
       fixed: onHanded,
     });
-    view.settled =
-      !commits.active && selection.want.every(({ priority }) => priority < 0);
     // What is pinned is held in down to the finest, whatever the view.
     const pinned = pinnedNow;
     const pinning =
