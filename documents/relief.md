@@ -316,6 +316,37 @@ How the relief looks is data, not shader code: changing any of it uploads a smal
   tile's resolution. The overview past the tiles takes them the same way, pixel by pixel.
   Up to 31 layers have looks of their own; past that a layer takes the relief's.
 
+Land and seabed meet at the waterline within a pixel, anti-aliased (2026-12-01). Until then
+their colours blended over a metre of height either side of it, which on a flat coast (a
+slope of 0.5 %) smeared the seabed's colour some 200 m up the land.
+
+### Beaches
+
+**`beaches`** (`true` or `ReliefBeaches`, default off) carries the seabed's colour up the
+gentle ground by the waterline, as sand, and darkens it and makes it shine where the waves
+keep it wet, either side of the waterline, so the shallow bottom seen through the water is
+the same sand. Only with a `Scenery`, on the relief's tiles (not the overview past them,
+where a beach is narrower than a pixel), and only where the land is one flat colour: never
+over a ramp, whose colours tell the ground's height.
+
+- How far a point lies from the waterline is its height over its slope, both its tile's; the
+  sand reaches `width` metres (default 30: an exposed sandy beach runs some 20–60 m from the
+  dunes or the grass to the water) where the slope is under `maxSlope` degrees (default 6: a
+  sandy foreshore lies at 1–5°, a coarse one up to some 8°), and is wet within `wetWidth`
+  metres of it (default 8, a swash zone's 5–15 m), darkened by 40 %, as wet sand is.
+- Its edges are soft over 15 % of their width (never under a pixel) and wander by a quarter
+  of it over some 30 m of ground (a value noise in the ground's map X/Z), so a beach has a
+  clear but natural line.
+- On data coarser than a beach (ETOPO 15″ by Jæren, 460 m), the slope is the data's: the flat
+  ground by a flat coast is sand along all of it, as Jæren's is.
+- Compiled in only while on (`RELIEF_BEACHES`): off, nothing of it is in the shader. Turning
+  it on or off builds the relief's materials again; changing it sets a uniform. On, it is
+  skipped wherever the ground lies higher or deeper than any beach reaches: 0.07 ms of the
+  relief's 5.3 ms at 2440 × 2050 (RTX A1000), seen level from 4 m over Stavanger's shore, a view
+  almost all within a few metres of the sea's level (0.45 ms drawn everywhere).
+- Pair it with the sea's surf (`ScenerySea`'s `shoreFoam`), which the sea draws from the depth
+  of the ground under it.
+
 ### Contour labels
 
 `contours: { labels: true }` (or an options object, `ReliefContourLabels`) writes each line's

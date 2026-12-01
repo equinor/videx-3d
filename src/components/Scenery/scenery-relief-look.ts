@@ -88,6 +88,41 @@ export type ReliefSeabed = {
 };
 
 /**
+ * Beaches along a relief's coasts (`GeoRelief`'s `beaches`): the seabed's colour carried up the
+ * gentle ground by the waterline, darker and shining where the waves keep it wet, under the
+ * water too. How far a point lies from the waterline is its height over its slope, both its
+ * tile's, so on data coarser than a beach the flat ground by a flat coast is sand along all of
+ * it. Drawn only with a `Scenery`, and only where the land is one flat colour (`color`), never
+ * over a ramp. The defaults are a real sandy beach's.
+ *
+ * @group Components
+ */
+export type ReliefBeaches = {
+  /**
+   * metres of ground from the waterline the sand reaches, its edge a little ragged. Default
+   * 30: an exposed sandy beach runs some 20–60 m from the dunes or the grass to the water
+   */
+  width?: number;
+  /**
+   * the steepest ground it lies on, degrees. Default 6: a sandy foreshore lies at 1–5°, a
+   * coarse one up to some 8°
+   */
+  maxSlope?: number;
+  /**
+   * metres either side of the waterline the sand is wet: darker, shining. Default 8, a swash
+   * zone's 5–15 m
+   */
+  wetWidth?: number;
+};
+
+/** {@link ReliefBeaches}' defaults. */
+export const RELIEF_BEACH_DEFAULTS: Required<ReliefBeaches> = {
+  width: 30,
+  maxSlope: 6,
+  wetWidth: 8,
+};
+
+/**
  * Contour lines over a relief: every `interval` metres from the sea's level, a heavier
  * one every `major`-th. They fade out where they come closer than a few pixels apart.
  *

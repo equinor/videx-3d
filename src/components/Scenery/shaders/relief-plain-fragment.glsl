@@ -57,7 +57,7 @@ void main() {
   float gHeight = contourGradient(height);
 
   vec3 position = (viewMatrix * vec4(world, 1.0)).xyz;
-  vec3 albedo = reliefLookAlbedo(height, look, uReliefBedColor, uReliefBedDepth);
+  vec3 albedo = reliefLookAlbedo(height, look, uReliefBedColor, uReliefBedDepth, 0.5 * gHeight);
   vec3 color = sceneBlinnPhong(albedo, under ? uReliefBedSpecular : RELIEF_LAND_SPECULAR, under ? uReliefBedShininess : RELIEF_LAND_SHININESS, uReliefBedAmbient, position, normalize(mat3(viewMatrix) * normal));
   color = reliefContours(color, height, gHeight, look);
   #if defined(RELIEF_DEBUG_TILES) || defined(RELIEF_DEBUG_LAYERS)

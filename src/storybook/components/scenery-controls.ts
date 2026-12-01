@@ -16,6 +16,7 @@ import {
 } from '../../sdk/weather/weather';
 import type { Vec2 } from '../../sdk/types/common';
 import type { GeoReliefProps } from '../../components/Layers/GeoRelief';
+import { RELIEF_BEACH_DEFAULTS } from '../../components/Scenery/scenery-relief-look';
 import {
   GRATICULE_LABEL_DENSITY,
   GRATICULE_LABEL_SIZE,
@@ -1636,6 +1637,8 @@ export type SceneryReliefLookArgs = {
   reliefColor: 'flat' | 'ramp';
   reliefLandColor: string;
   reliefSeabedColor: string;
+  reliefBeaches: boolean;
+  reliefBeachWidth: number;
   reliefRamp: string;
   reliefRampRange: boolean;
   reliefRampMin: number;
@@ -1660,6 +1663,8 @@ const sceneryReliefLookArgs: SceneryReliefLookArgs = {
   reliefColor: 'flat',
   reliefLandColor: '#34433b',
   reliefSeabedColor: sceneryDefaults.relief.seabed.color,
+  reliefBeaches: false,
+  reliefBeachWidth: RELIEF_BEACH_DEFAULTS.width,
   reliefRamp: 'terrain',
   reliefRampRange: false,
   reliefRampMin: 0,
@@ -1711,6 +1716,23 @@ function sceneryReliefLookArgTypes(
         'The seabed\u2019s colour (`seabed.color`), darker with depth, where the look gives it no ramp: the flat seabed\u2019s too.',
       ),
       ...shown,
+    },
+    reliefBeaches: {
+      ...toggle(
+        RELIEF,
+        'Beaches along the coasts (`beaches`): the seabed\u2019s colour up the gentle ground by the waterline, wet and darker by the water. Only over the flat land colour. Turning them on or off builds the relief\u2019s materials again.',
+      ),
+      if: { arg: 'reliefColor', eq: 'flat' },
+    },
+    reliefBeachWidth: {
+      ...range(
+        0,
+        200,
+        5,
+        RELIEF,
+        'Metres of ground from the waterline the sand reaches (`beaches.width`).',
+      ),
+      if: { arg: 'reliefBeaches' },
     },
     reliefRamp: {
       control: { type: 'select' },
@@ -1856,13 +1878,18 @@ const contourLabelsOf = (a: SceneryReliefLookArgs) => ({
 function sceneryReliefLookFromArgs(
   args: Partial<SceneryReliefLookArgs>,
   layers: ReliefLayer[],
-): Pick<GeoReliefProps, 'color' | 'seabed' | 'contours' | 'layerLooks'> {
+): Pick<
+  GeoReliefProps,
+  'color' | 'seabed' | 'contours' | 'layerLooks' | 'beaches'
+> {
   const a = { ...sceneryReliefLookArgs, ...args };
   const seabed =
     a.reliefSeabed === 'bathymetry' ? { ramp: 'bathymetry' } : a.reliefSeabed;
   const finest = layers[layers.length - 1];
   return {
     seabed: { color: a.reliefSeabedColor },
+    beaches: a.reliefColor === 'flat' &&
+      a.reliefBeaches && { width: a.reliefBeachWidth },
     color:
       a.reliefColor === 'ramp'
         ? {

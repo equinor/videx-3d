@@ -53,6 +53,7 @@ export type {
   SceneryReliefHub,
 } from './scenery-relief-hub';
 export type {
+  ReliefBeaches,
   ReliefColor,
   ReliefColorRamp,
   ReliefContours,

@@ -30,10 +30,19 @@ vec4 reliefLookRow(int look, int row) {
   return texelFetch(uReliefLook, ivec2(look, row), 0);
 }
 
+// Whether look `look` colours the land in one flat colour, not by height through a ramp: only
+// there may a relief draw its beaches over it, never over colours that tell the ground's height.
+bool reliefLookFlat(int look) {
+  return reliefLookRow(look, 0).x < 0.0;
+}
+
 // The colour of ground `height` metres from the sea's level by look `look`. Where the look
 // gives the seabed no ramp, it is `bedColor`, darkened with depth from `bedDepth` metres
-// below the sea (the flat seabed's) down, unless the look keeps it even.
-vec3 reliefLookAlbedo(float height, int look, vec3 bedColor, float bedDepth) {
+// below the sea (the flat seabed's) down, unless the look keeps it even. Land and seabed meet
+// over `edge` metres of height either side of the sea's level: half a pixel's change in height
+// (contourGradient) for a waterline drawn crisp. Until 2026-12-01 a metre either side, which
+// on a flat coast (a slope of 0.5 %) smeared the seabed's colour 200 m up the land.
+vec3 reliefLookAlbedo(float height, int look, vec3 bedColor, float bedDepth, float edge) {
   vec4 landRamp = reliefLookRow(look, 0);
   vec4 bedRamp = reliefLookRow(look, 2);
   vec3 land = landRamp.x >= 0.0 ? colorRampAt(uColorRamps, landRamp, height) : reliefLookRow(look, 1).rgb;
@@ -42,7 +51,8 @@ vec3 reliefLookAlbedo(float height, int look, vec3 bedColor, float bedDepth) {
     bed = colorRampAt(uColorRamps, bedRamp, height);
   else if(bedRamp.x > -1.5)
     bed *= mix(1.0, 0.5, smoothstep(bedDepth, bedDepth + RELIEF_BED_DARKEN, -height));
-  return mix(bed, land, smoothstep(-1.0, 1.0, height));
+  edge = max(edge, 1e-3);
+  return mix(bed, land, smoothstep(-edge, edge, height));
 }
 
 // `color` with look `look`'s contour lines over it, for ground `height` metres from the

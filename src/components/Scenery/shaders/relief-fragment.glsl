@@ -60,12 +60,57 @@ varying vec3 vReliefUp;
 
 // The colour of ground `height` metres from the sea's level by look `look`; `weight` how
 // much of the relief, against the stage's own seabed, it gets. The seabed darkens from the
-// stage's own seabed down, so the two meet in one colour.
-vec3 reliefAlbedo(float height, float weight, int look) {
-  vec3 color = reliefLookAlbedo(height, look, uScenerySeabedColor, uScenerySeaDepth);
+// stage's own seabed down, so the two meet in one colour. Land and seabed meet over `edge`
+// metres of height either side of the sea's level (reliefLookAlbedo).
+vec3 reliefAlbedo(float height, float weight, int look, float edge) {
+  vec3 color = reliefLookAlbedo(height, look, uScenerySeabedColor, uScenerySeaDepth, edge);
   // Into the stage's own seabed where the relief eases into it; land keeps its colour.
-  return mix(uScenerySeabedColor, color, max(weight, smoothstep(-1.0, 1.0, height)));
+  return mix(uScenerySeabedColor, color, max(weight, smoothstep(-edge, edge, height)));
 }
+
+#if defined(RELIEF_BEACHES) && !defined(RELIEF_FAR)
+// Beaches (GeoRelief's `beaches`): x how far sand reaches from the waterline across the ground
+// (metres), y the steepest ground it lies on (the slope's tangent), z how far the wet band
+// reaches (metres). The sand is the seabed's own colour (uScenerySeabedColor), up onto the land.
+uniform vec3 uReliefBeach;
+// Wet sand reflects some 40 % less light than dry, and shines.
+#define RELIEF_BEACH_WET_DARKEN 0.4
+#define RELIEF_BEACH_WET_SPECULAR vec3(0.12)
+#define RELIEF_BEACH_WET_SHININESS 40.0
+// The ground's metres its edges wander over, and how far in or out they wander: one octave of
+// value noise (a second cost 0.05 ms more of the relief's 5.3 at 2440 x 2050, RTX A1000).
+#define RELIEF_BEACH_WANDER_SCALE 30.0
+#define RELIEF_BEACH_WANDER 0.25
+
+// Whether ground `height` metres from the sea's level may be beach at all: no higher or deeper
+// than the farthest sand (its width wandered out, its soft edge) on the steepest ground it
+// lies on, with that slope's own soft edge. Skipped past that: drawing the beach everywhere
+// cost 0.45 ms of the relief's 5.2 (2440 x 2050, RTX A1000, a view almost all within a few
+// metres of the sea's level), skipped 0.07 ms.
+bool reliefBeachNear(float height) {
+  return abs(height) < 1.8 * uReliefBeach.x * uReliefBeach.y;
+}
+
+// How much of the ground at `height` with its normal `normal` (up `up` there) is beach: x sand,
+// y wet, either side of the waterline. Its distance from the waterline is its height over its
+// slope, both its tile's; only where the slope is under the steepest. The edges wander over
+// `plane` (the ground's map X/Z), soft over some of their width but never under a `pixel`
+// (metres a pixel spans).
+vec2 reliefBeach(float height, vec3 normal, vec3 up, vec2 plane, float pixel) {
+  float cosine = clamp(dot(normal, up), 1e-3, 1.0);
+  float slope = sqrt(max(1.0 - cosine * cosine, 0.0)) / cosine;
+  float across = abs(height) / max(slope, 1e-4);
+  float wander = waterNoise(plane / RELIEF_BEACH_WANDER_SCALE);
+  float reach = 1.0 + RELIEF_BEACH_WANDER * (2.0 * wander - 1.0);
+  float gentle = 1.0 - smoothstep(0.8 * uReliefBeach.y, 1.2 * uReliefBeach.y, slope);
+  float width = uReliefBeach.x * reach;
+  float soft = max(0.15 * width, pixel);
+  float sand = gentle * (1.0 - smoothstep(width - soft, width + soft, across));
+  float wetWidth = uReliefBeach.z * reach;
+  float wetSoft = max(0.25 * wetWidth, pixel);
+  return vec2(sand, sand * (1.0 - smoothstep(wetWidth - wetSoft, wetWidth + wetSoft, across)));
+}
+#endif
 
 // How much nearer land that only just clears the sea is drawn than the sea, as a share of the
 // distance: some ten times what the depth buffer tells apart (a logarithmic one some 1e-6 of
@@ -307,11 +352,23 @@ void main() {
   float gHeight = contourGradient(height);
   #endif
   vec3 position = (viewMatrix * vec4(world, 1.0)).xyz;
-  vec3 albedo = reliefAlbedo(height, ground.y, look);
+  vec3 albedo = reliefAlbedo(height, ground.y, look, 0.5 * gHeight);
+  vec3 specular = under ? uScenerySeabedSpecular : RELIEF_LAND_SPECULAR;
+  float shininess = under ? uScenerySeabedShininess : RELIEF_LAND_SHININESS;
+  #if defined(RELIEF_BEACHES) && !defined(RELIEF_FAR)
+  // Beaches, over a look whose land is one flat colour only: the seabed's colour up the gentle
+  // ground by the waterline, darker and shining where wet, under the water too.
+  if(reliefBeachNear(height) && reliefLookFlat(look)) {
+    vec2 beach = reliefBeach(height, normal, up, xz, hollowPixel);
+    albedo = mix(albedo, uScenerySeabedColor, beach.x) * (1.0 - RELIEF_BEACH_WET_DARKEN * beach.y);
+    specular = mix(specular, RELIEF_BEACH_WET_SPECULAR, beach.y);
+    shininess = mix(shininess, RELIEF_BEACH_WET_SHININESS, beach.y);
+  }
+  #endif
   // The sun's light as much as the clouds let through here (skyCloudShadow): on land, read over
   // the pixel's footprint.
   float shade = under ? 1.0 : skyCloudShadow(world, hollowPixel);
-  vec3 color = sceneBlinnPhongShaded(albedo, under ? uScenerySeabedSpecular : RELIEF_LAND_SPECULAR, under ? uScenerySeabedShininess : RELIEF_LAND_SHININESS, uScenerySeabedAmbient, position, normalize(mat3(viewMatrix) * normal), shade);
+  vec3 color = sceneBlinnPhongShaded(albedo, specular, shininess, uScenerySeabedAmbient, position, normalize(mat3(viewMatrix) * normal), shade);
   // The scene's lights are the field's: far round the Earth, where the sun has set, the
   // ground is dark as by night (skyDayFrom).
   color *= skyDayFrom(uSceneryUp, up);

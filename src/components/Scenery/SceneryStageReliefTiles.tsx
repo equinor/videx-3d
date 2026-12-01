@@ -1,5 +1,12 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useCameraProbe } from '../../hooks/useCameraSite';
 import {
   CAMERA_PROBE_ORDER,
@@ -103,9 +110,10 @@ import {
   SceneryReliefTileOccupants,
   SceneryReliefTileTextures,
   setReliefPlainSeabed,
+  setReliefTileBeaches,
   setReliefRegions,
 } from './scenery-relief-tiles';
-import type { ReliefSeabed } from './scenery-relief-look';
+import type { ReliefBeaches, ReliefSeabed } from './scenery-relief-look';
 import type { Boundary } from '../../sdk/geometries/boundary';
 import type { SceneryStageBounds } from './scenery-stage';
 import {
@@ -317,6 +325,11 @@ type SceneryStageReliefTilesProps = {
   fieldOpacity?: number;
   /** without a sky, the seabed's look (with one, the sky's: the same, from the relief) */
   seabed?: ReliefSeabed;
+  /**
+   * beaches along its coasts, with a sky (see {@link ReliefBeaches}); null or omitted, none,
+   * and nothing of them compiled in. Turned on or off, new materials; changed, none
+   */
+  beaches?: ReliefBeaches | null;
   /** a debug view of the tiles; Alt+click a tile for its account in the console */
   debug?: SceneryReliefTileDebug;
   /**
@@ -385,6 +398,7 @@ export const SceneryStageReliefTiles = ({
   opacity = 1,
   fieldOpacity = 1,
   seabed,
+  beaches,
   debug,
   manualTiles = false,
   grounds,
@@ -429,6 +443,8 @@ export const SceneryStageReliefTiles = ({
   // Without a sky, see-through everywhere below an opacity of 1: one draw of every tile,
   // instead of the opaque one.
   const seeAll = !scenery && opacity < 1;
+  // Beaches are compiled in only while asked for.
+  const hasBeaches = !!beaches;
   const material = useMemo(
     () =>
       scenery
@@ -439,6 +455,7 @@ export const SceneryStageReliefTiles = ({
             seeThrough ? 'around' : undefined,
             debug,
             occupants,
+            hasBeaches,
           )
         : createReliefTilePlainMaterial(globe, textures, looks, {
             stage: seeThrough && !seeAll ? 'around' : undefined,
@@ -456,9 +473,15 @@ export const SceneryStageReliefTiles = ({
       seeAll,
       debug,
       occupants,
+      hasBeaches,
     ],
   );
   useEffect(() => () => releaseMaterial(gl, material), [gl, material]);
+  // Before a frame can draw a new material without them.
+  useLayoutEffect(
+    () => setReliefTileBeaches(material, beaches ?? undefined),
+    [material, beaches],
+  );
   // Without a sky, the seabed's look is its own (the sky's are the sky's uniforms).
   useEffect(() => setReliefPlainSeabed(material, seabed), [material, seabed]);
   const seeThroughMaterial = useMemo(

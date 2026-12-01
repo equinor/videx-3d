@@ -138,7 +138,7 @@ vec3 scenerySeabedAlbedo(vec3 world, float depth) {
   #ifdef SCENERY_SEABED_LOOK
   float covered;
   float ground = groundMapHeight(world, covered);
-  return reliefLookAlbedo(covered > 0.5 ? ground : -depth, 0, uScenerySeabedColor, uScenerySeaDepth);
+  return reliefLookAlbedo(covered > 0.5 ? ground : -depth, 0, uScenerySeabedColor, uScenerySeaDepth, 1.0);
   #else
   return uScenerySeabedColor;
   #endif
