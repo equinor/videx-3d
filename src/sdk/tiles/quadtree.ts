@@ -130,18 +130,26 @@ export type QuadtreeSelectOptions = {
    */
   fill?: boolean;
   /**
-   * Also want, at `prefetchPriority`, the siblings of each drawn tile's parent that are not
-   * in: the level a zoom-out goes to next, ahead of it. Default `false`
+   * Also want, at {@link PREFETCH_TILE_PRIORITY}, each drawn tile's parent and the parent's
+   * siblings that are not in: the level a zoom-out goes to next, ahead of it. Default `false`
    */
   prefetch?: boolean;
   /**
-   * What a tile not in is likely to be, given its nearest ancestor in (`from`): given (with
-   * `fill`), a split tile whose children in view are not in is chosen on through them as
-   * guessed, down to the tiles the guess would draw, which are wanted — and filled from
-   * `from` meanwhile — while the levels between are never loaded. A tile in on the way is
-   * chosen as it is. Undefined for a tile: wanted as without it
+   * What a tile not in is likely to be, given an ancestor in (`from`): given (with `fill`), a
+   * split tile whose children in view are not in is chosen on through them as guessed, down
+   * to the tiles the guess would draw, which are wanted — and filled from the nearest tile in
+   * over them meanwhile — while the levels between are never loaded. A tile in on the way is
+   * chosen as it is, but one the guess split last time (`guessed`). Undefined for a tile:
+   * wanted as without it
    */
   predict?: (key: number, from: number) => QuadtreeTileInfo | undefined;
+  /**
+   * The tiles split by a guess last time, each with the ancestor guessed from (the last
+   * call's `guessed`): one in since is split as long as that guess still splits it, whatever
+   * it holds itself, so a tile coming in under what is drawn (prefetched, say) never chooses
+   * the view again. Where the guess no longer splits it, its own info does.
+   */
+  guessed?: ReadonlyMap<number, number>;
   /**
    * The tiles at the same depth touching a tile, across its edges and its corners
    * (`geoTileNeighbours`, say): given, no tile is drawn more than a level coarser than one
@@ -181,6 +189,11 @@ export type QuadtreeSelection = {
   want: { key: number; priority: number }[];
   /** the tiles split this time, for the next call's `split` */
   split: Set<number>;
+  /**
+   * the tiles split by a guess this time (`predict`), each with the ancestor guessed from,
+   * for the next call's `guessed`
+   */
+  guessed: Map<number, number>;
   /** prefetched tiles that are in (`prefetch`): keep them in as the drawn ones are */
   prefetched: number[];
 };
@@ -220,12 +233,14 @@ export function selectQuadtreeTiles(
     prefetch = false,
     balance,
     predict,
+    guessed: wasGuessed,
   } = options;
   const [ex, ey, ez] = eye;
   const draw: number[] = [];
   const fills: QuadtreeSelection['fills'] = [];
   const want: QuadtreeSelection['want'] = [];
   const split = new Set<number>();
+  const guessed = new Map<number, number>();
 
   // The most error a square's tile may show: the least of `pixelError` and the finer
   // squares it overlaps.
@@ -341,23 +356,17 @@ export function selectQuadtreeTiles(
     return Math.max(shown - limit, cellOver, tile.error > cap ? limit : 0, 0);
   };
 
-  // A tile not in, as `predict` guesses it from `from`, its nearest ancestor in: split as
-  // the guess says, down to the tiles it would draw, which are wanted and filled from
-  // `from` meanwhile; a tile in on the way is chosen as it is.
-  const visitPredicted = (
+  // A tile split as guessed from `from`: its children in chosen as they are, the rest as
+  // guessed from `from` too, filled from `source` (the nearest tile in over them).
+  const splitGuessed = (
     key: number,
     guess: QuadtreeTileInfo,
     from: number,
+    source: number,
     priority: number,
   ) => {
-    const excess = excessOf(key, guess);
-    if (excess === -Infinity) {
-      want.push({ key, priority });
-      fills.push({ key, source: from });
-      return;
-    }
     split.add(key);
-    const wanted = Math.max(priority, excess);
+    guessed.set(key, from);
     for (let c = 0; c < 4; c++) {
       const child = tileChild(key, c);
       const known = info(child);
@@ -367,11 +376,40 @@ export function selectQuadtreeTiles(
       }
       const next = predict!(child, from) ?? guess;
       if (showsTile(child, next.minY, next.maxY))
-        visitPredicted(child, next, from, wanted);
+        visitPredicted(child, next, from, source, priority);
     }
   };
 
+  // A tile not in, as `predict` guesses it from `from`, an ancestor in: split as the guess
+  // says, down to the tiles it would draw, which are wanted and filled from `source`
+  // meanwhile; a tile in on the way is chosen as it is.
+  const visitPredicted = (
+    key: number,
+    guess: QuadtreeTileInfo,
+    from: number,
+    source: number,
+    priority: number,
+  ) => {
+    const excess = excessOf(key, guess);
+    if (excess === -Infinity) {
+      want.push({ key, priority });
+      fills.push({ key, source });
+      return;
+    }
+    splitGuessed(key, guess, from, source, Math.max(priority, excess));
+  };
+
   const visit = (key: number, tile: QuadtreeTileInfo) => {
+    // Split by a guess last time: split as long as the same guess splits it.
+    const from = wasGuessed?.get(key);
+    if (from !== undefined && predict && fill && info(from)) {
+      const guess = predict(key, from);
+      const held = guess ? excessOf(key, guess) : -Infinity;
+      if (held !== -Infinity) {
+        splitGuessed(key, guess!, from, key, held);
+        return;
+      }
+    }
     const depth = tileDepth(key);
     const excess = excessOf(key, tile);
     if (excess === -Infinity) {
@@ -405,7 +443,7 @@ export function selectQuadtreeTiles(
           if (childInfo) visit(children[n], childInfo);
           else {
             const guess = predict(children[n], key);
-            if (guess) visitPredicted(children[n], guess, key, priority);
+            if (guess) visitPredicted(children[n], guess, key, key, priority);
             else {
               want.push({ key: children[n], priority });
               fills.push({ key: children[n], source: key });
@@ -519,7 +557,8 @@ export function selectQuadtreeTiles(
     for (const key of added) if (drawn.has(key)) draw.push(key);
   };
 
-  // The siblings of each drawn tile's parent not in: wanted last.
+  // Each drawn tile's parent and the parent's siblings not in: wanted last. A parent a guess
+  // went through (`predict`) was never loaded.
   const prefetched: number[] = [];
   const prefetchAround = () => {
     if (!prefetch) return;
@@ -532,9 +571,9 @@ export function selectQuadtreeTiles(
       seen.add(grand);
       for (let c = 0; c < 4; c++) {
         const aunt = tileChild(grand, c);
-        if (aunt === parent) continue;
-        if (info(aunt)) prefetched.push(aunt);
-        else want.push({ key: aunt, priority: PREFETCH_TILE_PRIORITY });
+        if (info(aunt)) {
+          if (aunt !== parent) prefetched.push(aunt);
+        } else want.push({ key: aunt, priority: PREFETCH_TILE_PRIORITY });
       }
     }
   };
@@ -551,7 +590,7 @@ export function selectQuadtreeTiles(
     }
     balanceDrawn();
     prefetchAround();
-    return { draw, fills, want, split, prefetched };
+    return { draw, fills, want, split, guessed, prefetched };
   }
   const i0 = Math.floor((ex - reach) / rootSize);
   const i1 = Math.floor((ex + reach) / rootSize);
@@ -574,7 +613,7 @@ export function selectQuadtreeTiles(
   }
   balanceDrawn();
   prefetchAround();
-  return { draw, fills, want, split, prefetched };
+  return { draw, fills, want, split, guessed, prefetched };
 }
 
 /**

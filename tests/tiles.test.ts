@@ -628,6 +628,85 @@ describe('selectQuadtreeTiles', () => {
       expect(draw).toEqual([]);
     });
 
+    describe('a tile in under what a guess chose', () => {
+      const rootsIn = (key: number) =>
+        tileAddress(key)[0] === 0 ? flat()(key) : undefined;
+      // Over the eye, at depth 2: guessed split (its cells 16 px), but a leaf in fact.
+      const T = tileKeyAt(2, 10, 10, ROOT);
+      const tIn = (leaf: boolean) => (key: number) =>
+        key === T ? { ...flat()(key), leaf } : rootsIn(key);
+      const options = {
+        ...base,
+        cellPixels: { cells: 16, pixels: 4 },
+        fill: true,
+      };
+      const under = (key: number) => {
+        for (let at = key; tileAddress(at)[0] > 2; at = tileParent(at))
+          if (tileParent(at) === T) return true;
+        return false;
+      };
+
+      it('stays split while the guess that split it holds, filled from it', () => {
+        const predict = (key: number) => ({ ...flat()(key), leaf: false });
+        const first = selectQuadtreeTiles({
+          ...options,
+          info: rootsIn,
+          predict,
+        });
+        expect(first.guessed.get(T)).toBe(tileParent(tileParent(T)));
+        const second = selectQuadtreeTiles({
+          ...options,
+          info: tIn(true),
+          predict,
+          split: first.split,
+          guessed: first.guessed,
+        });
+        expect(second.draw).not.toContain(T);
+        expect(second.want.map(({ key }) => key).sort()).toEqual(
+          first.want.map(({ key }) => key).sort(),
+        );
+        // Under it, filled from it now: the nearest tile in.
+        const fills = second.fills.filter(({ key }) => under(key));
+        expect(fills.length).toBeGreaterThan(0);
+        expect(fills.every(({ source }) => source === T)).toBe(true);
+        // Without the guess kept, its own info chooses again: drawn whole.
+        const forgot = selectQuadtreeTiles({
+          ...options,
+          info: tIn(true),
+          predict,
+          split: first.split,
+        });
+        expect(forgot.draw).toContain(T);
+      });
+
+      it('is split by its own info where the guess drew it', () => {
+        // From a root, the guess makes a leaf of depth 2: T wanted, drawn from the root.
+        const predict = (key: number, from: number) => ({
+          ...flat()(key),
+          leaf: tileAddress(key)[0] >= 2 && tileAddress(from)[0] === 0,
+        });
+        const first = selectQuadtreeTiles({
+          ...options,
+          info: rootsIn,
+          predict,
+        });
+        expect(first.want.map(({ key }) => key)).toContain(T);
+        expect(first.guessed.has(T)).toBe(false);
+        // In, not a leaf: split on down to depth 4 under it.
+        const second = selectQuadtreeTiles({
+          ...options,
+          info: tIn(false),
+          predict,
+          split: first.split,
+          guessed: first.guessed,
+        });
+        expect(second.draw).not.toContain(T);
+        const wanted = second.want.filter(({ key }) => under(key));
+        expect(wanted.length).toBeGreaterThan(0);
+        expect(wanted.every(({ key }) => tileAddress(key)[0] === 4)).toBe(true);
+      });
+    });
+
     it('takes a limit by distance, finer where it asks', () => {
       // 4 px near the eye (depth 4), 1 px from 40 units on (depth 6), as at the reach
       // the overview takes over.

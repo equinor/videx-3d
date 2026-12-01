@@ -7,6 +7,9 @@
 // (`TileTransitions`) instead of a settled region at a time (`TileCommits`), and
 // `RELIEF_PROBE_WORKERS` how many workers build tiles (1), and `RELIEF_PROBE_PREDICT=0`
 // chooses a level at a time as tiles come in, not on down by the guess (`predict`).
+// `RELIEF_PROBE_PREFETCH` fetches the next zoom-out's level ahead once the view has settled
+// (`settled`, as the stage), always (`1`) or never (`0`); `RELIEF_PROBE_ROUGH=ancestor`
+// takes the guess's coast rule from the whole ancestor, not the guessed tile's square.
 //
 // The worker is one thread: a tile builds when the worker is free, taking as long as its
 // build takes here, plus a message's delay; it is in at the first frame after that. What
@@ -41,6 +44,7 @@ import {
 import {
   geoTileKeyAt,
   geoTileNeighbours,
+  geoTileRegion,
 } from '../src/sdk/tiles/geo-tile-keys';
 import { selectQuadtreeTiles } from '../src/sdk/tiles/quadtree';
 import { tileDepth, tileParent } from '../src/sdk/tiles/tile-keys';
@@ -68,7 +72,10 @@ const SETTLE = Number(process.env.RELIEF_PROBE_SETTLE ?? 0);
 const BY_TILE = process.env.RELIEF_PROBE_SWAPS === 'transitions';
 const WORKERS = Number(process.env.RELIEF_PROBE_WORKERS ?? 1);
 const PREDICT = process.env.RELIEF_PROBE_PREDICT !== '0';
-const PREFETCH = process.env.RELIEF_PROBE_PREFETCH !== '0';
+// Prefetch: once the view has settled (as the stage), always, or never ('0').
+const PREFETCH = process.env.RELIEF_PROBE_PREFETCH ?? 'settled';
+// The guess's coast rule from the whole ancestor ('ancestor'), as before, or its square.
+const ROUGH_FROM_ANCESTOR = process.env.RELIEF_PROBE_ROUGH === 'ancestor';
 const TILE_BYTES = (RELIEF_TILE_CELLS * DETAIL + 3) ** 2 * (4 + 4 + 1);
 const SLOTS = Math.min(1024, Math.floor((64 * 1024 * 1024) / TILE_BYTES));
 const STREAM_SHARE = 0.9;
@@ -294,6 +301,9 @@ async function run(
   const commits = new TileCommits(TRANSITION, SETTLE);
   const swaps = BY_TILE ? transitions : commits;
   let split = new Set<number>();
+  let guessed = new Map<number, number>();
+  let viewSettled = false;
+  let choicePose = '';
   const isIn = (key: number) => streamer.get(key) !== undefined;
 
   // What was drawn, per key, last frame: for what changed.
@@ -312,6 +322,36 @@ async function run(
     lastCoastFlip: 0,
     swapsPerSample: new Uint16Array(samples.lon.length),
     flipsPerSample: new Uint16Array(samples.lon.length),
+    // Of the tiles drawn, those drawn from a tile two or more levels coarser (a fill's
+    // source): the worst frame's share and the mean over frames, and the most levels.
+    coarseShareMax: 0,
+    coarseShareSum: 0,
+    coarseGapMax: 0,
+    // Frames that changed what was shown after the view had first settled.
+    changesAfterSettle: 0,
+    // Each tile built against the guess its nearest ancestor in made of it: its coast rule
+    // (from the guessed square, from the whole ancestor) and its leaf, too generous (over:
+    // splits where the tile would not) or too mean (under: the tile splits on once in).
+    guessed: 0,
+    roughSquare: { over: 0, under: 0 },
+    roughAncestor: { over: 0, under: 0 },
+    leaf: { over: 0, under: 0 },
+    sharp: { over: 0, under: 0 },
+    // Per tile built, how its error fell from its nearest ancestor's, per level: log2 of the
+    // ratio over the levels between (1: halved each level, as the guess has it).
+    errorFall: [] as number[],
+  };
+  let firstSettled = NaN;
+  // The near part of the view (tiles whose middle lies in the screen's lower half): when
+  // the last of its tiles came in, against when the whole view settled.
+  let nearReadyAt = NaN;
+  let nearPendingBefore = -1;
+  const nearPoint = new Vector3();
+  const isNear = (key: number) => {
+    const [west, north, span] = geoTileRegion(key);
+    globe.geodetic(north - span / 2, west + span / 2, 0, nearPoint);
+    nearPoint.project(camera);
+    return nearPoint.z < 1 && nearPoint.y < 0;
   };
   const timeline: Report[] = [];
   const stop = scenario.keys[scenario.keys.length - 1].t;
@@ -361,6 +401,10 @@ async function run(
         rough: tile.edge || (tile.min < 0 && tile.max > 0),
       };
     };
+    // As the stage: a guess's splits held only while the view is still.
+    const pose = matrix.elements.join(',');
+    const still = pose === choicePose;
+    choicePose = pose;
     const selection = selectQuadtreeTiles({
       eye: [0, altitude, 0],
       reach: layoutView.seen,
@@ -377,7 +421,8 @@ async function run(
       finer: [],
       layout,
       fill: true,
-      prefetch: PREFETCH,
+      prefetch: PREFETCH === 'settled' ? viewSettled : PREFETCH !== '0',
+      guessed: still ? guessed : undefined,
       balance: geoTileNeighbours,
       predict: PREDICT
         ? (key, from) => {
@@ -390,12 +435,15 @@ async function run(
               maxY: guess.max,
               leaf: guess.leaf,
               sharp: guess.sharp,
-              rough: tile.edge || (tile.min < 0 && tile.max > 0),
+              rough: ROUGH_FROM_ANCESTOR
+                ? tile.edge || (tile.min < 0 && tile.max > 0)
+                : guess.edge || guess.coast,
             };
           }
         : undefined,
     });
     split = selection.split;
+    guessed = selection.guessed;
     const fillSource = new Map<number, number>();
     for (const fill of selection.fills) fillSource.set(fill.key, fill.source);
     const draw = BY_TILE
@@ -408,6 +456,8 @@ async function run(
           isIn,
           neighbours: geoTileNeighbours,
         });
+    viewSettled =
+      !swaps.active && selection.want.every(({ priority }) => priority < 0);
     streamer.update(
       [
         ...selection.draw,
@@ -440,6 +490,30 @@ async function run(
       workerBusy += took;
       built++;
       builtKeys.add(job.key);
+      let ancestor = job.key;
+      do ancestor = tileParent(ancestor);
+      while (tileDepth(ancestor) > 0 && !streamer.get(ancestor));
+      const known = streamer.get(ancestor);
+      const guess = known && guessGeoReliefTile(known, job.key);
+      if (guess && known) {
+        m.guessed++;
+        const real = tile.edge || (tile.min < 0 && tile.max > 0);
+        const square = guess.edge || guess.coast;
+        const whole = known.edge || (known.min < 0 && known.max > 0);
+        if (square && !real) m.roughSquare.over++;
+        if (!square && real) m.roughSquare.under++;
+        if (whole && !real) m.roughAncestor.over++;
+        if (!whole && real) m.roughAncestor.under++;
+        if (!guess.sharp && (tile.sharp ?? tile.leaf)) m.sharp.over++;
+        if (guess.sharp && !(tile.sharp ?? tile.leaf)) m.sharp.under++;
+        if (known.error > 0 && tile.error > 0)
+          m.errorFall.push(
+            Math.log2(known.error / tile.error) /
+              (tileDepth(job.key) - tileDepth(ancestor)),
+          );
+        if (!guess.leaf && tile.leaf) m.leaf.over++;
+        if (guess.leaf && !tile.leaf) m.leaf.under++;
+      }
       workerFree[w] = start + took + MESSAGE_MS;
       out.push({ at: workerFree[w], deliver: () => job.done(tile) });
     }
@@ -477,6 +551,19 @@ async function run(
     if (measuring && changed) {
       m.framesWithChange++;
       m.lastChange = now;
+      if (!Number.isNaN(firstSettled)) m.changesAfterSettle++;
+    }
+    if (measuring && draw.length > 0) {
+      let coarse = 0;
+      for (const entry of draw) {
+        if (entry.proxy === undefined) continue;
+        const gap = tileDepth(entry.key) - tileDepth(entry.proxy);
+        if (gap >= 2) coarse++;
+        m.coarseGapMax = Math.max(m.coarseGapMax, gap);
+      }
+      const share = coarse / draw.length;
+      m.coarseShareMax = Math.max(m.coarseShareMax, share);
+      m.coarseShareSum += share;
     }
     // The coast along the transects, as drawn (a blend as the shader mixes it).
     let flips = 0;
@@ -575,12 +662,26 @@ async function run(
           loading: streamer.stats.loading,
         }),
       );
+    // A run ends once what was fetched ahead is in too, and anything it changed has settled.
+    const idle =
+      jobs.length === 0 &&
+      out.length === 0 &&
+      streamer.stats.queued === 0 &&
+      streamer.stats.loading === 0;
+    if (settled && Number.isNaN(firstSettled)) firstSettled = now;
+    if (Number.isNaN(firstSettled)) {
+      let nearPending = 0;
+      for (const { key, priority } of selection.want)
+        if (priority >= 0 && isNear(key)) nearPending++;
+      if (nearPending === 0 && nearPendingBefore !== 0) nearReadyAt = now;
+      nearPendingBefore = nearPending;
+    }
     if (settled) {
       if (settledSince < 0) {
         settledSince = frame;
         settledAt = now;
       }
-      if (frame - settledSince >= SETTLED_FRAMES) {
+      if (idle && frame - settledSince >= SETTLED_FRAMES) {
         finalDraw = draw;
         break;
       }
@@ -653,6 +754,28 @@ async function run(
       newTiles: m.newTiles,
       blendStarts: m.blendStarts,
       jumps: m.jumps,
+      changesAfterSettle: m.changesAfterSettle,
+      nearReadyAfterStop: Number.isNaN(nearReadyAt)
+        ? '-'
+        : Math.round(nearReadyAt - stop),
+      guessed: m.guessed,
+      roughSquare: `${m.roughSquare.over} over, ${m.roughSquare.under} under`,
+      roughAncestor: `${m.roughAncestor.over} over, ${m.roughAncestor.under} under`,
+      leafGuess: `${m.leaf.over} over, ${m.leaf.under} under`,
+      sharpGuess: `${m.sharp.over} over, ${m.sharp.under} under`,
+      errorFall: (() => {
+        const f = [...m.errorFall].sort((a, b) => a - b);
+        const q = (p: number) => f[Math.floor(p * (f.length - 1))]?.toFixed(2);
+        return `p10 ${q(0.1)} / median ${q(0.5)} / p90 ${q(0.9)} (${f.length})`;
+      })(),
+      firstSettledAfterStop: Number.isNaN(firstSettled)
+        ? 'never'
+        : Math.round(firstSettled - stop),
+      coarseShareMax: +m.coarseShareMax.toFixed(2),
+      coarseShareMean: +(
+        m.coarseShareSum / Math.max(m.framesMeasured, 1)
+      ).toFixed(3),
+      coarseGapMax: m.coarseGapMax,
       swapsPerSample: perSample(m.swapsPerSample),
       coastFlipsPerSample: perSample(m.flipsPerSample),
       framesWithCoastFlip: m.framesWithCoastFlip,

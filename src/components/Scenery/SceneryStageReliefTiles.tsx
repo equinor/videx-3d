@@ -237,6 +237,8 @@ export type SceneryReliefTileStats = {
   triangles: number;
   /** of the tiles drawn, those whose data says nothing finer lies under them (`leaf`) */
   leaves: number;
+  /** of the tiles drawn, those drawn meanwhile from a tile two or more levels coarser */
+  coarse: number;
   /** the deepest tile drawn, and its cells' width */
   depth: number;
   cell: number;
@@ -636,6 +638,8 @@ export const SceneryStageReliefTiles = ({
       heightAt,
       tileAt,
       split: new Set<number>(),
+      // The tiles split by a guess last time, with the tile guessed from (`predict`).
+      guessed: new Map<number, number>(),
       overviewSplit: new Set<number>(),
       // The tiles waited for with nothing drawn in their place, and how many such came in
       // (see the frame loop's report of the loading).
@@ -842,6 +846,12 @@ export const SceneryStageReliefTiles = ({
       // Soft swaps between levels of detail; the relief appears at once where nothing was.
       // Swaps between levels of detail, a region at a time once it has settled.
       commits: new TileCommits(transition, settleTimeout),
+      // Whether the view had settled last frame: nothing wanted (prefetches aside) and no
+      // swap under way. Only then is the next zoom-out's level fetched ahead.
+      settled: false,
+      // The view's matrix the tiles were last chosen with: a guess's splits are held only
+      // while it is still (`guessed`).
+      choicePose: '',
       // The tiles drawn, in the order of their instances.
       drawnKeys: [] as number[],
       // Per tile drawn, how deep the data drawn over it is (a fill's, its source's).
@@ -1044,7 +1054,9 @@ export const SceneryStageReliefTiles = ({
         maxY: level + guess.max,
         leaf: guess.leaf || (!under && inOpening(key) && !overHanded(key)),
         sharp: guess.sharp,
-        rough: tile.edge || (tile.min < 0 && tile.max > 0),
+        // Over its own square of the ancestor: where the ancestor's nodes cross the coast
+        // (not its range widened by its error, which would hold splits needed nowhere).
+        rough: guess.edge || guess.coast,
       };
     };
     // The tiles' own choice: rough as the overview's toward their reach (above).
@@ -1088,7 +1100,7 @@ export const SceneryStageReliefTiles = ({
     // By hand: none chosen, the set kept; off, the view chooses again.
     if (!manualTiles) manual.current.tiles = null;
     const manualSet = manual.current.tiles;
-    const chosenKey = `${e.join(',')}|${size.width}x${size.height}x${viewport.dpr}|${streaming.resident.changes}|${y}|${seen}|${pixelError}|${cellPixels}|${transition}|${settleTimeout}|${under}|${globe.version}|${groundsKey}|${groundLive}|${visible}|${!!seeThroughMaterial}|${seeAll}|${regionKey}|${wet}|${!!scenery}|${opening}|${manualTiles ? manual.current.version : -1}`;
+    const chosenKey = `${e.join(',')}|${size.width}x${size.height}x${viewport.dpr}|${streaming.resident.changes}|${y}|${seen}|${pixelError}|${cellPixels}|${transition}|${settleTimeout}|${under}|${globe.version}|${groundsKey}|${groundLive}|${visible}|${!!seeThroughMaterial}|${seeAll}|${regionKey}|${wet}|${!!scenery}|${opening}|${manualTiles ? manual.current.version : -1}|${view.settled}`;
     if (
       chosenKey === view.chosen.key &&
       pinnedNow === view.chosen.pins &&
@@ -1103,6 +1115,12 @@ export const SceneryStageReliefTiles = ({
     view.chosen.handed = handed;
 
     const perUnit = pixelsPerUnit(camera, size.height * viewport.dpr);
+    // Held still, what a guess split stays split as tiles come in under it; on the move,
+    // a tile in is judged by what it holds, so what a guess split for nothing merges as the
+    // view changes anyway.
+    const pose = e.join(',');
+    const still = pose === view.choicePose;
+    view.choicePose = pose;
     const choose = () =>
       selectQuadtreeTiles({
         eye: [0, y, 0],
@@ -1127,16 +1145,18 @@ export const SceneryStageReliefTiles = ({
         })),
         layout,
         // After a zoom-out, finer tiles in stay drawn; the squares still loading are filled
-        // from their parent. Nothing is fetched ahead: a tile in tells more than the guess
-        // `predict` made, and would choose the view again after it settled (a second swap).
+        // from the nearest tile in over them. Once the view has settled, the level a
+        // zoom-out goes to next is fetched ahead, last: drawn in the meantime over what turns
+        // into view, never choosing the view again (`guessed`).
         fill: true,
-        prefetch: false,
+        prefetch: view.settled,
         // No tile more than a level coarser than one touching it: each blends its edges
         // toward its parent where a coarser one touches it (reliefTileEdges), and so meets it.
         balance: geoTileNeighbours,
         // Below a tile in, on down by what it tells of its layers: the tiles the view will
         // draw are loaded at once, not the levels between.
         predict: tilesGuess,
+        guessed: still ? streaming.guessed : undefined,
       });
     let selection: QuadtreeSelection;
     if (manualSet) {
@@ -1159,6 +1179,7 @@ export const SceneryStageReliefTiles = ({
         selection = choose();
       }
       streaming.split = selection.split;
+      streaming.guessed = selection.guessed;
       // Set just now: what the view chose is drawn by hand from here on.
       if (manualTiles) {
         manual.current.tiles = new Set([
@@ -1331,6 +1352,8 @@ export const SceneryStageReliefTiles = ({
       neighbours: geoTileNeighbours,
       fixed: onHanded,
     });
+    view.settled =
+      !commits.active && selection.want.every(({ priority }) => priority < 0);
     // What is pinned is held in down to the finest, whatever the view.
     const pinned = pinnedNow;
     const pinning =
@@ -1422,10 +1445,13 @@ export const SceneryStageReliefTiles = ({
     // How deep the data drawn over each tile is: what its neighbours' edges meet.
     const drawnDepth = view.drawnDepth;
     drawnDepth.clear();
+    let coarse = 0;
     for (const { key, proxy } of drawnTiles) {
       const data = proxy ?? key;
-      if ((slotOf.get(data) ?? -1) >= 0 && streamer.get(data))
+      if ((slotOf.get(data) ?? -1) >= 0 && streamer.get(data)) {
         drawnDepth.set(key, tileDepth(data));
+        if (tileDepth(key) - tileDepth(data) >= 2) coarse++;
+      }
     }
     const depthOf = (key: number) => drawnDepth.get(key);
     // Seen from over it, the hollow's open opening peels the ground away (relief-fragment):
@@ -1666,6 +1692,7 @@ export const SceneryStageReliefTiles = ({
       drawn: count,
       triangles: count * TILE_TRIANGLES,
       leaves,
+      coarse,
       depth: deepest,
       cell:
         ((180 / 2 ** deepest / textures.cells) * Math.PI * globe.radius) / 180,

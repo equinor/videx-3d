@@ -775,14 +775,15 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
       the fills cover the parent exactly; `TileTransitions` takes them as in (`proxy`), and
       once the child's own tile is in it blends from the parent as a split does. The
       grounds handed out index a fill's source after the tiles drawn.
-    - **Prefetch:** the siblings of each drawn tile's parent are wanted last
+    - **Prefetch:** each drawn tile's parent and the parent's siblings are wanted last
       (`prefetch`, `PREFETCH_TILE_PRIORITY`), and kept in once loaded, so a zoom-out finds
-      the next level in. **Off for the relief since prediction (2026-12-01):** a prefetched
-      tile tells more than the guess the choice went down by, so it chose the view again
-      after it settled — a second swap (244 → 205 tiles after a cold start). Measured in
-      Chrome (RTX A1000, 1860 × 1265, detail 2, three 2-second zoom-outs from 6 to 300 km):
-      settled 0.86–1.10 s after the stop without it, 0.92–1.11 s with it, in as many commits
-      or fewer.
+      the next level in, and what turns into view is drawn meanwhile from them rather than
+      from a tile levels coarser. **The relief fetches ahead only once its view has settled
+      (2026-12-01):** nothing wanted at priority 0 or more, no swap under way. With
+      prediction the parent level was never loaded; a prefetched tile tells more than the
+      guess the choice went down by, and chose the view again after it settled — a second
+      swap (244 → 205 tiles after a cold start) — until a guess's splits were held while
+      the view is still ([predicted descent](#predicted-descent-2026-12-01)).
     - **The frustum** is built from the camera's matrices of this frame
       (`camera.updateMatrixWorld()` first): controls move the camera before the frame loop
       but leave its matrices to the render. Measured, it changed nothing in the story; kept,
@@ -1042,25 +1043,68 @@ Measured as above (`RELIEF_PROBE_SWAPS=transitions` swaps tile by tile as before
 
 Settled swaps no longer show the levels between, but they still loaded them: a region
 waited for each level to come in before its children were known. Now the choice goes on
-down through tiles not in yet by a guess from their nearest ancestor in
-(`selectQuadtreeTiles`'s `predict`, with `fill`), so the tiles the view will draw are wanted
-at once, filled from that ancestor meanwhile; a real tile met on the way is taken as it is.
+down through tiles not in yet by a guess from an ancestor in (`selectQuadtreeTiles`'s
+`predict`, with `fill`), so the tiles the view will draw are wanted at once, drawn meanwhile
+from the nearest tile in over them; a real tile met on the way is taken as it is.
 
-A geographic relief tile tells what lies under it: `spans`, each layer's bounds over it (in
-degrees) and the metres between its nodes. `guessGeoReliefTile` takes them: a descendant is
-a `leaf` where no layer over it is finer than its triangles (`sharp`: than its texels), its
-error halves each level down, and its heights lie within the ancestor's widened by the
-ancestor's error. It never chooses a tile coarser than the data under it allows (`FINER`, as
-`leaf` is judged). `rough` (the coast rule) is taken from the ancestor, which is too generous
-at a coast: a guessed tile there can split once more than the real one would, and the view
-is chosen again as it comes in.
+A geographic relief tile tells what lies under it: `spans`, the bounds (in degrees) of each
+layer over it finer than its nodes, the metres between that layer's nodes and its index.
+`guessGeoReliefTile` reads the ancestor over the descendant's square:
 
-- With prefetch off (see [prefetch](#5-drawing-the-relief)), a cold start over the Jæren coast
-  in the probe (`RELIEF_PROBE_PREDICT=1`, 3 workers) settled in 1.28 s, each point swapped once.
-- In Chrome (RTX A1000, 1860 × 1265, detail 2), a 2-second fly-in from 300 to 6 km over new
-  ground settled 314–395 ms after the camera stopped. A cold start from a page reload settled
-  3.4 s after the pose, most of it start-up: the dev server's workers booting, the data
-  fetched, each worker preparing its layers.
+- its heights: those of the ancestor's nodes there, widened by the ancestor's error (what the
+  view culls by);
+- `leaf` where no layer over it that gave some of the ancestor's nodes there is finer than its
+  triangles (`sharp`: than its texels) — a sea's layer over land splits nothing; a layer only
+  a few of the ancestor's cells wide counts wherever it lies, as it may give no node;
+- `edge` where more than one layer gave those nodes or a layer's bounds cross it, and `coast`
+  where those nodes, as they are, lie either side of the sea's level: together its `rough`;
+- its error, 2^1.4 smaller each level down: the median measured over the Jæren coast (2^0.36
+  to 2^3.6 between the 10th and the 90th percentile).
+
+**Wrong the cheap way.** A tile guessed split is never loaded, so what it holds cannot undo
+the guess; a tile guessed whole that splits on once in only takes a level longer — its
+region is still unsettled, so it still swaps once. The guess leans to the second. Guessing a
+finer layer's coast between the ancestor's nodes (the range widened by its error) left 236
+tiles drawn after a cold start, not 141, and took 0.5 s longer to settle; it was taken out.
+
+**A guess's splits are held while the view is still** (`guessed`): a tile split by a guess
+last time, in since (a prefetch), stays split as long as the same guess splits it, so tiles
+coming in under a settled view never choose it again. On the move a tile in is judged by
+what it holds, and what a guess split for nothing merges as the view changes anyway. What
+a guess over-splits stays until the camera moves: after a cold start over the coast 141
+tiles are drawn where choosing level by level draws 128, after a zoom-out 98 where it draws
+80.
+
+Measured in the probe (`tests/relief-tile-ladder.test.ts`, 3 workers, the machine idle;
+`RELIEF_PROBE_PREDICT=0` chooses level by level):
+
+| | cold start, settled / drawn / built | zoom-out 8 → 120 km, settled after the stop / drawn / built | changes after settling |
+|--|--|--|--|
+| level by level | 1.37 s / 128 / 223 | 1.02 s / 80 / 242 | 0 |
+| predicted, prefetch once settled | 1.10–1.37 s / 141 / 234 | 1.05 s / 98 / 329 | 0 |
+| predicted, prefetch always | 1.10 s / 141 / 234 | 0.73 s / 92 / 308 | 0 |
+
+Each coast point swapped once on the cold start in all. With builds this fast and three
+workers the ladder of levels costs little in the probe; the guess pays where a level costs
+more than a build: in the browser, each level waits for a message to the worker, the store's
+answer on the main thread and the next frame.
+
+- In Chrome (RTX A1000, 1860 × 1265, detail 2), a 2-second fly-in from 300 to 6 km after a
+  page reload settled 54–488 ms after the camera stopped (prefetch off before: 144–512 ms);
+  three 2-second zoom-outs from 6 to 300 km settled 0.74–1.00 s after the stop (0.64–1.26 s),
+  0.1–3.1 % of the tiles drawn meanwhile from one two or more levels coarser, 15 % in the
+  worst frame (0.5–3.4 %, 23 %). The stats count those (`coarse`).
+- A cold start from a page reload settled 3.4 s after the pose, most of it start-up: the dev
+  server's workers booting, the data fetched, the store's pyramids built on the main thread
+  (about 0.4 s for the demo's five layers in Node, 0.25 s of it the world's), and each worker
+  preparing its layers (about 0.19 s in Node: 0.02 s reading their coarse windows, the rest
+  their edge distances and detail bounds). The workers prepare at once, so a pool costs CPU
+  more than time.
+- The near half of the screen is in long before the rest: on the probe's cold start its tiles
+  were in 0.65–0.70 s after the pose, the whole view 1.18–1.27 s (3 workers; 1.03 s and
+  1.62 s with one). Settling it apart would show it about 0.5 s sooner, but against tiles
+  many levels coarser: the neighbours' rule would need the levels between loaded along its
+  border. Not built.
 
 ### The Earth's curve, and what lies on it (built 2026-10-25; a fixed globe since 2026-10-26)
 

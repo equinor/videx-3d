@@ -94,7 +94,7 @@ function useTileStats(shown: boolean) {
         : `${value.toFixed(0)} m`;
     const picked = stats.picked;
     element.current.textContent =
-      `tiles ${stats.drawn} (${stats.leaves} leaves)  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.depth} (${metres(stats.cell)} cells)\n` +
+      `tiles ${stats.drawn} (${stats.leaves} leaves, ${stats.coarse} coarse)  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.depth} (${metres(stats.cell)} cells)\n` +
       `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  loading ${stats.loading}  ·  waiting ${stats.queued}` +
       (picked
         ? `\npicked ${picked.key}: depth ${picked.depth} (${metres(picked.cell)} cells)  ·  ${picked.leaf ? 'leaf' : 'not a leaf'}${picked.edge ? '  ·  edge' : ''}  ·  ${picked.layers.join(', ')}\n${picked.splits ? 'splits' : 'not split'}: ${picked.why}`
