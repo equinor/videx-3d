@@ -1638,7 +1638,7 @@ export type SceneryReliefLookArgs = {
   reliefLandColor: string;
   reliefSeabedColor: string;
   reliefBeaches: boolean;
-  reliefBeachWidth: number;
+  reliefBeachHeight: number;
   reliefRamp: string;
   reliefRampRange: boolean;
   reliefRampMin: number;
@@ -1664,7 +1664,7 @@ const sceneryReliefLookArgs: SceneryReliefLookArgs = {
   reliefLandColor: '#34433b',
   reliefSeabedColor: sceneryDefaults.relief.seabed.color,
   reliefBeaches: false,
-  reliefBeachWidth: RELIEF_BEACH_DEFAULTS.width,
+  reliefBeachHeight: RELIEF_BEACH_DEFAULTS.height,
   reliefRamp: 'terrain',
   reliefRampRange: false,
   reliefRampMin: 0,
@@ -1724,13 +1724,13 @@ function sceneryReliefLookArgTypes(
       ),
       if: { arg: 'reliefColor', eq: 'flat' },
     },
-    reliefBeachWidth: {
+    reliefBeachHeight: {
       ...range(
         0,
-        200,
-        5,
+        10,
+        0.5,
         RELIEF,
-        'Metres of ground from the waterline the sand reaches (`beaches.width`).',
+        'Metres over the sea\u2019s level the sand reaches up to (`beaches.height`).',
       ),
       if: { arg: 'reliefBeaches' },
     },
@@ -1889,7 +1889,7 @@ function sceneryReliefLookFromArgs(
   return {
     seabed: { color: a.reliefSeabedColor },
     beaches: a.reliefColor === 'flat' &&
-      a.reliefBeaches && { width: a.reliefBeachWidth },
+      a.reliefBeaches && { height: a.reliefBeachHeight },
     color:
       a.reliefColor === 'ramp'
         ? {

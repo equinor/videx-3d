@@ -579,14 +579,14 @@ export function setReliefTileBeaches(
 ) {
   const uniform = material.uniforms.uReliefBeach;
   if (!uniform) return;
-  const { width, maxSlope, wetWidth } = {
+  const { height, maxSlope, wetHeight } = {
     ...RELIEF_BEACH_DEFAULTS,
     ...beaches,
   };
   (uniform.value as Vector3).set(
-    Math.max(width, 0),
+    Math.max(height, 0),
     Math.tan((Math.min(Math.max(maxSlope, 0), 89) * Math.PI) / 180),
-    Math.max(wetWidth, 0),
+    Math.max(wetHeight, 0),
   );
 }
 

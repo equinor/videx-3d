@@ -69,46 +69,48 @@ vec3 reliefAlbedo(float height, float weight, int look, float edge) {
 }
 
 #if defined(RELIEF_BEACHES) && !defined(RELIEF_FAR)
-// Beaches (GeoRelief's `beaches`): x how far sand reaches from the waterline across the ground
-// (metres), y the steepest ground it lies on (the slope's tangent), z how far the wet band
-// reaches (metres). The sand is the seabed's own colour (uScenerySeabedColor), up onto the land.
+// Beaches (GeoRelief's `beaches`): x the height over the sea's level the sand reaches up to
+// (metres), y the steepest ground it lies on (the slope's tangent), z the height it is wet up to
+// (metres). The sand is the seabed's own colour (uScenerySeabedColor), up onto the land.
 uniform vec3 uReliefBeach;
-// Wet sand reflects some 40 % less light than dry, and shines.
-#define RELIEF_BEACH_WET_DARKEN 0.4
+// Wet sand reflects some 30 % less light than dry, and shines: as dark as the sea's wetness
+// under the water (scenery-sea.glsl's SCENERY_SEA_WET), so the two meet without a line.
 #define RELIEF_BEACH_WET_SPECULAR vec3(0.12)
 #define RELIEF_BEACH_WET_SHININESS 40.0
-// The ground's metres its edges wander over, and how far in or out they wander: one octave of
-// value noise (a second cost 0.05 ms more of the relief's 5.3 at 2440 x 2050, RTX A1000).
+// The ground's metres its edges wander over, and how far up or down they wander, as a share
+// of their height: one octave of value noise (a second cost 0.05 ms more of the relief's 5.3 at
+// 2440 x 2050, RTX A1000).
 #define RELIEF_BEACH_WANDER_SCALE 30.0
-#define RELIEF_BEACH_WANDER 0.25
+#define RELIEF_BEACH_WANDER 0.2
 
-// Whether ground `height` metres from the sea's level may be beach at all: no higher or deeper
-// than the farthest sand (its width wandered out, its soft edge) on the steepest ground it
-// lies on, with that slope's own soft edge. Skipped past that: drawing the beach everywhere
-// cost 0.45 ms of the relief's 5.2 (2440 x 2050, RTX A1000, a view almost all within a few
-// metres of the sea's level), skipped 0.07 ms.
+// Whether ground `height` metres from the sea's level may be beach at all: none higher than
+// the sand reaches (wandered up, its soft edge), nor under the water, where the seabed is the
+// sand's colour already and the sea's tint carries on. Skipped past that: drawing the beach
+// everywhere cost 0.45 ms of the relief's 5.2 (2440 x 2050, RTX A1000, a view almost all within
+// a few metres of the sea's level).
 bool reliefBeachNear(float height) {
-  return abs(height) < 1.8 * uReliefBeach.x * uReliefBeach.y;
+  return height > -0.1 && height < 1.5 * uReliefBeach.x + 0.5;
 }
 
-// How much of the ground at `height` with its normal `normal` (up `up` there) is beach: x sand,
-// y wet, either side of the waterline. Its distance from the waterline is its height over its
-// slope, both its tile's; only where the slope is under the steepest. The edges wander over
-// `plane` (the ground's map X/Z), soft over some of their width but never under a `pixel`
-// (metres a pixel spans).
-vec2 reliefBeach(float height, vec3 normal, vec3 up, vec2 plane, float pixel) {
+// How much of the ground at `height` (`gHeight` its change over a pixel, contourGradient) with
+// its normal `normal` (up `up` there) is beach: x sand, y wet. Sand up to a height over the sea's
+// level, as a beach ends at its berm: a level of the ground, so its edge follows the ground
+// smoothly; only where the slope is under the steepest. Its edges wander over `plane` (the
+// ground's map X/Z), soft over some of their height and a pixel. Until 2026-12-01 a distance
+// across from the waterline, its height over its tile's slope: the slope stepped from texel to
+// texel, and the edge with it.
+vec2 reliefBeach(float height, float gHeight, vec3 normal, vec3 up, vec2 plane) {
   float cosine = clamp(dot(normal, up), 1e-3, 1.0);
   float slope = sqrt(max(1.0 - cosine * cosine, 0.0)) / cosine;
-  float across = abs(height) / max(slope, 1e-4);
-  float wander = waterNoise(plane / RELIEF_BEACH_WANDER_SCALE);
-  float reach = 1.0 + RELIEF_BEACH_WANDER * (2.0 * wander - 1.0);
   float gentle = 1.0 - smoothstep(0.8 * uReliefBeach.y, 1.2 * uReliefBeach.y, slope);
-  float width = uReliefBeach.x * reach;
-  float soft = max(0.15 * width, pixel);
-  float sand = gentle * (1.0 - smoothstep(width - soft, width + soft, across));
-  float wetWidth = uReliefBeach.z * reach;
-  float wetSoft = max(0.25 * wetWidth, pixel);
-  return vec2(sand, sand * (1.0 - smoothstep(wetWidth - wetSoft, wetWidth + wetSoft, across)));
+  float wander = 1.0 + RELIEF_BEACH_WANDER * (2.0 * waterNoise(plane / RELIEF_BEACH_WANDER_SCALE) - 1.0);
+  float top = uReliefBeach.x * wander;
+  float soft = 0.15 * top + gHeight;
+  float sand = gentle * (1.0 - smoothstep(top - soft, top + soft, height));
+  float wetTop = uReliefBeach.z * wander;
+  float wetSoft = 0.3 * wetTop + gHeight;
+  float wet = sand * (1.0 - smoothstep(wetTop - wetSoft, wetTop + wetSoft, height));
+  return vec2(sand, wet);
 }
 #endif
 
@@ -359,10 +361,12 @@ void main() {
   // Beaches, over a look whose land is one flat colour only: the seabed's colour up the gentle
   // ground by the waterline, darker and shining where wet, under the water too.
   if(reliefBeachNear(height) && reliefLookFlat(look)) {
-    vec2 beach = reliefBeach(height, normal, up, xz, hollowPixel);
-    albedo = mix(albedo, uScenerySeabedColor, beach.x) * (1.0 - RELIEF_BEACH_WET_DARKEN * beach.y);
-    specular = mix(specular, RELIEF_BEACH_WET_SPECULAR, beach.y);
-    shininess = mix(shininess, RELIEF_BEACH_WET_SHININESS, beach.y);
+    vec2 beach = reliefBeach(height, gHeight, normal, up, xz);
+    // Wet above the waterline only: under it the sea's own wetness darkens what it covers.
+    float wet = beach.y * smoothstep(-gHeight, gHeight, height);
+    albedo = mix(albedo, uScenerySeabedColor, beach.x) * mix(1.0, SCENERY_SEA_WET, wet);
+    specular = mix(specular, RELIEF_BEACH_WET_SPECULAR, wet);
+    shininess = mix(shininess, RELIEF_BEACH_WET_SHININESS, wet);
   }
   #endif
   // The sun's light as much as the clouds let through here (skyCloudShadow): on land, read over

@@ -118,11 +118,12 @@ export type GeoReliefProps = {
   contours?: boolean | ReliefContours;
   /**
    * beaches along its coasts (see {@link ReliefBeaches}): the seabed's colour up the gentle
-   * ground by the waterline, wet and darker by the water. `true` for the defaults, a real
-   * sandy beach's. Only with a `Scenery`, and only where the land is one flat colour
-   * (`color`), never over a ramp. Off, nothing of them is compiled in; turning them on or off
-   * builds the relief's materials again, changing them does not. Pair them with the sea's
-   * surf (`ScenerySea`'s `shoreFoam`). Default off
+   * ground by the waterline to a height over the sea, wet and darker by the water, the sea's
+   * tint carrying on under it. `true` for the defaults, a real sandy beach's. Only with a
+   * `Scenery`, and only where the land is one flat colour (`color`), never over a ramp. Off,
+   * nothing of them is compiled in; turning them on or off builds the relief's materials
+   * again, changing them does not. Pair them with the sea's surf (`ScenerySea`'s
+   * `shoreFoam`). Default off
    */
   beaches?: boolean | ReliefBeaches;
   /**
