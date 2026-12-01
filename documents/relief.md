@@ -83,7 +83,8 @@ The `sceneryReliefTile` generator (`generateSceneryReliefTile`) builds each tile
 generators run: it reads the blocks it needs from every layer, projects them into the
 scene and merges them, so the relief needs a `GeneratorsProvider`. Nest a second provider
 around the `GeoRelief` (and the `Scenery`), on a worker of its own, and the tiles stream while
-a column builds on the other.
+a column builds on the other. Give it a pool of workers (`registry` as an array, see
+[generators.md](./generators.md#a-pool-of-workers)) and tiles build on several cores at once.
 
 What samples the same ground elsewhere takes the relief's tiles from the `World`
 (`useWorldRelief().loader`, a `ReliefTileLoader`; `useReliefTileLoader` makes one for any

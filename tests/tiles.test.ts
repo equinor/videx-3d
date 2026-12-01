@@ -601,6 +601,33 @@ describe('selectQuadtreeTiles', () => {
       expect(depths(1)).toEqual(new Set([3]));
     });
 
+    it('with predict, wants the tiles a guess would draw, not the levels between', () => {
+      // Only the roots are in; a guess halves the error each level down.
+      const rootsIn = (key: number) =>
+        tileAddress(key)[0] === 0 ? flat()(key) : undefined;
+      const { want, fills, draw } = selectQuadtreeTiles({
+        ...base,
+        info: rootsIn,
+        cellPixels: { cells: 16, pixels: 4 },
+        fill: true,
+        predict: (key, from) => ({
+          ...flat()(key),
+          error: 0,
+          sharp: false,
+          leaf: false,
+          minY: rootsIn(from)!.minY,
+        }),
+      });
+      // The cells reach 4 px at depth 4: wanted there at once, filled from the roots.
+      expect(new Set(want.map(({ key }) => tileAddress(key)[0]))).toEqual(
+        new Set([4]),
+      );
+      expect(fills.every(({ source }) => tileAddress(source)[0] === 0)).toBe(
+        true,
+      );
+      expect(draw).toEqual([]);
+    });
+
     it('takes a limit by distance, finer where it asks', () => {
       // 4 px near the eye (depth 4), 1 px from 40 units on (depth 6), as at the reach
       // the overview takes over.

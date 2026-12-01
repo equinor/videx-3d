@@ -9,7 +9,12 @@ import type { ReliefMeta, ReliefWindow } from '../data/types/ReliefMeta';
 import { WGS84_A, WGS84_E2 } from '../projection/conformal-sphere';
 import { wgs84Def } from '../projection/crs';
 import { geoTileRegion } from '../tiles/geo-tile-keys';
-import { TILE_ROOT_SIZE, tileKey, tileSquare } from '../tiles/tile-keys';
+import {
+  TILE_ROOT_SIZE,
+  tileDepth,
+  tileKey,
+  tileSquare,
+} from '../tiles/tile-keys';
 import type { Vec2 } from '../types/common';
 import { toHalfFloatBits } from '../utils/half-float';
 import { chamferDistance } from './chamfer';
@@ -183,7 +188,46 @@ export type ReliefTile = {
   edge: boolean;
   /** each layer with data under it, as it was read: what made it a leaf or not */
   reads?: ReliefTileRead[];
+  /**
+   * a geographic tile's: the layers over it with data finer than its own nodes — where each
+   * spans (longitudes and latitudes: west, south, east, north) and metres between its nodes
+   * (`ReliefLayer`'s resolution): what lies under its descendants, told before they are
+   * built (see `reliefTileFinerAt`)
+   */
+  spans?: ReliefTileSpan[];
 };
+
+/**
+ * A layer finer than a tile's own nodes, over it (`ReliefTile.spans`).
+ *
+ * @group Geometries
+ */
+export type ReliefTileSpan = {
+  bounds: [west: number, south: number, east: number, north: number];
+  spacing: number;
+};
+
+/**
+ * The finest data `spans` hold over the square west…east, south…north (degrees): the least
+ * metres between a layer's nodes of those over it, Infinity where none is.
+ *
+ * @group Geometries
+ */
+export function reliefTileFinerAt(
+  spans: readonly ReliefTileSpan[],
+  west: number,
+  south: number,
+  east: number,
+  north: number,
+): number {
+  let finest = Infinity;
+  for (const { bounds, spacing } of spans) {
+    if (bounds[0] >= east || bounds[2] <= west) continue;
+    if (bounds[1] >= north || bounds[3] <= south) continue;
+    finest = Math.min(finest, spacing);
+  }
+  return finest;
+}
 
 /**
  * A layer as a tile read it (`ReliefTile.reads`): whether its data lets the tile be split.
@@ -272,6 +316,8 @@ type PreparedLayer = {
    * rows; Infinity where unknown): its resolution, which ranks it among the layers
    */
   spacing: number;
+  /** for geographic tiles: the longitudes and latitudes its grid spans (west, south, east, north); else null */
+  bounds: [number, number, number, number] | null;
 };
 
 /**
@@ -545,6 +591,36 @@ export class ReliefReader {
     }
 
     const [nx, ny] = meta.grid.size;
+    // For geographic tiles, the longitudes and latitudes the grid spans: its edges' nodes,
+    // every eighth of a side, taken back to longitude and latitude.
+    let bounds: PreparedLayer['bounds'] = null;
+    if (!frame) {
+      const back = proj4(wgs84Def, meta.crs);
+      let west = Infinity;
+      let south = Infinity;
+      let east = -Infinity;
+      let north = -Infinity;
+      for (let k = 0; k <= 8; k++) {
+        const t = k / 8;
+        for (const [col, row] of [
+          [t * (nx - 1), 0],
+          [t * (nx - 1), ny - 1],
+          [0, t * (ny - 1)],
+          [nx - 1, t * (ny - 1)],
+        ]) {
+          const [lon, lat] = back.inverse(reliefNodeToMap(meta, col, row));
+          if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+          west = Math.min(west, lon);
+          east = Math.max(east, lon);
+          south = Math.min(south, lat);
+          north = Math.max(north, lat);
+        }
+      }
+      if (west <= east)
+        bounds = reliefWrapColumns(meta)
+          ? [-180, south, 180, north]
+          : [west, south, east, north];
+    }
     const maxLevel = Math.max(Math.ceil(Math.log2(Math.max(nx, ny))), 0);
     const level = Math.max(
       Math.ceil(Math.log2(Math.max(nx, ny) / EDGE_LEVEL_SIZE)),
@@ -578,6 +654,7 @@ export class ReliefReader {
       maxLevel,
       wrap,
       spacing: spacing > 0 ? spacing : Infinity,
+      bounds,
     };
   }
 }
@@ -1770,7 +1847,7 @@ export async function buildGeoReliefTile(
     Math.min(Math.max(north - (v - 1) * step, -90), 90);
   const [meridian] = ellipsoidRadii(north - span / 2);
   const cellV = step * DEG * meridian;
-  return buildTile(
+  const tile = await buildTile(
     reader,
     source,
     key,
@@ -1792,6 +1869,62 @@ export async function buildGeoReliefTile(
     heightsOnly,
     detail,
   );
+  if (heightsOnly) return tile;
+  // The layers over it finer than its own nodes (along a meridian, the finer way at most
+  // latitudes): what its descendants may be split for.
+  const spans: ReliefTileSpan[] = [];
+  const layers = await Promise.all(
+    source.layers.map(({ id }) => reader.layer(id, null)),
+  );
+  for (const layer of layers) {
+    if (!layer?.bounds || !(layer.spacing < cellV)) continue;
+    const [w, s, e, n] = layer.bounds;
+    if (w >= west + span || e <= west || s >= north || n <= north - span)
+      continue;
+    spans.push({ bounds: [w, s, e, n], spacing: layer.spacing });
+  }
+  tile.spans = spans;
+  return tile;
+}
+
+/**
+ * What a geographic tile not built yet (`key`) is likely to be, from `from`, an ancestor of it
+ * built with its layers' `spans`: whether finer data lies under it than it would be drawn
+ * with (`leaf`) or would shade (`sharp`), by the layers over it; an error halved for each
+ * level down; and its heights within `from`'s widened by `from`'s error. Null without
+ * `spans` (a tile from before they were told).
+ *
+ * @group Geometries
+ */
+export function guessGeoReliefTile(
+  from: ReliefTile,
+  key: number,
+): Pick<ReliefTile, 'min' | 'max' | 'error' | 'leaf' | 'sharp'> | null {
+  if (!from.spans) return null;
+  const levels = tileDepth(key) - tileDepth(from.key);
+  const min = from.min - from.error;
+  const max = from.max + from.error;
+  const error = from.error / 2 ** levels;
+  if (from.leaf) return { min, max, error, leaf: true, sharp: true };
+  const [west, north, span] = geoTileRegion(key);
+  const [meridian] = ellipsoidRadii(north - span / 2);
+  // Its own nodes' spacing along a meridian, and its patch's.
+  const cell = (span / from.cells) * DEG * meridian;
+  const drawn = cell * (from.detail ?? 1);
+  const finest = reliefTileFinerAt(
+    from.spans,
+    west,
+    north - span,
+    west + span,
+    north,
+  );
+  return {
+    min,
+    max,
+    error,
+    leaf: !(finest < FINER * drawn),
+    sharp: !(finest < FINER * cell),
+  };
 }
 
 /** Where a tile's nodes lie, and how far apart, for `buildTile`. */

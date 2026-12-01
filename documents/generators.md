@@ -141,6 +141,33 @@ Each provider connects to the store on its own port:
 </GeneratorsProvider>
 ```
 
+### A pool of workers
+`registry` also takes an array: registries holding the same generators, one per worker. Each
+call goes to the one with the fewest calls under way, so independent work (the relief's tiles,
+say) builds on several cores at once. Pass the same array every render (memoise it).
+
+Some generators keep state on their worker between calls: a `ZoneStack`'s column is cached
+across its zones, held and released by its stacks, and its builds supersede one another
+(`surfaceZone`, `stackSea`, `stackRelease`). Their calls must all reach the same worker, so
+they are grouped by `affinity` (generator key to group name): a group's calls all go to the
+worker its first call went to. `DEFAULT_GENERATOR_AFFINITY` holds the library's groups, and
+an `affinity` prop is merged over it — add your own generators that keep state there.
+
+```tsx
+const pool = useMemo(
+  () => Array.from({ length: 3 }, () => wrap<GeneratorRegistry>(new Worker(url))),
+  [],
+)
+
+<GeneratorsProvider registry={pool} affinity={{ myStatefulGenerator: 'mine' }}>
+  { /* components */ }
+</GeneratorsProvider>
+```
+
+Each worker connects to the store on its own port and keeps its own caches: what a
+generator reads once per worker (a relief layer's preparation, say) is read once per worker.
+The stories' `SceneryGenerators` pools up to 3 workers (half the cores) for the sky.
+
 ## useGenerator
 A component can request a generator function using the React hook `useGenerator<TReturnType>({key})`. This will return an async function that can be used within the component to  invoke the registered generator function.
 

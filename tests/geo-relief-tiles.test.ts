@@ -11,6 +11,7 @@ import {
   buildGeoReliefTileGrid,
   buildReliefTile,
   geoReliefTileGrid,
+  guessGeoReliefTile,
   geoReliefTileHeightAt,
   ReliefReader,
   ReliefTile,
@@ -486,5 +487,40 @@ describe('geoReliefTileGrid', () => {
     expect(built).toEqual(
       geoReliefTileGrid(key => tiles.get(key), depth, column, 2, row, 2, CELLS),
     );
+  });
+});
+
+describe('guessGeoReliefTile', () => {
+  it('guesses a descendant by the layers over it: a leaf where none is finer', () => {
+    // A depth-8 tile near 58.7°N, 5.7°E (about 5.6–6.3°E, 58.4–59.1°N).
+    const from = geoTileKeyAt(8, 5.7, 58.7);
+    const tile = {
+      key: from,
+      cells: 64,
+      detail: 2,
+      heights: new Float32Array(67 * 67),
+      normals: new Uint16Array(0),
+      layers: new Uint8Array(0),
+      min: -100,
+      max: 300,
+      error: 40,
+      leaf: false,
+      edge: false,
+      // 50 m data over a small square in its north-east.
+      spans: [{ bounds: [6.0, 58.8, 6.3, 59.0], spacing: 50 } as never],
+    } as ReliefTile;
+    const under = geoTileKeyAt(11, 6.1, 58.9);
+    const beside = geoTileKeyAt(11, 5.7, 58.6);
+    const a = guessGeoReliefTile(tile, under)!;
+    expect(a.leaf).toBe(false);
+    expect(a.error).toBe(5);
+    expect(a.min).toBe(-140);
+    expect(a.max).toBe(340);
+    expect(guessGeoReliefTile(tile, beside)!.leaf).toBe(true);
+    // Deep enough that the 50 m data is no finer than its cells: a leaf there too.
+    expect(guessGeoReliefTile(tile, geoTileKeyAt(16, 6.1, 58.9))!.leaf).toBe(
+      true,
+    );
+    expect(guessGeoReliefTile({ ...tile, spans: undefined }, under)).toBeNull();
   });
 });

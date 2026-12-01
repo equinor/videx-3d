@@ -21,6 +21,7 @@ import {
 } from '../../rendering/precompile';
 import {
   geoReliefTileHeightAt,
+  guessGeoReliefTile,
   RELIEF_TILE_CELLS,
   ReliefLayersSource,
   ReliefTile,
@@ -58,7 +59,7 @@ import {
   tileParent,
 } from '../../sdk/tiles/tile-keys';
 import { tileCoarserEdges, TILE_EDGE_SIDES } from '../../sdk/tiles/tile-edges';
-import { TileStreamer } from '../../sdk/tiles/tile-streamer';
+import { TileStreamer, type TileWant } from '../../sdk/tiles/tile-streamer';
 import {
   tileOffsetIn,
   type TileTransitionDraw,
@@ -148,6 +149,8 @@ const OVERVIEW_CELL_PIXELS = 2;
 // tiles near the camera never go without.
 const OVERVIEW_SLOT_SHARE = 0.5;
 const OVERVIEW_BUDGET_ATTEMPTS = 3;
+// The streamer's lane the overview's tiles load in (`TileWant.lane`), beside the tiles'.
+const OVERVIEW_LANE = 1;
 // The share of the slots the streamer keeps tiles in (its budget, below): the overview's
 // share and the tiles' detail toward their reach (taking its rules) must fit in it together.
 const STREAM_SHARE = 0.9;
@@ -1029,9 +1032,23 @@ export const SceneryStageReliefTiles = ({
         rough: tile.edge || (tile.min < 0 && tile.max > 0),
       };
     };
+    // A tile not in yet, as its ancestor `from` (in) tells of it: what the choice goes on
+    // down by, so the levels between are never loaded (`predict`).
+    const guessed = (key: number, from: number) => {
+      const tile = streamer.get(from);
+      const guess = tile && guessGeoReliefTile(tile, key);
+      if (!guess) return undefined;
+      return {
+        error: guess.error,
+        minY: level + guess.min,
+        maxY: level + guess.max,
+        leaf: guess.leaf || (!under && inOpening(key) && !overHanded(key)),
+        sharp: guess.sharp,
+        rough: tile.edge || (tile.min < 0 && tile.max > 0),
+      };
+    };
     // The tiles' own choice: rough as the overview's toward their reach (above).
-    const tilesInfo = (key: number) => {
-      const known = info(key);
+    const toward = (key: number, known: QuadtreeTileInfo | undefined) => {
       if (
         known &&
         !known.rough &&
@@ -1041,6 +1058,9 @@ export const SceneryStageReliefTiles = ({
         known.rough = true;
       return known;
     };
+    const tilesInfo = (key: number) => toward(key, info(key));
+    const tilesGuess = (key: number, from: number) =>
+      toward(key, guessed(key, from));
     // Where the tiles lie: on the globe by their latitudes and longitudes. Their lowest
     // reaches a skirt lower.
     view.layout.globe = globe;
@@ -1107,12 +1127,16 @@ export const SceneryStageReliefTiles = ({
         })),
         layout,
         // After a zoom-out, finer tiles in stay drawn; the squares still loading are filled
-        // from their parent. The level a further zoom-out needs is fetched ahead, last.
+        // from their parent. Nothing is fetched ahead: a tile in tells more than the guess
+        // `predict` made, and would choose the view again after it settled (a second swap).
         fill: true,
-        prefetch: true,
+        prefetch: false,
         // No tile more than a level coarser than one touching it: each blends its edges
         // toward its parent where a coarser one touches it (reliefTileEdges), and so meets it.
         balance: geoTileNeighbours,
+        // Below a tile in, on down by what it tells of its layers: the tiles the view will
+        // draw are loaded at once, not the levels between.
+        predict: tilesGuess,
       });
     let selection: QuadtreeSelection;
     if (manualSet) {
@@ -1321,11 +1345,14 @@ export const SceneryStageReliefTiles = ({
             layout,
           })
         : null;
-    const wanted = [
+    // The overview's in a lane of their own: they load beside the tiles', not after them.
+    const wanted: TileWant[] = [
       ...(pinning ? pinning.want : []),
       ...selection.want,
-      ...(overviewSelection ? overviewSelection.want : []),
     ];
+    if (overviewSelection)
+      for (const { key, priority } of overviewSelection.want)
+        wanted.push({ key, priority, lane: OVERVIEW_LANE });
     streamer.update(
       [
         ...selection.draw,

@@ -16,6 +16,9 @@ import {
 
 // One reader per store: it keeps the relief records and blocks between tiles.
 const readers = new WeakMap<ReadonlyStore, ReliefReader>();
+// What each worker's reader keeps of the blocks: a pool of workers keeps one each (the store
+// may keep them once for all).
+const READER_BUDGET = 64 * 1024 * 1024;
 
 /**
  * One tile of a relief: its layers — `relief-meta` records and windows of their
@@ -45,8 +48,9 @@ export async function generateSceneryReliefTile(
 ): Promise<SceneryReliefTileResponse | SceneryReliefGridResponse> {
   let reader = readers.get(this);
   if (!reader) {
-    reader = new ReliefReader((dataType, id, args) =>
-      this.get(dataType, id, args),
+    reader = new ReliefReader(
+      (dataType, id, args) => this.get(dataType, id, args),
+      READER_BUDGET,
     );
     readers.set(this, reader);
   }

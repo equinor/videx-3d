@@ -135,6 +135,14 @@ export type QuadtreeSelectOptions = {
    */
   prefetch?: boolean;
   /**
+   * What a tile not in is likely to be, given its nearest ancestor in (`from`): given (with
+   * `fill`), a split tile whose children in view are not in is chosen on through them as
+   * guessed, down to the tiles the guess would draw, which are wanted — and filled from
+   * `from` meanwhile — while the levels between are never loaded. A tile in on the way is
+   * chosen as it is. Undefined for a tile: wanted as without it
+   */
+  predict?: (key: number, from: number) => QuadtreeTileInfo | undefined;
+  /**
    * The tiles at the same depth touching a tile, across its edges and its corners
    * (`geoTileNeighbours`, say): given, no tile is drawn more than a level coarser than one
    * touching it. A coarser one is split, as the view would split it — a leaf too, whose
@@ -211,6 +219,7 @@ export function selectQuadtreeTiles(
     fill = false,
     prefetch = false,
     balance,
+    predict,
   } = options;
   const [ex, ey, ez] = eye;
   const draw: number[] = [];
@@ -285,8 +294,11 @@ export function selectQuadtreeTiles(
     4 * (maxDepth + 1),
   );
 
-  const visit = (key: number, tile: QuadtreeTileInfo) => {
+  // How far a tile is over the limits that split it, in pixels: above 0 it is split (with
+  // the margin a tile split last time keeps, also when under 0); -Infinity where it is never.
+  const excessOf = (key: number, tile: QuadtreeTileInfo): number => {
     const depth = tileDepth(key);
+    if (tile.leaf || depth >= maxDepth) return -Infinity;
     const distance = distanceOf(key, tile.minY, tile.maxY);
     const scale = pixelsPerUnit(distance);
     const shown = tile.error * scale;
@@ -317,16 +329,52 @@ export function selectQuadtreeTiles(
     }
     const wasThere = !!wasSplit?.has(key);
     const splits =
-      !tile.leaf &&
-      depth < maxDepth &&
-      (shown > limit ||
-        tile.error > cap ||
-        cellOver > 0 ||
-        (wasThere && shown > limit * LOD_COARSEN_MARGIN) ||
-        (wasThere &&
-          !!cellPixels &&
-          cellOver > cellLimit * (LOD_COARSEN_MARGIN - 1)));
-    if (!splits) {
+      shown > limit ||
+      tile.error > cap ||
+      cellOver > 0 ||
+      (wasThere && shown > limit * LOD_COARSEN_MARGIN) ||
+      (wasThere &&
+        !!cellPixels &&
+        cellOver > cellLimit * (LOD_COARSEN_MARGIN - 1));
+    if (!splits) return -Infinity;
+    // How much: what a split it causes is wanted by. At least 0, kept by the margin alone.
+    return Math.max(shown - limit, cellOver, tile.error > cap ? limit : 0, 0);
+  };
+
+  // A tile not in, as `predict` guesses it from `from`, its nearest ancestor in: split as
+  // the guess says, down to the tiles it would draw, which are wanted and filled from
+  // `from` meanwhile; a tile in on the way is chosen as it is.
+  const visitPredicted = (
+    key: number,
+    guess: QuadtreeTileInfo,
+    from: number,
+    priority: number,
+  ) => {
+    const excess = excessOf(key, guess);
+    if (excess === -Infinity) {
+      want.push({ key, priority });
+      fills.push({ key, source: from });
+      return;
+    }
+    split.add(key);
+    const wanted = Math.max(priority, excess);
+    for (let c = 0; c < 4; c++) {
+      const child = tileChild(key, c);
+      const known = info(child);
+      if (known) {
+        if (showsTile(child, known.minY, known.maxY)) visit(child, known);
+        continue;
+      }
+      const next = predict!(child, from) ?? guess;
+      if (showsTile(child, next.minY, next.maxY))
+        visitPredicted(child, next, from, wanted);
+    }
+  };
+
+  const visit = (key: number, tile: QuadtreeTileInfo) => {
+    const depth = tileDepth(key);
+    const excess = excessOf(key, tile);
+    if (excess === -Infinity) {
       draw.push(key);
       return;
     }
@@ -346,11 +394,26 @@ export function selectQuadtreeTiles(
       else some = true;
     }
     if (missing) {
-      const priority = Math.max(
-        shown - limit,
-        cellOver,
-        tile.error > cap ? limit : 0,
-      );
+      const priority = excess;
+      // Predicted: on down through those not in, to the tiles they would draw.
+      if (predict && fill) {
+        split.add(key);
+        const children = insideKeys.slice(at, at + count);
+        const known = insideInfo.slice(at, at + count);
+        for (let n = 0; n < count; n++) {
+          const childInfo = known[n];
+          if (childInfo) visit(children[n], childInfo);
+          else {
+            const guess = predict(children[n], key);
+            if (guess) visitPredicted(children[n], guess, key, priority);
+            else {
+              want.push({ key: children[n], priority });
+              fills.push({ key: children[n], source: key });
+            }
+          }
+        }
+        return;
+      }
       for (let n = at; n < at + count; n++) {
         if (!insideInfo[n]) want.push({ key: insideKeys[n], priority });
       }

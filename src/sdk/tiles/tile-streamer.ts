@@ -18,7 +18,7 @@ export type TileSource<T> = {
  * @group Tiles
  */
 export type TileStreamerOptions<T> = {
-  /** loads at a time. Default 4 */
+  /** loads at a time, per lane (see {@link TileWant.lane}). Default 4 */
   concurrency?: number;
   /** what the tiles in may hold together, in bytes. Default 48 MB */
   budget?: number;
@@ -33,6 +33,15 @@ export type TileStreamerOptions<T> = {
 };
 
 type Resident<T> = { tile: T; bytes: number; used: number };
+
+/**
+ * A tile wanted by a {@link TileStreamer}: the most wanted first. Each `lane` (default 0)
+ * loads up to `concurrency` at a time of its own, so what one lane wants never waits behind
+ * another's: a view's near tiles and its far overview, say.
+ *
+ * @group Tiles
+ */
+export type TileWant = { key: number; priority: number; lane?: number };
 
 /**
  * Loads the tiles wanted, the most wanted first and a few at a time, and keeps those in
@@ -54,9 +63,10 @@ export class TileStreamer<T> {
   private readonly onEvict?: (key: number, tile: T) => void;
 
   private resident = new Map<number, Resident<T>>();
-  private loading = new Set<number>();
+  /** what is loading, by the lane it was wanted in */
+  private loading = new Map<number, number>();
   private failed = new Map<number, number>();
-  private queue: { key: number; priority: number }[] = [];
+  private queue: TileWant[] = [];
   private frame = 0;
   private held = 0;
   private settled = 0;
@@ -111,7 +121,7 @@ export class TileStreamer<T> {
    * wanted with `wanted` (the most wanted first), starts loading what it can, and lets go
    * of the least recently used tiles over the budget.
    */
-  update(used: Iterable<number>, wanted: { key: number; priority: number }[]) {
+  update(used: Iterable<number>, wanted: TileWant[]) {
     if (this.disposed) return;
     this.frame++;
     for (const key of used) {
@@ -139,10 +149,20 @@ export class TileStreamer<T> {
   }
 
   private pump() {
-    while (this.loading.size < this.concurrency && this.queue.length) {
-      const { key } = this.queue.shift()!;
+    const busy = new Map<number, number>();
+    this.loading.forEach(lane => busy.set(lane, (busy.get(lane) ?? 0) + 1));
+    let kept = 0;
+    for (let at = 0; at < this.queue.length; at++) {
+      const want = this.queue[at];
+      const { key } = want;
+      const lane = want.lane ?? 0;
       if (this.resident.has(key) || this.loading.has(key)) continue;
-      this.loading.add(key);
+      if ((busy.get(lane) ?? 0) >= this.concurrency) {
+        this.queue[kept++] = want;
+        continue;
+      }
+      busy.set(lane, (busy.get(lane) ?? 0) + 1);
+      this.loading.set(key, lane);
       this.source
         .load(key)
         .then(tile => {
@@ -167,6 +187,7 @@ export class TileStreamer<T> {
           this.pump();
         });
     }
+    this.queue.length = kept;
   }
 
   private evict() {

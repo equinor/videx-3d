@@ -12,9 +12,9 @@ import {
 } from '../../../generators';
 import { GeneratorRegistry } from '../../../sdk';
 
-// The sky's generators on a worker of their own (see `SceneryGenerators`): a relief's tiles
-// stream while a column builds on the other. The geographic layers' tiles and tubes beside
-// them.
+// The sky's generators on workers of their own, a pool of them (see `SceneryGenerators`): a
+// relief's tiles stream while a column builds on the story's. The geographic layers' tiles
+// and tubes beside them. None keeps state between calls, so any worker takes any call.
 
 const registry = new GeneratorRegistry({ concurrentStoreCalls: 50 });
 

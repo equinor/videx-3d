@@ -4,7 +4,9 @@
 // reliefs (`npm run generate-relief`); `RELIEF_PROBE_TRANSITION` sets the swaps' ms (300),
 // `RELIEF_PROBE_DETAIL` the tiles' `detail` (2), `RELIEF_PROBE_SETTLE` a region's
 // `settleTimeout` (0), and `RELIEF_PROBE_SWAPS=transitions` swaps tile by tile as before
-// (`TileTransitions`) instead of a settled region at a time (`TileCommits`).
+// (`TileTransitions`) instead of a settled region at a time (`TileCommits`), and
+// `RELIEF_PROBE_WORKERS` how many workers build tiles (1), and `RELIEF_PROBE_PREDICT=0`
+// chooses a level at a time as tiles come in, not on down by the guess (`predict`).
 //
 // The worker is one thread: a tile builds when the worker is free, taking as long as its
 // build takes here, plus a message's delay; it is in at the first frame after that. What
@@ -24,6 +26,7 @@ import type {
 import {
   buildGeoReliefTile,
   geoReliefTileHeightAt,
+  guessGeoReliefTile,
   RELIEF_TILE_CELLS,
   ReliefReader,
   type ReliefLayersSource,
@@ -63,6 +66,9 @@ const TRANSITION = Number(process.env.RELIEF_PROBE_TRANSITION ?? 300);
 const DETAIL = Number(process.env.RELIEF_PROBE_DETAIL ?? 2);
 const SETTLE = Number(process.env.RELIEF_PROBE_SETTLE ?? 0);
 const BY_TILE = process.env.RELIEF_PROBE_SWAPS === 'transitions';
+const WORKERS = Number(process.env.RELIEF_PROBE_WORKERS ?? 1);
+const PREDICT = process.env.RELIEF_PROBE_PREDICT !== '0';
+const PREFETCH = process.env.RELIEF_PROBE_PREFETCH !== '0';
 const TILE_BYTES = (RELIEF_TILE_CELLS * DETAIL + 3) ** 2 * (4 + 4 + 1);
 const SLOTS = Math.min(1024, Math.floor((64 * 1024 * 1024) / TILE_BYTES));
 const STREAM_SHARE = 0.9;
@@ -238,7 +244,6 @@ async function run(
   samples: Samples,
 ): Promise<{ report: Report; timeline: Report[] }> {
   const globe = earth();
-  const reader = readerOf(reliefs);
   const camera = new PerspectiveCamera(FOV, WIDTH / HEIGHT, 1, REACH);
   const matrix = new Matrix4();
   const frustum = new Frustum();
@@ -259,7 +264,10 @@ async function run(
   type Job = { key: number; queued: number; done: (t: ReliefTile) => void };
   const jobs: Job[] = [];
   const out: { at: number; deliver: () => void }[] = [];
-  let workerFree = 0;
+  // Each worker of the pool, its own reader (its own blocks and prepared layers), and when
+  // it is free next.
+  const workerFree = new Array<number>(WORKERS).fill(0);
+  const readers = Array.from({ length: WORKERS }, () => readerOf(reliefs));
   let workerBusy = 0;
   let built = 0;
   const builtKeys = new Set<number>();
@@ -369,8 +377,23 @@ async function run(
       finer: [],
       layout,
       fill: true,
-      prefetch: true,
+      prefetch: PREFETCH,
       balance: geoTileNeighbours,
+      predict: PREDICT
+        ? (key, from) => {
+            const tile = streamer.get(from);
+            const guess = tile && guessGeoReliefTile(tile, key);
+            if (!guess) return undefined;
+            return {
+              error: guess.error,
+              minY: guess.min,
+              maxY: guess.max,
+              leaf: guess.leaf,
+              sharp: guess.sharp,
+              rough: tile.edge || (tile.min < 0 && tile.max > 0),
+            };
+          }
+        : undefined,
     });
     split = selection.split;
     const fillSource = new Map<number, number>();
@@ -395,13 +418,18 @@ async function run(
       selection.want,
     );
 
-    // The worker builds what it has time for in this frame, one at a time.
-    while (jobs.length > 0 && workerFree < now + FRAME_MS) {
+    // The workers build what they have time for in this frame, each one at a time, a job
+    // to the first free.
+    for (;;) {
+      let w = 0;
+      for (let i = 1; i < WORKERS; i++)
+        if (workerFree[i] < workerFree[w]) w = i;
+      if (jobs.length === 0 || workerFree[w] >= now + FRAME_MS) break;
       const job = jobs.shift()!;
-      const start = Math.max(workerFree, job.queued);
+      const start = Math.max(workerFree[w], job.queued);
       const t0 = performance.now();
       const tile = await buildGeoReliefTile(
-        reader,
+        readers[w],
         SOURCE,
         job.key,
         RELIEF_TILE_CELLS * DETAIL,
@@ -412,8 +440,8 @@ async function run(
       workerBusy += took;
       built++;
       builtKeys.add(job.key);
-      workerFree = start + took + MESSAGE_MS;
-      out.push({ at: workerFree, deliver: () => job.done(tile) });
+      workerFree[w] = start + took + MESSAGE_MS;
+      out.push({ at: workerFree[w], deliver: () => job.done(tile) });
     }
 
     peakResident = Math.max(peakResident, streamer.stats.resident);

@@ -373,6 +373,13 @@ type TileSource<T> = {
   the store by a port of its own. The stories do it with `SceneryGenerators`
   (`storybook/decorators/scenery-generators.tsx`); FieldColumn's column builds, with their
   serial phases of one to two seconds, then never hold up a tile.
+- **A pool, and lanes (built 2026-12-01):** that provider may hold a pool of workers
+  (`registry` as an array, [generators.md](./generators.md#a-pool-of-workers)), each call
+  sent to the least busy; `SceneryGenerators` pools up to 3. With 3 workers, a cold start
+  over the Jæren coast settled in 1.28 s in the probe. A want may name a `lane`
+  (`TileWant`): each lane loads up to `concurrency` at a time on its own, so the overview's
+  coarse tiles (lane 1) never wait behind the view's. Each worker prepares the layers it
+  reads itself (about 0.3 s for the demo's five), and holds a reader of 64 MB.
 
 ---
 
@@ -770,7 +777,12 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
       grounds handed out index a fill's source after the tiles drawn.
     - **Prefetch:** the siblings of each drawn tile's parent are wanted last
       (`prefetch`, `PREFETCH_TILE_PRIORITY`), and kept in once loaded, so a zoom-out finds
-      the next level in.
+      the next level in. **Off for the relief since prediction (2026-12-01):** a prefetched
+      tile tells more than the guess the choice went down by, so it chose the view again
+      after it settled — a second swap (244 → 205 tiles after a cold start). Measured in
+      Chrome (RTX A1000, 1860 × 1265, detail 2, three 2-second zoom-outs from 6 to 300 km):
+      settled 0.86–1.10 s after the stop without it, 0.92–1.11 s with it, in as many commits
+      or fewer.
     - **The frustum** is built from the camera's matrices of this frame
       (`camera.updateMatrixWorld()` first): controls move the camera before the frame loop
       but leave its matrices to the render. Measured, it changed nothing in the story; kept,
@@ -985,7 +997,8 @@ tile still blending, and the coast flipped land to sea up to 3 times a point
 A worker answering cheap summaries of tiles, to choose down to the final depth at once, was
 weighed and left out: a tile's error needs its layers merged at its own detail, most of a
 build (about 70 % at detail 2), and deep levels need data finer than the layers' prepared
-summaries hold. The levels in between still load; they are no longer shown.
+summaries hold. The levels in between still load; they are no longer shown (and since
+[predicted descent](#predicted-descent-2026-12-01), they are not loaded either).
 
 `TileCommits` (`sdk/tiles/tile-commits.ts`) stands between the choice and what is drawn, in
 place of `TileTransitions` for the relief (`GeoTileLayer` keeps it):
@@ -1024,6 +1037,30 @@ Measured as above (`RELIEF_PROBE_SWAPS=transitions` swaps tile by tile as before
   with nothing loaded held the depth-8 ground (1.2 km cells) and swapped to the final tiles
   within 0.8 s after it stopped; with the tiles in, each level settled as the camera reached it.
   `settleTimeout` trades that for steps.
+
+### Predicted descent (2026-12-01)
+
+Settled swaps no longer show the levels between, but they still loaded them: a region
+waited for each level to come in before its children were known. Now the choice goes on
+down through tiles not in yet by a guess from their nearest ancestor in
+(`selectQuadtreeTiles`'s `predict`, with `fill`), so the tiles the view will draw are wanted
+at once, filled from that ancestor meanwhile; a real tile met on the way is taken as it is.
+
+A geographic relief tile tells what lies under it: `spans`, each layer's bounds over it (in
+degrees) and the metres between its nodes. `guessGeoReliefTile` takes them: a descendant is
+a `leaf` where no layer over it is finer than its triangles (`sharp`: than its texels), its
+error halves each level down, and its heights lie within the ancestor's widened by the
+ancestor's error. It never chooses a tile coarser than the data under it allows (`FINER`, as
+`leaf` is judged). `rough` (the coast rule) is taken from the ancestor, which is too generous
+at a coast: a guessed tile there can split once more than the real one would, and the view
+is chosen again as it comes in.
+
+- With prefetch off (see [prefetch](#5-drawing-the-relief)), a cold start over the Jæren coast
+  in the probe (`RELIEF_PROBE_PREDICT=1`, 3 workers) settled in 1.28 s, each point swapped once.
+- In Chrome (RTX A1000, 1860 × 1265, detail 2), a 2-second fly-in from 300 to 6 km over new
+  ground settled 314–395 ms after the camera stopped. A cold start from a page reload settled
+  3.4 s after the pose, most of it start-up: the dev server's workers booting, the data
+  fetched, each worker preparing its layers.
 
 ### The Earth's curve, and what lies on it (built 2026-10-25; a fixed globe since 2026-10-26)
 
