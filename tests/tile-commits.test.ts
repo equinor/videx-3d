@@ -1,0 +1,181 @@
+import { describe, expect, it } from 'vitest';
+import { geoTileNeighbours } from '../src/sdk/tiles/geo-tile-keys';
+import {
+  TileCommits,
+  type TileCommitChoice,
+} from '../src/sdk/tiles/tile-commits';
+import { tileChildren, tileKey } from '../src/sdk/tiles/tile-keys';
+import type { TileTransitionDraw } from '../src/sdk/tiles/tile-transitions';
+
+const ROOT = tileKey(0, 0, 0);
+const [C0, C1, C2, C3] = tileChildren(ROOT);
+const G0 = tileChildren(C0);
+
+const tilesIn = (...keys: number[]) => {
+  const held = new Set(keys);
+  return { isIn: (key: number) => held.has(key) };
+};
+const choose = (
+  draw: number[],
+  want: number[] = [],
+  fills: { key: number; source: number }[] = [],
+): TileCommitChoice => ({
+  draw,
+  fills,
+  want: want.map(key => ({ key, priority: 1 })),
+});
+const keys = (draw: TileTransitionDraw[]) =>
+  draw.map(({ key }) => key).sort((a, b) => a - b);
+const sorted = (list: number[]) => [...list].sort((a, b) => a - b);
+const byKey = (draw: TileTransitionDraw[]) =>
+  new Map(draw.map(entry => [entry.key, entry]));
+
+describe('TileCommits', () => {
+  it('shows new ground at once, then refines a region only once it has settled', () => {
+    const commits = new TileCommits(300);
+    let draw = commits.update(
+      choose([ROOT], [C0, C1, C2, C3]),
+      0,
+      tilesIn(ROOT),
+    );
+    expect(draw).toEqual([{ key: ROOT, from: null, blend: 1 }]);
+    // The children are in, but one is split and its children are wanted: nothing changes.
+    const some = tilesIn(ROOT, C0, C1, C2, C3);
+    draw = commits.update(choose([C1, C2, C3], G0), 10, some);
+    expect(keys(draw)).toEqual([ROOT]);
+    // All in: the level it passed through (C0) is never shown.
+    const all = tilesIn(ROOT, C0, C1, C2, C3, ...G0);
+    draw = commits.update(choose([C1, C2, C3, ...G0]), 20, all);
+    expect(keys(draw)).toEqual(sorted([C1, C2, C3, ...G0]));
+    for (const entry of draw) {
+      expect(entry.from).toBe(ROOT);
+      expect(entry.blend).toBe(0);
+    }
+    expect(commits.active).toBe(true);
+    draw = commits.update(choose([C1, C2, C3, ...G0]), 320, all);
+    expect(draw.every(entry => entry.from === null && entry.blend === 1)).toBe(
+      true,
+    );
+    expect(commits.active).toBe(false);
+  });
+
+  it('merges together, blending back toward the parent, then shows it', () => {
+    const commits = new TileCommits(300);
+    const all = tilesIn(ROOT, C0, C1, C2, C3);
+    commits.update(choose([C0, C1, C2, C3]), 0, all);
+    let draw = commits.update(choose([ROOT]), 10, all);
+    expect(keys(draw)).toEqual(sorted([C0, C1, C2, C3]));
+    expect(draw.every(entry => entry.from === ROOT && entry.blend === 1)).toBe(
+      true,
+    );
+    draw = commits.update(choose([ROOT]), 160, all);
+    expect(draw.every(entry => entry.blend === 0.5)).toBe(true);
+    draw = commits.update(choose([ROOT]), 310, all);
+    expect(draw).toEqual([{ key: ROOT, from: null, blend: 1 }]);
+  });
+
+  it('starts no swap from a blend under way: the region waits for it', () => {
+    const commits = new TileCommits(300);
+    const all = tilesIn(ROOT, C0, C1, C2, C3, ...G0);
+    commits.update(choose([ROOT]), 0, all);
+    commits.update(choose([C0, C1, C2, C3]), 10, all);
+    // C0 blends from ROOT until 310: its children wait.
+    let draw = commits.update(choose([C1, C2, C3, ...G0]), 100, all);
+    expect(keys(draw)).toEqual(sorted([C0, C1, C2, C3]));
+    draw = commits.update(choose([C1, C2, C3, ...G0]), 310, all);
+    expect(keys(draw)).toEqual(sorted([C1, C2, C3, ...G0]));
+    const g = byKey(draw).get(G0[0])!;
+    expect(g.from).toBe(C0);
+    expect(g.blend).toBe(0);
+  });
+
+  it('commits neighbouring regions together where one alone would leave them two levels apart', () => {
+    const commits = new TileCommits(0);
+    const a = tileKey(2, 1, 1);
+    const b = tileKey(2, 2, 1);
+    const aGrand = tileChildren(a).flatMap(c => tileChildren(c));
+    const bChildren = tileChildren(b);
+    const all = tilesIn(a, b, ...tileChildren(a), ...aGrand, ...bChildren);
+    const tiles = { ...all, neighbours: geoTileNeighbours };
+    commits.update(choose([a, b]), 0, tiles);
+    // `a` is ready two levels down; `b` still waits for its children: `a` waits with it.
+    let draw = commits.update(choose([...aGrand, b], bChildren), 10, tiles);
+    expect(keys(draw)).toEqual(sorted([a, b]));
+    draw = commits.update(choose([...aGrand, ...bChildren]), 20, tiles);
+    expect(keys(draw)).toEqual(sorted([...aGrand, ...bChildren]));
+  });
+
+  it('refines one level alone: a level apart is allowed', () => {
+    const commits = new TileCommits(0);
+    const a = tileKey(2, 1, 1);
+    const b = tileKey(2, 2, 1);
+    const tiles = {
+      ...tilesIn(a, b, ...tileChildren(a)),
+      neighbours: geoTileNeighbours,
+    };
+    commits.update(choose([a, b]), 0, tiles);
+    const draw = commits.update(choose([...tileChildren(a), b]), 10, tiles);
+    expect(keys(draw)).toEqual(sorted([...tileChildren(a), b]));
+  });
+
+  it('lets go at once of what nothing chosen lies over or under: out of view', () => {
+    const commits = new TileCommits(300);
+    const other = tileKey(0, 1, 0);
+    const all = tilesIn(ROOT, other);
+    commits.update(choose([ROOT, other]), 0, all);
+    expect(keys(commits.update(choose([ROOT]), 10, all))).toEqual([ROOT]);
+  });
+
+  it('with a settle timeout, refines to what is in so far once it has waited', () => {
+    const commits = new TileCommits(0, 500);
+    const some = tilesIn(ROOT, C0, C1);
+    commits.update(choose([ROOT]), 0, some);
+    const partial = choose(
+      [C0, C1],
+      [C2, C3],
+      [
+        { key: C2, source: ROOT },
+        { key: C3, source: ROOT },
+      ],
+    );
+    expect(keys(commits.update(partial, 100, some))).toEqual([ROOT]);
+    expect(commits.active).toBe(true);
+    const draw = byKey(commits.update(partial, 600, some));
+    expect(sorted([...draw.keys()])).toEqual(sorted([C0, C1, C2, C3]));
+    expect(draw.get(C2)!.proxy).toBe(ROOT);
+    expect(draw.get(C0)!.proxy).toBeUndefined();
+    // Off (the default), it would have waited on.
+    const never = new TileCommits(0);
+    never.update(choose([ROOT]), 0, some);
+    expect(keys(never.update(partial, 10_000, some))).toEqual([ROOT]);
+  });
+
+  it('commits a fixed tile as soon as it is chosen, without blending', () => {
+    const commits = new TileCommits(300);
+    const some = { ...tilesIn(ROOT, C0, C1, C2, C3), fixed: () => true };
+    commits.update(choose([ROOT]), 0, some);
+    const draw = commits.update(
+      choose([C1, C2, C3], G0, [{ key: C0, source: ROOT }]),
+      10,
+      some,
+    );
+    expect(keys(draw)).toEqual(sorted([C0, C1, C2, C3]));
+    expect(draw.every(entry => entry.blend === 1 && entry.from === null)).toBe(
+      true,
+    );
+  });
+
+  it('draws what finer tiles leave of a merge not in yet from its source, never a hole', () => {
+    const commits = new TileCommits(300);
+    const [g0, g1] = G0;
+    const some = tilesIn(ROOT, g0, g1);
+    commits.update(choose([g0, g1]), 0, some);
+    // C0 is chosen, not in: drawn from ROOT meanwhile, where g0 and g1 do not cover it.
+    const draw = byKey(
+      commits.update(choose([], [C0], [{ key: C0, source: ROOT }]), 10, some),
+    );
+    expect(sorted([...draw.keys()])).toEqual(sorted(G0));
+    expect(draw.get(g0)!.proxy).toBeUndefined();
+    expect(draw.get(G0[2])!.proxy).toBe(ROOT);
+  });
+});

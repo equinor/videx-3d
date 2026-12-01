@@ -107,6 +107,7 @@ type ReliefTilesArgs = {
   cellPixels: number;
   detail: 1 | 2 | 4;
   transition: number;
+  settleTimeout: number;
   baseDepth: number;
   stageWidth: number;
   tileDebug: 'none' | SceneryReliefTileDebug;
@@ -162,6 +163,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
             cellPixels={args.cellPixels}
             detail={args.detail}
             transition={args.transition}
+            settleTimeout={args.settleTimeout}
             debug={args.tileDebug === 'none' ? undefined : args.tileDebug}
             manualTiles={args.tileManual}
             onStats={args.tileStats ? onStats : undefined}
@@ -217,6 +219,7 @@ const meta = {
         cellPixels: 8,
         detail: 2,
         transition: 300,
+        settleTimeout: 0,
         baseDepth: DEPTH,
         stageWidth: 16,
         tileDebug: 'none',
@@ -255,7 +258,13 @@ const meta = {
         transition: {
           control: { type: 'range', min: 0, max: 2000, step: 50 },
           description:
-            'Milliseconds a swap between levels of detail takes (`transition`): each tile blends its heights, slopes and colour from the tile it replaces. 0 swaps at once.',
+            'Milliseconds a swap between levels of detail takes (`transition`): a region at a time, once all its tiles are in, its tiles blend their heights, slopes and colour from the ones they replace. 0 swaps at once.',
+          table: { category: 'Relief' },
+        },
+        settleTimeout: {
+          control: { type: 'range', min: 0, max: 3000, step: 100 },
+          description:
+            'Milliseconds a region may wait for the rest of its tiles before it shows those in so far (`settleTimeout`). 0: the final tiles once all are in, the coarse ground until then.',
           table: { category: 'Relief' },
         },
         baseDepth: {

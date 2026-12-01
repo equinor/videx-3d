@@ -2,7 +2,9 @@
 // with the real choice, streamer, swaps and tile builds, on a simulated clock. Off by
 // default: `RELIEF_PROBE=1 npx vitest run tests/relief-tile-ladder.test.ts`. Needs the demo
 // reliefs (`npm run generate-relief`); `RELIEF_PROBE_TRANSITION` sets the swaps' ms (300),
-// `RELIEF_PROBE_DETAIL` the tiles' `detail` (2).
+// `RELIEF_PROBE_DETAIL` the tiles' `detail` (2), `RELIEF_PROBE_SETTLE` a region's
+// `settleTimeout` (0), and `RELIEF_PROBE_SWAPS=transitions` swaps tile by tile as before
+// (`TileTransitions`) instead of a settled region at a time (`TileCommits`).
 //
 // The worker is one thread: a tile builds when the worker is free, taking as long as its
 // build takes here, plus a message's delay; it is in at the first frame after that. What
@@ -40,6 +42,7 @@ import {
 import { selectQuadtreeTiles } from '../src/sdk/tiles/quadtree';
 import { tileDepth, tileParent } from '../src/sdk/tiles/tile-keys';
 import { TileStreamer } from '../src/sdk/tiles/tile-streamer';
+import { TileCommits } from '../src/sdk/tiles/tile-commits';
 import {
   TileTransitions,
   type TileTransitionDraw,
@@ -58,6 +61,8 @@ const PIXEL_ERROR = 2;
 const CELL_PIXELS = 8;
 const TRANSITION = Number(process.env.RELIEF_PROBE_TRANSITION ?? 300);
 const DETAIL = Number(process.env.RELIEF_PROBE_DETAIL ?? 2);
+const SETTLE = Number(process.env.RELIEF_PROBE_SETTLE ?? 0);
+const BY_TILE = process.env.RELIEF_PROBE_SWAPS === 'transitions';
 const TILE_BYTES = (RELIEF_TILE_CELLS * DETAIL + 3) ** 2 * (4 + 4 + 1);
 const SLOTS = Math.min(1024, Math.floor((64 * 1024 * 1024) / TILE_BYTES));
 const STREAM_SHARE = 0.9;
@@ -278,6 +283,8 @@ async function run(
     },
   );
   const transitions = new TileTransitions(TRANSITION, false);
+  const commits = new TileCommits(TRANSITION, SETTLE);
+  const swaps = BY_TILE ? transitions : commits;
   let split = new Set<number>();
   const isIn = (key: number) => streamer.get(key) !== undefined;
 
@@ -368,17 +375,22 @@ async function run(
     split = selection.split;
     const fillSource = new Map<number, number>();
     for (const fill of selection.fills) fillSource.set(fill.key, fill.source);
-    const draw = transitions.update(
-      [...selection.draw.filter(isIn), ...fillSource.keys()],
-      now,
-      { isIn, proxy: key => fillSource.get(key) ?? null },
-    );
+    const draw = BY_TILE
+      ? transitions.update(
+          [...selection.draw.filter(isIn), ...fillSource.keys()],
+          now,
+          { isIn, proxy: key => fillSource.get(key) ?? null },
+        )
+      : commits.update(selection, now, {
+          isIn,
+          neighbours: geoTileNeighbours,
+        });
     streamer.update(
       [
         ...selection.draw,
         ...selection.split,
         ...selection.prefetched,
-        ...transitions.keep,
+        ...swaps.keep,
       ],
       selection.want,
     );
@@ -420,10 +432,15 @@ async function run(
         changed = true;
         if (!before || before.from === null || before.blend >= 1) {
           if (measuring) m.blendStarts++;
-          // Its source was itself mid-blend last frame: what it starts from is not what was
-          // drawn, a jump.
+          // Its source was itself well short of its own look last frame: what it starts
+          // from is not what was drawn, a jump.
           const source = lastDrawn.get(entry.from);
-          if (measuring && source && source.from !== null && source.blend < 1)
+          if (
+            measuring &&
+            source &&
+            source.from !== null &&
+            source.blend < 0.95
+          )
             m.jumps++;
         }
       }
@@ -506,9 +523,30 @@ async function run(
     const settled =
       now >= stop &&
       wanted === 0 &&
-      !transitions.active &&
+      !swaps.active &&
       out.length === 0 &&
       !changed;
+    if (process.env.RELIEF_PROBE_DEBUG && frame % 60 === 59)
+      console.log(
+        JSON.stringify({
+          frame,
+          draw: selection.draw.length,
+          fills: selection.fills.length,
+          wantByPriority: selection.want.reduce<Record<string, number>>(
+            (counts, w) => {
+              const k = w.priority < 0 ? '<0' : w.priority === 0 ? '0' : '>0';
+              counts[k] = (counts[k] ?? 0) + 1;
+              return counts;
+            },
+            {},
+          ),
+          fillInStreamer: selection.fills.filter(f => isIn(f.key)).length,
+          shown: draw.length,
+          jobs: jobs.length,
+          queued: streamer.stats.queued,
+          loading: streamer.stats.loading,
+        }),
+      );
     if (settled) {
       if (settledSince < 0) {
         settledSince = frame;
@@ -639,7 +677,7 @@ describe.skipIf(!RUN || !HAS_DATA)('relief tile ladder (probe)', () => {
       const { report, timeline } = await run(scenario, reliefs, samples);
       reports.push(report);
       console.log(
-        `\n${scenario.name} (transition ${TRANSITION} ms, detail ${DETAIL})`,
+        `\n${scenario.name} (transition ${TRANSITION} ms, detail ${DETAIL}, ${BY_TILE ? 'tile by tile' : `settled regions, timeout ${SETTLE} ms`})`,
       );
       console.table(timeline);
     }

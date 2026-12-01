@@ -437,7 +437,12 @@ more than `pixelError` pixels (default 2), or while its cells span more than `ce
 (default 8) where the ground is rough, across a coast, or where a finer layer ends, as the
 relief is shaded from them — unless its own heights already hold all the data under it. A
 tile with no finer data under it is never split; a layer smaller than a tile's cells still
-splits it, so a small local layer draws at its own detail from every height.
+splits it, so a small local layer draws at its own detail from every height. What is shown changes a region at a time,
+once every tile chosen there is in and none is still wanted: the levels the choice passes
+through as tiles load are never shown, and a region's tiles blend together over
+`transition` (default 300 ms) from those they replace. `settleTimeout` (default 0, off)
+lets a region that has waited that long show what is in so far (see
+[tiles.md, Settled swaps](./tiles.md#settled-swaps-2026-12-01)).
 
 - **`detail`** is a quality setting. Shaded from heights `cellPixels / detail` pixels apart,
   a swap to a finer tile moves the coast and the contour lines by at most about half of

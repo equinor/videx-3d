@@ -562,9 +562,8 @@ here) and in Chrome on the RTX A1000:
   and 149 at 4).
 - Panama and Cuba stay whole at detail 2 from 15 000 km down; the coast 9 km over Jæren looks
   the same, from 199 tiles instead of 247, at 16.7 ms GPU a frame against 17.3 (1860 x 1265).
-- Still to do: each point of the coast is drawn by some 12 tiles on a zoom, one level after
-  another (the choice is made a level at a time as tiles come in), each swap blending on its
-  own.
+- Each point of the coast was still drawn by some 12 tiles on a zoom, one level after another,
+  each swap blending on its own: see [Settled swaps](#settled-swaps-2026-12-01).
 
 ### Sampling the same ground elsewhere
 
@@ -718,6 +717,8 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
   `DataArrayTexture`s (16-bit floats), one slot per resident tile; the layer ids in a third
   only while the debug view asks for them. The vertex shader reads its node with
   `texelFetch`, and a skirt vertex drops by the tile's error.
+- **Settled swaps (2026-12-01)** — see the section of that name below; what follows on soft
+  swaps holds for how a swap blends, but the relief no longer swaps tile by tile.
 - **Soft swaps (built 2026-10-28; until then no morph, a tile changing depth popped by up
   to `pixelError` pixels and its shading jumped):** `relief.transition` (default 300 ms).
   Each tile drawn blends from the tile it replaces (`TileTransitions`, `sdk/tiles`), both
@@ -956,6 +957,60 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
     leaf's too, Ctrl+right-click its parent in place of everything under it
     (`scenery-relief-manual.ts`). The tiles missing are loaded and filled from an ancestor
     meanwhile, as the view's choice does. Neighbours may then lie more than a level apart.
+
+### Settled swaps (2026-12-01)
+
+A tile's children are known only once it is in: its error, its range and whether finer data
+lies under it come from building it. So the choice goes a level down per load, and every
+level it passed through was drawn — each tile blending from its parent on its own, a
+grandchild starting from a child's own look while the child was still blending from its
+parent (a jump). Over the Jæren coast at detail 2, a zoom from 300 to 8 km drew each point
+of the coast from 11–12 tiles, 108 frames changed what was shown, 94 blends started from a
+tile still blending, and the coast flipped land to sea up to 3 times a point
+(`tests/relief-tile-ladder.test.ts`).
+
+A worker answering cheap summaries of tiles, to choose down to the final depth at once, was
+weighed and left out: a tile's error needs its layers merged at its own detail, most of a
+build (about 70 % at detail 2), and deep levels need data finer than the layers' prepared
+summaries hold. The levels in between still load; they are no longer shown.
+
+`TileCommits` (`sdk/tiles/tile-commits.ts`) stands between the choice and what is drawn, in
+place of `TileTransitions` for the relief (`GeoTileLayer` keeps it):
+
+- **A region refines once it has settled**: a tile shown is replaced by the tiles chosen
+  under it once nothing is still wanted under it (prefetches aside) and all of them are in —
+  in one frame, each blending from it (one geomorph for the region).
+- **A region merges once its tile is in**: what is shown under it blends back toward it
+  together, then it replaces them; where they leave it bare, its data (or a fill's source's)
+  is drawn meanwhile.
+- **Never from a blend under way**: a region waits until what is shown there has settled.
+- **Neighbours a level apart, in groups**: a commit that would leave a tile more than a level
+  finer than what covers a tile touching it (by the depth of the data drawn: a fill's, its
+  source's) waits; regions ready together commit together.
+- **New ground** — nothing shown over a square chosen, at the start or turning into view —
+  is shown at once from what is in; **out of view**, a tile shown goes at once.
+- Over the ground handed to a column, a region commits as chosen at once, unblended.
+- `settleTimeout` (`GeoRelief`, default 0, off): a region that has waited that long shows the
+  tiles in so far, the rest drawn from their ancestors, and swaps again as more come in.
+
+Measured as above (`RELIEF_PROBE_SWAPS=transitions` swaps tile by tile as before):
+
+| | swaps per coast point (median / p95 / most) | frames changed | blends from a blend | coast flips per point, most | settled after the camera stops |
+|--|--|--|--|--|--|
+| zoom 300 → 8 km, tile by tile | 11 / 12 / 12 | 108 | 94 | 3 | 0 s |
+| the same, settled regions | 1 / 1 / 1 | 21 | 0 | 1 | 0 s |
+| cold, 2.5 km over the coast, tile by tile | 11 / 12 / 12 | 107 | 82 | 3 | 1.9 s |
+| the same, settled regions | 1 / 1 / 1 | 21 | 0 | 1 | 2.8 s |
+| zoom out 8 → 120 km, tile by tile | 1 / 2 / 2 | 95 | 53 | 2 | 0.6 s |
+| the same, settled regions | 1 / 2 / 2 | 97 | 0 | 2 | 0.63 s |
+
+- A cold start shows the coarse ground until every tile in view is in, then the final tiles
+  in one swap: later than finer tiles first showed before, never through the levels between.
+- **While the camera moves on** — a zoom faster than tiles load — what is under it stays as
+  it was until its region settles: in Chrome, a 2-second zoom from 300 km to 8 km over Jæren
+  with nothing loaded held the depth-8 ground (1.2 km cells) and swapped to the final tiles
+  within 0.8 s after it stopped; with the tiles in, each level settled as the camera reached it.
+  `settleTimeout` trades that for steps.
 
 ### The Earth's curve, and what lies on it (built 2026-10-25; a fixed globe since 2026-10-26)
 

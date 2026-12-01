@@ -82,12 +82,21 @@ export type GeoReliefProps = {
    */
   detail?: 1 | 2 | 4;
   /**
-   * ms a swap between levels of detail takes: each tile blends from the one it replaces —
-   * its heights (a geomorph), its slopes and its colour — instead of popping, and children
-   * merging back into their parent blend toward it first. Not over the ground handed to a
-   * column, which must meet what is drawn exactly. 0 swaps at once. Default 300
+   * ms a swap between levels of detail takes. What is shown changes a region at a time, once
+   * every tile chosen there is in and none is still wanted, so the levels the choice passes
+   * through as tiles load are never shown; each region's tiles blend together from the ones
+   * they replace — heights (a geomorph), slopes and colour — and children merging back into
+   * their parent blend toward it first. Not over the ground handed to a column, which must
+   * meet what is drawn exactly. 0 swaps at once. Default 300
    */
   transition?: number;
+  /**
+   * ms a region may wait for the rest of its tiles before it shows those in so far (the rest
+   * drawn from their parents meanwhile), and swaps again as more come in: a coarse view that
+   * sharpens in steps while loading is slow. 0 (the default): it shows the final tiles once
+   * all are in, the coarse ground until then
+   */
+  settleTimeout?: number;
   /**
    * How the land and seabed are coloured: one colour for the land, the seabed in its own
    * (`seabed`); or by height through a colour ramp — a terrain ramp, or any other, such as
@@ -214,6 +223,7 @@ export const GeoRelief = ({
   cellPixels = 8,
   detail = 2,
   transition = 300,
+  settleTimeout = 0,
   color,
   contours,
   layerLooks,
@@ -392,6 +402,7 @@ export const GeoRelief = ({
         cellPixels={cellPixels}
         detail={detail}
         transition={transition}
+        settleTimeout={settleTimeout}
         definesKey={scenery?.definesKey}
         // Shown, and with a sky, while the sky is drawn (its `background`): else it idles.
         visible={visible && shown && (!scenery || scenery.visible)}

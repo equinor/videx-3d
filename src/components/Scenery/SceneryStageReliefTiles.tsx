@@ -62,8 +62,8 @@ import { TileStreamer } from '../../sdk/tiles/tile-streamer';
 import {
   tileOffsetIn,
   type TileTransitionDraw,
-  TileTransitions,
 } from '../../sdk/tiles/tile-transitions';
+import { TileCommits } from '../../sdk/tiles/tile-commits';
 import { setFrustumFromMatrix } from '../../sdk/utils/depth-buffer';
 import { pixelsPerUnit } from '../../sdk/utils/lod';
 import type { Globe } from '../../sdk/projection/globe';
@@ -274,6 +274,11 @@ type SceneryStageReliefTilesProps = {
   detail: number;
   /** ms a swap between levels of detail takes (see `SceneryStage`'s `relief.transition`); 0 at once */
   transition: number;
+  /**
+   * ms a region of tiles may wait for the rest of its tiles before it shows what is in so far
+   * (`TileCommits.settleTimeout`); 0, never: it shows the final tiles once all are in
+   */
+  settleTimeout: number;
   /** what it compiles with from the sky, as a key (`ScenerySeaState.definesKey`): a new one needs a new material */
   definesKey?: string;
   /** drawn: while not, it chooses and loads nothing, the tiles in kept (see the frame loop) */
@@ -362,6 +367,7 @@ export const SceneryStageReliefTiles = ({
   cellPixels,
   detail,
   transition,
+  settleTimeout,
   definesKey,
   visible,
   onStats,
@@ -831,7 +837,8 @@ export const SceneryStageReliefTiles = ({
       tiles: geoTileLayout(layout),
       overview,
       // Soft swaps between levels of detail; the relief appears at once where nothing was.
-      transitions: new TileTransitions(transition, false),
+      // Swaps between levels of detail, a region at a time once it has settled.
+      commits: new TileCommits(transition, settleTimeout),
       // The tiles drawn, in the order of their instances.
       drawnKeys: [] as number[],
       // Per tile drawn, how deep the data drawn over it is (a fill's, its source's).
@@ -867,7 +874,7 @@ export const SceneryStageReliefTiles = ({
         handed: null as unknown,
       },
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- its duration is set each frame
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- its duration and timeout are set each frame
   }, [globe]);
   const tiles = geometry.getAttribute('reliefTile') as InstancedBufferAttribute;
   const chis = geometry.getAttribute(
@@ -1061,13 +1068,13 @@ export const SceneryStageReliefTiles = ({
     // By hand: none chosen, the set kept; off, the view chooses again.
     if (!manualTiles) manual.current.tiles = null;
     const manualSet = manual.current.tiles;
-    const chosenKey = `${e.join(',')}|${size.width}x${size.height}x${viewport.dpr}|${streaming.resident.changes}|${y}|${seen}|${pixelError}|${cellPixels}|${transition}|${under}|${globe.version}|${groundsKey}|${groundLive}|${visible}|${!!seeThroughMaterial}|${seeAll}|${regionKey}|${wet}|${!!scenery}|${opening}|${manualTiles ? manual.current.version : -1}`;
+    const chosenKey = `${e.join(',')}|${size.width}x${size.height}x${viewport.dpr}|${streaming.resident.changes}|${y}|${seen}|${pixelError}|${cellPixels}|${transition}|${settleTimeout}|${under}|${globe.version}|${groundsKey}|${groundLive}|${visible}|${!!seeThroughMaterial}|${seeAll}|${regionKey}|${wet}|${!!scenery}|${opening}|${manualTiles ? manual.current.version : -1}`;
     if (
       chosenKey === view.chosen.key &&
       pinnedNow === view.chosen.pins &&
       streaming === view.chosen.streaming &&
       handed === view.chosen.handed &&
-      !view.transitions.active
+      !view.commits.active
     )
       return;
     view.chosen.key = chosenKey;
@@ -1288,22 +1295,18 @@ export const SceneryStageReliefTiles = ({
     // Over the ground handed out, which must meet what is drawn exactly: no soft swaps, and
     // no edges blended toward a parent.
     const onHanded = handed.length > 0 ? overHanded : undefined;
-    // Soft swaps (TileTransitions): each tile drawn blends from the tile it replaces. Not
-    // over the ground handed out, which must meet what is drawn exactly.
-    const transitions = view.transitions;
-    transitions.duration = transition;
-    const drawnTiles = transitions.update(
-      [
-        ...selection.draw.filter(key => (slotOf.get(key) ?? -1) >= 0),
-        ...fillSource.keys(),
-      ],
-      performance.now(),
-      {
-        isIn: key => (slotOf.get(key) ?? -1) >= 0,
-        proxy: key => fillSource.get(key) ?? null,
-        fixed: onHanded,
-      },
-    );
+    // What is shown changes a region at a time, once the choice there has settled: the
+    // levels the choice passes through as tiles come in are never shown. Each swap blends
+    // from what it replaces; neighbours are shown no more than a level apart. Over the ground
+    // handed out, as chosen at once, which must meet what is drawn exactly.
+    const commits = view.commits;
+    commits.duration = transition;
+    commits.settleTimeout = settleTimeout;
+    const drawnTiles = commits.update(selection, performance.now(), {
+      isIn: key => (slotOf.get(key) ?? -1) >= 0,
+      neighbours: geoTileNeighbours,
+      fixed: onHanded,
+    });
     // What is pinned is held in down to the finest, whatever the view.
     const pinned = pinnedNow;
     const pinning =
@@ -1329,7 +1332,7 @@ export const SceneryStageReliefTiles = ({
         ...selection.split,
         ...selection.prefetched,
         ...(pinning ? pinning.keep : []),
-        ...transitions.keep,
+        ...commits.keep,
         ...(overviewSelection
           ? [...overviewSelection.draw, ...overviewSelection.split]
           : []),
