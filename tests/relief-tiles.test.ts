@@ -379,3 +379,96 @@ describe('sampleReliefSource', () => {
     }
   });
 });
+
+describe('layer precedence', () => {
+  // A plane 50 m a cell, and a bumpy grid 200 m a cell, both over all of a depth-4 tile.
+  const fine = () => grid('fine', (x, y) => 0.01 * x - 0.02 * y, 50);
+  const coarse = () =>
+    grid(
+      'coarse',
+      (x, y) => -50 + 40 * Math.sin(x / 300) * Math.cos(y / 250),
+      200,
+    );
+  const plane = (u: number, v: number) =>
+    0.01 * (u - 1) * 100 + 0.02 * (v - 1) * 100;
+
+  // The tile from the coarse layer alone.
+  const coarseAlone = async () =>
+    buildReliefTile(
+      storeOf(coarse()).reader,
+      source([{ id: 'coarse' }]),
+      tileKey(4, 0, 0),
+      CELLS,
+      ROOT,
+    );
+
+  it('the finest wins where it has data, whatever the order listed', async () => {
+    for (const layers of [
+      [{ id: 'fine' }, { id: 'coarse' }],
+      [{ id: 'coarse' }, { id: 'fine' }],
+    ]) {
+      const { reader } = storeOf(fine(), coarse());
+      const tile = await buildReliefTile(
+        reader,
+        source(layers),
+        tileKey(4, 0, 0),
+        CELLS,
+        ROOT,
+      );
+      for (const [u, v] of [
+        [1, 1],
+        [17, 9],
+        [CELLS + 1, CELLS + 1],
+      ])
+        expect(nodeAt(tile, u, v)).toBeCloseTo(plane(u, v), 3);
+      // Covered wholly, the coarse layer is not merged, nor does its bumps' detail count.
+      expect(tile.reads?.map(read => layers[read.layer].id)).toEqual(['fine']);
+      expect(tile.error).toBeLessThan(1e-3);
+      expect(
+        tile.layers.every(
+          id => id === layers.findIndex(l => l.id === 'fine') + 1,
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it('a higher priority wins over a finer layer', async () => {
+    const { reader } = storeOf(fine(), coarse());
+    const tile = await buildReliefTile(
+      reader,
+      source([{ id: 'coarse', priority: 1 }, { id: 'fine' }]),
+      tileKey(4, 0, 0),
+      CELLS,
+      ROOT,
+    );
+    expect(nodeAt(tile, 17, 9)).toBeCloseTo(
+      nodeAt(await coarseAlone(), 17, 9),
+      4,
+    );
+    expect(tile.reads?.map(read => read.layer)).toEqual([0]);
+  });
+
+  it('reads what lies under a layer where it does not cover the tile', async () => {
+    // The fine plane only west of x = 1600: the coarse grid fills the east.
+    const half = grid(
+      'fine',
+      (x, y) => 0.01 * x - 0.02 * y,
+      50,
+      x => x < 1600,
+    );
+    const { reader } = storeOf(half, coarse());
+    const tile = await buildReliefTile(
+      reader,
+      source([{ id: 'coarse' }, { id: 'fine' }]),
+      tileKey(4, 0, 0),
+      CELLS,
+      ROOT,
+    );
+    expect(tile.reads?.map(read => read.layer)).toEqual([0, 1]);
+    expect(nodeAt(tile, 5, 9)).toBeCloseTo(plane(5, 9), 3);
+    expect(nodeAt(tile, 31, 9)).toBeCloseTo(
+      nodeAt(await coarseAlone(), 31, 9),
+      4,
+    );
+  });
+});

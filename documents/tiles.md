@@ -393,7 +393,12 @@ three.js-free in the sdk (`buildReliefTile`):
    distance is a property of the layer, not of a tile: it is computed once per layer, on a
    coarse level of it, and read per tile.
 4. **Merge:** from the base — the flat seabed at the relief's `depth` — each layer in turn,
-   finest last: `h = mix(h, layer, weight)`. A coverage of 1 hides everything under it.
+   the winner last: `h = mix(h, layer, weight)`. A coverage of 1 hides everything under it.
+   Where several layers have data the finest wins (its grid's spacing at its middle, worked
+   out once per layer), then the later in the list; a layer's `priority` ranks it over any
+   of a lower one. A layer under one that covers the tile wholly — a weight of 1 at every
+   node and half-cell point — is not read for it at all (see
+   [Layer precedence](#layer-precedence-2026-12-01)).
 5. **Out:** heights (32-bit; drawn as 16-bit floats about the tile's lowest height),
    normals (2 × 16-bit, from the bordered grid), the lowest and highest height, the error
    (the largest gap between the tile's surface and the merged data at its half-cell
@@ -441,9 +446,10 @@ level, the tile reads the data itself.
   level twice as fine, at most 3 tiles differed, for 100–165 ms per layer.)
 - **Once per layer:** about 30 ms more for a layer as large as the bound is read at
   (512² values), in the worker, before its first tile.
-- **Not occluded:** a layer's detail counts wherever it lies under the tile, even where
-  a later layer covers it. That only splits a tile where a coarse layer is rough under a
-  smooth finer one.
+- **Occluded since 2026-12-01:** a layer under one that covers the tile wholly is not
+  read, so its detail no longer counts (it split a tile where a coarse layer was rough
+  under a smooth finer one). Where the finer layer covers only part of the tile, the one
+  under it still counts in full.
 - **Skirts** drop by the tile's error, so they now close the cracks a coarse tile leaves
   against finer neighbours where its layers hold detail.
 
@@ -472,6 +478,33 @@ the old rule too, and no longer does.
   window holds none, it now takes the layer's lowest and highest data under it from the
   layer's detail (which counts any data, from the level its edge distance is read from),
   so such a tile still splits for it (`tests/relief-tiles.test.ts`).
+
+### Layer precedence (2026-12-01)
+
+Layers won in the order listed, the last where it had data. Now the finest wins by default,
+whatever the order, and a host ranks a layer over others with `ReliefLayer.priority`
+(default 0; a higher one wins over any lower, whatever their resolution). Among layers of
+one priority a layer's resolution is its grid's spacing at its middle (the mean of along
+its columns and rows, in metres; `PreparedLayer.spacing`), ranked in sixteenths of its log2
+so grids alike but for rounding tie; a tie goes to the later in the list.
+
+Every tile read every layer over its footprint, all at once, though where a finer layer
+covers the tile the ones under it change no height. Now the layers are read from the winner
+down, to the first that covers the tile wholly (`coversGrid`: a weight of 1 at every node
+and half-cell point, as its windows read it); none under it is read, nor counts toward the
+tile's error, `leaf` or `edge`. Which one covers is foreseen from the layers' edge
+distances (no point of the footprint nearer its edge than its feather), so they are still
+read together; only where a hole finer than that coarse level shows does a second read
+follow, for the rest.
+
+- The demo's layers were listed coarse to fine already, and the stories' own (baked field
+  surfaces at 10–25 m, StageDebug's 50 m ground) are finer than any demo relief: their
+  heights are unchanged. **Measured** over 140 tiles at depths 7–13 (the Jæren coast,
+  inland, offshore and over Volve): heights, error, `leaf` and `edge` identical to before;
+  3.70 → 3.49 ms a tile. Few of the demo's tiles lie wholly inside a finer layer's feather,
+  so little is left unread.
+- **Not the coast:** a sea-only layer (EMODnet) still fades out over its feather at its own
+  edge, so the coarser layer under it draws the coast there; still open.
 
 ### Sampling the same ground elsewhere
 
@@ -602,7 +635,7 @@ start-up only).
     <SceneryStage occupants={[{ outline, cut, onStage, onGround }]} />
   </Scenery>
   <GeoRelief
-    layers={[                                      // later layers win where they have data
+    layers={[                                      // the finest wins where they have data
       { id: 'etopo-2022-nordic' },
       { id: 'etopo-2022-15s-sw-norway', feather: 2000 },
       { id: 'emodnet-2020-sw-norway', feather: 1000 },

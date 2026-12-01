@@ -25,7 +25,7 @@ scene's lights, at an `opacity` of its own (and a `fieldOpacity` over the fields
   </Scenery>
   <GeoRelief
     // laid out on the World's globe, by latitude and longitude
-    // coarse to fine: later layers win where they have data
+    // the finest wins where several have data (see `priority`)
     layers={[
       { id: 'etopo-2022-nordic' },
       { id: 'emodnet-2020-sw-norway', feather: 1500 },
@@ -72,6 +72,12 @@ One grid may hold both land and seabed: ETOPO 2022 (NOAA, public domain) and GEB
 from the deepest seabed to the mountain tops. A layer fades in over its `feather` (scene
 units) from where its data ends, its holes and a coast without land data included, so a
 finer survey merges into the one under it without a step.
+
+Where several layers have data, the finest wins: the one whose grid's spacing (at its middle)
+is the smallest, whatever the order listed; of two as fine, the later in the list. Give a layer
+a `priority` (default 0) to rank it over every layer with a lower one, whatever their
+resolution — a coarser survey you trust more, say. A tile wholly covered by one layer reads
+none under it (see [tiles.md](./tiles.md#layer-precedence-2026-12-01)).
 
 The `sceneryReliefTile` generator (`generateSceneryReliefTile`) builds each tile where the
 generators run: it reads the blocks it needs from every layer, projects them into the

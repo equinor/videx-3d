@@ -1,0 +1,634 @@
+// A probe, not a test: how the relief's tiles settle over the demo reliefs, frame by frame,
+// with the real choice, streamer, swaps and tile builds, on a simulated clock. Off by
+// default: `RELIEF_PROBE=1 npx vitest run tests/relief-tile-ladder.test.ts`. Needs the demo
+// reliefs (`npm run generate-relief`); `RELIEF_PROBE_TRANSITION` sets the swaps' ms (300).
+//
+// The worker is one thread: a tile builds when the worker is free, taking as long as its
+// build takes here, plus a message's delay; it is in at the first frame after that. What
+// the stage's frame loop does is done as it does it, without the overview past the reach,
+// pins, the ground handed out and the hollow (none of which the poses here reach).
+
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Frustum, Matrix4, PerspectiveCamera, Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { reliefWindow } from '../src/sdk/data/relief/relief-window';
+import type {
+  ReliefData,
+  ReliefMeta,
+  ReliefWindow,
+} from '../src/sdk/data/types/ReliefMeta';
+import {
+  buildGeoReliefTile,
+  geoReliefTileHeightAt,
+  RELIEF_TILE_CELLS,
+  ReliefReader,
+  type ReliefLayersSource,
+  type ReliefTile,
+} from '../src/sdk/geometries/relief-tiles';
+import { getProjectionDefFromUtmZone } from '../src/sdk/projection/crs';
+import { Globe } from '../src/sdk/projection/globe';
+import {
+  geoTileLayout,
+  type GeoTileView,
+} from '../src/sdk/tiles/geo-tile-globe';
+import {
+  geoTileKeyAt,
+  geoTileNeighbours,
+} from '../src/sdk/tiles/geo-tile-keys';
+import { selectQuadtreeTiles } from '../src/sdk/tiles/quadtree';
+import { tileDepth, tileParent } from '../src/sdk/tiles/tile-keys';
+import { TileStreamer } from '../src/sdk/tiles/tile-streamer';
+import {
+  TileTransitions,
+  type TileTransitionDraw,
+} from '../src/sdk/tiles/tile-transitions';
+import { setFrustumFromMatrix } from '../src/sdk/utils/depth-buffer';
+import { pixelsPerUnit } from '../src/sdk/utils/lod';
+
+const RUN = !!process.env.RELIEF_PROBE;
+const DATA = join(__dirname, '..', 'public', 'relief');
+const HAS_DATA = existsSync(join(DATA, 'relief-meta.json'));
+
+// As the stage and the stories have them (SceneryStageReliefTiles, GeoRelief, the decorator).
+const MAX_DEPTH = 19;
+const CELL_MIN_SLOPE = 0.01;
+const PIXEL_ERROR = 2;
+const CELL_PIXELS = 8;
+const TRANSITION = Number(process.env.RELIEF_PROBE_TRANSITION ?? 300);
+const SLOTS = 1024;
+const STREAM_SHARE = 0.9;
+const TILE_BYTES = (RELIEF_TILE_CELLS + 3) ** 2 * (4 + 4 + 1);
+const REACH = 3_000_000;
+const WIDTH = 1860;
+const HEIGHT = 1008;
+const FOV = 60;
+const SOURCE: ReliefLayersSource = {
+  layers: [
+    { id: 'etopo-2022-world' },
+    { id: 'etopo-2022-nordic', feather: 20000 },
+    { id: 'etopo-2022-15s-sw-norway', feather: 3000 },
+    { id: 'emodnet-2020-sw-norway', feather: 1500 },
+    { id: 'emodnet-2020-volve', feather: 500 },
+  ],
+  base: -100,
+};
+
+// The simulated clock.
+const FRAME_MS = 1000 / 60;
+const MESSAGE_MS = 1;
+// Frames held settled before a run ends, and the most frames a run takes.
+const SETTLED_FRAMES = 20;
+const MAX_FRAMES = 60 * 30;
+
+// The coast measured: east–west transects across the Jæren coast, sea to the west.
+const TRANSECT_LATS = Array.from({ length: 10 }, (_, k) => 58.62 + 0.02 * k);
+const TRANSECT_WEST = 5.35;
+const TRANSECT_EAST = 5.75;
+const SAMPLE_STEP = 0.0004;
+// The reference coast: tiles this deep, finer than any layer's data there.
+const REFERENCE_DEPTH = 14;
+
+function loadReliefs(): ReliefData[] {
+  const metas = JSON.parse(
+    readFileSync(join(DATA, 'relief-meta.json'), 'utf8'),
+  ) as Record<string, ReliefMeta>;
+  return SOURCE.layers.map(({ id }) => {
+    const bytes = readFileSync(join(DATA, `${id}.bin`));
+    const values = new Float32Array(
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    );
+    return { meta: metas[id], values };
+  });
+}
+
+function readerOf(reliefs: ReliefData[]) {
+  return new ReliefReader(
+    async (dataType: string, id: string, window?: ReliefWindow) => {
+      const relief = reliefs.find(r => r.meta.id === id);
+      if (!relief) return null;
+      if (dataType === 'relief-meta') return relief.meta;
+      return reliefWindow(relief, window!);
+    },
+  );
+}
+
+function earth() {
+  const globe = new Globe();
+  globe.setDisc([-8000, -8000, 8000, 8000]);
+  globe.setFrame({
+    projection: getProjectionDefFromUtmZone('31N'),
+    origin: [434500, 6478000],
+  });
+  return globe;
+}
+
+type Pose = {
+  lat: number;
+  lon: number;
+  altitude: number;
+  /** where it looks, on the ground; straight down where absent */
+  look?: [lat: number, lon: number];
+};
+type Keyframe = Pose & { t: number };
+type Scenario = {
+  name: string;
+  keys: Keyframe[];
+  /** ms from which the run is measured (before it, the camera gets there) */
+  from: number;
+};
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+function poseAt(keys: Keyframe[], t: number): Pose {
+  if (t <= keys[0].t) return keys[0];
+  for (let k = 1; k < keys.length; k++) {
+    const a = keys[k - 1];
+    const b = keys[k];
+    if (t > b.t) continue;
+    const s = (t - a.t) / (b.t - a.t);
+    return {
+      lat: lerp(a.lat, b.lat, s),
+      lon: lerp(a.lon, b.lon, s),
+      // Zooms go evenly in the log of the altitude, as a wheel does.
+      altitude: Math.exp(lerp(Math.log(a.altitude), Math.log(b.altitude), s)),
+      look:
+        a.look && b.look
+          ? [lerp(a.look[0], b.look[0], s), lerp(a.look[1], b.look[1], s)]
+          : (b.look ?? a.look),
+    };
+  }
+  return keys[keys.length - 1];
+}
+
+const scratch = new Vector3();
+function place(globe: Globe, camera: PerspectiveCamera, pose: Pose) {
+  globe.geodetic(pose.lat, pose.lon, pose.altitude, camera.position);
+  if (pose.look) {
+    globe.upAt(camera.position, camera.up);
+    camera.lookAt(globe.geodetic(pose.look[0], pose.look[1], 0, scratch));
+  } else {
+    // Straight down, north up the screen.
+    globe
+      .geodetic(pose.lat + 0.01, pose.lon, pose.altitude, camera.up)
+      .sub(camera.position)
+      .normalize();
+    camera.lookAt(globe.geodetic(pose.lat, pose.lon, 0, scratch));
+  }
+  camera.updateMatrixWorld();
+}
+
+// The coast's samples: per transect, its points west to east, and the tile over each at
+// every depth (looked up per frame against the tiles drawn).
+type Samples = {
+  lon: Float64Array;
+  lat: Float64Array;
+  /** per sample, its tile at depth 0…MAX_DEPTH */
+  keys: Float64Array;
+  /** per sample, below the sea by the reference */
+  reference: Uint8Array;
+  /** metres a sample stands for, along its transect */
+  metres: number;
+};
+
+async function makeSamples(reliefs: ReliefData[]): Promise<Samples> {
+  const across = Math.round((TRANSECT_EAST - TRANSECT_WEST) / SAMPLE_STEP);
+  const n = across * TRANSECT_LATS.length;
+  const lon = new Float64Array(n);
+  const lat = new Float64Array(n);
+  const keys = new Float64Array(n * (MAX_DEPTH + 1));
+  let k = 0;
+  for (const latitude of TRANSECT_LATS) {
+    for (let s = 0; s < across; s++, k++) {
+      lon[k] = TRANSECT_WEST + (s + 0.5) * SAMPLE_STEP;
+      lat[k] = latitude;
+      for (let d = 0; d <= MAX_DEPTH; d++)
+        keys[k * (MAX_DEPTH + 1) + d] = geoTileKeyAt(d, lon[k], lat[k]);
+    }
+  }
+  // The reference, from its own reader: the run's starts cold.
+  const reader = readerOf(reliefs);
+  const tiles = new Map<number, ReliefTile>();
+  const reference = new Uint8Array(n);
+  for (let s = 0; s < n; s++) {
+    const key = keys[s * (MAX_DEPTH + 1) + REFERENCE_DEPTH];
+    let tile = tiles.get(key);
+    if (!tile) {
+      tile = await buildGeoReliefTile(reader, SOURCE, key);
+      tiles.set(key, tile);
+    }
+    reference[s] = geoReliefTileHeightAt(tile, lon[s], lat[s]) < 0 ? 1 : 0;
+  }
+  const metres =
+    SAMPLE_STEP * (Math.PI / 180) * 6.39e6 * Math.cos((58.7 * Math.PI) / 180);
+  return { lon, lat, keys, reference, metres };
+}
+
+type Report = Record<string, number | string>;
+
+async function run(
+  scenario: Scenario,
+  reliefs: ReliefData[],
+  samples: Samples,
+): Promise<{ report: Report; timeline: Report[] }> {
+  const globe = earth();
+  const reader = readerOf(reliefs);
+  const camera = new PerspectiveCamera(FOV, WIDTH / HEIGHT, 1, REACH);
+  const matrix = new Matrix4();
+  const frustum = new Frustum();
+  const layoutView: GeoTileView = {
+    globe,
+    eye: new Vector3(),
+    eyeAt: { latitude: 0, longitude: 0 },
+    altitude: 0,
+    frustum,
+    seen: 0,
+    level: 0,
+    floor: 0,
+  };
+  const layout = geoTileLayout(layoutView);
+  const perUnit = pixelsPerUnit(camera, HEIGHT);
+
+  // The worker: one thread, a queue of builds.
+  type Job = { key: number; queued: number; done: (t: ReliefTile) => void };
+  const jobs: Job[] = [];
+  const out: { at: number; deliver: () => void }[] = [];
+  let workerFree = 0;
+  let workerBusy = 0;
+  let built = 0;
+  const builtKeys = new Set<number>();
+  let now = 0;
+
+  const reached = { highest: 0 };
+  const streamer = new TileStreamer<ReliefTile>(
+    {
+      load: key =>
+        new Promise<ReliefTile>(done => jobs.push({ key, queued: now, done })),
+      bytes: tile =>
+        tile.heights.byteLength +
+        tile.normals.byteLength +
+        tile.layers.byteLength,
+    },
+    {
+      budget: Math.floor(SLOTS * STREAM_SHARE) * TILE_BYTES,
+      onLoad: (_, tile) => {
+        reached.highest = Math.max(reached.highest, tile.max);
+      },
+    },
+  );
+  const transitions = new TileTransitions(TRANSITION, false);
+  let split = new Set<number>();
+  const isIn = (key: number) => streamer.get(key) !== undefined;
+
+  // What was drawn, per key, last frame: for what changed.
+  let lastDrawn = new Map<number, TileTransitionDraw>();
+  const lastKeyAt = new Float64Array(samples.lon.length).fill(-1);
+  const lastSea = new Int8Array(samples.lon.length).fill(-1);
+  const m = {
+    framesMeasured: 0,
+    newTiles: 0,
+    blendStarts: 0,
+    jumps: 0,
+    framesWithChange: 0,
+    lastChange: 0,
+    coastFlipMetres: 0,
+    framesWithCoastFlip: 0,
+    lastCoastFlip: 0,
+    swapsPerSample: new Uint16Array(samples.lon.length),
+    flipsPerSample: new Uint16Array(samples.lon.length),
+  };
+  const timeline: Report[] = [];
+  const stop = scenario.keys[scenario.keys.length - 1].t;
+  let settledSince = -1;
+  let settledAt = NaN;
+  let finalDraw: TileTransitionDraw[] = [];
+
+  for (let frame = 0; frame < MAX_FRAMES; frame++) {
+    now = frame * FRAME_MS;
+    // What the worker finished by now comes in.
+    for (let k = out.length - 1; k >= 0; k--) {
+      if (out[k].at <= now) {
+        out[k].deliver();
+        out.splice(k, 1);
+      }
+    }
+    await new Promise(r => setImmediate(r));
+
+    // The stage's frame: the camera, the choice, the swaps, the streamer.
+    place(globe, camera, poseAt(scenario.keys, now));
+    const eyeAt = globe.geographic(camera.position, {
+      latitude: 0,
+      longitude: 0,
+    });
+    const altitude = globe.altitude(camera.position);
+    matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    setFrustumFromMatrix(frustum, matrix, camera);
+    const R = globe.radius;
+    const horizon =
+      globe.discRadius +
+      Math.sqrt(2 * R * Math.max(altitude, 0) + altitude * altitude) +
+      Math.sqrt(2 * R * Math.max(reached.highest, 0));
+    layoutView.eye.copy(camera.position);
+    layoutView.eyeAt = eyeAt;
+    layoutView.altitude = altitude;
+    layoutView.seen = Math.min(REACH, horizon);
+    const info = (key: number) => {
+      const tile = streamer.get(key);
+      if (!tile) return undefined;
+      return {
+        error: tile.error,
+        minY: tile.min,
+        maxY: tile.max,
+        leaf: tile.leaf,
+        rough: tile.edge || (tile.min < 0 && tile.max > 0),
+      };
+    };
+    const selection = selectQuadtreeTiles({
+      eye: [0, altitude, 0],
+      reach: layoutView.seen,
+      pixelsPerUnit: perUnit,
+      pixelError: PIXEL_ERROR,
+      cellPixels: {
+        cells: RELIEF_TILE_CELLS,
+        pixels: CELL_PIXELS,
+        minSlope: CELL_MIN_SLOPE,
+      },
+      maxDepth: MAX_DEPTH,
+      info,
+      split,
+      finer: [],
+      layout,
+      fill: true,
+      prefetch: true,
+      balance: geoTileNeighbours,
+    });
+    split = selection.split;
+    const fillSource = new Map<number, number>();
+    for (const fill of selection.fills) fillSource.set(fill.key, fill.source);
+    const draw = transitions.update(
+      [...selection.draw.filter(isIn), ...fillSource.keys()],
+      now,
+      { isIn, proxy: key => fillSource.get(key) ?? null },
+    );
+    streamer.update(
+      [
+        ...selection.draw,
+        ...selection.split,
+        ...selection.prefetched,
+        ...transitions.keep,
+      ],
+      selection.want,
+    );
+
+    // The worker builds what it has time for in this frame, one at a time.
+    while (jobs.length > 0 && workerFree < now + FRAME_MS) {
+      const job = jobs.shift()!;
+      const start = Math.max(workerFree, job.queued);
+      const t0 = performance.now();
+      const tile = await buildGeoReliefTile(reader, SOURCE, job.key);
+      const took = performance.now() - t0;
+      workerBusy += took;
+      built++;
+      builtKeys.add(job.key);
+      workerFree = start + took + MESSAGE_MS;
+      out.push({ at: workerFree, deliver: () => job.done(tile) });
+    }
+
+    // What changed on screen.
+    const measuring = now >= scenario.from;
+    const drawn = new Map<number, TileTransitionDraw>();
+    for (const entry of draw) drawn.set(entry.key, entry);
+    let changed = false;
+    for (const entry of draw) {
+      const before = lastDrawn.get(entry.key);
+      if (!before) {
+        changed = true;
+        if (measuring) m.newTiles++;
+      }
+      if (entry.from !== null && entry.blend < 1) {
+        changed = true;
+        if (!before || before.from === null || before.blend >= 1) {
+          if (measuring) m.blendStarts++;
+          // Its source was itself mid-blend last frame: what it starts from is not what was
+          // drawn, a jump.
+          const source = lastDrawn.get(entry.from);
+          if (measuring && source && source.from !== null && source.blend < 1)
+            m.jumps++;
+        }
+      }
+    }
+    if (draw.length !== lastDrawn.size) changed = true;
+    if (measuring && changed) {
+      m.framesWithChange++;
+      m.lastChange = now;
+    }
+    // The coast along the transects, as drawn (a blend as the shader mixes it).
+    let flips = 0;
+    let wrong = 0;
+    let seen = 0;
+    const heightOf = (key: number, s: number) => {
+      const tile = streamer.get(key);
+      return tile
+        ? geoReliefTileHeightAt(tile, samples.lon[s], samples.lat[s])
+        : NaN;
+    };
+    for (let s = 0; s < samples.lon.length; s++) {
+      let entry: TileTransitionDraw | undefined;
+      for (let d = MAX_DEPTH; d >= 0 && !entry; d--)
+        entry = drawn.get(samples.keys[s * (MAX_DEPTH + 1) + d]);
+      if (!entry) {
+        lastKeyAt[s] = -1;
+        lastSea[s] = -1;
+        continue;
+      }
+      let height: number;
+      if (entry.proxy !== undefined) height = heightOf(entry.proxy, s);
+      else {
+        height = heightOf(entry.key, s);
+        if (entry.from !== null && entry.blend < 1)
+          height = lerp(heightOf(entry.from, s), height, entry.blend);
+      }
+      if (!(height === height)) continue;
+      const sea = height < 0 ? 1 : 0;
+      const shownKey = entry.proxy ?? entry.key;
+      seen++;
+      if (sea !== samples.reference[s]) wrong++;
+      if (measuring && lastKeyAt[s] >= 0 && lastKeyAt[s] !== shownKey)
+        m.swapsPerSample[s]++;
+      if (lastSea[s] >= 0 && lastSea[s] !== sea) {
+        flips++;
+        if (measuring) m.flipsPerSample[s]++;
+      }
+      lastKeyAt[s] = shownKey;
+      lastSea[s] = sea;
+    }
+    if (measuring) {
+      m.framesMeasured++;
+      m.coastFlipMetres += flips * samples.metres;
+      if (flips > 0) {
+        m.framesWithCoastFlip++;
+        m.lastCoastFlip = now;
+      }
+    }
+    lastDrawn = drawn;
+
+    let deepest = 0;
+    for (const entry of draw) deepest = Math.max(deepest, tileDepth(entry.key));
+    const wanted = selection.want.filter(w => w.priority >= 0).length;
+    if (frame % 6 === 0)
+      timeline.push({
+        ms: Math.round(now),
+        altitude: Math.round(altitude),
+        drawn: draw.length,
+        fills: selection.fills.length,
+        deepest,
+        wanted,
+        queued: jobs.length + streamer.stats.queued,
+        built,
+        coastSeenKm: +((seen * samples.metres) / 1000).toFixed(1),
+        coastWrongM: Math.round(wrong * samples.metres),
+        coastFlipM: Math.round(flips * samples.metres),
+      });
+
+    // Settled: the camera still, nothing the view wants (prefetches aside), nothing
+    // loading for it, no swap under way.
+    const settled =
+      now >= stop &&
+      wanted === 0 &&
+      !transitions.active &&
+      out.length === 0 &&
+      !changed;
+    if (settled) {
+      if (settledSince < 0) {
+        settledSince = frame;
+        settledAt = now;
+      }
+      if (frame - settledSince >= SETTLED_FRAMES) {
+        finalDraw = draw;
+        break;
+      }
+    } else {
+      settledSince = -1;
+      settledAt = NaN;
+    }
+    finalDraw = draw;
+  }
+
+  // Of the tiles built, those the settled view draws, and those on the way to them.
+  const finalKeys = new Set(finalDraw.map(entry => entry.key));
+  const ancestors = new Set<number>();
+  for (const key of finalKeys)
+    for (let at = key; tileDepth(at) > 0; ) {
+      at = tileParent(at);
+      ancestors.add(at);
+    }
+  let ladder = 0;
+  for (const key of builtKeys) if (ancestors.has(key)) ladder++;
+  let finalWrong = 0;
+  let finalSeen = 0;
+  for (let s = 0; s < samples.lon.length; s++) {
+    if (lastSea[s] < 0) continue;
+    finalSeen++;
+    if (lastSea[s] !== samples.reference[s]) finalWrong++;
+  }
+  const perSample = (counts: Uint16Array) => {
+    const seen = Array.from(counts).filter((_, s) => lastSea[s] >= 0);
+    seen.sort((a, b) => a - b);
+    return seen.length
+      ? `${seen[Math.floor(seen.length / 2)]} / ${seen[Math.floor(seen.length * 0.95)]} / ${seen[seen.length - 1]}`
+      : '-';
+  };
+  const depths = new Map<number, number>();
+  for (const key of finalKeys)
+    depths.set(tileDepth(key), (depths.get(tileDepth(key)) ?? 0) + 1);
+  const coastDepths = new Set<number>();
+  for (let s = 0; s < samples.lon.length; s++) {
+    for (let d = MAX_DEPTH; d >= 0; d--) {
+      if (finalKeys.has(samples.keys[s * (MAX_DEPTH + 1) + d])) {
+        coastDepths.add(d);
+        break;
+      }
+    }
+  }
+  const leaves = [...finalKeys].filter(key => streamer.get(key)?.leaf).length;
+  return {
+    report: {
+      scenario: scenario.name,
+      settled: Number.isNaN(settledAt) ? 'never' : Math.round(settledAt),
+      settledAfterStop: Number.isNaN(settledAt)
+        ? 'never'
+        : Math.round(settledAt - stop),
+      lastVisibleChange: Math.round(m.lastChange - stop),
+      lastCoastFlip: m.lastCoastFlip ? Math.round(m.lastCoastFlip - stop) : '-',
+      built,
+      workerMs: Math.round(workerBusy),
+      drawnFinal: finalKeys.size,
+      leavesFinal: leaves,
+      depthsFinal: [...depths]
+        .sort((a, b) => a[0] - b[0])
+        .map(([d, c]) => `${d}:${c}`)
+        .join(' '),
+      coastDepths: [...coastDepths].sort((a, b) => a - b).join(','),
+      ladderBuilt: ladder,
+      otherBuilt: built - ladder - finalKeys.size,
+      framesWithChange: m.framesWithChange,
+      newTiles: m.newTiles,
+      blendStarts: m.blendStarts,
+      jumps: m.jumps,
+      swapsPerSample: perSample(m.swapsPerSample),
+      coastFlipsPerSample: perSample(m.flipsPerSample),
+      framesWithCoastFlip: m.framesWithCoastFlip,
+      coastTravelKm: +(m.coastFlipMetres / 1000).toFixed(1),
+      coastSeenKm: +((finalSeen * samples.metres) / 1000).toFixed(1),
+      coastWrongFinalM: Math.round(finalWrong * samples.metres),
+    },
+    timeline,
+  };
+}
+
+// Over the Jæren coast (58.71°N 5.53°E).
+const AT: [number, number] = [58.71, 5.53];
+const SCENARIOS: Scenario[] = [
+  {
+    // From 300 km straight down to 8 km over two seconds, as a wheel zooms.
+    name: 'zoom-in',
+    keys: [
+      { t: 0, lat: AT[0], lon: AT[1], altitude: 300_000 },
+      { t: 2000, lat: AT[0], lon: AT[1], altitude: 8_000 },
+    ],
+    from: 0,
+  },
+  {
+    // From nothing, 2.5 km over the sea west of the coast, looking at it.
+    name: 'cold-oblique',
+    keys: [{ t: 0, lat: AT[0], lon: 5.38, altitude: 2_500, look: AT }],
+    from: 0,
+  },
+  {
+    // Settled at 8 km, then out to 120 km over a second.
+    name: 'zoom-out',
+    keys: [
+      { t: 0, lat: AT[0], lon: AT[1], altitude: 8_000 },
+      { t: 6000, lat: AT[0], lon: AT[1], altitude: 8_000 },
+      { t: 7000, lat: AT[0], lon: AT[1], altitude: 120_000 },
+    ],
+    from: 6000,
+  },
+];
+
+describe.skipIf(!RUN || !HAS_DATA)('relief tile ladder (probe)', () => {
+  it('settles the demo reliefs over the Jæren coast', async () => {
+    const reliefs = loadReliefs();
+    const samples = await makeSamples(reliefs);
+    const only = process.env.RELIEF_PROBE_SCENARIO;
+    const reports: Report[] = [];
+    for (const scenario of SCENARIOS) {
+      if (only && scenario.name !== only) continue;
+      const { report, timeline } = await run(scenario, reliefs, samples);
+      reports.push(report);
+      console.log(`\n${scenario.name} (transition ${TRANSITION} ms)`);
+      console.table(timeline);
+    }
+    for (const report of reports) console.log(report);
+    expect(reports.length).toBeGreaterThan(0);
+  }, 900_000);
+});

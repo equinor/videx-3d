@@ -1,12 +1,13 @@
 import { useContext, useMemo } from 'react';
 import { GeneratorsContext } from '../../contexts/GeneratorsContext';
 import { useGenerator } from '../../hooks/useGenerator';
-import type {
-  GeoReliefGrid,
-  GeoReliefGridRequest,
-  ReliefLayer,
-  ReliefLayersSource,
-  ReliefTile,
+import {
+  plainReliefLayer,
+  type GeoReliefGrid,
+  type GeoReliefGridRequest,
+  type ReliefLayer,
+  type ReliefLayersSource,
+  type ReliefTile,
 } from '../../sdk/geometries/relief-tiles';
 import {
   sceneryReliefTile,
@@ -56,16 +57,12 @@ export function useReliefTileLoader(
   const generate = useGenerator<SceneryReliefTileResponse>(sceneryReliefTile);
   const generateGrid =
     useGenerator<SceneryReliefGridResponse>(sceneryReliefTile);
-  const layerKey = JSON.stringify(
-    layers.map(({ id, feather }) => [id, feather ?? 0]),
-  );
+  const layerKey = JSON.stringify(layers.map(plainReliefLayer));
   return useMemo<ReliefTileLoader | null>(() => {
-    const specs = JSON.parse(layerKey) as [string, number][];
+    const specs = JSON.parse(layerKey) as ReliefLayer[];
     if (!specs.length || !provided) return null;
     const source: ReliefLayersSource = {
-      layers: specs.map(([id, feather]) =>
-        feather ? { id, feather } : { id },
-      ),
+      layers: specs,
       base,
     };
     return {

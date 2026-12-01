@@ -59,7 +59,30 @@ export type ReliefLayer = {
   id: string;
   /** how far its data fades in from where it ends, in scene units. Default 0 */
   feather?: number;
+  /**
+   * where it has data, it wins over every layer with a lower priority, whatever their
+   * resolution. Among layers of one priority the finest wins (its grid's spacing at its
+   * middle), and of two as fine the later in the list. Default 0
+   */
+  priority?: number;
 };
+
+/**
+ * A layer as plain data, its defaults left out: the same layer gives the same object
+ * whatever else it carries, for a source's key and a worker's message.
+ *
+ * @group Geometries
+ */
+export function plainReliefLayer({
+  id,
+  feather,
+  priority,
+}: ReliefLayer): ReliefLayer {
+  const plain: ReliefLayer = { id };
+  if (feather) plain.feather = feather;
+  if (priority) plain.priority = priority;
+  return plain;
+}
 
 /**
  * What a relief is merged from: plain data.
@@ -67,7 +90,10 @@ export type ReliefLayer = {
  * @group Geometries
  */
 export type ReliefLayersSource = {
-  /** the data sets, later ones winning where they have data */
+  /**
+   * the data sets: where several have data, the finest wins, unless a `priority` says
+   * otherwise (see {@link ReliefLayer.priority})
+   */
   layers: ReliefLayer[];
   /** the height where no layer has data, metres above mean sea level (negative: below) */
   base: number;
@@ -220,6 +246,11 @@ type PreparedLayer = {
   maxLevel: number;
   /** its grid's columns round the Earth, if it goes round it (`reliefWrapColumns`); else 0 */
   wrap: number;
+  /**
+   * metres between its grid's nodes at its middle (the mean of along its columns and its
+   * rows; Infinity where unknown): its resolution, which ranks it among the layers
+   */
+  spacing: number;
 };
 
 /**
@@ -497,8 +528,11 @@ export class ReliefReader {
     const c = (nx - 1) / 2;
     const r = (ny - 1) / 2;
     const step = 2 ** level;
-    const wx = between(c, r, 1, 0) * step || 1;
-    const wy = between(c, r, 0, 1) * step || 1;
+    const alongColumns = between(c, r, 1, 0);
+    const alongRows = between(c, r, 0, 1);
+    const wx = alongColumns * step || 1;
+    const wy = alongRows * step || 1;
+    const spacing = Math.sqrt(alongColumns * alongRows);
     const distance = coarse
       ? edgeDistance(coarse.values, w, h, wx, wy, wrap > 0)
       : new Float32Array(w * h);
@@ -514,6 +548,7 @@ export class ReliefReader {
       detail,
       maxLevel,
       wrap,
+      spacing: spacing > 0 ? spacing : Infinity,
     };
   }
 }
@@ -987,14 +1022,111 @@ type LayerRead = {
   weightAt: (col: number, row: number, coverage: number) => number;
 };
 
+/** A layer placed over a grid, not read yet: where the grid lands on it, and the levels to read. */
+type PlacedLayer = {
+  spec: ReliefLayer;
+  index: number;
+  layer: PreparedLayer;
+  lattice: Lattice;
+  range: [number, number, number, number];
+  level: number;
+  halfLevel: number;
+  spacing: number;
+  across: number;
+};
+
+// A layer's resolution as it ranks: its spacing's log2 in sixteenths, so two grids alike but
+// for rounding rank alike.
+const spacingRank = (spacing: number) =>
+  Number.isFinite(spacing) ? Math.round(Math.log2(spacing) * 16) : Infinity;
+
 /**
- * Each layer of `source` projected onto a grid of `nodesU` x `nodesV` points, lying in
- * `space` (a frame's X/Z, or longitude and latitude with null), and the windows it is read
- * from: at the coarsest of its levels no coarser than the grid's finer spacing (`cellU`
- * metres between its columns, `cellV` between its rows), and with `halves` the level under
- * it too.
+ * The order layers win in, the winner first: the higher `priority`, then the finer, then
+ * the later in the list.
  */
-function readReliefLayers(
+function byPrecedence(a: PlacedLayer, b: PlacedLayer): number {
+  const priority = (b.spec.priority ?? 0) - (a.spec.priority ?? 0);
+  if (priority !== 0) return priority;
+  const ra = spacingRank(a.layer.spacing);
+  const rb = spacingRank(b.layer.spacing);
+  if (ra !== rb) return ra < rb ? -1 : 1;
+  return b.index - a.index;
+}
+
+/**
+ * The least of a layer's distance to its edge (metres, on its coarse level) at the values
+ * a bilinear read over `range` (its grid's columns and rows, fractional) takes: no point
+ * there lies nearer its edge.
+ */
+function footprintEdgeDistance(
+  edge: ReliefLayerEdge,
+  range: [number, number, number, number],
+): number {
+  const [w, h] = edge.size;
+  const wrap = edge.wrap ?? 0;
+  const [i0, j0] = reliefNodeToLevel(edge.level, range[0], range[1]);
+  const [i1, j1] = reliefNodeToLevel(edge.level, range[2], range[3]);
+  const clampI = (i: number) => Math.min(Math.max(i, 0), w - 1);
+  const first = wrap ? Math.floor(i0) : clampI(Math.floor(i0));
+  const last = wrap
+    ? Math.min(Math.ceil(i1), first + w - 1)
+    : clampI(Math.ceil(i1));
+  let least = Infinity;
+  for (
+    let j = Math.min(Math.max(Math.floor(j0), 0), h - 1);
+    j <= Math.min(Math.max(Math.ceil(j1), 0), h - 1);
+    j++
+  ) {
+    for (let k = first; k <= last; k++) {
+      const i = wrap ? ((k % w) + w) % w : k;
+      least = Math.min(least, edge.distance[j * w + i]);
+    }
+  }
+  return least;
+}
+
+/**
+ * Whether a layer read covers the grid wholly: all of it, at every node and (with
+ * `halves`) every point half a cell apart, as its windows read it. Then nothing under it
+ * shows anywhere on the grid.
+ */
+function coversGrid(
+  read: LayerRead,
+  nodesU: number,
+  nodesV: number,
+  halves: boolean,
+): boolean {
+  const node = new Float64Array(2);
+  const sample = new Float64Array(2);
+  const whole = (level: number, window: LevelWindow) => {
+    const [lc, lr] = reliefNodeToLevel(level, node[0], node[1]);
+    window.sample(lc, lr, sample);
+    return read.weightAt(node[0], node[1], sample[1]) >= 1 - 1e-6;
+  };
+  const steps = halves ? 2 : 1;
+  for (let v = 0; v <= (nodesV - 1) * steps; v++) {
+    for (let u = 0; u <= (nodesU - 1) * steps; u++) {
+      read.lattice.node(u / steps, v / steps, node);
+      if (!(node[0] === node[0])) return false;
+      if (u % steps === 0 && v % steps === 0) {
+        if (!whole(read.level, read.window)) return false;
+      }
+      if (halves && !whole(read.halfLevel, read.halfWindow)) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * The layers of `source` over a grid of `nodesU` x `nodesV` points, lying in `space` (a
+ * frame's X/Z, or longitude and latitude with null), each projected onto it with the
+ * windows it is read from: at the coarsest of its levels no coarser than the grid's finer
+ * spacing (`cellU` metres between its columns, `cellV` between its rows), and with
+ * `halves` the level under it too. In the order they merge, the winner last (see
+ * {@link ReliefLayer.priority}); none that lies under one covering the grid wholly, which
+ * would not show anywhere on it (read only where the one over it turns out not to).
+ */
+async function readReliefLayers(
   reader: ReliefReader,
   source: ReliefLayersSource,
   space: GeoFrame | null,
@@ -1004,13 +1136,13 @@ function readReliefLayers(
   cellU: number,
   cellV: number,
   halves: boolean,
-): Promise<(LayerRead | null)[]> {
+): Promise<LayerRead[]> {
   const cell = Math.min(cellU, cellV);
-  return Promise.all(
-    source.layers.map(async (spec, index): Promise<LayerRead | null> => {
+  const placed = await Promise.all(
+    source.layers.map(async (spec, index): Promise<PlacedLayer | null> => {
       const layer = await reader.layer(spec.id, space);
       if (!layer) return null;
-      const { meta, edge } = layer;
+      const { meta } = layer;
       const lattice = new Lattice(layer.toNode, point, nodesU, nodesV);
       const range = lattice.range;
       if (!range) return null;
@@ -1047,50 +1179,92 @@ function readReliefLayers(
         layer.maxLevel,
       );
       const halfLevel = halves ? Math.max(level - 1, 0) : level;
-
-      const read = (atLevel: number) => {
-        const [i0, j0] = reliefNodeToLevel(atLevel, range[0], range[1]);
-        const [i1, j1] = reliefNodeToLevel(atLevel, range[2], range[3]);
-        return reader.window(
-          meta.id,
-          meta,
-          atLevel,
-          Math.floor(i0) - 1,
-          Math.floor(j0) - 1,
-          Math.ceil(i1) + 1,
-          Math.ceil(j1) + 1,
-          layer.wrap,
-        );
-      };
-      const [window, halfWindow] = await Promise.all([
-        read(level),
-        halfLevel === level ? null : read(halfLevel),
-      ]);
-      if (!window) return null;
-
-      const weightAt = reliefLayerWeight(edge, spec.feather ?? 0);
       return {
+        spec,
         index,
+        layer,
         lattice,
+        range,
         level,
         halfLevel,
-        window,
-        halfWindow: halfWindow ?? window,
-        detail:
-          halves && layer.detail
-            ? footprintDetail(layer.detail, halfLevel, range, layer.wrap)
-            : 0,
-        data:
-          windowRange(window) ??
-          (layer.detail
-            ? footprintRange(layer.detail, level, range, layer.wrap)
-            : null),
         spacing,
         across,
-        weightAt,
       };
     }),
   );
+  const ranked = placed
+    .filter((p): p is PlacedLayer => p !== null)
+    .sort(byPrecedence);
+
+  const readLayer = async (p: PlacedLayer): Promise<LayerRead | null> => {
+    const { layer, range } = p;
+    const read = (atLevel: number) => {
+      const [i0, j0] = reliefNodeToLevel(atLevel, range[0], range[1]);
+      const [i1, j1] = reliefNodeToLevel(atLevel, range[2], range[3]);
+      return reader.window(
+        layer.meta.id,
+        layer.meta,
+        atLevel,
+        Math.floor(i0) - 1,
+        Math.floor(j0) - 1,
+        Math.ceil(i1) + 1,
+        Math.ceil(j1) + 1,
+        layer.wrap,
+      );
+    };
+    const [window, halfWindow] = await Promise.all([
+      read(p.level),
+      p.halfLevel === p.level ? null : read(p.halfLevel),
+    ]);
+    if (!window) return null;
+    return {
+      index: p.index,
+      lattice: p.lattice,
+      level: p.level,
+      halfLevel: p.halfLevel,
+      window,
+      halfWindow: halfWindow ?? window,
+      detail:
+        halves && layer.detail
+          ? footprintDetail(layer.detail, p.halfLevel, range, layer.wrap)
+          : 0,
+      data:
+        windowRange(window) ??
+        (layer.detail
+          ? footprintRange(layer.detail, p.level, range, layer.wrap)
+          : null),
+      spacing: p.spacing,
+      across: p.across,
+      weightAt: reliefLayerWeight(layer.edge, p.spec.feather ?? 0),
+    };
+  };
+
+  // The first layer whose data, by its edge distance, lies over all of the grid past its
+  // feather is likely to cover it: it and those over it are read together, the rest only
+  // if none of them does after all (a hole finer than the edge distance's level, say).
+  const likely = ranked.findIndex(p => {
+    const least = footprintEdgeDistance(p.layer.edge, p.range);
+    return least > 0 && least >= (p.spec.feather ?? 0);
+  });
+  const first = likely < 0 ? ranked.length : likely + 1;
+  const reads = await Promise.all(ranked.slice(0, first).map(readLayer));
+  let cover = reads.findIndex(
+    read => read !== null && coversGrid(read, nodesU, nodesV, halves),
+  );
+  if (cover < 0 && first < ranked.length) {
+    const rest = await Promise.all(ranked.slice(first).map(readLayer));
+    for (const read of rest) {
+      reads.push(read);
+      if (read && coversGrid(read, nodesU, nodesV, halves)) {
+        cover = reads.length - 1;
+        break;
+      }
+    }
+  }
+  return reads
+    .slice(0, cover < 0 ? reads.length : cover + 1)
+    .filter((read): read is LayerRead => read !== null)
+    .reverse();
 }
 
 /**
@@ -1159,7 +1333,8 @@ export type ReliefSampleGrid = {
 /**
  * A relief merged onto any regular grid in the scene, as its tiles are: each layer read
  * at the coarsest of its levels no coarser than the grid's spacing, faded in over its
- * `feather` from where its data ends, and merged over the base in turn. Row by row,
+ * `feather` from where its data ends, and merged over the base in turn, the finest last
+ * (see `ReliefLayer.priority`). Row by row,
  * metres above mean sea level. See documents/tiles.md, "Sampling the same ground
  * elsewhere".
  *
@@ -1191,9 +1366,7 @@ export async function sampleReliefSource(
     cell,
     false,
   );
-  for (const read of reads) {
-    if (read) mergeReliefLayer(read, heights, nodesU, nodesV);
-  }
+  for (const read of reads) mergeReliefLayer(read, heights, nodesU, nodesV);
   return heights;
 }
 
@@ -1410,8 +1583,9 @@ function tileHeightAt(
 /**
  * Build one tile of a relief: each layer of `source` projected onto the tile's nodes and
  * read at the coarsest of its levels no coarser than the tile's cells, faded in over its
- * `feather` from where its data ends, and merged over the base in turn, later layers
- * winning where they have data. See documents/tiles.md, "Relief tiles".
+ * `feather` from where its data ends, and merged over the base in turn, the finest last
+ * (see `ReliefLayer.priority`); a layer under one that covers the tile wholly is not
+ * read. See documents/tiles.md, "Relief tiles".
  *
  * @param key the tile (see `tileKey`)
  * @param cells cells along the tile's side
@@ -1539,7 +1713,6 @@ async function buildTile(
   );
 
   for (const read of reads) {
-    if (!read) continue;
     const { lattice, halfLevel, halfWindow, weightAt } = read;
     const [gives, whole] = mergeReliefLayer(
       read,
@@ -1603,7 +1776,7 @@ async function buildTile(
     }
   }
   let error = 0;
-  for (const read of reads) if (read) error = Math.max(error, read.detail);
+  for (const read of reads) error = Math.max(error, read.detail);
   if (betweenMin <= betweenMax)
     error = Math.max(error, betweenMax - min, max - betweenMin);
   for (let v = 0; v < fine; v++) {

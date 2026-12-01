@@ -52,8 +52,8 @@ import { GeoMapZoneOutline } from './layers/GeoMapZoneOutline';
  */
 export type ReliefSourceProps = {
   /**
-   * The reliefs in the store (`relief-meta` and `relief-values`), coarse to fine: later ones
-   * win where they have data. Merged onto the relief's tiles by the `sceneryReliefTile`
+   * The reliefs in the store (`relief-meta` and `relief-values`): where several have data
+   * the finest wins, unless a layer's `priority` ranks it higher. Merged onto the relief's tiles by the `sceneryReliefTile`
    * generator, so it needs a `GeneratorsProvider`. Any number, of any size: only the tiles in
    * view are read
    */

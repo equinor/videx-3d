@@ -1,4 +1,7 @@
-import type { ReliefSource } from '../../sdk/geometries/relief-tiles';
+import {
+  plainReliefLayer,
+  type ReliefSource,
+} from '../../sdk/geometries/relief-tiles';
 import type { GeoFrame } from '../../sdk/projection/geo-frame';
 import type { GeoReliefProps } from '../Layers/GeoRelief';
 import { sceneryDefaults, ScenerySeaProps } from './scenery-model';
@@ -24,9 +27,7 @@ export function reliefSource(
   if (!relief.layers?.length) return undefined;
   const plain = {
     frame: relief.frame,
-    layers: relief.layers.map(({ id, feather }) =>
-      feather ? { id, feather } : { id },
-    ),
+    layers: relief.layers.map(plainReliefLayer),
     // As the stage's tiles: the flat seabed where no layer has data.
     base: -(relief.depth ?? sea.depth ?? sceneryDefaults.sea.depth),
     level: sea.level ?? sceneryDefaults.sea.level,

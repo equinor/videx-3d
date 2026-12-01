@@ -44,7 +44,8 @@ const NO_LAYERS: ReliefLayer[] = [];
 export type GeoReliefProps = {
   /**
    * The reliefs in the store — `relief-meta` records (`ReliefMeta`) and their
-   * `relief-values` — coarse to fine: later ones win where they have data. Merged onto tiles
+   * `relief-values`. Where several have data the finest wins, then the later in the list,
+   * unless a layer's `priority` ranks it higher (`ReliefLayer.priority`). Merged onto tiles
    * by the `sceneryReliefTile` generator, so it needs a `GeneratorsProvider`; any number, of
    * any size: only the tiles in view are read. Where the ground in view reaches past the
    * camera's far plane, the same tiles, coarser, are also drawn past it as an overview, from

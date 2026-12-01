@@ -1904,8 +1904,8 @@ function sceneryReliefLookFromArgs(
 }
 
 /**
- * The demo reliefs around the field, coarse to fine, for a relief drawn from tiles: later
- * ones win where they have data (see scripts/generate-relief.js).
+ * The demo reliefs around the field, coarse to fine, for a relief drawn from tiles: the finest
+ * wins where they have data (see scripts/generate-relief.js).
  */
 export const SCENERY_DEMO_RELIEF_LAYERS: ReliefLayer[] = [
   { id: 'etopo-2022-world' },
@@ -2028,7 +2028,7 @@ export function sceneryReliefArgTypes(
       control: { type: 'check', labels: SCENERY_DEMO_RELIEF_LABELS },
       options: SCENERY_DEMO_RELIEF_LAYERS.map(layer => layer.id),
       description:
-        'The demo reliefs merged, coarse to fine whatever the order ticked: a later one wins where it has data, faded in over 3, 1.5 and 0.5 km from where its data ends. None ticked: the flat seabed alone, no tiles. A story may add layers of its own over them. Changing them builds every tile again.',
+        'The demo reliefs merged, the finest wins where it has data, whatever the order ticked, faded in over 3, 1.5 and 0.5 km from where its data ends. None ticked: the flat seabed alone, no tiles. A story may add layers of its own over them. Changing them builds every tile again.',
       table: { category: RELIEF },
       if: { arg: 'relief' },
     },
