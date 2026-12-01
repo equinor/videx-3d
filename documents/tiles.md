@@ -564,6 +564,19 @@ here) and in Chrome on the RTX A1000:
   the same, from 199 tiles instead of 247, at 16.7 ms GPU a frame against 17.3 (1860 x 1265).
 - Each point of the coast was still drawn by some 12 tiles on a zoom, one level after another,
   each swap blending on its own: see [Settled swaps](#settled-swaps-2026-12-01).
+- **Building faster (2026-12-01):** profiled at detail 2, a build spent a fifth projecting its
+  layers' lattices (`proj4`, for layers already in longitude and latitude on WGS84, as the
+  tiles are), a fifth sampling every node again to tell whether a layer covers the tile, and
+  a tenth in a closure made per node. Now a layer whose map leaves longitudes and latitudes as
+  they are (`IDENTITY_PROBES`) is read without projecting; a layer covers the tile where its
+  windows hold data at every value the tile reads and its feather cannot reach the tile
+  (`windowHolds`; per node only where its coarse edge distance cannot tell,
+  `featherClears`); and the lattice and the levels are read without allocating. Over 140
+  tiles at depths 7–13 (no profiler, two rounds): 13 → 4.6 ms a tile at detail 1, 11.4 →
+  5.5 at 2, 38.5 → 14.7 at 4. Heights within 3e-5 m, errors, `leaf`, `sharp` and the layers
+  read the same over 488 tiles; `edge` is now off on 6 tiles read from one layer covering
+  them whole, where a node's weight came out at 0.9999999 through `proj4` and counted as
+  not whole.
 
 ### Sampling the same ground elsewhere
 

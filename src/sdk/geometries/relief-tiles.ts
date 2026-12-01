@@ -34,6 +34,16 @@ const RELIEF_BLOCK = 128;
 
 // Nodes between the points projected exactly; the rest are interpolated.
 const LATTICE = 4;
+// Longitudes and latitudes a layer's map must leave as they are to be read without
+// projecting: past the antimeridian too, where a map that wraps longitudes would not.
+const IDENTITY_PROBES: Vec2[] = [
+  [0, 0],
+  [10.5, 59.25],
+  [-120.25, -33.5],
+  [179.75, 80],
+  [190, 45],
+  [-190, -45],
+];
 // Values along the side of the coarse level a layer's distance to its edge is measured
 // on, and its detail bounded from.
 const EDGE_LEVEL_SIZE = 512;
@@ -514,11 +524,19 @@ export class ReliefReader {
       };
     } else {
       const converter = proj4(wgs84Def, meta.crs);
-      toNode = (longitude, latitude) => {
-        const [mx, my] = converter.forward([longitude, latitude]);
-        if (!Number.isFinite(mx) || !Number.isFinite(my)) return null;
-        return reliefMapToNode(meta, mx, my);
-      };
+      // A layer in longitude and latitude on WGS84, as the tiles are, needs no projecting
+      // (each tile projects its lattice of points per layer: a fifth of its build).
+      const same = IDENTITY_PROBES.every(([lon, lat]) => {
+        const [x, y] = converter.forward([lon, lat]);
+        return Math.abs(x - lon) < 1e-9 && Math.abs(y - lat) < 1e-9;
+      });
+      toNode = same
+        ? (longitude, latitude) => reliefMapToNode(meta, longitude, latitude)
+        : (longitude, latitude) => {
+            const [mx, my] = converter.forward([longitude, latitude]);
+            if (!Number.isFinite(mx) || !Number.isFinite(my)) return null;
+            return reliefMapToNode(meta, mx, my);
+          };
       between = (col, row, dc, dr) => {
         const a = converter.inverse(reliefNodeToMap(meta, col, row));
         const b = converter.inverse(reliefNodeToMap(meta, col + dc, row + dr));
@@ -952,6 +970,8 @@ class Lattice {
   private readonly rows: Float64Array;
   /** the grid's columns and rows the lattice spans, or null where none projects */
   readonly range: [number, number, number, number] | null;
+  /** every point projects */
+  readonly complete: boolean;
 
   constructor(
     toNode: (x: number, z: number) => Vec2 | null,
@@ -971,6 +991,7 @@ class Lattice {
     let c1 = -Infinity;
     let r0 = Infinity;
     let r1 = -Infinity;
+    let complete = true;
     for (let b = 0; b < m; b++) {
       for (let a = 0; a < n; a++) {
         const [x, z] = point(atU[a], atV[b]);
@@ -983,10 +1004,11 @@ class Lattice {
           c1 = Math.max(c1, node[0]);
           r0 = Math.min(r0, node[1]);
           r1 = Math.max(r1, node[1]);
-        }
+        } else complete = false;
       }
     }
     this.range = c0 <= c1 ? [c0, r0, c1, r1] : null;
+    this.complete = complete;
   }
 
   /** The layer's grid node at grid node (`u`, `v`), fractional, into `out`. */
@@ -998,11 +1020,14 @@ class Lattice {
     const tu = (u - atU[a]) / (atU[a + 1] - atU[a]);
     const tv = (v - atV[b]) / (atV[b + 1] - atV[b]);
     const k = b * n + a;
-    const lerp2 = (grid: Float64Array) =>
-      (grid[k] * (1 - tu) + grid[k + 1] * tu) * (1 - tv) +
-      (grid[k + n] * (1 - tu) + grid[k + n + 1] * tu) * tv;
-    out[0] = lerp2(this.cols);
-    out[1] = lerp2(this.rows);
+    // ⚠️ Inline: a closure per call here was a tenth of a tile's build (2026-12-01).
+    const { cols, rows } = this;
+    out[0] =
+      (cols[k] * (1 - tu) + cols[k + 1] * tu) * (1 - tv) +
+      (cols[k + n] * (1 - tu) + cols[k + n + 1] * tu) * tv;
+    out[1] =
+      (rows[k] * (1 - tu) + rows[k + 1] * tu) * (1 - tv) +
+      (rows[k + n] * (1 - tu) + rows[k + n + 1] * tu) * tv;
   }
 }
 
@@ -1031,6 +1056,12 @@ type LayerRead = {
   across: number;
   /** how much of the layer a point gets: its coverage there, faded in over the feather */
   weightAt: (col: number, row: number, coverage: number) => number;
+  /**
+   * it covers the grid wholly — every point gets all of it — so nothing under it shows:
+   * its windows hold data throughout, past where the grid reads, and the grid lies its
+   * feather from where the data ends
+   */
+  covers: boolean;
 };
 
 /** A layer placed over a grid, not read yet: where the grid lands on it, and the levels to read. */
@@ -1044,6 +1075,8 @@ type PlacedLayer = {
   halfLevel: number;
   spacing: number;
   across: number;
+  /** the least of its distance to its edge over the grid (see `footprintEdgeDistance`) */
+  clearance: number;
 };
 
 // A layer's resolution as it ranks: its spacing's log2 in sixteenths, so two grids alike but
@@ -1097,32 +1130,49 @@ function footprintEdgeDistance(
 }
 
 /**
- * Whether a layer read covers the grid wholly: all of it, at every node and (with
- * `halves`) every point half a cell apart, as its windows read it. Then nothing under it
- * shows anywhere on the grid.
+ * Whether a window holds data at every value between its level's columns `i0`–`i1` and rows
+ * `j0`–`j1` (inclusive), all of which it reaches: a bilinear read anywhere between them
+ * takes data alone.
  */
-function coversGrid(
-  read: LayerRead,
+function windowHolds(
+  window: LevelWindow,
+  i0: number,
+  j0: number,
+  i1: number,
+  j1: number,
+  wrap: number,
+): boolean {
+  if (window.j0 > j0 || window.j0 + window.height - 1 < j1) return false;
+  if (!wrap && (window.i0 > i0 || window.i0 + window.width - 1 < i1))
+    return false;
+  const { values, width } = window;
+  for (let j = j0 - window.j0; j <= j1 - window.j0; j++)
+    for (let i = i0 - window.i0; i <= i1 - window.i0; i++) {
+      // Round the Earth a window holds its columns side by side from its first.
+      const at = j * width + (((i % width) + width) % width);
+      if (!(values[at] === values[at])) return false;
+    }
+  return true;
+}
+
+/**
+ * Whether a layer's feather leaves all of it to every point of a grid it covers (its data
+ * throughout): at every node and with `halves` every point half a cell apart — where its
+ * edge distance, read coarse over the grid, cannot tell.
+ */
+function featherClears(
+  lattice: Lattice,
+  weightAt: LayerRead['weightAt'],
   nodesU: number,
   nodesV: number,
   halves: boolean,
 ): boolean {
   const node = new Float64Array(2);
-  const sample = new Float64Array(2);
-  const whole = (level: number, window: LevelWindow) => {
-    const [lc, lr] = reliefNodeToLevel(level, node[0], node[1]);
-    window.sample(lc, lr, sample);
-    return read.weightAt(node[0], node[1], sample[1]) >= 1 - 1e-6;
-  };
   const steps = halves ? 2 : 1;
   for (let v = 0; v <= (nodesV - 1) * steps; v++) {
     for (let u = 0; u <= (nodesU - 1) * steps; u++) {
-      read.lattice.node(u / steps, v / steps, node);
-      if (!(node[0] === node[0])) return false;
-      if (u % steps === 0 && v % steps === 0) {
-        if (!whole(read.level, read.window)) return false;
-      }
-      if (halves && !whole(read.halfLevel, read.halfWindow)) return false;
+      lattice.node(u / steps, v / steps, node);
+      if (weightAt(node[0], node[1], 1) < 1 - 1e-6) return false;
     }
   }
   return true;
@@ -1203,6 +1253,7 @@ async function readReliefLayers(
         halfLevel,
         spacing,
         across,
+        clearance: footprintEdgeDistance(layer.edge, range),
       };
     }),
   );
@@ -1212,17 +1263,27 @@ async function readReliefLayers(
 
   const readLayer = async (p: PlacedLayer): Promise<LayerRead | null> => {
     const { layer, range } = p;
-    const read = (atLevel: number) => {
+    // The values of `atLevel` the grid reads, and one round them.
+    const span = (atLevel: number) => {
       const [i0, j0] = reliefNodeToLevel(atLevel, range[0], range[1]);
       const [i1, j1] = reliefNodeToLevel(atLevel, range[2], range[3]);
-      return reader.window(
-        layer.meta.id,
-        layer.meta,
-        atLevel,
+      return [
         Math.floor(i0) - 1,
         Math.floor(j0) - 1,
         Math.ceil(i1) + 1,
         Math.ceil(j1) + 1,
+      ] as const;
+    };
+    const read = (atLevel: number) => {
+      const [i0, j0, i1, j1] = span(atLevel);
+      return reader.window(
+        layer.meta.id,
+        layer.meta,
+        atLevel,
+        i0,
+        j0,
+        i1,
+        j1,
         layer.wrap,
       );
     };
@@ -1231,6 +1292,23 @@ async function readReliefLayers(
       p.halfLevel === p.level ? null : read(p.halfLevel),
     ]);
     if (!window) return null;
+    const feather = p.spec.feather ?? 0;
+    // Its feather does not reach the grid: a point gets as much as its data covers it.
+    const clear = feather <= 0 || p.clearance >= feather;
+    // The values a bilinear read over the grid takes: the margin of one read round them never.
+    const holds = (atLevel: number, at: LevelWindow) => {
+      const [i0, j0, i1, j1] = span(atLevel);
+      return windowHolds(at, i0 + 1, j0 + 1, i1 - 1, j1 - 1, layer.wrap);
+    };
+    const weightAt = clear
+      ? (_col: number, _row: number, coverage: number) => coverage
+      : reliefLayerWeight(layer.edge, feather);
+    const covers =
+      p.lattice.complete &&
+      holds(p.level, window) &&
+      (!halfWindow || holds(p.halfLevel, halfWindow)) &&
+      (clear ||
+        featherClears(p.lattice, weightAt, nodesU, nodesV, !!halfWindow));
     return {
       index: p.index,
       lattice: p.lattice,
@@ -1249,27 +1327,25 @@ async function readReliefLayers(
           : null),
       spacing: p.spacing,
       across: p.across,
-      weightAt: reliefLayerWeight(layer.edge, p.spec.feather ?? 0),
+      weightAt,
+      covers,
     };
   };
 
   // The first layer whose data, by its edge distance, lies over all of the grid past its
   // feather is likely to cover it: it and those over it are read together, the rest only
   // if none of them does after all (a hole finer than the edge distance's level, say).
-  const likely = ranked.findIndex(p => {
-    const least = footprintEdgeDistance(p.layer.edge, p.range);
-    return least > 0 && least >= (p.spec.feather ?? 0);
-  });
+  const likely = ranked.findIndex(
+    p => p.clearance > 0 && p.clearance >= (p.spec.feather ?? 0),
+  );
   const first = likely < 0 ? ranked.length : likely + 1;
   const reads = await Promise.all(ranked.slice(0, first).map(readLayer));
-  let cover = reads.findIndex(
-    read => read !== null && coversGrid(read, nodesU, nodesV, halves),
-  );
+  let cover = reads.findIndex(read => read !== null && read.covers);
   if (cover < 0 && first < ranked.length) {
     const rest = await Promise.all(ranked.slice(first).map(readLayer));
     for (const read of rest) {
       reads.push(read);
-      if (read && coversGrid(read, nodesU, nodesV, halves)) {
+      if (read && read.covers) {
         cover = reads.length - 1;
         break;
       }
@@ -1297,14 +1373,16 @@ function mergeReliefLayer(
   const { index, lattice, level, window, weightAt } = read;
   const node = new Float64Array(2);
   const sample = new Float64Array(2);
+  // reliefNodeToLevel, without a pair per node.
+  const step = 2 ** level;
+  const half = (step - 1) / 2;
   let gives = 0;
   let whole = 0;
   for (let v = 0; v < nodesV; v++) {
     for (let u = 0; u < nodesU; u++) {
       lattice.node(u, v, node);
       if (!(node[0] === node[0])) continue;
-      const [lc, lr] = reliefNodeToLevel(level, node[0], node[1]);
-      window.sample(lc, lr, sample);
+      window.sample((node[0] - half) / step, (node[1] - half) / step, sample);
       const weight = weightAt(node[0], node[1], sample[1]);
       if (weight <= 0) continue;
       gives++;
@@ -1776,6 +1854,8 @@ async function buildTile(
 
   for (const read of reads) {
     const { lattice, halfLevel, halfWindow, weightAt } = read;
+    const halfStep = 2 ** halfLevel;
+    const halfOffset = (halfStep - 1) / 2;
     const [gives, whole] = mergeReliefLayer(
       read,
       heights,
@@ -1787,8 +1867,11 @@ async function buildTile(
       for (let u = 0; u < fine; u++) {
         lattice.node(1 + u / 2, 1 + v / 2, node);
         if (!(node[0] === node[0])) continue;
-        const [lc, lr] = reliefNodeToLevel(halfLevel, node[0], node[1]);
-        halfWindow.sample(lc, lr, sample);
+        halfWindow.sample(
+          (node[0] - halfOffset) / halfStep,
+          (node[1] - halfOffset) / halfStep,
+          sample,
+        );
         const weight = weightAt(node[0], node[1], sample[1]);
         if (weight <= 0) continue;
         const k = v * fine + u;
