@@ -193,6 +193,16 @@ vec4 scenerySeaThroughAir(vec4 surface, vec3 origin, vec3 dir, float dist) {
   return scenerySeaThroughAirOver(surface, origin, dir, dist, false);
 }
 
+// How much of the water the cutaway takes at `p` on the surface: 1 inside its cut, 0 outside,
+// easing over its edge.
+float scenerySeaCutawayCovered(vec3 p) {
+  WaterFogCutaway cutaway = scenerySeaCutawayParams();
+  if(cutaway.shape.y <= 0.0)
+    return 0.0;
+  float across = waterFogCutawayEdge(cutaway, p, uSceneryUp);
+  return (1.0 - smoothstep(-cutaway.shape.z, 0.0, across)) * uScenerySeaCutawayCuts.x;
+}
+
 // The surface seen from above at `p`, `surface` its colour and opacity, with the cutaway
 // marked on it: the water cut away, a shadow inside the edge over what shows through, the
 // rim along it and the grip on the rim. `rimAt` is scenerySeaCutawayRimAt there.
@@ -201,7 +211,7 @@ vec4 scenerySeaCutawayMark(vec4 surface, vec3 p, vec2 rimAt) {
   if(cutaway.shape.y <= 0.0)
     return surface;
   float across = waterFogCutawayEdge(cutaway, p, uSceneryUp);
-  float covered = (1.0 - smoothstep(-cutaway.shape.z, 0.0, across)) * uScenerySeaCutawayCuts.x;
+  float covered = scenerySeaCutawayCovered(p);
   float water = surface.a * (1.0 - covered);
 
   // Both from the middle of the edge's fade, where the rim runs.
@@ -427,10 +437,28 @@ vec4 scenerySeaWaterUnder(float depth, vec3 up, vec3 dir, float flatness) {
     return vec4(0.0);
   float facing = dot(dir, up);
   float path = waterPathDown(depth, facing);
-  vec4 water = waterUnderSurface(path, facing, uScenerySeaExtinction, uScenerySeaWaterColor, scenerySeaLightAlong(0.0, depth, path));
+  vec4 water = waterUnderSurfaceClearest(path, facing, uScenerySeaExtinction, uScenerySeaWaterColor, scenerySeaLightAlong(0.0, depth, path));
   if(flatness > 0.0)
-    water = mix(water, waterUnderSurface(1e6, facing, uScenerySeaExtinction, uScenerySeaWaterColor, scenerySeaLightAlong(0.0, depth, 1e6)), flatness);
+    water = mix(water, waterUnderSurfaceClearest(1e6, facing, uScenerySeaExtinction, uScenerySeaWaterColor, scenerySeaLightAlong(0.0, depth, 1e6)), flatness);
   return water;
+}
+
+// How much darker what lies in the water shows than in the air: wet, as wet sand is (some 30 %
+// less of the light comes back off a wet grain), from the waterline down. A beach's wet sand
+// above it is as dark (GeoRelief's `beaches`), so the two meet without a line.
+#define SCENERY_SEA_WET 0.7
+
+// What lies under a sea point with its seabed `depth` down (scenerySeaDepthAt) and `up` there,
+// seen from the air along `dir`, as the surface lets it through (scenerySeaWaterUnder, by the
+// water's clearest channel): each channel's share of that, the water's colour shift, and wet.
+// Multiplied into what is drawn under the surface by a pass of the stage's surface's own
+// (STAGE_SURFACE_TINT); the background's seabed takes it in its own shading. 1 without water.
+// Until 2026-12-01 the surface let what lay under it through by the channels' mean, grey: the
+// shallows showed the seabed's own colour as if painted on the water.
+vec3 scenerySeaTintUnder(float depth, vec3 up, vec3 dir) {
+  if(uScenerySeaWater < 0.5)
+    return vec3(1.0);
+  return waterTintUnder(waterPathDown(depth, dot(dir, up)), uScenerySeaExtinction) * SCENERY_SEA_WET;
 }
 
 // The waves at a point of the sea, `dist` along the view ray. Each read of the waves

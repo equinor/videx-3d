@@ -8,6 +8,8 @@ import {
   OneMinusSrcAlphaFactor,
   ShaderMaterial,
   SrcAlphaFactor,
+  SrcColorFactor,
+  ZeroFactor,
 } from 'three';
 import { computeUpwardNormals } from '../../sdk/geometries/geometry-attributes';
 import {
@@ -252,6 +254,12 @@ export type SceneryStageMaterialOptions = {
    * (scenerySeaSurfaceHides) its shading is skipped, its depth still written
    */
   underSurface?: boolean;
+  /**
+   * the surface's tint pass: drawn first, in the opaque list, multiplying what is drawn under the
+   * surface by the water's colour shift and its wetness (`scenerySeaTintUnder`), which the
+   * surface, letting it through by one alpha, cannot carry
+   */
+  tint?: boolean;
 };
 
 /** The defines a material drawing the sky's sea needs, from the sky's switches. */
@@ -285,6 +293,7 @@ export function createSceneryStageMaterial(
     seeThrough = false,
     curvedDepth = false,
     underSurface = false,
+    tint = false,
   }: SceneryStageMaterialOptions = {},
 ) {
   const defines = scenerySeaDefines(scenery);
@@ -292,6 +301,29 @@ export function createSceneryStageMaterial(
   if (surface) defines.STAGE_SURFACE = '';
   else defines.STAGE_BED = '';
   if (curvedDepth) defines.STAGE_CURVED_DEPTH = '';
+  if (surface && tint) {
+    defines.STAGE_SURFACE_TINT = '';
+    const material = new ShaderMaterial({
+      vertexShader,
+      fragmentShader,
+      uniforms: scenery.uniforms,
+      defines,
+      depthWrite: false,
+      side: DoubleSide,
+      lights: true,
+      // A factor: encoded as the target is, never tone mapped.
+      toneMapped: false,
+      // Blended without being `transparent`, so it stays in the opaque list, after what lies
+      // under the water and before the surface: what is drawn is multiplied by it, its alpha kept.
+      blending: CustomBlending,
+      blendSrc: ZeroFactor,
+      blendDst: SrcColorFactor,
+      blendSrcAlpha: ZeroFactor,
+      blendDstAlpha: OneFactor,
+    });
+    material.name = 'scenery-stage-tint';
+    return material;
+  }
   if (!surface && seeThrough) defines.STAGE_SEE_THROUGH = '';
   if (!surface && underSurface) defines.STAGE_BED_UNDER_SURFACE = '';
 

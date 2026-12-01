@@ -89,6 +89,9 @@ function outlineSquare(outline: PlanarPolygonGeometry): SceneryStageBounds {
 // Without OIT, see-through parts draw in this order: the scene's own (most of it under the
 // sea), then the water over everything.
 const SURFACE_ORDER = 1;
+// The surface's tint pass, in the opaque list after the sky's background and its surface layer
+// (its renderOrder + 1) and before its clouds (+ 2): after all that lies under the water.
+const TINT_ORDER = 1.5;
 // Debug lines go over everything.
 const OUTLINE_ORDER = 1e9;
 // Drawn last by the OITRenderPass too, over its transparent layers.
@@ -295,6 +298,10 @@ export const SceneryStage = ({
         surface: createSceneryStageMaterial(scenery, 'surface', {
           curvedDepth: reliefDrawn,
         }),
+        tint: createSceneryStageMaterial(scenery, 'surface', {
+          curvedDepth: reliefDrawn,
+          tint: true,
+        }),
         bed: createSceneryStageMaterial(scenery, 'bed', {
           seeThrough,
           // Drawn only without a relief, flat: past the disc the curved sea falls below its
@@ -423,6 +430,7 @@ export const SceneryStage = ({
   }, [scenery, radiusOutline]);
 
   const surface = useRef<Mesh>(null);
+  const tint = useRef<Mesh>(null);
   // Each occupant's group, placed about the middle of its outline, or of the stage's disc.
   const anchors = useStableList(claims.map(claim => claim.anchor ?? null));
   const discX = disc?.centre[0] ?? 0;
@@ -469,6 +477,9 @@ export const SceneryStage = ({
     if (surface.current)
       surface.current.visible =
         surfaceShown && altitude + scenery.seaDepth >= 0 && !buried;
+    // The tint is for what is seen through the surface from above it.
+    if (tint.current)
+      tint.current.visible = surfaceShown && altitude > 0 && !buried;
   });
 
   // Told on every change: the occupant draws its own seabed whenever the stage does not,
@@ -641,6 +652,15 @@ export const SceneryStage = ({
       y: level,
       order: SURFACE_ORDER,
     });
+    // What lies under the water, tinted by it, before the surface is drawn over it.
+    parts.push({
+      key: 'tint',
+      layer: 'surface',
+      geometry: plane,
+      material: materials.tint,
+      y: level,
+      order: scenerySea.renderOrder + TINT_ORDER,
+    });
   }
   // A relief's tiles are the seabed, everywhere.
   if (hasBed && !tiled) {
@@ -658,12 +678,18 @@ export const SceneryStage = ({
       {parts.map(part => (
         <mesh
           key={part.key}
-          ref={part.key === 'surface' ? surface : undefined}
+          ref={
+            part.key === 'surface'
+              ? surface
+              : part.key === 'tint'
+                ? tint
+                : undefined
+          }
           geometry={part.geometry}
           material={part.material}
           position-y={part.y ?? 0}
           renderOrder={part.order ?? 0}
-          // The surface's is set each frame too.
+          // The surface's and its tint's are set each frame too.
           visible={shown(part.layer)}
           onBeforeRender={setView}
         />
@@ -671,7 +697,8 @@ export const SceneryStage = ({
       {wireMaterials &&
         parts.map(
           part =>
-            shown(part.layer) && (
+            shown(part.layer) &&
+            part.key !== 'tint' && (
               <mesh
                 key={`wire-${part.key}`}
                 geometry={part.geometry}

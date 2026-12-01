@@ -575,7 +575,24 @@ the relief, which lie where they are), and is lit as that deep (`scenerySeaLayer
 the water in front of it reads the same depth, so through the shallows it shows bright,
 and through deep water not at all. On the sea's fixed `depth` it was lit 100 m deep under
 water a metre deep: a dark rim along every coast with realistic optics, and with clear ones
-a bright bed through fjords hundreds of metres deep. The relief's `fieldOpacity` (default 1)
+a bright bed through fjords hundreds of metres deep.
+
+**What lies under the water takes the water's colour (2026-12-01).** The surface is a layer
+over what is drawn under it, and one alpha cannot shift that colour channel by channel: it let
+what lay under it through by the channels' mean, grey, so the shallows showed the seabed's own
+colour (and a beach's sand) as if painted on the water. Now the surface lets it through by the
+water's clearest channel, and a tint pass of the stage's surface, drawn first with a multiply
+(`STAGE_SURFACE_TINT`, `createSceneryStageMaterial`'s `tint`), shifts it per channel by the
+water along the view down to the bed (`scenerySeaTintUnder`: the ground map's depth there),
+and darkens it as wet, as wet sand is (to 70 %, `SCENERY_SEA_WET`). The background's seabed
+takes the same in its own shading. Nothing under the water is tinted by its own shader: the
+relief's seabed, a zone's or a layer's, all take it from the pass. No refraction: the bed is
+seen where it lies. The pass is drawn from above the water only, nowhere the water hides what
+lies under it, and costs some 0.6 ms of a 2440 × 2050 view of a coast (RTX A1000; the sky's
+own draw about as much). How strongly it shows is the water's: with the North Sea's
+(`#102c3a`, clarity 15 m), 2 m of water keeps 81 % of red against all of blue.
+
+The relief's `fieldOpacity` (default 1)
 lets the void, or the scene under a stage's seabed, show through it. Each of these only
 changes uniforms, except that crossing a `fieldOpacity` of 1 makes a stage's seabed
 materials again (see Performance). The seabed's look (the relief's `seabed`, a

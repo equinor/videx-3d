@@ -97,6 +97,24 @@ vec4 waterUnderSurface(float path, float facing, vec3 extinction, vec3 waterColo
   return waterFogOver(vec4(0.0), path, extinction, waterColor, light, waterFacing(facing, true));
 }
 
+// waterUnderSurface letting what lies under it through by its clearest channel, not their
+// mean: for a surface that has what lies under it tinted per channel (waterTintUnder), by a
+// pass of its own drawn first, so the two together let each channel through as the water does.
+vec4 waterUnderSurfaceClearest(float path, float facing, vec3 extinction, vec3 waterColor, vec3 light) {
+  float f = waterFacing(facing, true);
+  vec3 shown = waterTransmittance(path, extinction);
+  float through = max(shown.r, max(shown.g, shown.b));
+  return vec4(waterColor * light * waterGlow(f) * (1.0 - shown), 1.0 - through);
+}
+
+// What waterUnderSurfaceClearest leaves to the tint under it: each channel's share of the
+// water's transmittance along `path` against its clearest one's (none above 1, so a multiply
+// into a canvas's 8 bits is not clamped).
+vec3 waterTintUnder(float path, vec3 extinction) {
+  vec3 shown = waterTransmittance(path, extinction);
+  return shown / max(max(shown.r, max(shown.g, shown.b)), 1e-6);
+}
+
 // `top` (premultiplied) over `under` (premultiplied).
 vec4 waterLayerOver(vec4 top, vec4 under) {
   return vec4(top.rgb + under.rgb * (1.0 - top.a), top.a + under.a * (1.0 - top.a));

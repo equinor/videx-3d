@@ -697,6 +697,10 @@ vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
     vec3 bedUp = globeUpAt(bedPoint);
     float bedDepth = uScenerySeaDepth;
     float edge = 1.0;
+    // How much of the water's colour shift, and of its wetness, the seabed takes, as the surface
+    // layer over it lets it through (scenerySeaTintUnder); none where the cutaway or the open
+    // hollow takes the water.
+    vec3 tint = vec3(1.0);
     // From the air over water, the seabed the water in front of it reads (scenerySeaWaterUnder):
     // as deep as the ground lies there (scenerySeaDepthAt), on the line of sight, lit as that
     // deep. Not bent at the surface: the stage's seabed and the relief lie where they are, and
@@ -708,6 +712,7 @@ vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
       bedUp = globeUpAt(at);
       bedDepth = scenerySeaDepthAt(at);
       bedPoint = at + dir * (bedDepth / max(-dot(dir, bedUp), 1e-3));
+      tint = mix(vec3(1.0), scenerySeaTintUnder(bedDepth, bedUp, dir), hollowWater(at) * (1.0 - scenerySeaCutawayCovered(at)));
     } else if(uScenerySeaWater < 0.5) {
       // Dry, as deep as the ground lies where the view meets the sea's own seabed
       // (scenerySeaDepthAt: the scene's ground where its maps cover, else that depth), met again
@@ -733,7 +738,7 @@ vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
       // pixel thick (2026-11-19).
       edge = smoothstep(0.0, SCENERY_SEA_HORIZON_EDGE * pixel, globeBelowHorizon(origin, dir, bedDepth));
     }
-    vec3 bed = scenerySeabed(bedPoint, bedUp, bedDepth);
+    vec3 bed = scenerySeabed(bedPoint, bedUp, bedDepth) * tint;
     bool reached;
     sea = scenerySeaFromAir(dir, origin, blend, reach, bed, reached);
     #ifndef SCENERY_VOID
