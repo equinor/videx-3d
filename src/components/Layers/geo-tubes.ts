@@ -440,7 +440,7 @@ export function createGeoTubeMaterial({
 }: {
   globe: Globe;
   styles: Texture;
-  relief: { heights: DataArrayTexture; cells: number } | null;
+  relief: { heights: DataArrayTexture; cells: number; detail: number } | null;
   groups: GeoTubeReliefGroups;
   scenery: SceneryMaterial | null;
   translucent: boolean;
@@ -467,6 +467,7 @@ export function createGeoTubeMaterial({
     defines.GEO_TUBE_GROUPS_WIDTH = GEO_TUBE_GROUPS_WIDTH;
     own.uReliefTileHeights = new Uniform(relief.heights);
     own.uReliefTileCells = new Uniform(relief.cells);
+    own.uReliefTileDetail = new Uniform(relief.detail);
     own.uTubeReliefGroups = new Uniform(groups.texture);
   }
   if (scenery) defines.GEO_TUBE_WATER = '';

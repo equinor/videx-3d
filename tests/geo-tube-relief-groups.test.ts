@@ -21,6 +21,7 @@ const relief = (keys: number[]): SceneryReliefDrawn => {
   return {
     heights: null as never,
     cells: 32,
+    detail: 1,
     index,
     ancestors: tileAncestors(keys),
     tiles,

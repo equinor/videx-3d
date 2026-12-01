@@ -103,7 +103,7 @@ type GeoReliefContourLabelsProps = {
   /** the sea's water over the seabed: no labels under the sea's level */
   water: boolean;
   visible: boolean;
-  /** the most a relief tile's cell spans on screen before it is split (`GeoRelief`'s `cellPixels`) */
+  /** the most a relief tile's own row (its nodes', `ReliefTile.cells`) spans on screen before it is split: `GeoRelief`'s `cellPixels / detail` */
   cellPixels: number;
 };
 
@@ -174,6 +174,7 @@ export const GeoReliefContourLabels = ({
                     parent.heights,
                     tile.cells,
                     edges,
+                    tile.detail,
                   )
                 : tile.heights,
               looks: tile.layers,

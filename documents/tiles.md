@@ -255,7 +255,9 @@ Each frame, from the roots within reach:
   `selectLodLevel`);
 - a tile marked `leaf` — no data finer than it under it, by the data in its layers'
   windows, not only what its nodes took — is never split for the view (only for
-  `balance`, below). **Across a coast it takes more** (built 2026-11-15): where a layer's
+  `balance`, below). A tile marked `sharp` (its own heights hold all the data under
+  it, finer than its patch: see [Detail](#detail-finer-heights-than-triangles-2026-12-01))
+  is split for its error alone, not its cells. **Across a coast it takes more** (built 2026-11-15): where a layer's
   data under the tile crosses the sea's level, a leaf has at least 2.5 cells to one of the
   layer's (`COAST_CELLS`), along its columns and its rows. The coast is a level through the
   data, drawn from the tile's nodes; with about one node to a data cell each depth draws it
@@ -505,6 +507,64 @@ follow, for the rest.
   so little is left unread.
 - **Not the coast:** a sea-only layer (EMODnet) still fades out over its feather at its own
   edge, so the coarser layer under it draws the coast there; still open.
+
+### Detail: finer heights than triangles (2026-12-01)
+
+A tile's heights were its patch's nodes, 32 x 32 cells: the triangles drawn and what each
+pixel is shaded from — its height (the coast, the contours, the colour), its slope — were the
+same grid. Each depth reads another level of the data on another grid, so a contour moves
+by about the height's change over the slope at each swap: on flat ground and at the coast,
+much (`tests/relief-contour-probe.test.ts`, the Jæren coast and shelf against data-resolution
+heights, per contour from −100 to +100 m):
+
+- at a swap from depth 9 to 13 the coast moves, per point, 0–20 m in the median, about a
+  quarter of the parent's cells at the 95th percentile and half of one at most: with cells
+  8 pixels on screen, about 2 px and 4 px, at every swap of a zoom;
+- heights k times finer at depth d drew exactly what depth d + log2 k draws, for every
+  contour: where the lines lie is set by the heights' grid, not the triangles';
+- a signed distance to the coast, at the tile's nodes, did no better than heights twice as
+  fine, and for the coast alone;
+- narrow land between deep water averages under the sea at a coarse level: from 12 000 km
+  (depth 3, 78 km cells, about 7 px) the isthmus of Panama was cut and Cuba in pieces, whole
+  again at depth 4.
+
+So a tile now holds `RELIEF_TILE_CELLS × detail` cells of heights, slopes and layer ids
+(`ReliefTile.detail`; `GeoRelief`'s `detail`, 1, 2 or 4, default 2), drawn with the same 32 x 32
+patch, a node every `detail` of them:
+
+- **Per pixel, all of them**: height, coast, contours, colour, light, the overview past the
+  reach and the contour labels (`ReliefTile.cells` is the heights' cells).
+- **On the triangles, a node every `detail`**: the vertex shader, a swap's geomorph and the
+  edge blend's parent surface (`reliefTileTriangleAt`, `shaderLib/relief-tile-triangles.glsl`),
+  what is draped on the relief (`GeoTileLayer`, `GeoTubes`: `SceneryReliefDrawn.detail`), the
+  ground handed to a column (`HeightFieldClip`, its stride in `heightClipRegion.w`), the
+  sampler and `heightAt` (`reliefTileDrawnCells`, `reliefTileDrawnNode`). The band a tile's
+  edges blend over toward its parent stays 4 cells of the patch.
+- **Choosing**: `cellPixels` stays on the patch's cells, so the heights are `cellPixels /
+  detail` pixels apart on screen. A tile's error is measured on its triangles, at its own
+  nodes (at detail 1 at its half-cell points, as before). `leaf` is judged at the patch's
+  cells; `sharp` (`QuadtreeTileInfo.sharp`) at its own: a tile whose heights hold all the
+  data under it is not split for its cells, only for its error. The overview's 2-pixel limit
+  is on the heights' cells.
+- **Slots**: the textures may hold 64 MB: 1024 tiles at detail 1 and 2, 434 at 4.
+
+Measured with `tests/relief-tile-ladder.test.ts` (the worker as one thread, its builds timed
+here) and in Chrome on the RTX A1000:
+
+| detail | build, ms a tile | zoom 300 → 8 km: settled after | cold, 2.5 km over the coast: settled | tiles drawn (zoom / cold / zoom-out) | coast moved over the zoom | coast flips per point (median / p95 / most) |
+|--|--|--|--|--|--|--|
+| 1 | 11 | 0.38 s | 2.7 s | 30 / 191 / 94 | 354 km | 2 / 2 / 4 |
+| 2 | 10 | 0 s | 2.9 s | 16 / 128 / 80 | 122 km | 0 / 1 / 3 |
+| 4 | 26–33 | 0.43 s | 5.2 s | 8 / 106 / 77 | 122 km | 0 / 1 / 3 |
+
+- At 2 a tile builds as fast as at 1: the error is measured on its own nodes, not a level
+  finer at its half-cell points, the most of a build (measuring both, a tile took 53 ms at 2
+  and 149 at 4).
+- Panama and Cuba stay whole at detail 2 from 15 000 km down; the coast 9 km over Jæren looks
+  the same, from 199 tiles instead of 247, at 16.7 ms GPU a frame against 17.3 (1860 x 1265).
+- Still to do: each point of the coast is drawn by some 12 tiles on a zoom, one level after
+  another (the choice is made a level at a time as tiles come in), each swap blending on its
+  own.
 
 ### Sampling the same ground elsewhere
 

@@ -2,7 +2,11 @@ import {
   heightFieldPatchAt,
   heightFieldPatchSlope,
 } from '../../sdk/geometries/height-field-clip';
-import type { ReliefTile } from '../../sdk/geometries/relief-tiles';
+import {
+  reliefTileDrawnCells,
+  reliefTileDrawnNode,
+  type ReliefTile,
+} from '../../sdk/geometries/relief-tiles';
 import type { SurfaceSampler } from '../../sdk/geometries/surface-sampler';
 import type { TinSample } from '../../sdk/geometries/tin-sampler';
 
@@ -123,14 +127,17 @@ export function createReliefSampler(
     if (surface !== undefined && surface !== RELIEF_SURFACE) return null;
     const found = finestAt(x, z);
     if (!found) return null;
-    const { tile, u, v, cellU, cellV, east } = found;
-    const { cells, heights } = tile;
-    const nodes = cells + 3;
-    const node = (i: number, j: number) => heights[(1 + j) * nodes + 1 + i];
+    const { tile, cellU, cellV, east } = found;
+    // On the triangles it is drawn with: a node every `detail` of its own.
+    const step = tile.detail ?? 1;
+    const cells = reliefTileDrawnCells(tile);
+    const node = reliefTileDrawnNode(tile);
+    const u = found.u / step;
+    const v = found.v / step;
     const [du, dv] = heightFieldPatchSlope(node, cells, u, v);
     // Along the tile's columns and rows, then into the scene: rows run south of columns.
-    const nu = -du / cellU;
-    const nv = -dv / cellV;
+    const nu = -du / (cellU * step);
+    const nv = -dv / (cellV * step);
     const [ex, ez] = east;
     const nx = nu * ex - nv * ez;
     const nz = nu * ez + nv * ex;
@@ -152,7 +159,10 @@ export function createReliefSampler(
     surfaces: [RELIEF_SURFACE],
     cellAt: (x, z) => {
       const found = finestAt(x, z);
-      return found ? Math.max(found.cellU, found.cellV) : null;
+      // The cells it is drawn with: a node every `detail` of its own.
+      return found
+        ? Math.max(found.cellU, found.cellV) * (found.tile.detail ?? 1)
+        : null;
     },
     pin: pins.add,
   };

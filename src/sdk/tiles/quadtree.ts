@@ -28,6 +28,11 @@ export type QuadtreeTileInfo = {
   /** nothing finer lies under it: it is never split */
   leaf: boolean;
   /**
+   * what it shades holds all there is (finer than it is drawn, say): `cellPixels` does not
+   * split it, only its error. Default `leaf`
+   */
+  sharp?: boolean;
+  /**
    * shaded unevenly whatever its shape — across a coast, say: `cellPixels` applies to it
    * whatever `minSlope` says
    */
@@ -297,6 +302,7 @@ export function selectQuadtreeTiles(
         : cellPixels.pixels;
     const cellOver =
       cellPixels &&
+      !tile.sharp &&
       (!cellPixels.minSlope ||
         tile.rough ||
         tile.error > (cellPixels.minSlope * cell) / 2)

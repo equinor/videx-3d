@@ -149,10 +149,13 @@ export function createSceneryReliefTilePatch(
 /**
  * The relief tiles in: their heights (32-bit floats, read by `texelFetch`), normals
  * (X and Z as half floats, filtered) and which layer gave each node (8 bits, for the debug
- * view), one layer of each per slot.
+ * view), one layer of each per slot: `cells` along a side, drawn with a patch of
+ * `cells / detail` (`ReliefTile.detail`).
  */
 export class SceneryReliefTileTextures {
   readonly nodes: number;
+  readonly cells: number;
+  readonly detail: number;
   readonly slots: number;
   readonly heights: DataArrayTexture;
   readonly normals: DataArrayTexture;
@@ -160,8 +163,10 @@ export class SceneryReliefTileTextures {
   readonly layers: DataArrayTexture;
   private free: number[] = [];
 
-  constructor(cells: number, slots: number) {
+  constructor(cells: number, slots: number, detail = 1) {
     this.nodes = cells + 3;
+    this.cells = cells;
+    this.detail = detail;
     this.slots = slots;
     const area = this.nodes * this.nodes;
     this.heights = new DataArrayTexture(
@@ -251,18 +256,19 @@ export class SceneryReliefTileGround implements HeightFieldClip {
   readonly uniforms: HeightFieldClipUniforms;
   margin = 0;
   private readonly textures: SceneryReliefTileTextures;
+  // The patch's cells: the ground as drawn, a node every `detail` of the heights'.
   private readonly cells: number;
   private index: HeightFieldIndex | null = null;
   private live = false;
 
-  constructor(textures: SceneryReliefTileTextures, cells: number) {
+  constructor(textures: SceneryReliefTileTextures) {
     this.textures = textures;
-    this.cells = cells;
+    this.cells = textures.cells / textures.detail;
     this.uniforms = {
       heightClipTiles: { value: textures.heights },
       heightClipIndex: { value: null },
-      heightClipRegion: { value: new Vector4() },
-      heightClipParams: { value: new Vector4(0, 0, 0, cells) },
+      heightClipRegion: { value: new Vector4(0, 0, 0, textures.detail) },
+      heightClipParams: { value: new Vector4(0, 0, 0, this.cells) },
       heightClipWarp: { value: HEIGHT_FIELD_NO_WARP.clone() },
     };
   }
@@ -320,7 +326,7 @@ export class SceneryReliefTileGround implements HeightFieldClip {
       index.origin[0],
       index.origin[1],
       index.entry,
-      0,
+      this.textures.detail,
     );
     params.set(this.live ? 1 : 0, level, level + lowest, this.cells);
   }
@@ -345,13 +351,14 @@ export class SceneryReliefTileGround implements HeightFieldClip {
     const { data } = index;
     const cells = this.cells;
     const nodes = this.textures.nodes;
+    const step = this.textures.detail;
     const heights = this.textures.heights.image.data as Float32Array;
     const offset = Math.round(data[at + 3]) * nodes * nodes;
     const width = data[at + 2];
     return (
       this.uniforms.heightClipParams.value.y +
       heightFieldPatchAt(
-        (i, j) => heights[offset + (1 + j) * nodes + 1 + i],
+        (i, j) => heights[offset + (1 + j * step) * nodes + 1 + i * step],
         cells,
         ((qx - data[at]) / width) * cells,
         ((qz - data[at + 1]) / width) * cells,
@@ -578,7 +585,8 @@ function reliefTileUniforms(
     uReliefTileNormals: new Uniform(textures.normals),
     uReliefTileLayers: new Uniform(textures.layers),
     uReliefTileNodes: new Uniform(textures.nodes),
-    uReliefTileCells: new Uniform(textures.nodes - 3),
+    uReliefTileCells: new Uniform(textures.cells),
+    uReliefTileDetail: new Uniform(textures.detail),
     uReliefReach: new Uniform(1e30),
     uReliefRegionCount: new Uniform(0),
     uReliefRegions: new Uniform(

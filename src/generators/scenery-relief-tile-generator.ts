@@ -32,6 +32,8 @@ const readers = new WeakMap<ReadonlyStore, ReliefReader>();
  * @param cells cells along its side
  * @param heightsOnly a geographic tile's heights alone (`buildGeoReliefTile`'s), for what
  * samples the ground without drawing it
+ * @param detail a tile's nodes per cell of the patch it is drawn with (`ReliefTile.detail`):
+ * `cells` is a multiple of it. Default 1
  */
 export async function generateSceneryReliefTile(
   this: ReadonlyStore,
@@ -39,6 +41,7 @@ export async function generateSceneryReliefTile(
   key: number | GeoReliefGridRequest,
   cells?: number,
   heightsOnly?: boolean,
+  detail?: number,
 ): Promise<SceneryReliefTileResponse | SceneryReliefGridResponse> {
   let reader = readers.get(this);
   if (!reader) {
@@ -57,8 +60,15 @@ export async function generateSceneryReliefTile(
   }
   const tile =
     'frame' in source && source.frame
-      ? await buildReliefTile(reader, source, key, cells)
-      : await buildGeoReliefTile(reader, source, key, cells, heightsOnly);
+      ? await buildReliefTile(reader, source, key, cells, undefined, detail)
+      : await buildGeoReliefTile(
+          reader,
+          source,
+          key,
+          cells,
+          heightsOnly,
+          detail,
+        );
   return transfer(tile, [
     tile.heights.buffer as ArrayBuffer,
     tile.normals.buffer as ArrayBuffer,

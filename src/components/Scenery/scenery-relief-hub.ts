@@ -11,8 +11,10 @@ import { tileAncestors } from '../../sdk/tiles/tile-cover';
 export type SceneryReliefDrawn = {
   /** heights, metres over the sea, one slot per tile in (see `SceneryReliefTileTextures`) */
   heights: DataArrayTexture;
-  /** cells along a tile's patch: its heights are `cells + 3` texels a side, a border of one round them and one more node */
+  /** cells along a tile's heights: `cells + 3` texels a side, a border of one round them and one more node */
   cells: number;
+  /** the heights' cells to a cell of the patch drawn (`ReliefTile.detail`): its triangles take a node every `detail` of them */
+  detail: number;
   /** each tile drawn, by its key: where its instance is in the arrays below */
   index: Map<number, number>;
   /** every strict ancestor of the tiles drawn (see `tilesUnder`) */
@@ -108,6 +110,7 @@ export class SceneryReliefHub {
       this.current = {
         heights: drawn.heights,
         cells: drawn.cells,
+        detail: drawn.detail,
         index: this.index,
         ancestors: this.ancestors,
         tiles: drawn.tiles,

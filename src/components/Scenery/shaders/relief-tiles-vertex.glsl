@@ -10,10 +10,13 @@
 #include ../../../sdk/materials/shaderLib/globe.glsl
 #include ../../../sdk/materials/shaderLib/geo-tile.glsl
 #include ../../../sdk/materials/shaderLib/tile-edges.glsl
+#include ../../../sdk/materials/shaderLib/relief-tile-triangles.glsl
 #include ../../../sdk/materials/shaderLib/depth.glsl
 
 uniform highp sampler2DArray uReliefTileHeights;
+// The heights' cells along a side, and how many of them to a cell of the patch.
 uniform float uReliefTileCells;
+uniform float uReliefTileDetail;
 
 attribute float reliefSkirt; // 1 on a skirt's lower edge
 // The tile on the conformal sphere, from the disc's centre (Globe.sphereOffset): its west
@@ -65,35 +68,27 @@ varying vec3 vReliefFlat;
 varying vec3 vViewPosition;
 #endif
 
-// The height at `at` (node coordinates, 0…cells) of the tile in `slot`, on its triangles as
-// the patch draws them (diagonals from node (i + 1, j) to (i, j + 1)): where a tile blending
-// from it starts, exactly on what it drew.
+// The height at `at` (the patch's node coordinates) of the tile in `slot`, on its triangles
+// as the patch draws them: where a tile blending from it starts, exactly on what it drew.
 float reliefTileTriangleHeight(int slot, vec2 at) {
-  vec2 cell = clamp(floor(at), vec2(0.0), vec2(uReliefTileCells - 1.0));
-  vec2 f = at - cell;
-  ivec2 base = ivec2(cell) + 1;
-  float h10 = texelFetch(uReliefTileHeights, ivec3(base + ivec2(1, 0), slot), 0).r;
-  float h01 = texelFetch(uReliefTileHeights, ivec3(base + ivec2(0, 1), slot), 0).r;
-  // The lower triangle's corner (i, j), or the upper's (i + 1, j + 1), measured from it.
-  bool lower = f.x + f.y <= 1.0;
-  float corner = texelFetch(uReliefTileHeights, ivec3(base + (lower ? ivec2(0) : ivec2(1)), slot), 0).r;
-  vec2 g = lower ? f : 1.0 - f;
-  return corner + g.x * ((lower ? h10 : h01) - corner) + g.y * ((lower ? h01 : h10) - corner);
+  return reliefTileTriangleAt(uReliefTileHeights, slot, at, uReliefTileCells, uReliefTileDetail);
 }
 
 void main() {
-  ivec2 node = ivec2(position.xz + 0.5) + 1;
+  // The patch's cells along a side: a node every uReliefTileDetail of the heights'.
+  float patchCells = uReliefTileCells / uReliefTileDetail;
+  ivec2 node = ivec2(position.xz * uReliefTileDetail + 0.5) + 1;
   float height = texelFetch(uReliefTileHeights, ivec3(node, int(reliefTile.w + 0.5)), 0).r;
-  vec2 t = position.xz / uReliefTileCells;
+  vec2 t = position.xz / patchCells;
   // Toward an edge a coarser tile touches: its parent's surface, which meets that tile.
   if(reliefTileEdges.y >= 0.0) {
-    float edge = tileEdgeWeight(reliefTileEdges.x, t, uReliefTileCells);
+    float edge = tileEdgeWeight(reliefTileEdges.x, t, patchCells);
     if(edge > 0.0)
-      height = mix(height, reliefTileTriangleHeight(int(reliefTileEdges.y + 0.5), tileEdgeParentAt(reliefTileEdges.x, t) * uReliefTileCells), edge);
+      height = mix(height, reliefTileTriangleHeight(int(reliefTileEdges.y + 0.5), tileEdgeParentAt(reliefTileEdges.x, t) * patchCells), edge);
   }
   // A soft swap: from the surface of the tile it replaces, at the same place (a geomorph).
   if(reliefTileBlend < 1.0 && reliefTileFrom.w >= 0.0) {
-    float from = reliefTileTriangleHeight(int(reliefTileFrom.w + 0.5), geoTileFrom(reliefTileFrom.xyz, t) * uReliefTileCells);
+    float from = reliefTileTriangleHeight(int(reliefTileFrom.w + 0.5), geoTileFrom(reliefTileFrom.xyz, t) * patchCells);
     height = mix(from, height, reliefTileBlend);
   }
   height -= reliefSkirt * reliefTileSkirt;
@@ -108,7 +103,7 @@ void main() {
   vReliefUp = up;
   vec3 east = globeGeodeticEast(offset);
   vReliefEast = normalize(east - up * dot(east, up));
-  vReliefTileNode = position.xz + 1.5;
+  vReliefTileNode = position.xz * uReliefTileDetail + 1.5;
   vReliefTileSlot = reliefTile.w;
   vReliefTileLongitude = reliefTile.xy;
   vReliefTileLatitude = reliefTileChi;

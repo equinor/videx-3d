@@ -300,7 +300,7 @@ export function createGeoTileMaterial({
   sample: string;
   uniforms?: Record<string, IUniform>;
   cells: number;
-  relief: { heights: DataArrayTexture; cells: number } | null;
+  relief: { heights: DataArrayTexture; cells: number; detail: number } | null;
   scenery: SceneryMaterial | null;
 }): ShaderMaterial {
   const defines: Record<string, unknown> = scenery
@@ -324,6 +324,7 @@ export function createGeoTileMaterial({
     defines.GEO_TILE_DRAPE = '';
     own.uReliefTileHeights = new Uniform(relief.heights);
     own.uReliefTileCells = new Uniform(relief.cells);
+    own.uReliefTileDetail = new Uniform(relief.detail);
   }
   if (scenery) defines.GEO_TILE_WATER = '';
   // The sky's own uniform objects, inherited rather than copied, as its other materials do.

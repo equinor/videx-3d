@@ -10,6 +10,8 @@ import {
   ReliefReader,
   reliefTileHeightAt,
   ReliefTileSource,
+  reliefTileDrawnCells,
+  reliefTileDrawnNode,
   sampleReliefSource,
 } from '../src/sdk/geometries/relief-tiles';
 import { tileKey } from '../src/sdk/tiles/tile-keys';
@@ -470,5 +472,61 @@ describe('layer precedence', () => {
       nodeAt(await coarseAlone(), 31, 9),
       4,
     );
+  });
+});
+
+describe('detail: heights finer than the triangles drawn', () => {
+  // 50 m bumps under the sea: a depth-4 tile's 32 drawn cells are 100 m, its own 50 m.
+  const bumps = (x: number, y: number) =>
+    -60 + 20 * Math.sin(x / 170) * Math.cos(y / 130);
+  const build = (detail: number) =>
+    buildReliefTile(
+      storeOf(grid('bumps', bumps, 50)).reader,
+      source([{ id: 'bumps' }]),
+      tileKey(4, 0, 0),
+      CELLS * detail,
+      ROOT,
+      detail,
+    );
+
+  it('holds the data at every node of its own, draws a node every `detail` of them', async () => {
+    const tile = await build(2);
+    expect(tile.cells).toBe(2 * CELLS);
+    expect(reliefTileDrawnCells(tile)).toBe(CELLS);
+    const nodes = 2 * CELLS + 3;
+    for (const [u, v] of [
+      [1, 1],
+      [2, 1],
+      [17, 40],
+      [2 * CELLS + 1, 2 * CELLS + 1],
+    ])
+      expect(tile.heights[v * nodes + u]).toBeCloseTo(
+        bumps((u - 1) * 50, -(v - 1) * 50),
+        3,
+      );
+    const drawn = reliefTileDrawnNode(tile);
+    expect(drawn(3, 5)).toBe(tile.heights[(1 + 10) * nodes + 1 + 6]);
+  });
+
+  it('measures its error on the triangles drawn, and is sharp before it is a leaf', async () => {
+    const fine = await build(2);
+    // As fine as the data: nothing finer to shade, but its triangles span two data cells.
+    expect(fine.sharp).toBe(true);
+    expect(fine.leaf).toBe(false);
+    // The data between its drawn nodes, off the triangles.
+    const drawn = reliefTileDrawnNode(fine);
+    let most = 0;
+    for (let j = 0; j < CELLS; j++)
+      for (let i = 0; i < CELLS; i++) {
+        const mid = bumps((2 * i + 1) * 50, -(2 * j + 1) * 50);
+        most = Math.max(
+          most,
+          Math.abs(mid - (drawn(i + 1, j) + drawn(i, j + 1)) / 2),
+        );
+      }
+    expect(fine.error).toBeGreaterThanOrEqual(most - 1e-3);
+    const coarse = await build(1);
+    expect(coarse.sharp ?? coarse.leaf).toBe(false);
+    expect(coarse.leaf).toBe(false);
   });
 });

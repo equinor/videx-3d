@@ -114,8 +114,12 @@ import {
 
 /** The most tiles in at once: a layer of each tile texture per tile. */
 const MAX_SLOTS = 1024;
-// What one tile holds: heights, normals and layer ids per node.
-const TILE_BYTES = (RELIEF_TILE_CELLS + 3) ** 2 * (4 + 4 + 1);
+// The most the tiles' textures may hold together, in bytes: past it, fewer slots (a finer
+// `detail` holds more a tile): 1024 tiles at detail 2 (41 MB), 434 at 4.
+const MAX_TEXTURE_BYTES = 64 * 1024 * 1024;
+// What one tile holds at `detail`: heights, normals and layer ids per node.
+const tileBytes = (detail: number) =>
+  (RELIEF_TILE_CELLS * detail + 3) ** 2 * (4 + 4 + 1);
 // Triangles a tile draws: its grid, and its skirts.
 const TILE_TRIANGLES = 2 * RELIEF_TILE_CELLS ** 2 + 8 * RELIEF_TILE_CELLS;
 // The deepest tile: about 1 m cells north–south (geographic tiles, 180° / 2^19 / 32).
@@ -262,6 +266,12 @@ type SceneryStageReliefTilesProps = {
   pixelError: number;
   /** the most a tile's cell may span on screen, in pixels, where finer data lies under it */
   cellPixels: number;
+  /**
+   * each tile's heights and slopes per cell of its patch, along a side (`ReliefTile.detail`):
+   * what is shaded per pixel — the coast, contours, colour and light — is that much finer
+   * than the triangles drawn. 1, 2 or 4
+   */
+  detail: number;
   /** ms a swap between levels of detail takes (see `SceneryStage`'s `relief.transition`); 0 at once */
   transition: number;
   /** what it compiles with from the sky, as a key (`ScenerySeaState.definesKey`): a new one needs a new material */
@@ -350,6 +360,7 @@ export const SceneryStageReliefTiles = ({
   level,
   pixelError,
   cellPixels,
+  detail,
   transition,
   definesKey,
   visible,
@@ -377,12 +388,14 @@ export const SceneryStageReliefTiles = ({
     const context = gl.getContext() as WebGL2RenderingContext;
     return Math.min(
       MAX_SLOTS,
+      Math.floor(MAX_TEXTURE_BYTES / tileBytes(detail)),
       context.getParameter(context.MAX_ARRAY_TEXTURE_LAYERS) as number,
     );
-  }, [gl]);
+  }, [gl, detail]);
   const textures = useMemo(
-    () => new SceneryReliefTileTextures(RELIEF_TILE_CELLS, slots),
-    [slots],
+    () =>
+      new SceneryReliefTileTextures(RELIEF_TILE_CELLS * detail, slots, detail),
+    [slots, detail],
   );
   useEffect(() => () => textures.dispose(), [textures]);
   // The overview past the tiles' reach: tiles of the same streamer, coarser, chosen in the
@@ -562,14 +575,15 @@ export const SceneryStageReliefTiles = ({
     const resident = { changes: 0, pinnedIn: false };
     const streamer = new TileStreamer<ReliefTile>(
       {
-        load: key => generate(plain, key, RELIEF_TILE_CELLS),
+        load: key =>
+          generate(plain, key, textures.cells, false, textures.detail),
         bytes: tile =>
           tile.heights.byteLength +
           tile.normals.byteLength +
           tile.layers.byteLength,
       },
       {
-        budget: Math.floor(slots * STREAM_SHARE) * TILE_BYTES,
+        budget: Math.floor(slots * STREAM_SHARE) * tileBytes(textures.detail),
         onLoad: (key, tile) => {
           slotOf.set(key, textures.put(tile));
           reached.highest = Math.max(reached.highest, tile.max);
@@ -700,7 +714,7 @@ export const SceneryStageReliefTiles = ({
     () =>
       (JSON.parse(groundsKey) as SceneryStageBounds[]).map(bounds => ({
         bounds,
-        clip: new SceneryReliefTileGround(textures, RELIEF_TILE_CELLS),
+        clip: new SceneryReliefTileGround(textures),
         // What it was indexed from last: the tiles drawn there, and those in.
         indexed: '',
         // The region in the tiles' coordinates, and its warp (see the frame loop), with
@@ -956,7 +970,8 @@ export const SceneryStageReliefTiles = ({
     let easing = overviewState.beyond;
     const towardOverview = (distance: number) =>
       easing ? Math.min(Math.max((2 * distance) / reach - 1, 0), 1) : 0;
-    const finest = Math.min(view.overview.pixels, cellPixels);
+    // The overview's limit is on the tiles' own nodes, theirs on their patches' cells.
+    const finest = Math.min(view.overview.pixels * detail, cellPixels);
     const tileCellPixels = (distance: number) =>
       cellPixels * (finest / cellPixels) ** towardOverview(distance);
 
@@ -1000,6 +1015,8 @@ export const SceneryStageReliefTiles = ({
         // Never seen inside the open opening from over it: no finer tiles loaded there, as if
         // none lay under it, but over the ground handed out. What is pinned is held apart.
         leaf: tile.leaf || (!under && inOpening(key) && !overHanded(key)),
+        // Its own nodes hold all the data under it: its cells' size does not split it.
+        sharp: tile.sharp ?? tile.leaf,
         // Across the coast, land and sea are shaded apart however flat the tile; and across
         // where a finer layer ends, or over one between its nodes.
         rough: tile.edge || (tile.min < 0 && tile.max > 0),
@@ -1186,10 +1203,11 @@ export const SceneryStageReliefTiles = ({
           reach: horizon,
           pixelsPerUnit: perUnit,
           pixelError,
+          // Read per pixel from the tiles' own nodes, which its limit is on.
           cellPixels: under
             ? undefined
             : {
-                cells: RELIEF_TILE_CELLS,
+                cells: RELIEF_TILE_CELLS * detail,
                 pixels,
                 minSlope: CELL_MIN_SLOPE,
               },
@@ -1465,7 +1483,8 @@ export const SceneryStageReliefTiles = ({
       visible
         ? {
             heights: textures.heights,
-            cells: RELIEF_TILE_CELLS,
+            cells: textures.cells,
+            detail: textures.detail,
             keys: drawnKeys,
             tiles: array,
             froms: fromArray,
@@ -1619,8 +1638,7 @@ export const SceneryStageReliefTiles = ({
       leaves,
       depth: deepest,
       cell:
-        ((180 / 2 ** deepest / RELIEF_TILE_CELLS) * Math.PI * globe.radius) /
-        180,
+        ((180 / 2 ** deepest / textures.cells) * Math.PI * globe.radius) / 180,
       resident: streamed.resident,
       loading: streamed.loading,
       queued: streamed.queued,
@@ -1699,7 +1717,8 @@ export const SceneryStageReliefTiles = ({
         const sloped =
           !!known.rough || known.error > (CELL_MIN_SLOPE * cellMetres) / 2;
         const byError = errorPixels > pixelError;
-        const byCells = cellLimit !== null && sloped && cellShown > cellLimit;
+        const byCells =
+          cellLimit !== null && !known.sharp && sloped && cellShown > cellLimit;
         splits = !known.leaf && depth < MAX_DEPTH && (byError || byCells);
         why = known.leaf
           ? tile?.leaf
@@ -1711,7 +1730,7 @@ export const SceneryStageReliefTiles = ({
               ? `its error shows ${errorPixels.toFixed(1)} px, over ${pixelError}`
               : byCells
                 ? `its cells span ${cellShown.toFixed(1)} px, over ${cellLimit!.toFixed(1)}`
-                : `under both limits: error ${errorPixels.toFixed(2)} px of ${pixelError}, cells ${cellShown.toFixed(1)} px of ${cellLimit === null ? 'none (from below)' : cellLimit.toFixed(1)}${sloped || cellLimit === null ? '' : ', flat: the cell limit does not apply'}`;
+                : `under both limits: error ${errorPixels.toFixed(2)} px of ${pixelError}, cells ${cellShown.toFixed(1)} px of ${cellLimit === null ? 'none (from below)' : cellLimit.toFixed(1)}${known.sharp ? ', sharp: its own nodes hold all the data, the cell limit does not apply' : sloped || cellLimit === null ? '' : ', flat: the cell limit does not apply'}`;
         verdict = {
           distance,
           pixelsPerMetre: scale,
@@ -1721,6 +1740,7 @@ export const SceneryStageReliefTiles = ({
           cellPixels: cellShown,
           cellLimit,
           rough: known.rough,
+          sharp: known.sharp,
           sloped,
         };
       }

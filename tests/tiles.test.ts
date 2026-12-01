@@ -579,6 +579,28 @@ describe('selectQuadtreeTiles', () => {
       );
     });
 
+    it('splits a sharp tile for its error alone: its cells show all there is', () => {
+      // Its error shows 16 / 2^depth px, over 2 down to depth 3; its cells 4 px at depth 4.
+      const info = (sharpFrom: number) => (key: number) => {
+        const depth = tileAddress(key)[0];
+        return {
+          ...flat()(key),
+          error: 16 / 2 ** depth,
+          sharp: depth >= sharpFrom,
+        };
+      };
+      const depths = (sharpFrom: number) =>
+        new Set(
+          selectQuadtreeTiles({
+            ...base,
+            info: info(sharpFrom),
+            cellPixels: { cells: 16, pixels: 4 },
+          }).draw.map(key => tileAddress(key)[0]),
+        );
+      expect(depths(99)).toEqual(new Set([4]));
+      expect(depths(1)).toEqual(new Set([3]));
+    });
+
     it('takes a limit by distance, finer where it asks', () => {
       // 4 px near the eye (depth 4), 1 px from 40 units on (depth 6), as at the reach
       // the overview takes over.

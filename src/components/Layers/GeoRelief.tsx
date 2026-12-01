@@ -72,6 +72,16 @@ export type GeoReliefProps = {
    */
   cellPixels?: number;
   /**
+   * How much finer than the triangles drawn a tile's heights and slopes are, along a side: 1,
+   * 2 or 4. The coast, the contour lines, the colour by height and the light are read per
+   * pixel from them, so each is `cellPixels / detail` pixels at most, and a swap to a finer
+   * tile moves the coast and the lines by at most about half of that: under a pixel at 4.
+   * Narrow land and water (an isthmus, a strait) a few of them wide stays drawn at every
+   * level. The tiles drawn are as many; each takes about `detail²` the memory and building,
+   * so fewer are held at 4 (434 instead of 1024). A change loads every tile again. Default 2
+   */
+  detail?: 1 | 2 | 4;
+  /**
    * ms a swap between levels of detail takes: each tile blends from the one it replaces —
    * its heights (a geomorph), its slopes and its colour — instead of popping, and children
    * merging back into their parent blend toward it first. Not over the ground handed to a
@@ -202,6 +212,7 @@ export const GeoRelief = ({
   depth,
   pixelError = 2,
   cellPixels = 8,
+  detail = 2,
   transition = 300,
   color,
   contours,
@@ -379,6 +390,7 @@ export const GeoRelief = ({
         level={scenery?.level ?? world.globe.level}
         pixelError={pixelError}
         cellPixels={cellPixels}
+        detail={detail}
         transition={transition}
         definesKey={scenery?.definesKey}
         // Shown, and with a sky, while the sky is drawn (its `background`): else it idles.
@@ -413,7 +425,8 @@ export const GeoRelief = ({
             shown &&
             (scenery ? scenery.visible && scenery.ready : true)
           }
-          cellPixels={cellPixels}
+          // On screen, a tile's rows (its own nodes') are at most this tall.
+          cellPixels={cellPixels / detail}
         />
       )}
     </group>

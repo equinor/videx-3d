@@ -124,7 +124,8 @@ export function tileEdgeWeight(
  * the north) with its own nodes blended toward its parent's surface by its edge mask
  * ({@link tileEdgeWeight}): its parent's (the same layout) read bilinear between its
  * nodes, as the relief shades its ground. A mask with no edge or corner set returns
- * `heights` itself.
+ * `heights` itself. With `detail`, the tile is drawn with a patch of `cells / detail`
+ * cells (`ReliefTile.detail`), which its band is counted in.
  *
  * @group Tiles
  */
@@ -133,6 +134,7 @@ export function blendTileEdgeHeights(
   parent: ArrayLike<number>,
   cells: number,
   mask: number,
+  detail = 1,
 ): ArrayLike<number> {
   if ((mask & TILE_EDGE_SIDES) === 0) return heights;
   const nodes = cells + 3;
@@ -141,7 +143,12 @@ export function blendTileEdgeHeights(
   const row0 = mask & TILE_EDGE.oddRow ? cells / 2 : 0;
   for (let row = 0; row <= cells; row++) {
     for (let column = 0; column <= cells; column++) {
-      const weight = tileEdgeWeight(mask, column / cells, row / cells, cells);
+      const weight = tileEdgeWeight(
+        mask,
+        column / cells,
+        row / cells,
+        cells / detail,
+      );
       if (weight <= 0) continue;
       // Where it lies among its parent's own nodes.
       const x = column0 + column / 2;

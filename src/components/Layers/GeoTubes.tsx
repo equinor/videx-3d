@@ -222,6 +222,7 @@ export const GeoTubes = <P,>({
   const [reliefTextures, setReliefTextures] = useState<{
     heights: DataArrayTexture;
     cells: number;
+    detail: number;
   } | null>(null);
   useEffect(() => {
     if (!hub) return;
@@ -229,9 +230,15 @@ export const GeoTubes = <P,>({
       const current = hub.current;
       if (!current) return;
       setReliefTextures(known =>
-        known?.heights === current.heights && known.cells === current.cells
+        known?.heights === current.heights &&
+        known.cells === current.cells &&
+        known.detail === current.detail
           ? known
-          : { heights: current.heights, cells: current.cells },
+          : {
+              heights: current.heights,
+              cells: current.cells,
+              detail: current.detail,
+            },
       );
     };
     take();

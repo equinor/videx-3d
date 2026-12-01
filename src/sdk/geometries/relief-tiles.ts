@@ -127,13 +127,18 @@ export type ReliefSource = ReliefTileSource & {
 
 /**
  * One tile of a relief: its heights on a grid of `cells + 1` nodes along each side, and a
- * border of one node around it, row by row from the tile's min Z.
+ * border of one node around it, row by row from the tile's min Z. Drawn with a patch of
+ * `cells / detail` cells, a node every `detail` of its own: what is shaded per pixel (its
+ * height, slope, coast and contours) reads all of them, what meets it as drawn its
+ * triangles (see {@link reliefTileDrawnCells}).
  *
  * @group Geometries
  */
 export type ReliefTile = {
   key: number;
   cells: number;
+  /** its nodes per cell of the patch it is drawn with. Default 1 */
+  detail?: number;
   /** `(cells + 3)²` heights, metres above mean sea level */
   heights: Float32Array;
   /** per node, its normal's X and Z as half floats */
@@ -150,11 +155,17 @@ export type ReliefTile = {
    */
   error: number;
   /**
-   * no layer under it has data finer than its cells, nor, where its data crosses the sea's
-   * level, coarser than a few of them: its children would draw the same ground, and the same
-   * coast. It need not be split
+   * no layer under it has data finer than the cells it is drawn with, nor, where its data
+   * crosses the sea's level, coarser than a few of them: its children would draw the same
+   * ground, and the same coast. It need not be split
    */
   leaf: boolean;
+  /**
+   * the same for its own nodes, finer than the cells it is drawn with by `detail`: it holds
+   * all the data there is to shade, so its cells' size on screen need not split it (`leaf`
+   * where `detail` is 1). Default `leaf`
+   */
+  sharp?: boolean;
   /**
    * where a layer finer than its cells ends, or lies wholly between its nodes: shaded apart
    * from what is around it however flat — split by its cells' size on screen, as a coast is
@@ -1006,7 +1017,7 @@ type LayerRead = {
   /** the level read for the points half a cell apart, and its window */
   halfLevel: number;
   halfWindow: LevelWindow;
-  /** with `halves`: how far the data under the grid may lie off `halfLevel`'s surface */
+  /** with `bound`: how far the data under the grid may lie off `halfLevel`'s surface */
   detail: number;
   /**
    * the lowest and highest data under the grid, from `window`; where the window holds
@@ -1122,9 +1133,11 @@ function coversGrid(
  * frame's X/Z, or longitude and latitude with null), each projected onto it with the
  * windows it is read from: at the coarsest of its levels no coarser than the grid's finer
  * spacing (`cellU` metres between its columns, `cellV` between its rows), and with
- * `halves` the level under it too. In the order they merge, the winner last (see
- * {@link ReliefLayer.priority}); none that lies under one covering the grid wholly, which
- * would not show anywhere on it (read only where the one over it turns out not to).
+ * `halves` the level under it too (`halfLevel`; else the same). With `bound`, how far each
+ * layer's data may lie off `halfLevel`'s surface (default: with `halves`). In the order
+ * they merge, the winner last (see {@link ReliefLayer.priority}); none that lies under one
+ * covering the grid wholly, which would not show anywhere on it (read only where the one
+ * over it turns out not to).
  */
 async function readReliefLayers(
   reader: ReliefReader,
@@ -1136,6 +1149,7 @@ async function readReliefLayers(
   cellU: number,
   cellV: number,
   halves: boolean,
+  bound = halves,
 ): Promise<LayerRead[]> {
   const cell = Math.min(cellU, cellV);
   const placed = await Promise.all(
@@ -1225,7 +1239,7 @@ async function readReliefLayers(
       window,
       halfWindow: halfWindow ?? window,
       detail:
-        halves && layer.detail
+        bound && layer.detail
           ? footprintDetail(layer.detail, p.halfLevel, range, layer.wrap)
           : 0,
       data:
@@ -1549,28 +1563,55 @@ export async function buildGeoReliefTileGrid(
   );
 }
 
+/**
+ * The cells a relief tile is drawn with along its side: its own over its `detail`.
+ *
+ * @group Geometries
+ */
+export function reliefTileDrawnCells(tile: ReliefTile): number {
+  return tile.cells / (tile.detail ?? 1);
+}
+
+/**
+ * A relief tile's height at node (`i`, `j`) of the patch it is drawn with (see
+ * {@link reliefTileDrawnCells}): every `detail`-th of its own.
+ *
+ * @group Geometries
+ */
+export function reliefTileDrawnNode(
+  tile: ReliefTile,
+): (i: number, j: number) => number {
+  const { heights } = tile;
+  const nodes = tile.cells + 3;
+  const step = tile.detail ?? 1;
+  return (i, j) => heights[(1 + j * step) * nodes + 1 + i * step];
+}
+
 // A tile's height at (`u`, `v`), its own nodes from 0 to 1 along each side, clamped:
-// bilinear, or `drawn` on its triangles, whose diagonals run from (i + 1, j) to (i, j + 1).
+// bilinear between its nodes, or `drawn` on the triangles it is drawn with (a node every
+// `detail` of its own), whose diagonals run from (i + 1, j) to (i, j + 1).
 function tileHeightAt(
   tile: ReliefTile,
   fu0: number,
   fv0: number,
   drawn = false,
 ): number {
-  const { cells, heights } = tile;
-  const nodes = cells + 3;
+  const { heights } = tile;
+  const step = drawn ? (tile.detail ?? 1) : 1;
+  const cells = tile.cells / step;
+  const nodes = tile.cells + 3;
   const u = Math.min(Math.max(fu0 * cells, 0), cells);
   const v = Math.min(Math.max(fv0 * cells, 0), cells);
   const i = Math.min(Math.floor(u), cells - 1);
   const j = Math.min(Math.floor(v), cells - 1);
   const fu = u - i;
   const fv = v - j;
-  // The tile's own node (i, j), past its border of one.
-  const k = (1 + j) * nodes + 1 + i;
+  // Node (i, j), past the border of one.
+  const k = (1 + j * step) * nodes + 1 + i * step;
   const h00 = heights[k];
-  const h10 = heights[k + 1];
-  const h01 = heights[k + nodes];
-  const h11 = heights[k + nodes + 1];
+  const h10 = heights[k + step];
+  const h01 = heights[k + step * nodes];
+  const h11 = heights[k + step * nodes + step];
   if (drawn)
     return fu + fv <= 1
       ? h00 + fu * (h10 - h00) + fv * (h01 - h00)
@@ -1590,6 +1631,7 @@ function tileHeightAt(
  * @param key the tile (see `tileKey`)
  * @param cells cells along the tile's side
  * @param rootSize the quadtree's roots' width
+ * @param detail its nodes per cell of the patch it is drawn with (see `ReliefTile.detail`)
  *
  * @group Geometries
  */
@@ -1599,15 +1641,24 @@ export async function buildReliefTile(
   key: number,
   cells = RELIEF_TILE_CELLS,
   rootSize = TILE_ROOT_SIZE,
+  detail = 1,
 ): Promise<ReliefTile> {
   const [minX, minZ, size] = tileSquare(key, rootSize);
   const cell = size / cells;
-  return buildTile(reader, source, key, cells, {
-    space: source.frame,
-    point: (u, v) => [minX + (u - 1) * cell, minZ + (v - 1) * cell],
-    cellU: () => cell,
-    cellV: cell,
-  });
+  return buildTile(
+    reader,
+    source,
+    key,
+    cells,
+    {
+      space: source.frame,
+      point: (u, v) => [minX + (u - 1) * cell, minZ + (v - 1) * cell],
+      cellU: () => cell,
+      cellV: cell,
+    },
+    false,
+    detail,
+  );
 }
 
 /**
@@ -1622,6 +1673,8 @@ export async function buildReliefTile(
  * @param heightsOnly only its heights, lowest and highest (and `leaf`, `edge`): no normals
  * (none), and no error (0), which take most of the work. For what samples the ground
  * without drawing it.
+ * @param detail its nodes per cell of the patch it is drawn with (see `ReliefTile.detail`):
+ * `cells` is a multiple of it
  *
  * @group Geometries
  */
@@ -1631,6 +1684,7 @@ export async function buildGeoReliefTile(
   key: number,
   cells = RELIEF_TILE_CELLS,
   heightsOnly = false,
+  detail = 1,
 ): Promise<ReliefTile> {
   const [west, north, span] = geoTileRegion(key);
   const step = span / cells;
@@ -1658,6 +1712,7 @@ export async function buildGeoReliefTile(
       cellV,
     },
     heightsOnly,
+    detail,
   );
 }
 
@@ -1679,15 +1734,21 @@ async function buildTile(
   cells: number,
   grid: TileGrid,
   heightsOnly = false,
+  detail = 1,
 ): Promise<ReliefTile> {
   // The tile's nodes and a border of one around them.
   const nodes = cells + 3;
-  // Its half-cell points: the nodes and the midpoints between them, without the border.
-  const fine = heightsOnly ? 0 : 2 * cells + 1;
+  // Its error is measured where the data lies off the triangles it is drawn with: drawn a
+  // node every one of its own, at its half-cell points (the nodes and the midpoints between
+  // them, without the border), read a level finer; else at its own nodes, which lie between
+  // the triangles' (their data finer still bounded by its layers' detail).
+  const halved = !heightsOnly && detail === 1;
+  const fine = halved ? 2 * cells + 1 : 0;
   const heights = new Float32Array(nodes * nodes).fill(source.base);
   const halves = new Float64Array(fine * fine).fill(source.base);
   const layers = new Uint8Array(nodes * nodes);
   let leaf = true;
+  let sharp = true;
   let edge = false;
   const tileReads: ReliefTileRead[] = [];
   // The data of the layers that lie wholly between its nodes, lowest and highest.
@@ -1709,6 +1770,7 @@ async function buildTile(
     nodes,
     midCellU,
     grid.cellV,
+    halved,
     !heightsOnly,
   );
 
@@ -1737,18 +1799,22 @@ async function buildTile(
     // what the nodes took, tells whether there is anything finer under the tile.
     const range = read.data;
     if (!range) continue;
+    const crosses = range[0] < 0 && range[1] > 0;
     const finer = read.across * FINER > 1;
-    const coast =
-      !finer && read.across * COAST_CELLS > 1 && range[0] < 0 && range[1] > 0;
-    if (finer) {
+    const coast = !finer && read.across * COAST_CELLS > 1 && crosses;
+    // As drawn, a cell `detail` of its own nodes wide: whether its children would draw more.
+    const drawnAcross = read.across * detail;
+    if (drawnAcross * FINER > 1 || (drawnAcross * COAST_CELLS > 1 && crosses))
       leaf = false;
+    if (finer) {
+      sharp = false;
       if (whole < nodes * nodes) edge = true;
       if (gives === 0) {
         // The window is averaged: its data may stray from it by the layer's detail.
         betweenMin = Math.min(betweenMin, range[0] - read.detail);
         betweenMax = Math.max(betweenMax, range[1] + read.detail);
       }
-    } else if (coast) leaf = false;
+    } else if (coast) sharp = false;
     tileReads.push({
       layer: read.index,
       level: read.level,
@@ -1763,9 +1829,10 @@ async function buildTile(
     });
   }
 
-  // The tile's own nodes, and the gap at its half-cell points between the merged data
-  // and the surface its triangles draw (their diagonal runs from (i + 1, j) to (i, j + 1)),
-  // or more where its layers hold detail finer than those points read.
+  // The tile's own nodes, and the gap at its half-cell points between the merged data and
+  // the surface it is drawn with — its triangles, a node every `detail` of its own (their
+  // diagonal runs from (i + 1, j) to (i, j + 1)) — or more where its layers hold detail
+  // finer than those points read.
   let min = Infinity;
   let max = -Infinity;
   for (let v = 1; v <= cells + 1; v++) {
@@ -1779,17 +1846,49 @@ async function buildTile(
   for (const read of reads) error = Math.max(error, read.detail);
   if (betweenMin <= betweenMax)
     error = Math.max(error, betweenMax - min, max - betweenMin);
+  const drawnCells = cells / detail;
+  const span = 2 * detail;
+  const at = (a: number, b: number) =>
+    heights[(1 + b * detail) * nodes + 1 + a * detail];
   for (let v = 0; v < fine; v++) {
+    const j = Math.min(Math.floor(v / span), drawnCells - 1);
+    const fv = v / span - j;
     for (let u = 0; u < fine; u++) {
-      const i = u >> 1;
-      const j = v >> 1;
-      const at = (a: number, b: number) => heights[(1 + b) * nodes + 1 + a];
+      const i = Math.min(Math.floor(u / span), drawnCells - 1);
+      const fu = u / span - i;
+      const h10 = at(i + 1, j);
+      const h01 = at(i, j + 1);
       let surface: number;
-      if (!(u & 1) && !(v & 1)) surface = at(i, j);
-      else if (!(v & 1)) surface = 0.5 * (at(i, j) + at(i + 1, j));
-      else if (!(u & 1)) surface = 0.5 * (at(i, j) + at(i, j + 1));
-      else surface = 0.5 * (at(i + 1, j) + at(i, j + 1));
+      if (fu + fv <= 1) {
+        const h00 = at(i, j);
+        surface = h00 + fu * (h10 - h00) + fv * (h01 - h00);
+      } else {
+        const h11 = at(i + 1, j + 1);
+        surface = h11 + (1 - fu) * (h01 - h11) + (1 - fv) * (h10 - h11);
+      }
       error = Math.max(error, Math.abs(halves[v * fine + u] - surface));
+    }
+  }
+  if (!heightsOnly && detail > 1) {
+    for (let v = 0; v <= cells; v++) {
+      const j = Math.min(Math.floor(v / detail), drawnCells - 1);
+      const fv = v / detail - j;
+      for (let u = 0; u <= cells; u++) {
+        const i = Math.min(Math.floor(u / detail), drawnCells - 1);
+        const fu = u / detail - i;
+        const h10 = at(i + 1, j);
+        const h01 = at(i, j + 1);
+        let surface: number;
+        if (fu + fv <= 1) {
+          const h00 = at(i, j);
+          surface = h00 + fu * (h10 - h00) + fv * (h01 - h00);
+        } else {
+          const h11 = at(i + 1, j + 1);
+          surface = h11 + (1 - fu) * (h01 - h11) + (1 - fv) * (h10 - h11);
+        }
+        const own = heights[(1 + v) * nodes + 1 + u];
+        error = Math.max(error, Math.abs(own - surface));
+      }
     }
   }
 
@@ -1817,6 +1916,7 @@ async function buildTile(
   return {
     key,
     cells,
+    detail,
     heights,
     normals,
     layers,
@@ -1824,6 +1924,7 @@ async function buildTile(
     max,
     error: heightsOnly ? 0 : error,
     leaf,
+    sharp,
     edge,
     reads: tileReads,
   };

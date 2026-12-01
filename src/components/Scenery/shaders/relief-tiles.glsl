@@ -7,7 +7,15 @@
 uniform highp sampler2DArray uReliefTileHeights;
 uniform highp sampler2DArray uReliefTileNormals;
 uniform float uReliefTileNodes;
+// The heights' cells along a side, and how many of them to a cell of the patch drawn: the
+// pixel reads them all, its edges blend over cells of the patch (tile-edges.glsl).
 uniform float uReliefTileCells;
+uniform float uReliefTileDetail;
+
+// The patch's cells along a side.
+float reliefTilePatchCells() {
+  return uReliefTileCells / uReliefTileDetail;
+}
 
 varying vec2 vReliefTileNode;
 flat varying float vReliefTileSlot;
@@ -65,7 +73,7 @@ vec2 reliefTileParentNode(vec2 node) {
 float reliefTileHeightAt(vec2 node) {
   float height = reliefTileHeightIn(int(vReliefTileSlot + 0.5), node);
   if(reliefTileEdged()) {
-    float edge = tileEdgeWeight(vReliefTileEdges.x, (node - 1.5) / uReliefTileCells, uReliefTileCells);
+    float edge = tileEdgeWeight(vReliefTileEdges.x, (node - 1.5) / uReliefTileCells, reliefTilePatchCells());
     if(edge > 0.0)
       height = mix(height, reliefTileHeightIn(int(vReliefTileEdges.y + 0.5), reliefTileParentNode(node)), edge);
   }
@@ -216,7 +224,7 @@ vec3 reliefTileNormal() {
   // Sampled whatever the weight: the condition is the triangle's, so derivatives hold.
   if(reliefTileEdged()) {
     vec2 parent = texture(uReliefTileNormals, vec3(reliefTileParentNode(vReliefTileNode) / uReliefTileNodes, vReliefTileEdges.y)).rg;
-    n = mix(n, parent, tileEdgeWeight(vReliefTileEdges.x, (vReliefTileNode - 1.5) / uReliefTileCells, uReliefTileCells));
+    n = mix(n, parent, tileEdgeWeight(vReliefTileEdges.x, (vReliefTileNode - 1.5) / uReliefTileCells, reliefTilePatchCells()));
   }
   if(reliefTileBlending()) {
     vec2 from = texture(uReliefTileNormals, vec3(reliefTileFromNode(vReliefTileNode) / uReliefTileNodes, vReliefTileFrom.w)).rg;

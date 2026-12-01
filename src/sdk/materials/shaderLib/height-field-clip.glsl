@@ -4,11 +4,12 @@
 // diagonals run from node (i + 1, j) to node (i, j + 1). Positions are in the consumer's
 // own X/Z, heights in its Y: the frame the ground was drawn in.
 
-// Per slot, a tile's heights over its (cells + 3)² nodes: its own and a border of one.
+// Per slot, a tile's heights over its (cells × stride + 3)² nodes: its own and a border of
+// one, a node of the patch drawn every `stride` of them.
 uniform highp sampler2DArray heightClipTiles;
 // Per entry: min X, min Z, width, slot (below 0: none).
 uniform highp sampler2D heightClipIndex;
-// x, y: the index's min X/Z; z: an entry's width.
+// x, y: the index's min X/Z; z: an entry's width; w: the stride (0 for 1).
 uniform vec4 heightClipRegion;
 // x: 1 while live; y: the Y heights are measured from; z: the Y at and below which
 // nothing is clipped; w: cells along a tile's side.
@@ -39,16 +40,17 @@ bool heightFieldGroundAt(vec2 xz, out float ground) {
   vec2 f = clamp((p - tile.xy) / tile.z * cells, 0.0, cells);
   vec2 c = min(floor(f), vec2(cells - 1.0));
   vec2 t = f - c;
+  int stride = max(int(heightClipRegion.w + 0.5), 1);
   // Past the border of one.
-  ivec3 n = ivec3(ivec2(c) + 1, int(tile.w + 0.5));
-  float h10 = texelFetch(heightClipTiles, n + ivec3(1, 0, 0), 0).r;
-  float h01 = texelFetch(heightClipTiles, n + ivec3(0, 1, 0), 0).r;
+  ivec3 n = ivec3(ivec2(c) * stride + 1, int(tile.w + 0.5));
+  float h10 = texelFetch(heightClipTiles, n + ivec3(stride, 0, 0), 0).r;
+  float h01 = texelFetch(heightClipTiles, n + ivec3(0, stride, 0), 0).r;
   float h;
   if(t.x + t.y <= 1.0) {
     float h00 = texelFetch(heightClipTiles, n, 0).r;
     h = h00 + t.x * (h10 - h00) + t.y * (h01 - h00);
   } else {
-    float h11 = texelFetch(heightClipTiles, n + ivec3(1, 1, 0), 0).r;
+    float h11 = texelFetch(heightClipTiles, n + ivec3(stride, stride, 0), 0).r;
     h = h11 + (1.0 - t.x) * (h01 - h11) + (1.0 - t.y) * (h10 - h11);
   }
   ground = heightClipParams.y + h;

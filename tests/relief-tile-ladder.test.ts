@@ -1,7 +1,8 @@
 // A probe, not a test: how the relief's tiles settle over the demo reliefs, frame by frame,
 // with the real choice, streamer, swaps and tile builds, on a simulated clock. Off by
 // default: `RELIEF_PROBE=1 npx vitest run tests/relief-tile-ladder.test.ts`. Needs the demo
-// reliefs (`npm run generate-relief`); `RELIEF_PROBE_TRANSITION` sets the swaps' ms (300).
+// reliefs (`npm run generate-relief`); `RELIEF_PROBE_TRANSITION` sets the swaps' ms (300),
+// `RELIEF_PROBE_DETAIL` the tiles' `detail` (2).
 //
 // The worker is one thread: a tile builds when the worker is free, taking as long as its
 // build takes here, plus a message's delay; it is in at the first frame after that. What
@@ -56,9 +57,10 @@ const CELL_MIN_SLOPE = 0.01;
 const PIXEL_ERROR = 2;
 const CELL_PIXELS = 8;
 const TRANSITION = Number(process.env.RELIEF_PROBE_TRANSITION ?? 300);
-const SLOTS = 1024;
+const DETAIL = Number(process.env.RELIEF_PROBE_DETAIL ?? 2);
+const TILE_BYTES = (RELIEF_TILE_CELLS * DETAIL + 3) ** 2 * (4 + 4 + 1);
+const SLOTS = Math.min(1024, Math.floor((64 * 1024 * 1024) / TILE_BYTES));
 const STREAM_SHARE = 0.9;
-const TILE_BYTES = (RELIEF_TILE_CELLS + 3) ** 2 * (4 + 4 + 1);
 const REACH = 3_000_000;
 const WIDTH = 1860;
 const HEIGHT = 1008;
@@ -300,6 +302,7 @@ async function run(
   const stop = scenario.keys[scenario.keys.length - 1].t;
   let settledSince = -1;
   let settledAt = NaN;
+  let peakResident = 0;
   let finalDraw: TileTransitionDraw[] = [];
 
   for (let frame = 0; frame < MAX_FRAMES; frame++) {
@@ -339,6 +342,7 @@ async function run(
         minY: tile.min,
         maxY: tile.max,
         leaf: tile.leaf,
+        sharp: tile.sharp ?? tile.leaf,
         rough: tile.edge || (tile.min < 0 && tile.max > 0),
       };
     };
@@ -384,7 +388,14 @@ async function run(
       const job = jobs.shift()!;
       const start = Math.max(workerFree, job.queued);
       const t0 = performance.now();
-      const tile = await buildGeoReliefTile(reader, SOURCE, job.key);
+      const tile = await buildGeoReliefTile(
+        reader,
+        SOURCE,
+        job.key,
+        RELIEF_TILE_CELLS * DETAIL,
+        false,
+        DETAIL,
+      );
       const took = performance.now() - t0;
       workerBusy += took;
       built++;
@@ -393,6 +404,7 @@ async function run(
       out.push({ at: workerFree, deliver: () => job.done(tile) });
     }
 
+    peakResident = Math.max(peakResident, streamer.stats.resident);
     // What changed on screen.
     const measuring = now >= scenario.from;
     const drawn = new Map<number, TileTransitionDraw>();
@@ -561,6 +573,7 @@ async function run(
       lastCoastFlip: m.lastCoastFlip ? Math.round(m.lastCoastFlip - stop) : '-',
       built,
       workerMs: Math.round(workerBusy),
+      peakResident: `${peakResident} of ${SLOTS}`,
       drawnFinal: finalKeys.size,
       leavesFinal: leaves,
       depthsFinal: [...depths]
@@ -625,7 +638,9 @@ describe.skipIf(!RUN || !HAS_DATA)('relief tile ladder (probe)', () => {
       if (only && scenario.name !== only) continue;
       const { report, timeline } = await run(scenario, reliefs, samples);
       reports.push(report);
-      console.log(`\n${scenario.name} (transition ${TRANSITION} ms)`);
+      console.log(
+        `\n${scenario.name} (transition ${TRANSITION} ms, detail ${DETAIL})`,
+      );
       console.table(timeline);
     }
     for (const report of reports) console.log(report);

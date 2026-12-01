@@ -429,12 +429,23 @@ the first time. `Surface.colorRamp` takes a name or a `ColorRamp` too.
 ## Level of detail
 
 The tiles are a quadtree over the scene, 32 x 32 cells each, drawn in one instanced draw.
-Each frame a tile is split while its error — the largest gap between its surface and the
-merged data — spans more than `pixelError` pixels (default 2), or while its cells span
-more than `cellPixels` (default 8) where the ground is rough, across a coast, or where a
-finer layer ends, as the relief is shaded from its cells. A tile with no finer data under
-it is never split; a layer smaller than a tile's cells still splits it, so a small local
-layer draws at its own detail from every height. A split tile is drawn until
+Each tile holds its heights and slopes `detail` times finer along a side (default 2, also
+1 or 4): the triangles take every `detail`-th of them, and the coast, the contour lines, the
+colour by height and the light are read per pixel from all of them. Each frame a tile is
+split while its error — the largest gap between its triangles and the merged data — spans
+more than `pixelError` pixels (default 2), or while its cells span more than `cellPixels`
+(default 8) where the ground is rough, across a coast, or where a finer layer ends, as the
+relief is shaded from them — unless its own heights already hold all the data under it. A
+tile with no finer data under it is never split; a layer smaller than a tile's cells still
+splits it, so a small local layer draws at its own detail from every height.
+
+- **`detail`** is a quality setting. Shaded from heights `cellPixels / detail` pixels apart,
+  a swap to a finer tile moves the coast and the contour lines by at most about half of
+  that (at 2, about 2 pixels; at 4, about 1), and land or water a few of them wide — an
+  isthmus, a strait — stays drawn at every level, where at 1 it could come and go from one
+  level to the next. Each tile takes about `detail²` the memory; at 2 a tile builds as fast
+  as at 1, and a view draws fewer tiles; at 4 a tile takes about three times as long, and
+  434 are held instead of 1024. See [tiles.md](./tiles.md#detail-finer-heights-than-triangles-2026-12-01). A split tile is drawn until
 its four children are in, so ground is never missing. No tile is drawn more than a level
 coarser than one touching it (edges and corners), and toward an edge or corner a coarser
 tile touches, a tile's surface eases into its parent's over 4 cells, which meets that tile

@@ -10,11 +10,14 @@ export type HeightFieldClipUniforms = {
   heightClipTiles: IUniform<Texture | null>;
   /** per entry of the index: min X, min Z, width and slot (below 0: none) of the tile drawn there */
   heightClipIndex: IUniform<Texture | null>;
-  /** x, y: the index's min X/Z; z: an entry's width */
+  /**
+   * x, y: the index's min X/Z; z: an entry's width; w: the tiles' heights per node of the
+   * patch drawn, a node every `w` of them (0 or 1: each)
+   */
   heightClipRegion: IUniform<Vector4>;
   /**
    * x: 1 while live; y: the Y heights are measured from; z: the Y at and below which
-   * nothing is clipped (the lowest ground); w: cells along a tile's side
+   * nothing is clipped (the lowest ground); w: cells along the side of a tile's patch drawn
    */
   heightClipParams: IUniform<Vector4>;
   /**

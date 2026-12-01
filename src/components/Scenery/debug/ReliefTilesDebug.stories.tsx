@@ -105,6 +105,7 @@ function useTileStats(shown: boolean) {
 type ReliefTilesArgs = {
   pixelError: number;
   cellPixels: number;
+  detail: 1 | 2 | 4;
   transition: number;
   baseDepth: number;
   stageWidth: number;
@@ -159,6 +160,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
             depth={args.baseDepth}
             pixelError={args.pixelError}
             cellPixels={args.cellPixels}
+            detail={args.detail}
             transition={args.transition}
             debug={args.tileDebug === 'none' ? undefined : args.tileDebug}
             manualTiles={args.tileManual}
@@ -178,7 +180,8 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
  * its depth and outlined, red where it is a leaf), which relief gave the ground (`layers`: grey
  * for the flat base), and what they draw and hold (`tileStats`, bottom left). Alt+click a tile
  * for its account in the browser's console; draw the tiles by hand with `tileManual`. Set the
- * levels of detail (`pixelError`, `cellPixels`), how a swap between them blends (`transition`),
+ * levels of detail (`pixelError`, `cellPixels`), how much finer than the triangles the heights
+ * are shaded from (`detail`), how a swap between them blends (`transition`),
  * and fly from the field over the Norwegian Trench to the fjords with the debug `panel`.
  */
 const meta = {
@@ -212,6 +215,7 @@ const meta = {
         reliefColor: 'ramp',
         pixelError: 2,
         cellPixels: 8,
+        detail: 2,
         transition: 300,
         baseDepth: DEPTH,
         stageWidth: 16,
@@ -239,6 +243,13 @@ const meta = {
           control: { type: 'range', min: 1, max: 64, step: 1 },
           description:
             'The most a tile\u2019s cell may span on screen, in pixels, where finer data lies under it (`cellPixels`): what keeps the shading and the coast sharp from high up, where the error alone splits nothing. Larger draws fewer, blurrier tiles.',
+          table: { category: 'Relief' },
+        },
+        detail: {
+          control: { type: 'inline-radio' },
+          options: [1, 2, 4],
+          description:
+            'How much finer than the triangles drawn each tile\u2019s heights and slopes are, along a side (`detail`): the coast, contours, colour and light are read per pixel from them, so a swap moves them less, and narrow land stays drawn. Each tile takes about `detail\u00b2` the memory and building. Changing it loads every tile again.',
           table: { category: 'Relief' },
         },
         transition: {
