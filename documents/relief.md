@@ -524,4 +524,10 @@ the tiles, and the stage's sea and seabed, keep their vertices just inside it.
   above sea level is a dry basin; the parts of a deep one below 0 m (Superior, Baikal) fill to
   the sea's level, hundreds of metres under its real surface. Real lakes need data with their
   surface heights (lake polygons) and water drawn at their own level: a feature of their own,
-  later.
+  later. In Rogaland, Tysdalsvatnet (38–40 m above the sea) and Øvre Tysdalsvatnet draw as
+  land where a map shows water (2026-12-01). **Open item:**
+  - the data: lake polygons with their surface heights (Kartverket N50, OpenStreetMap);
+  - drawn as an overlay of its own (a `GeoTileLayer`, [layers.md](./layers.md)), flat at
+    each lake's surface, not grown into the relief's or the sea's shaders;
+  - a water look of its own for them, calmer and simpler than the sea's (no waves, no
+    depth colour from the sea).
