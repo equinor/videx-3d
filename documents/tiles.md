@@ -1175,9 +1175,22 @@ coarser ground; not seen, no longer possible.
 
 **Open:** `heightAt` answers from the finest tile in, not what is drawn (as documented for
 `GeoSymbols` and `GeoTubes`: it holds past the far plane, where only the overview draws).
-Since the swaps wait for a region to settle, and after a zoom-out the streamer keeps the
-finer tiles, the two differ more often than before: a symbol may stand on finer ground than
-the coarser surface drawn under it, until the region swaps. Not measured yet.
+Measured in the ladder probe (2026-12-03, `standOff*`): at the middle of each tile drawn and
+of its quarters, and of every tile in finer than the one drawn over it, in view, how far
+`heightAt` stands off the ground drawn, on screen. Settled, nowhere: 0 % of the points over a
+pixel in all four zooms, at detail 2 and 4; the finer tiles a zoom-out keeps in lie under a
+pixel from 120 km. While a region waits to swap, across most of the view:
+
+| detail 2 | frames over 1 px | worst frame's points over 1 px | worst | last after the stop |
+|--|--|--|--|--|
+| zoom in, 300 → 8 km | 61 | 84 % | 8.9 px (845 m) | before it |
+| cold, 2.5 km over the coast | 73 | 76 % | 44 px (221 m) | 1.37 s |
+| zoom out, 8 → 120 km | 35 | 1.6 % | 5 px (810 m) | 0.27 s |
+| cold, 1.5 km over Lysefjorden | 95 | 95 % | 171 px (480 m) | 1.70 s |
+
+At detail 4 the same, longer: 120 frames (cold) and 185 (Lysefjorden, until 3.2 s). A symbol
+or a tube stands meanwhile on the ground still to be shown, up to hundreds of metres off the
+surface drawn under it, until the region swaps.
 
 ### Predicted descent (2026-12-01, removed 2026-12-02)
 

@@ -161,6 +161,16 @@ type Scenario = {
 };
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+// Where heightAt is weighed against the ground drawn, across a tile (east, south): its
+// middle and its quarters' (clear of the band its edges blend in).
+const STAND_POINTS = [
+  [0.5, 0.5],
+  [0.25, 0.25],
+  [0.75, 0.25],
+  [0.25, 0.75],
+  [0.75, 0.75],
+] as const;
+const standPoint = new Vector3();
 function poseAt(keys: Keyframe[], t: number): Pose {
   if (t <= keys[0].t) return keys[0];
   for (let k = 1; k < keys.length; k++) {
@@ -340,6 +350,19 @@ async function run(
     budgetStepMax: 0,
     // The most tiles shown in a frame with their data not in: holes.
     missingMax: 0,
+    // How far `heightAt` stood off the ground drawn: the worst before the camera stopped and
+    // after (pixels and metres), frames with a point over a pixel and the last of them, and
+    // in the last frame the share of points over a pixel and the worst.
+    standMovingPx: 0,
+    standMovingM: 0,
+    standAfterPx: 0,
+    standAfterM: 0,
+    framesStandOff: 0,
+    standShareMax: 0,
+    lastStandOff: NaN,
+    standFinalShare: 0,
+    standFinalPx: 0,
+    standFinalM: 0,
     // Frames that showed tiles more than a level apart beside one the choice did not tell, and
     // the most such touches in a frame.
     framesApart: 0,
@@ -603,6 +626,84 @@ async function run(
         m.lastCoastFlip = now;
       }
     }
+    // How far `heightAt` (the hub's: the finest tile in, on its triangles) stands off the
+    // ground drawn (a blend as the shader mixes it), at the middle of each tile drawn and of
+    // its quarters, on screen: where a symbol or a tube on the relief floats or sinks.
+    {
+      let worst = 0;
+      let worstM = 0;
+      let off = 0;
+      let points = 0;
+      const shownAt = (key: number, lon: number, lat: number) => {
+        const tile = streamer.get(key);
+        return tile ? geoReliefTileHeightAt(tile, lon, lat, true) : NaN;
+      };
+      // Each point weighed once its tile drawn is found: the tiles drawn, and every tile in
+      // finer than the one drawn over it (where `heightAt` answers from finer ground), in view.
+      const weigh = (entry: TileTransitionDraw, key: number) => {
+        const [west, north, span] = geoTileRegion(key);
+        for (const [u, v] of STAND_POINTS) {
+          const lon = west + u * span;
+          const lat = north - v * span;
+          let shown: number;
+          if (entry.proxy !== undefined) shown = shownAt(entry.proxy, lon, lat);
+          else {
+            shown = shownAt(entry.key, lon, lat);
+            if (entry.from !== null && entry.blend < 1)
+              shown = lerp(shownAt(entry.from, lon, lat), shown, entry.blend);
+          }
+          let finest = NaN;
+          for (let d = MAX_DEPTH; d >= 0 && !(finest === finest); d--) {
+            const tile = streamer.get(geoTileKeyAt(d, lon, lat));
+            if (tile) finest = geoReliefTileHeightAt(tile, lon, lat, true);
+          }
+          if (!(shown === shown) || !(finest === finest)) continue;
+          globe.geodetic(lat, lon, shown, standPoint);
+          if (!frustum.containsPoint(standPoint)) continue;
+          const metres = Math.abs(finest - shown);
+          const px = metres * perUnit(camera.position.distanceTo(standPoint));
+          points++;
+          if (px > 1) off++;
+          if (px > worst) {
+            worst = px;
+            worstM = metres;
+          }
+        }
+      };
+      for (const entry of draw) weigh(entry, entry.key);
+      for (const key of streamer.keys()) {
+        if (drawn.has(key)) continue;
+        for (let at = key; tileDepth(at) > 0; ) {
+          at = tileParent(at);
+          const entry = drawn.get(at);
+          if (entry) {
+            weigh(entry, key);
+            break;
+          }
+        }
+      }
+      const after = now >= stop;
+      if (measuring) {
+        if (after ? worst > m.standAfterPx : worst > m.standMovingPx) {
+          if (after) {
+            m.standAfterPx = worst;
+            m.standAfterM = worstM;
+          } else {
+            m.standMovingPx = worst;
+            m.standMovingM = worstM;
+          }
+        }
+        if (points > 0)
+          m.standShareMax = Math.max(m.standShareMax, off / points);
+        if (off > 0) {
+          m.framesStandOff++;
+          m.lastStandOff = now;
+        }
+      }
+      m.standFinalShare = points ? off / points : 0;
+      m.standFinalPx = worst;
+      m.standFinalM = worstM;
+    }
     lastDrawn = drawn;
 
     let deepest = 0;
@@ -773,6 +874,14 @@ async function run(
       coarseGapMax: m.coarseGapMax,
       budgetStepMax: m.budgetStepMax,
       missingMax: m.missingMax,
+      standOffMoving: `${m.standMovingPx.toFixed(1)} px (${m.standMovingM.toFixed(1)} m)`,
+      standOffAfterStop: `${m.standAfterPx.toFixed(1)} px (${m.standAfterM.toFixed(1)} m)`,
+      framesStandOff: m.framesStandOff,
+      standOffShareMax: `${(100 * m.standShareMax).toFixed(1)} %`,
+      lastStandOffAfterStop: Number.isNaN(m.lastStandOff)
+        ? '-'
+        : Math.round(m.lastStandOff - stop),
+      standOffFinal: `${(100 * m.standFinalShare).toFixed(1)} % over 1 px, worst ${m.standFinalPx.toFixed(1)} px (${m.standFinalM.toFixed(1)} m)`,
       framesApart: m.framesApart,
       apartMax: m.apartMax,
       swapsPerSample: perSample(m.swapsPerSample),
