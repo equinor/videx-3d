@@ -856,7 +856,7 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
       (`reliefTileFrom` at blend 0: heights, normal, the layer look), so the children and
       the fills cover the parent exactly; `TileTransitions` takes them as in (`proxy`), and
       once the child's own tile is in it blends from the parent as a split does. The
-      grounds handed out index a fill's source after the tiles drawn.
+      grounds handed out index a fill's source after the tiles drawn, for its fills there.
     - **Prefetch:** each drawn tile's parent and the parent's siblings are wanted last
       (`prefetch`, `PREFETCH_TILE_PRIORITY`), and kept in once loaded, so a zoom-out finds
       the next level in, and what turns into view is drawn meanwhile from them rather than
@@ -1150,6 +1150,34 @@ drawn. The stage and the ladder probe share it, so the probe's depths (`coarse`,
 out silently, a hole; it is now counted (`missing` in the stats, shown when above 0, and the
 probe's `missingMax`): 0 in the probe's four zooms. Moved there unchanged: the probe's zooms
 ended on the same tiles, depths, worst error and gaps as before.
+
+### Who reads which tiles (2026-12-03)
+
+Four sets of tiles, each with its own readers:
+
+| set | what it is | read by |
+|--|--|--|
+| the choice (`chooseReliefTiles`) | what the view wants drawn, held and loaded | the swaps, the streamer, the budget, the overview's index |
+| what is shown (`reliefTileDisplay`) | what the swaps show this frame, as drawn | the draw, the hub's arrays (draped layers, contour labels), the see-through draw, the ground handed out, clicks |
+| the finest tile in | whatever the streamer holds, shown or not | the relief's sampler, the camera's ground (under the camera looking level, out of view), the hub's `heightAt` and `rangeAt` (`GeoSymbols`, `GeoTubes`, the water's depth) |
+| the wanted with nothing in over them (`reliefLoading`) | holes, prefetches aside | the progress display |
+
+The ground handed out (`SceneryReliefTileGround`) was indexed from the choice — its tiles
+drawn, then every fill's source reaching into the region — and is now indexed from what is
+shown, a fill's source only for its fills there. Over that ground the swaps show what was
+chosen at once (`fixed`), so the two agree: over the field model with its sky, a 900-frame
+fly from 2.5 to 42 km and back found the tiles indexed alike in all 343 frames that chose
+again. Counting every source reaching in, they differed in 189 of 552: beside the region a
+split tile's other quarters wait to swap and are drawn meanwhile from it, and it reached in
+under its child (harmless there, the child indexed first). A source reaching in could also
+be indexed ahead of a finer one whose fill lies in the region, and answer there with the
+coarser ground; not seen, no longer possible.
+
+**Open:** `heightAt` answers from the finest tile in, not what is drawn (as documented for
+`GeoSymbols` and `GeoTubes`: it holds past the far plane, where only the overview draws).
+Since the swaps wait for a region to settle, and after a zoom-out the streamer keeps the
+finer tiles, the two differ more often than before: a symbol may stand on finer ground than
+the coarser surface drawn under it, until the region swaps. Not measured yet.
 
 ### Predicted descent (2026-12-01, removed 2026-12-02)
 

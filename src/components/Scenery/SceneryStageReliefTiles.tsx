@@ -81,6 +81,7 @@ import {
   createReliefDisplay,
   reliefTileDisplay,
 } from './scenery-relief-display';
+import { reliefLoading } from './scenery-relief-loading';
 import {
   manualReliefCoarser,
   manualReliefFiner,
@@ -809,8 +810,6 @@ export const SceneryStageReliefTiles = ({
       // while the globe and the hollow's radius hold.
       hollowHolds: new Map<number, boolean>(),
       hollowHoldsKey: '',
-      // The fills chosen this frame: each tile not in, and the ancestor it is drawn from.
-      fillSource: new Map<number, number>(),
 
       // The overview's last choice: with the tiles drawn by hand (`manualTiles`), held.
       lastOverview: null as QuadtreeSelection | null,
@@ -1154,9 +1153,6 @@ export const SceneryStageReliefTiles = ({
       // Two more for the region's ends, aligned to the entries.
       overviewAtlas.set(squares, bounds, RELIEF_OVERVIEW_MAX_ENTRIES + 2);
     };
-    const fillSource = view.fillSource;
-    fillSource.clear();
-    for (const fill of selection.fills) fillSource.set(fill.key, fill.source);
     // Over the ground handed out, which must meet what is drawn exactly: no soft swaps, and
     // no edges blended toward a parent.
     const onHanded = handed.length > 0 ? overHanded : undefined;
@@ -1193,40 +1189,16 @@ export const SceneryStageReliefTiles = ({
       setSamplerVersion(version => version + 1);
     }
     if (loadingRef.current) {
-      // What a progress display waits for: the tiles wanted with nothing drawn in their place
-      // (neither they nor a tile above them in), prefetches aside. A tile under one that is in
-      // only sharpens what is drawn: moving about ground already loaded waits for none. Until
-      // 2026-11-18 every tile loaded counted, and each move showed a run. One counts as
-      // settled once something there is in; one no longer wanted, or back without a tile, is
-      // let go uncounted.
-      const awaited = streaming.awaited;
-      const isIn = (key: number) => (slotOf.get(key) ?? -1) >= 0;
-      const holes = new Set<number>();
-      for (const { key, priority } of wanted)
-        if (priority >= 0 && tileNearestIn(key, isIn) === null) holes.add(key);
-      for (const key of awaited.keys) {
-        if (tileNearestIn(key, isIn) !== null) {
-          awaited.keys.delete(key);
-          awaited.settled++;
-        } else if (!holes.has(key)) awaited.keys.delete(key);
-      }
-      let loading = 0;
-      let queued = 0;
-      for (const key of holes) {
-        const state = streamer.pending(key);
-        if (state === null) {
-          awaited.keys.delete(key);
-          continue;
-        }
-        awaited.keys.add(key);
-        if (state === 'loading') loading++;
-        else queued++;
-      }
-      const settled = awaited.settled;
-      const told = `${settled}|${loading}|${queued}`;
+      const report = reliefLoading(
+        wanted,
+        key => (slotOf.get(key) ?? -1) >= 0,
+        key => streamer.pending(key),
+        streaming.awaited,
+      );
+      const told = `${report.settled}|${report.loading}|${report.queued}`;
       if (told !== loadingTold.current) {
         loadingTold.current = told;
-        loadingRef.current({ settled, loading, queued });
+        loadingRef.current(report);
       }
     }
 
@@ -1395,12 +1367,23 @@ export const SceneryStageReliefTiles = ({
       // Indexed again only when the tiles drawn there, or those in, change.
       const there: SceneryReliefTileGroundTile[] = [];
       let indexed = `${streaming.resident.changes}`;
-      // The tiles drawn first, then what the fills there are drawn from: the first indexed
-      // over a square wins, so a fill's source answers only where no drawn tile does.
-      const sources = [...new Set(fillSource.values())];
-      for (const key of [...selection.draw, ...sources]) {
+      // What is drawn there (`reliefTileDisplay`), which the ground must meet: the tiles drawn
+      // from their own data first, then what the fills there are drawn from — the first
+      // indexed over a square wins, so a fill's source answers only where no tile of its own
+      // does. A source counts only for its fills there: beside the ground handed out, its
+      // other squares wait to swap as theirs, and a fill's source may reach into it.
+      const over = (key: number) => {
         const [a, b, width] = geoTileSquare(key);
-        if (a >= a1 || b >= b1 || a + width <= a0 || b + width <= b0) continue;
+        return a < a1 && b < b1 && a + width > a0 && b + width > b0;
+      };
+      const own: number[] = [];
+      const sources = new Set<number>();
+      display.data.forEach((data, key) => {
+        if (!over(key)) return;
+        if (data === key) own.push(key);
+        else sources.add(data);
+      });
+      for (const key of [...own, ...sources]) {
         const tile = streamer.get(key);
         const slot = slotOf.get(key);
         if (!tile || slot === undefined || slot < 0) continue;
