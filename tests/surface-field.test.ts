@@ -205,7 +205,7 @@ describe('generated surfaces read back through buildStackReference', () => {
   });
 });
 
-describe('synthetic surface scenarios', () => {
+describe('synthetic surface scenarios', { tags: ['heavy'] }, () => {
   // Every scenario and every column's units.
   const syntheticSurfaceIds = syntheticSurfaceIdsOf('all', 'all').ids;
 

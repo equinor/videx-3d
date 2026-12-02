@@ -19,126 +19,130 @@ const FRAME: GeoFrame = {
 };
 
 describe('geographic tiles seen', () => {
-  it('keeps every tile any of whose ground can be seen, and is never farther than it', () => {
-    const globe = new Globe();
-    globe.setDisc([-4000, -4000, 4000, 4000]);
-    globe.setFrame(FRAME);
-    const R = globe.radius;
-    const centre = globe.centre;
-    const DEG = Math.PI / 180;
-    let seed = 7;
-    const random = () => {
-      seed = (seed * 16807) % 2147483647;
-      return seed / 2147483647;
-    };
-    const wrap = (lon: number) => ((((lon + 180) % 360) + 360) % 360) - 180;
-    const camera = new PerspectiveCamera(60, 1.5, 1, 1e9);
-    const frustum = new Frustum();
-    const point = new Vector3();
-    const toCentre = new Vector3();
-    const low = -2000;
-    const high = 3000;
-    let seen = 0;
-    const missed: string[] = [];
-    const farther: string[] = [];
-    for (const altitude of [100, 10e3, 300e3, 2000e3, 20000e3]) {
-      // The angle from the eye's foot to its horizon, and a little past for high ground.
-      const cap = Math.acos(R / (R + altitude)) / DEG + 2;
-      for (let view = 0; view < 16; view++) {
-        const lat = -70 + 150 * random();
-        const lon = wrap(360 * random());
-        const eye = globe.geodetic(lat, lon, altitude, new Vector3());
-        const eyeAt = globe.geographic(eye);
-        const lookLat = Math.max(
-          -89,
-          Math.min(89, lat + (random() - 0.5) * 2 * cap),
-        );
-        const lookLon = wrap(
-          lon + ((random() - 0.5) * 2 * cap) / Math.cos(lat * DEG),
-        );
-        camera.position.copy(eye);
-        globe.upAt(eye, camera.up);
-        camera.lookAt(globe.geodetic(lookLat, lookLon, 0, point));
-        camera.updateMatrixWorld();
-        frustum.setFromProjectionMatrix(
-          new Matrix4().multiplyMatrices(
-            camera.projectionMatrix,
-            camera.matrixWorldInverse,
-          ),
-        );
-        for (let n = 0; n < 16; n++) {
-          const depth = Math.floor(random() * 9);
-          const near = random() < 0.7;
-          const tileLat = near
-            ? lookLat + (random() - 0.5) * 2 * Math.min(cap, 60)
-            : -90 + 180 * random();
-          const tileLon = near
-            ? lookLon + (random() - 0.5) * 4 * Math.min(cap, 60)
-            : 360 * random();
-          const key = geoTileKeyAt(
-            depth,
-            wrap(tileLon),
-            Math.max(-89.9, Math.min(89.9, tileLat)),
+  it(
+    'keeps every tile any of whose ground can be seen, and is never farther than it',
+    { tags: ['heavy'] },
+    () => {
+      const globe = new Globe();
+      globe.setDisc([-4000, -4000, 4000, 4000]);
+      globe.setFrame(FRAME);
+      const R = globe.radius;
+      const centre = globe.centre;
+      const DEG = Math.PI / 180;
+      let seed = 7;
+      const random = () => {
+        seed = (seed * 16807) % 2147483647;
+        return seed / 2147483647;
+      };
+      const wrap = (lon: number) => ((((lon + 180) % 360) + 360) % 360) - 180;
+      const camera = new PerspectiveCamera(60, 1.5, 1, 1e9);
+      const frustum = new Frustum();
+      const point = new Vector3();
+      const toCentre = new Vector3();
+      const low = -2000;
+      const high = 3000;
+      let seen = 0;
+      const missed: string[] = [];
+      const farther: string[] = [];
+      for (const altitude of [100, 10e3, 300e3, 2000e3, 20000e3]) {
+        // The angle from the eye's foot to its horizon, and a little past for high ground.
+        const cap = Math.acos(R / (R + altitude)) / DEG + 2;
+        for (let view = 0; view < 16; view++) {
+          const lat = -70 + 150 * random();
+          const lon = wrap(360 * random());
+          const eye = globe.geodetic(lat, lon, altitude, new Vector3());
+          const eyeAt = globe.geographic(eye);
+          const lookLat = Math.max(
+            -89,
+            Math.min(89, lat + (random() - 0.5) * 2 * cap),
           );
-          const [west, north, span] = geoTileRegion(key);
-          // The tile's ground at sea level and its top, and whether any of it shows: in
-          // the frustum, and not behind the sea's sphere.
-          let visible = false;
-          let closest = Infinity;
-          for (let j = 0; j <= 16; j++) {
-            for (let i = 0; i <= 16; i++) {
-              for (const height of [low, 0, high]) {
-                globe.geodetic(
-                  north - (span * j) / 16,
-                  west + (span * i) / 16,
-                  height,
-                  point,
-                );
-                closest = Math.min(closest, point.distanceTo(eye));
-                if (height < 0 || visible) continue;
-                if (!frustum.containsPoint(point)) continue;
-                // The segment's closest approach to the sphere's centre, short of the point.
-                const way = point.clone().sub(eye);
-                const t = Math.min(
-                  Math.max(toCentre.subVectors(centre, eye).dot(way), 0) /
-                    way.lengthSq(),
-                  0.999,
-                );
-                const pass = eye.clone().addScaledVector(way, t);
-                if (pass.distanceTo(centre) >= R - 1) visible = true;
+          const lookLon = wrap(
+            lon + ((random() - 0.5) * 2 * cap) / Math.cos(lat * DEG),
+          );
+          camera.position.copy(eye);
+          globe.upAt(eye, camera.up);
+          camera.lookAt(globe.geodetic(lookLat, lookLon, 0, point));
+          camera.updateMatrixWorld();
+          frustum.setFromProjectionMatrix(
+            new Matrix4().multiplyMatrices(
+              camera.projectionMatrix,
+              camera.matrixWorldInverse,
+            ),
+          );
+          for (let n = 0; n < 16; n++) {
+            const depth = Math.floor(random() * 9);
+            const near = random() < 0.7;
+            const tileLat = near
+              ? lookLat + (random() - 0.5) * 2 * Math.min(cap, 60)
+              : -90 + 180 * random();
+            const tileLon = near
+              ? lookLon + (random() - 0.5) * 4 * Math.min(cap, 60)
+              : 360 * random();
+            const key = geoTileKeyAt(
+              depth,
+              wrap(tileLon),
+              Math.max(-89.9, Math.min(89.9, tileLat)),
+            );
+            const [west, north, span] = geoTileRegion(key);
+            // The tile's ground at sea level and its top, and whether any of it shows: in
+            // the frustum, and not behind the sea's sphere.
+            let visible = false;
+            let closest = Infinity;
+            for (let j = 0; j <= 16; j++) {
+              for (let i = 0; i <= 16; i++) {
+                for (const height of [low, 0, high]) {
+                  globe.geodetic(
+                    north - (span * j) / 16,
+                    west + (span * i) / 16,
+                    height,
+                    point,
+                  );
+                  closest = Math.min(closest, point.distanceTo(eye));
+                  if (height < 0 || visible) continue;
+                  if (!frustum.containsPoint(point)) continue;
+                  // The segment's closest approach to the sphere's centre, short of the point.
+                  const way = point.clone().sub(eye);
+                  const t = Math.min(
+                    Math.max(toCentre.subVectors(centre, eye).dot(way), 0) /
+                      way.lengthSq(),
+                    0.999,
+                  );
+                  const pass = eye.clone().addScaledVector(way, t);
+                  if (pass.distanceTo(centre) >= R - 1) visible = true;
+                }
               }
             }
+            const kept = geoTileInView(
+              globe,
+              key,
+              frustum,
+              eye,
+              eyeAt,
+              low,
+              high,
+            );
+            const label = `alt ${altitude / 1000} km at ${lat.toFixed(1)},${lon.toFixed(1)}: depth ${depth} tile ${west},${north}`;
+            if (visible) seen++;
+            if (visible && !kept) missed.push(label);
+            const distance = geoTileDistance(
+              globe,
+              key,
+              eye,
+              eyeAt,
+              globe.altitude(eye),
+              low,
+              high,
+            );
+            if (distance > closest * 1.001 + 1)
+              farther.push(`${label}: ${distance} > ${closest}`);
           }
-          const kept = geoTileInView(
-            globe,
-            key,
-            frustum,
-            eye,
-            eyeAt,
-            low,
-            high,
-          );
-          const label = `alt ${altitude / 1000} km at ${lat.toFixed(1)},${lon.toFixed(1)}: depth ${depth} tile ${west},${north}`;
-          if (visible) seen++;
-          if (visible && !kept) missed.push(label);
-          const distance = geoTileDistance(
-            globe,
-            key,
-            eye,
-            eyeAt,
-            globe.altitude(eye),
-            low,
-            high,
-          );
-          if (distance > closest * 1.001 + 1)
-            farther.push(`${label}: ${distance} > ${closest}`);
         }
       }
-    }
-    expect(seen).toBeGreaterThan(200);
-    expect(missed).toEqual([]);
-    expect(farther).toEqual([]);
-  });
+      expect(seen).toBeGreaterThan(200);
+      expect(missed).toEqual([]);
+      expect(farther).toEqual([]);
+    },
+  );
 
   it("keeps a dry sea's seabed past the sea's horizon, which water hides", () => {
     const globe = new Globe();

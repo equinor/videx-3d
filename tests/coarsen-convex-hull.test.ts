@@ -32,7 +32,9 @@ describe('coarsenConvexHull', () => {
   ];
   for (const tolerance of [0.01, 0.1, 1]) {
     for (const [name, hull] of cases) {
-      it(`${name} at ${tolerance} m: contains the hull, at most the tolerance larger, convex`, () => {
+      // The densest hull at the finest tolerance takes ~0.6 s.
+      const tags = name === 'dense circle' && tolerance === 0.01 ? ['heavy'] : [];
+      it(`${name} at ${tolerance} m: contains the hull, at most the tolerance larger, convex`, { tags }, () => {
         const out = coarsenConvexHull(hull, tolerance);
         expect(out.length).toBeLessThanOrEqual(hull.length);
         expect(isConvex(out)).toBe(true);

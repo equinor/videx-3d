@@ -535,16 +535,15 @@ function shuffle(rand: () => number, keys: readonly number[]): number[] {
   return out;
 }
 
-describe('the swaps (TileCommits)', () => {
-  // More with TILE_CONTRACT_RUNS: each run takes ~30 ms.
-  const RUNS = Number(process.env.TILE_CONTRACT_RUNS ?? 30);
-  // Each run once, for every test that looks at it.
+// The swap contracts over `count` seeded arrival orders, each run once for every test that
+// looks at it (~30 ms a run).
+function swapContracts(count: number) {
   const cache = new Map<boolean, Run[]>();
   const runs = (change: boolean) => {
     let list = cache.get(change);
     if (!list) {
       list = [];
-      for (let seed = 1; seed <= RUNS; seed++)
+      for (let seed = 1; seed <= count; seed++)
         list.push(runSwaps((change ? 10_000 : 0) + seed, change));
       cache.set(change, list);
     }
@@ -553,16 +552,16 @@ describe('the swaps (TileCommits)', () => {
   // The first few faults of `pick` over the runs, with their seeds, and how many runs had any.
   const faultsOf = (change: boolean, pick: (run: Run) => string[]) => {
     const faults: string[] = [];
-    let count = 0;
+    let found = 0;
     runs(change).forEach((run, n) => {
-      const found = pick(run);
-      if (found.length > 0) count++;
-      for (const fault of found.slice(0, 1))
+      const some = pick(run);
+      if (some.length > 0) found++;
+      for (const fault of some.slice(0, 1))
         faults.push(`seed ${n + 1}, ${fault}`);
     });
-    return count === 0
+    return found === 0
       ? ''
-      : `${count} of ${RUNS} runs:\n${faults.slice(0, 3).join('\n')}`;
+      : `${found} of ${count} runs:\n${faults.slice(0, 3).join('\n')}`;
   };
 
   for (const change of [false, true]) {
@@ -581,6 +580,13 @@ describe('the swaps (TileCommits)', () => {
     expect(faultsOf(false, run => run.apart)).toBe('');
   });
 
+  it('stability: a target tile shown as its own is not taken back while the target stands', () => {
+    expect(faultsOf(false, run => run.settledTwice)).toBe('');
+  });
+}
+
+describe('the swaps (TileCommits)', () => {
+  swapContracts(4);
   // A merge commits beside a region shown two levels finer that waits for its own merge: the
   // exception for a choice two levels apart (b9408848, `chosenOver`) judges the coarse side's
   // choice against the fine side as shown, not as chosen. Found by the runs above with the
@@ -612,8 +618,12 @@ describe('the swaps (TileCommits)', () => {
       expect([...new Set(imbalance(depthOf))].join('\n')).toBe('');
     },
   );
-
-  it('stability: a target tile shown as its own is not taken back while the target stands', () => {
-    expect(faultsOf(false, run => run.settledTwice)).toBe('');
-  });
 });
+
+describe(
+  'the swaps (TileCommits), 100 arrival orders',
+  { tags: ['heavy'] },
+  () => {
+    swapContracts(100);
+  },
+);

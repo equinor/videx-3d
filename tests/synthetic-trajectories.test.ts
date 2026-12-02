@@ -105,7 +105,7 @@ describe('syntheticTrajectory', () => {
 // answer is known. Run with `npx vitest run tests/synthetic-trajectories.test.ts
 // --disable-console-intercept` to read the table.
 describe('existing detectors on the synthetic set', () => {
-  it('census', () => {
+  it('census', { tags: ['heavy'] }, () => {
     const rows: string[] = [];
     for (const name of TRAJECTORY_PRESET_NAMES) {
       const trace = traceOf(TRAJECTORY_PRESETS[name]);

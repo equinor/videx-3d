@@ -99,9 +99,10 @@ function clearance(
   return [walk(-1), walk(1)];
 }
 
-describe('fenceViewPose', () => {
+describe('fenceViewPose', { tags: ['heavy'] }, () => {
   it(
     'stands the camera in the half that was removed',
+    { timeout: SWEEP_TIMEOUT },
     () => {
       for (const id of wells) {
         const fence = fenceFor(id);
@@ -119,7 +120,6 @@ describe('fenceViewPose', () => {
         }
       }
     },
-    SWEEP_TIMEOUT,
   );
 
   it('takes the side the view is already coming from', () => {
@@ -177,7 +177,7 @@ describe('fenceViewPose', () => {
   });
 });
 
-describe('fenceAutoSide', () => {
+describe('fenceAutoSide', { tags: ['heavy'] }, () => {
   it('follows the camera across the cut', () => {
     for (const id of wells) {
       const fence = fenceFor(id);

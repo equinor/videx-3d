@@ -140,42 +140,51 @@ describe('tile edges', () => {
       );
   });
 
-  it('meets a coarser neighbour exactly, blended toward its parent', async () => {
-    const store = reader();
-    const [p, c, f] = await Promise.all(
-      [parent, coarse, fine].map(key => buildGeoReliefTile(store, SOURCE, key)),
-    );
-    // Tiles at one depth meet node for node.
-    for (let row = 0; row <= CELLS; row++)
-      expect(own(p.heights, CELLS, row)).toBeCloseTo(own(c.heights, 0, row), 4);
-    // The coarser tile's west edge, between its nodes, where the finer one's east edge
-    // nodes lie (the north half of it).
-    const coarseAt = (row: number) => {
-      const y = row / 2;
-      const j = Math.floor(y);
-      const t = y - j;
-      const a = own(c.heights, 0, j);
-      return t === 0 ? a : a + (own(c.heights, 0, j + 1) - a) * t;
-    };
-    let before = 0;
-    for (let row = 0; row <= CELLS; row++)
-      before = Math.max(
-        before,
-        Math.abs(own(f.heights, CELLS, row) - coarseAt(row)),
+  it(
+    'meets a coarser neighbour exactly, blended toward its parent',
+    { tags: ['heavy'] },
+    async () => {
+      const store = reader();
+      const [p, c, f] = await Promise.all(
+        [parent, coarse, fine].map(key =>
+          buildGeoReliefTile(store, SOURCE, key),
+        ),
       );
-    expect(before).toBeGreaterThan(1);
-    const mask = tileCoarserEdges(fine, 8, depthOf, geoTileNeighbour);
-    const blended = blendTileEdgeHeights(f.heights, p.heights, CELLS, mask);
-    for (let row = 0; row <= CELLS; row++)
-      expect(own(blended, CELLS, row)).toBeCloseTo(coarseAt(row), 3);
-    // Past the band, its own.
-    for (let row = 0; row <= CELLS; row++)
-      expect(own(blended, CELLS - TILE_EDGE_BAND - 1, row)).toBe(
-        own(f.heights, CELLS - TILE_EDGE_BAND - 1, row),
+      // Tiles at one depth meet node for node.
+      for (let row = 0; row <= CELLS; row++)
+        expect(own(p.heights, CELLS, row)).toBeCloseTo(
+          own(c.heights, 0, row),
+          4,
+        );
+      // The coarser tile's west edge, between its nodes, where the finer one's east edge
+      // nodes lie (the north half of it).
+      const coarseAt = (row: number) => {
+        const y = row / 2;
+        const j = Math.floor(y);
+        const t = y - j;
+        const a = own(c.heights, 0, j);
+        return t === 0 ? a : a + (own(c.heights, 0, j + 1) - a) * t;
+      };
+      let before = 0;
+      for (let row = 0; row <= CELLS; row++)
+        before = Math.max(
+          before,
+          Math.abs(own(f.heights, CELLS, row) - coarseAt(row)),
+        );
+      expect(before).toBeGreaterThan(1);
+      const mask = tileCoarserEdges(fine, 8, depthOf, geoTileNeighbour);
+      const blended = blendTileEdgeHeights(f.heights, p.heights, CELLS, mask);
+      for (let row = 0; row <= CELLS; row++)
+        expect(own(blended, CELLS, row)).toBeCloseTo(coarseAt(row), 3);
+      // Past the band, its own.
+      for (let row = 0; row <= CELLS; row++)
+        expect(own(blended, CELLS - TILE_EDGE_BAND - 1, row)).toBe(
+          own(f.heights, CELLS - TILE_EDGE_BAND - 1, row),
+        );
+      // Its sibling west of it touches no coarser tile: untouched.
+      expect(blendTileEdgeHeights(f.heights, p.heights, CELLS, 0)).toBe(
+        f.heights,
       );
-    // Its sibling west of it touches no coarser tile: untouched.
-    expect(blendTileEdgeHeights(f.heights, p.heights, CELLS, 0)).toBe(
-      f.heights,
-    );
-  });
+    },
+  );
 });

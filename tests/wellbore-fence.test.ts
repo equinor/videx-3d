@@ -260,8 +260,8 @@ describe('splitShares', () => {
   });
 });
 
-describe('buildWellboreFence on real wellbores', () => {
-  it('builds a sound fence for every wellbore at every margin', () => {
+describe('buildWellboreFence on real wellbores', { tags: ['heavy'] }, () => {
+  it('builds a sound fence for every wellbore at every margin', { timeout: SWEEP_TIMEOUT }, () => {
     // ⚠️ A SWEEP, not a spot check. The previous implementation was verified at
     // one setting per well and hid failures that only appeared at others.
     // ⭐ Every MARGIN for the wells of `sweepWellboreIds`; `FENCE_SWEEP=all` for every well.
@@ -283,7 +283,7 @@ describe('buildWellboreFence on real wellbores', () => {
     expect(failures).toEqual([]);
     // Builds every fence the rest of the file then reads from cache, so it wears
     // the whole suite's cost and needs more than the 5s default.
-  }, SWEEP_TIMEOUT);
+  });
 
   it('leaves both halves usable once a clearance is baked in', () => {
     for (const id of sweepWellboreIds) {
@@ -411,7 +411,7 @@ describe('buildWellboreFence on real wellbores', () => {
       expect(fence.report.block.tdArm).toBe(true);
       expect(assertFenceInvariants(fence.report)).toEqual([]);
     }
-  }, 30_000);
+  });
 
   it('lays the head turn of an arm that doubles back along the well', () => {
     // F-15 D cut at 1500 m: the head is a margin frame and the arm leaves ~147° off the well's
@@ -436,7 +436,7 @@ describe('buildWellboreFence on real wellbores', () => {
       ),
       6,
     );
-  }, 30_000);
+  });
 
   it('lays a U head turn on the side away from the well', () => {
     // Out along +X (tilted by ±1°), bending towards −Z into a U that returns along exactly −X: the
@@ -483,7 +483,7 @@ describe('buildWellboreFence on real wellbores', () => {
       expect(head.crosses, `tilt ${tilt}`).toBe(false);
       expect(() => buildWellboreFence(curve, { rings, margin })).not.toThrow();
     }
-  }, 30_000);
+  });
 
   it('diverts the TD arm of a U-shaped well rather than grow the head over it', () => {
     // South from the head, a U to the east, north past the head's latitude and on towards it: the
@@ -529,5 +529,5 @@ describe('buildWellboreFence on real wellbores', () => {
     expect(armPocket(inputs.headArm!, well, margin)).toBeNull();
     const fence = buildWellboreFence(curve, { rings, margin })!;
     expect(assertFenceInvariants(fence.report)).toEqual([]);
-  }, 30_000);
+  });
 });

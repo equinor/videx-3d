@@ -20,7 +20,7 @@ const build = (rings: Vec2[][], verticalRange?: [number, number]) =>
   buildWellboreFence(curve, { rings, margin: MARGIN, verticalRange });
 const field = [square(-5000, -5000, 5000, 5000)];
 
-describe('fence block span', { timeout: 30_000 }, () => {
+describe('fence block span', { tags: ['heavy'], timeout: 30_000 }, () => {
   it('builds no fence for a well that never enters the block', () => {
     expect(build([square(9000, 9000, 10000, 10000)])).toBeNull();
     expect(build(field, [-5000, -4000])).toBeNull();

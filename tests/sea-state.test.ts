@@ -189,49 +189,53 @@ describe('SeaState', () => {
     );
   });
 
-  it('lets waves join and leave only at no amplitude', () => {
-    const sea = new SeaState(wind(8, EAST));
-    const amplitudes = () => {
-      const out = new Map<string, number>();
-      for (const [l, table] of sea.layerTables().entries())
-        for (let i = 0; i < table.count; i++) {
-          const [kx, kz, re, im] = table.data.subarray(i * 4, i * 4 + 4);
-          out.set(`${l}:${kx}:${kz}`, Math.hypot(re, im));
-        }
-      return out;
-    };
-    sea.setInput(wind(16, [-1, 1]));
-    let before = amplitudes();
-    let joined = 0;
-    let left = 0;
-    let worstJoin = 0;
-    let worstLeave = 0;
-    for (let frame = 0; frame < 3000; frame++) {
-      sea.update(1 / 15);
-      const now = amplitudes();
-      for (const [key, a] of now)
-        if (!before.has(key)) {
-          joined++;
-          worstJoin = Math.max(worstJoin, a);
-        }
-      for (const [key, a] of before)
-        if (!now.has(key)) {
-          left++;
-          worstLeave = Math.max(worstLeave, a);
-        }
-      before = now;
-    }
-    const hs = windSeaPeak(16).height;
-    expect(joined, 'waves joined').toBeGreaterThan(0);
-    expect(left, 'waves left').toBeGreaterThan(0);
-    expect(worstJoin / hs, 'the largest wave joining, of Hs').toBeLessThan(
-      0.002,
-    );
-    expect(worstLeave / hs, 'the largest wave leaving, of Hs').toBeLessThan(
-      0.002,
-    );
-    // 3000 frames of the whole sea: ~2.4 s alone, more with a 3D story drawing alongside.
-  }, 20000);
+  it(
+    'lets waves join and leave only at no amplitude',
+    { tags: ['heavy'] },
+    () => {
+      const sea = new SeaState(wind(8, EAST));
+      const amplitudes = () => {
+        const out = new Map<string, number>();
+        for (const [l, table] of sea.layerTables().entries())
+          for (let i = 0; i < table.count; i++) {
+            const [kx, kz, re, im] = table.data.subarray(i * 4, i * 4 + 4);
+            out.set(`${l}:${kx}:${kz}`, Math.hypot(re, im));
+          }
+        return out;
+      };
+      sea.setInput(wind(16, [-1, 1]));
+      let before = amplitudes();
+      let joined = 0;
+      let left = 0;
+      let worstJoin = 0;
+      let worstLeave = 0;
+      for (let frame = 0; frame < 3000; frame++) {
+        sea.update(1 / 15);
+        const now = amplitudes();
+        for (const [key, a] of now)
+          if (!before.has(key)) {
+            joined++;
+            worstJoin = Math.max(worstJoin, a);
+          }
+        for (const [key, a] of before)
+          if (!now.has(key)) {
+            left++;
+            worstLeave = Math.max(worstLeave, a);
+          }
+        before = now;
+      }
+      const hs = windSeaPeak(16).height;
+      expect(joined, 'waves joined').toBeGreaterThan(0);
+      expect(left, 'waves left').toBeGreaterThan(0);
+      expect(worstJoin / hs, 'the largest wave joining, of Hs').toBeLessThan(
+        0.002,
+      );
+      expect(worstLeave / hs, 'the largest wave leaving, of Hs').toBeLessThan(
+        0.002,
+      );
+      // 3000 frames of the whole sea: ~2.4 s alone, more with a 3D story drawing alongside.
+    },
+  );
 
   it('sums its tables as its tiles do', () => {
     const sea = new SeaState(wind(12, [1, 2]));
@@ -277,57 +281,62 @@ describe('SeaState', () => {
     }
   });
 
-  it('does not repeat with its tiles as drawn, and keeps their variance', () => {
-    const sea = new SeaState(wind(10, [1, 0.3]));
-    const correlation = (a: number[], b: number[]) => {
-      const n = a.length;
-      const ma = a.reduce((s, x) => s + x, 0) / n;
-      const mb = b.reduce((s, x) => s + x, 0) / n;
-      let ab = 0;
-      let aa = 0;
-      let bb = 0;
-      for (let i = 0; i < n; i++) {
-        ab += (a[i] - ma) * (b[i] - mb);
-        aa += (a[i] - ma) ** 2;
-        bb += (b[i] - mb) ** 2;
-      }
-      return { r: ab / Math.sqrt(aa * bb), variance: aa / n };
-    };
-    let worstRepeat = 0;
-    let worstVariance = 1;
-    let where = '';
-    sea.layers.forEach((tile, l) => {
-      const step: Vec2 = [
-        tile.size * Math.cos(tile.angle),
-        tile.size * Math.sin(tile.angle),
-      ];
-      const drawn: number[] = [];
-      const shifted: number[] = [];
-      const raw: number[] = [];
-      for (let i = 0; i < 1500; i++) {
-        const x = ((Math.sin(i * 12.9898) * 43758.5453) % 1) * 20 * tile.size;
-        const z = ((Math.sin(i * 78.233) * 12345.6789) % 1) * 20 * tile.size;
-        drawn.push(sea.heightAt(x, z, l));
-        shifted.push(sea.heightAt(x + step[0], z + step[1], l));
-        raw.push(sea.tileHeightAt(l, x, z));
-      }
-      const repeat = correlation(drawn, shifted).r;
-      const ratio =
-        correlation(drawn, drawn).variance / correlation(raw, raw).variance;
-      if (Math.abs(repeat) > worstRepeat) {
-        worstRepeat = Math.abs(repeat);
-        where = `layer ${l}`;
-      }
-      worstVariance = Math.min(worstVariance, ratio, 2 - ratio);
-    });
-    expect(
-      worstRepeat,
-      `the drawn sea against itself a tile on, ${where}`,
-    ).toBeLessThan(0.3);
-    expect(worstVariance, 'height variance kept by the blend').toBeGreaterThan(
-      0.8,
-    );
-  });
+  it(
+    'does not repeat with its tiles as drawn, and keeps their variance',
+    { tags: ['heavy'] },
+    () => {
+      const sea = new SeaState(wind(10, [1, 0.3]));
+      const correlation = (a: number[], b: number[]) => {
+        const n = a.length;
+        const ma = a.reduce((s, x) => s + x, 0) / n;
+        const mb = b.reduce((s, x) => s + x, 0) / n;
+        let ab = 0;
+        let aa = 0;
+        let bb = 0;
+        for (let i = 0; i < n; i++) {
+          ab += (a[i] - ma) * (b[i] - mb);
+          aa += (a[i] - ma) ** 2;
+          bb += (b[i] - mb) ** 2;
+        }
+        return { r: ab / Math.sqrt(aa * bb), variance: aa / n };
+      };
+      let worstRepeat = 0;
+      let worstVariance = 1;
+      let where = '';
+      sea.layers.forEach((tile, l) => {
+        const step: Vec2 = [
+          tile.size * Math.cos(tile.angle),
+          tile.size * Math.sin(tile.angle),
+        ];
+        const drawn: number[] = [];
+        const shifted: number[] = [];
+        const raw: number[] = [];
+        for (let i = 0; i < 1500; i++) {
+          const x = ((Math.sin(i * 12.9898) * 43758.5453) % 1) * 20 * tile.size;
+          const z = ((Math.sin(i * 78.233) * 12345.6789) % 1) * 20 * tile.size;
+          drawn.push(sea.heightAt(x, z, l));
+          shifted.push(sea.heightAt(x + step[0], z + step[1], l));
+          raw.push(sea.tileHeightAt(l, x, z));
+        }
+        const repeat = correlation(drawn, shifted).r;
+        const ratio =
+          correlation(drawn, drawn).variance / correlation(raw, raw).variance;
+        if (Math.abs(repeat) > worstRepeat) {
+          worstRepeat = Math.abs(repeat);
+          where = `layer ${l}`;
+        }
+        worstVariance = Math.min(worstVariance, ratio, 2 - ratio);
+      });
+      expect(
+        worstRepeat,
+        `the drawn sea against itself a tile on, ${where}`,
+      ).toBeLessThan(0.3);
+      expect(
+        worstVariance,
+        'height variance kept by the blend',
+      ).toBeGreaterThan(0.8);
+    },
+  );
 
   it('is the same sea for the same seed and clock, another for another seed', () => {
     const a = new SeaState(wind(10), { seed: 3 });
