@@ -16,6 +16,12 @@ export type TileCommitChoice = {
   fills: readonly { key: number; source: number }[];
   /** the tiles wanted: one still wanted under a square (prefetches, below 0, aside) keeps it unsettled */
   want: readonly { key: number; priority: number }[];
+  /**
+   * tiles the choice draws more than a level coarser than one touching them, for good
+   * (`selectQuadtreeTiles`'s `unbalanced`): a commit beside one does not wait for it. Omitted,
+   * none: every commit waits until its neighbours are within a level
+   */
+  unbalanced?: readonly number[];
 };
 
 /**
@@ -70,7 +76,7 @@ type Commit = { remove: number[]; add: Map<number, number | null> };
  *   so a swap starts from what is on screen.
  * - **Neighbours a level apart** (`neighbours`): a commit that would show a tile more than a
  *   level finer than one touching it, or coarser, waits for the region there to commit with
- *   it.
+ *   it — but beside a tile the choice tells it leaves so (`unbalanced`).
  * - **New ground** (nothing shown over a square chosen: the first frames, or what turns into
  *   view) is shown at once, as chosen.
  * - **Out of view** (nothing chosen over a tile shown): let go at once.
@@ -269,14 +275,15 @@ export class TileCommits {
 
     // Neighbours a level apart: a commit that would leave a tile more than a level finer than
     // what covers a tile touching it — by the depth of the data drawn — waits, until none does.
-    // Only what a commit adds is judged: what is shown already stays as it is. Where the choice
-    // itself puts a tile two levels coarser beside it, nothing wanted under it (it splits no
-    // tile whose children lie out of view, say), it does not wait: nothing would ever change.
-    // Until 2026-12-02 such a commit waited for good, and every commit beside it in turn, as
-    // finer than what it left: with the view held still, whole regions drawn from the root.
-    // The tile the choice draws over a square, or under which it is drawn: a commit is never
-    // waited on beside one two levels coarser that nothing under it is wanted for, the choice's
-    // own (see below).
+    // Only what a commit adds is judged: what is shown already stays as it is. Beside a tile
+    // the choice tells it leaves unbalanced for good (`unbalanced`: it can never split it), it
+    // does not wait: nothing would ever change. Until 2026-12-02 such a commit waited for good,
+    // and every commit beside it in turn, as finer than what it left: with the view held still,
+    // whole regions drawn from the root. From then until the choice told them, a commit did not
+    // wait beside any chosen tile two levels coarser that nothing under it was wanted for —
+    // which let a merge show beside a region still shown two levels finer, waiting for its own.
+    const unbalanced = new Set(choice.unbalanced);
+    // The tile the choice draws over a square, or under which it is drawn.
     const chosenOver = (key: number): number | null => {
       for (let at = key; ; at = tileParent(at)) {
         if (target.has(at)) return at;
@@ -309,15 +316,20 @@ export class TileCommits {
           for (const next of neighbours(key)) {
             const cover = coverOf(next);
             if (cover === null || after.get(cover)! >= depth - 1) continue;
-            // The choice itself leaves the two apart there: waiting would never end.
+            // The choice itself leaves the two apart there, for good: waiting would never end.
+            // Only as far apart as it leaves them: not where the coarse side is shown coarser
+            // still meanwhile (drawn from a tile over it), nor the fine side finer (waiting
+            // to merge into the tile chosen over it).
             const chosen = chosenOver(next);
+            const mine = owner.get(key);
+            const mineChosen = chosenOver(key);
             if (
               chosen !== null &&
-              tileDepth(chosen) < depth - 1 &&
-              !unsettled.has(chosen)
+              unbalanced.has(chosen) &&
+              after.get(cover)! >= tileDepth(chosen) &&
+              (mineChosen === null || depth <= tileDepth(mineChosen))
             )
               continue;
-            const mine = owner.get(key);
             const theirs = owner.get(cover);
             if (mine !== undefined && !anyFixed(commits[mine].add.keys()))
               drop.add(mine);

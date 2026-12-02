@@ -321,6 +321,36 @@ describe('selectQuadtreeTiles', () => {
     // Never coarser than the view chose: each tile it chose drawn, or split.
     for (const key of plain.draw)
       expect(balanced.draw.includes(key) || balanced.split.has(key)).toBe(true);
+    expect(balanced.unbalanced).toEqual([]);
+  });
+
+  it('balanced, tells a tile it can never split: none of its children in view', () => {
+    // East of the finer square, a depth-5 tile the balance would split, whose children are
+    // all out of view (squares under 32 wide inside it), as at the view's edge.
+    const T = tileKey(5, 10, 9);
+    const [tx, tz, ts] = tileSquare(T, ROOT);
+    const inView = (minX: number, minZ: number, maxX: number, maxZ: number) =>
+      !(
+        minX >= tx &&
+        maxX <= tx + ts &&
+        minZ >= tz &&
+        maxZ <= tz + ts &&
+        maxX - minX < ts
+      );
+    const { draw, unbalanced } = selectQuadtreeTiles({
+      eye: [10, 50, 10],
+      reach: 900,
+      pixelsPerUnit: near,
+      pixelError: 2,
+      rootSize: ROOT,
+      info: everyTile(),
+      finer: [{ bounds: [300, 300, 316, 316], pixelError: 0.001 }],
+      balance: touching,
+      inView,
+    });
+    expect(draw).toContain(T);
+    expect(unbalanced).toEqual([T]);
+    expect(largestStep(draw)).toBeGreaterThan(1);
   });
 
   it('balanced, wants the children it would split for that are not in, and fills them', () => {

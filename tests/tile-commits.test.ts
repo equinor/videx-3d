@@ -19,10 +19,12 @@ const choose = (
   draw: number[],
   want: number[] = [],
   fills: { key: number; source: number }[] = [],
+  unbalanced: number[] = [],
 ): TileCommitChoice => ({
   draw,
   fills,
   want: want.map(key => ({ key, priority: 1 })),
+  unbalanced,
 });
 const keys = (draw: TileTransitionDraw[]) =>
   draw.map(({ key }) => key).sort((a, b) => a - b);
@@ -105,7 +107,7 @@ describe('TileCommits', () => {
     expect(keys(draw)).toEqual(sorted([...aGrand, ...bChildren]));
   });
 
-  it('does not wait on a neighbour the choice itself leaves two levels coarser', () => {
+  it('does not wait on a neighbour the choice tells it leaves two levels coarser', () => {
     const commits = new TileCommits(0);
     const a = tileKey(2, 1, 1);
     const b = tileKey(2, 2, 1);
@@ -115,10 +117,25 @@ describe('TileCommits', () => {
       neighbours: geoTileNeighbours,
     };
     commits.update(choose([a, b]), 0, tiles);
-    // `b` stays as it is, nothing under it wanted (its children out of view, say): `a`'s
+    // `b` stays as it is, unbalanced for good (its children out of view, say): `a`'s
     // grandchildren are shown beside it, as chosen, rather than wait for ever.
-    const draw = commits.update(choose([...aGrand, b]), 10, tiles);
+    const draw = commits.update(choose([...aGrand, b], [], [], [b]), 10, tiles);
     expect(keys(draw)).toEqual(sorted([...aGrand, b]));
+  });
+
+  it('waits beside a tile two levels coarser the choice does not tell', () => {
+    const commits = new TileCommits(0);
+    const a = tileKey(2, 1, 1);
+    const b = tileKey(2, 2, 1);
+    const aGrand = tileChildren(a).flatMap(c => tileChildren(c));
+    const tiles = {
+      ...tilesIn(a, b, ...tileChildren(a), ...aGrand),
+      neighbours: geoTileNeighbours,
+    };
+    commits.update(choose([a, b]), 0, tiles);
+    // Until 2026-12-02 `a` went on as if the choice had told `b`, nothing under it wanted.
+    const draw = commits.update(choose([...aGrand, b]), 10, tiles);
+    expect(keys(draw)).toEqual(sorted([a, b]));
   });
 
   it('nor on one coming in at the same time, the choice leaving them two levels apart', () => {
@@ -135,10 +152,10 @@ describe('TileCommits', () => {
     // grandchildren: both regions are shown as chosen. Until 2026-12-02 `a` waited on `b`
     // shown from over it, and then on `b` as chosen, for ever.
     commits.update(choose([a], [b], [{ key: b, source: above }]), 0, tiles);
-    let draw = commits.update(choose([...aGrand, b]), 10, tiles);
+    let draw = commits.update(choose([...aGrand, b], [], [], [b]), 10, tiles);
     expect(keys(draw)).toEqual(sorted([...aGrand, b]));
     expect(byKey(draw).get(b)!.proxy).toBeUndefined();
-    draw = commits.update(choose([...aGrand, b]), 20, tiles);
+    draw = commits.update(choose([...aGrand, b], [], [], [b]), 20, tiles);
     expect(keys(draw)).toEqual(sorted([...aGrand, b]));
   });
 

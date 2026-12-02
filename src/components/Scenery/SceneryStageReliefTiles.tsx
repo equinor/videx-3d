@@ -238,6 +238,11 @@ export type SceneryReliefTileStats = {
   leaves: number;
   /** of the tiles drawn, those drawn meanwhile from a tile two or more levels coarser */
   coarse: number;
+  /**
+   * tiles chosen more than a level coarser than one touching them, which the choice can never
+   * split (`selectQuadtreeTiles`'s `unbalanced`): where seams may show
+   */
+  unbalanced: number;
   /** the deepest tile drawn, and its cells' width */
   depth: number;
   cell: number;
@@ -1653,6 +1658,7 @@ export const SceneryStageReliefTiles = ({
       triangles: count * TILE_TRIANGLES,
       leaves,
       coarse,
+      unbalanced: selection.unbalanced.length,
       depth: deepest,
       cell:
         ((180 / 2 ** deepest / textures.cells) * Math.PI * globe.radius) / 180,

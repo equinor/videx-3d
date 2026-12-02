@@ -319,6 +319,10 @@ async function run(
     coarseShareMax: 0,
     coarseShareSum: 0,
     coarseGapMax: 0,
+    // Frames that showed tiles more than a level apart beside one the choice did not tell, and
+    // the most such touches in a frame.
+    framesApart: 0,
+    apartMax: 0,
     // Frames that changed what was shown after the view had first settled.
     changesAfterSettle: 0,
   };
@@ -498,6 +502,26 @@ async function run(
       const share = coarse / draw.length;
       m.coarseShareMax = Math.max(m.coarseShareMax, share);
       m.coarseShareSum += share;
+      // Tiles shown more than a level apart (by the data drawn) beside a tile the choice did
+      // not tell it leaves so (`unbalanced`): where seams can open.
+      const depthOf = new Map<number, number>();
+      for (const entry of draw)
+        depthOf.set(entry.key, tileDepth(entry.proxy ?? entry.key));
+      const told = new Set(selection.unbalanced);
+      let apart = 0;
+      for (const [key, depth] of depthOf) {
+        for (const next of geoTileNeighbours(key)) {
+          let cover = next;
+          while (!depthOf.has(cover) && tileDepth(cover) > 0)
+            cover = tileParent(cover);
+          const theirs = depthOf.get(cover);
+          if (theirs === undefined || theirs >= depth - 1 || told.has(cover))
+            continue;
+          apart++;
+        }
+      }
+      if (apart > 0) m.framesApart++;
+      m.apartMax = Math.max(m.apartMax, apart);
     }
     // The coast along the transects, as drawn (a blend as the shader mixes it).
     let flips = 0;
@@ -715,6 +739,8 @@ async function run(
         m.coarseShareSum / Math.max(m.framesMeasured, 1)
       ).toFixed(3),
       coarseGapMax: m.coarseGapMax,
+      framesApart: m.framesApart,
+      apartMax: m.apartMax,
       swapsPerSample: perSample(m.swapsPerSample),
       coastFlipsPerSample: perSample(m.flipsPerSample),
       framesWithCoastFlip: m.framesWithCoastFlip,

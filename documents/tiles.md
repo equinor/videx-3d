@@ -290,9 +290,15 @@ Each frame, from the roots within reach:
 - **balanced** (`balance`, built 2026-11-04): given each tile's neighbours at its depth
   (`geoTileNeighbours`: across its edges and corners), no tile is drawn more than a level
   coarser than one touching it; a coarser one is split, a leaf too, its children not in
-  wanted at `BALANCE_TILE_PRIORITY`. The relief blends a tile's edges toward its parent
-  where a coarser tile touches it, so neighbours at different depths meet (see
-  [Seams between depths](#5-drawing-the-relief));
+  wanted at `BALANCE_TILE_PRIORITY`, and those in chosen as the view chooses (split on where
+  their own error or cells would be). Until 2026-12-02 they were drawn as they were: one
+  could show its error over the limit (2.9 px over 2 in the contract tests), and whether it
+  was split on depended on which other tiles were in, so the camera's route changed the
+  choice. A tile the balance can never split — none of its children in view, as at the
+  frame's edge, or the deepest — is left as it is and told (`unbalanced`; the stats count
+  them, `tileStats` in the debug story): the swaps go on beside it and nowhere else. The
+  relief blends a tile's edges toward its parent where a coarser tile touches it, so
+  neighbours at different depths meet (see [Seams between depths](#5-drawing-the-relief));
 - a region may cap the error (the bridge does, see
   [Seams](#seams)): a tile over it is split while its error is over the cap, whatever its
   size on screen;
@@ -1054,13 +1060,24 @@ place of `TileTransitions` for the relief (`GeoTileLayer` keeps it):
 - **Neighbours a level apart, in groups**: a commit that would leave a tile more than a level
   finer than what covers a tile touching it (by the depth of the data drawn: a fill's, its
   source's) waits; regions ready together commit together. It never waits beside a tile the
-  choice itself puts two levels coarser, nothing wanted under it: the choice is balanced
-  only as far as it can split, and it splits no tile whose children lie out of view, so it
-  may leave two such tiles at the frame's edge for good. Until 2026-12-02 a commit waited on
-  that for ever, and every commit beside it in turn, finer than what it left; and with the
-  view held still the frame loop asked again of nothing. Switched cold to `detail` 4 at a
-  view 40 km out over Rogaland, 10 km up, 12 tiles stayed drawn from the root tile, the
-  choice's 50 all in and none wanted; now it settles in 6 s.
+  choice tells it leaves unbalanced for good (`unbalanced`, above), as far apart as the
+  choice leaves them: not where the coarse side is shown coarser still (a fill from a tile
+  over it), nor the fine side finer (waiting to merge). Until 2026-12-02 a commit waited on
+  such a tile for ever, and every commit beside it in turn, finer than what it left; and
+  with the view held still the frame loop asked again of nothing. Switched cold to
+  `detail` 4 at a view 40 km out over Rogaland, 10 km up, 12 tiles stayed drawn from the
+  root tile, the choice's 50 all in and none wanted; it settled in 6 s once the commits
+  went on beside any chosen tile two levels coarser that nothing under it was wanted for
+  (`chosenOver`, the same day). That guess also let a merge show beside a region still
+  shown two levels finer, waiting for its own (1 in 100 of the contract tests' arrival
+  orders with the target changing); told by the choice, none in 500. It costs a zoom-out
+  time: in the probe, 8 → 120 km settled 0.68–0.75 s after the stop where it did in
+  0.38–0.42 s, regions that merged alone beside a finer neighbour now merging with it.
+  **Open:** in that zoom-out 56 frames still show tiles more than a level apart beside one
+  the choice did not tell (`framesApart` in the probe; 84 places at most), under the rule
+  before as now: new ground shown at once from a coarser tile beside a region still shown
+  finer, and regions waiting to merge beside neighbours already coarser. Neither is a commit
+  the rule judges.
 - **New ground** — nothing shown over a square chosen, at the start or turning into view —
   is shown at once from what is in; **out of view**, a tile shown goes at once.
 - Over the ground handed to a column, a region commits as chosen at once, unblended.

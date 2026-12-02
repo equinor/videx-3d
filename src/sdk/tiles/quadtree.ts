@@ -140,12 +140,13 @@ export type QuadtreeSelectOptions = {
   /**
    * The tiles at the same depth touching a tile, across its edges and its corners
    * (`geoTileNeighbours`, say): given, no tile is drawn more than a level coarser than one
-   * touching it. A coarser one is split, as the view would split it — a leaf too, whose
-   * children hold no more than it — its children not in wanted, at
-   * {@link BALANCE_TILE_PRIORITY}, and with `fill` their squares filled from it; so a
-   * tile's edge blended toward its parent meets what is drawn next to it (a relief's seams).
-   * Fills, and a tile whose children in view are none in (or without `fill`, not all),
-   * are not split. Omitted, none.
+   * touching it. A coarser one is split — a leaf too, whose children hold no more than it —
+   * its children in chosen as the view chooses them (split on where their own error or cells
+   * would be), those not in wanted, at {@link BALANCE_TILE_PRIORITY}, and with `fill` their
+   * squares filled from it; so a tile's edge blended toward its parent meets what is drawn
+   * next to it (a relief's seams). Fills, and a tile whose children in view are none in (or
+   * without `fill`, not all), are not split; one that never can be (none of its children in
+   * view, or the deepest) is told in `unbalanced`. Omitted, none.
    */
   balance?: (key: number) => readonly number[];
 };
@@ -178,6 +179,12 @@ export type QuadtreeSelection = {
   split: Set<number>;
   /** prefetched tiles that are in (`prefetch`): keep them in as the drawn ones are */
   prefetched: number[];
+  /**
+   * the tiles drawn more than a level coarser than one touching them that `balance` can never
+   * split (none of their children in view, or the deepest): where the choice itself is not
+   * balanced. Not those whose children are wanted, which it splits once they are in
+   */
+  unbalanced: number[];
 };
 
 /**
@@ -387,7 +394,12 @@ export function selectQuadtreeTiles(
   };
 
   // Balanced (`balance`): a drawn tile more than a level coarser than one touching it is
-  // split, until none is; each tile split brings its children in to be looked at in turn.
+  // split, until none is; each tile split brings its children in to be looked at in turn,
+  // each chosen by the view's own rule (`visit`): one whose error or cells the view would
+  // split is split on. Until 2026-12-02 they were drawn as they were, their own error unchecked
+  // (2.9 px over a 2 px limit in the contract tests). A tile it can never split (none of its
+  // children in view, or the deepest) is left as it is, and told: `unbalanced`.
+  const unbalanced: number[] = [];
   const balanceDrawn = () => {
     if (!balance) return;
     const drawn = new Set(draw);
@@ -395,8 +407,7 @@ export function selectQuadtreeTiles(
     for (const { key } of fills) filled.add(key);
     const wanted = new Set<number>();
     for (const { key } of want) wanted.add(key);
-    // The children a split draws, in turn: after those chosen, those still drawn.
-    const added: number[] = [];
+    const stuck = new Set<number>();
     // The tile drawn or filled over a square: it, or its nearest ancestor that is.
     const covering = (key: number): number | null => {
       for (let at = key; ; at = tileParent(at)) {
@@ -404,13 +415,18 @@ export function selectQuadtreeTiles(
         if (tileDepth(at) === 0) return null;
       }
     };
-    // Split `at` for balance: false where it cannot be (its children in view not in). A leaf
-    // too: its children hold no more than it, but meet a finer neighbour's parent.
+    // Split `at` for balance: false where it cannot be — for good where none of its children
+    // is in view or it is the deepest (`stuck`), for now where its children in view are not
+    // in (wanted). A leaf too: its children hold no more than it, but meet a finer
+    // neighbour's parent.
     const splitKeys = new Float64Array(4);
     const splitIn = [false, false, false, false];
     const splitFor = (at: number): boolean => {
       const tile = info(at);
-      if (!tile || tileDepth(at) >= maxDepth) return false;
+      if (!tile || tileDepth(at) >= maxDepth) {
+        stuck.add(at);
+        return false;
+      }
       let count = 0;
       let some = false;
       let missing = false;
@@ -431,19 +447,35 @@ export function selectQuadtreeTiles(
         wanted.add(child);
         want.push({ key: child, priority: BALANCE_TILE_PRIORITY });
       }
-      if (count === 0 || (missing && (!fill || !some))) return false;
+      if (count === 0) {
+        stuck.add(at);
+        return false;
+      }
+      if (missing && (!fill || !some)) return false;
       drawn.delete(at);
       split.add(at);
       for (let n = 0; n < count; n++) {
         const child = splitKeys[n];
-        if (splitIn[n]) {
-          drawn.add(child);
-          added.push(child);
-        } else {
+        if (!splitIn[n]) {
           filled.add(child);
           fills.push({ key: child, source: at });
+          queue.push(child);
+          continue;
         }
-        queue.push(child);
+        // As the view would choose it: what it draws, fills and wants joins the balance.
+        const d0 = draw.length;
+        const f0 = fills.length;
+        const w0 = want.length;
+        visit(child, info(child)!);
+        for (let i = d0; i < draw.length; i++) {
+          drawn.add(draw[i]);
+          queue.push(draw[i]);
+        }
+        for (let i = f0; i < fills.length; i++) {
+          filled.add(fills[i].key);
+          queue.push(fills[i].key);
+        }
+        for (let i = w0; i < want.length; i++) wanted.add(want[i].key);
       }
       return true;
     };
@@ -463,12 +495,27 @@ export function selectQuadtreeTiles(
         }
       }
     }
-    // In the order chosen, those split for it left out and their children after.
+    // Those it left more than a level coarser than a tile touching them, for good.
+    const told = new Set<number>();
+    const tell = (key: number) => {
+      const depth = tileDepth(key);
+      for (const neighbour of balance(key)) {
+        const at = covering(neighbour);
+        if (at === null || !stuck.has(at) || told.has(at)) continue;
+        if (tileDepth(at) >= depth - 1) continue;
+        told.add(at);
+        unbalanced.push(at);
+      }
+    };
+    if (stuck.size > 0) {
+      for (const key of drawn) tell(key);
+      for (const key of filled) tell(key);
+    }
+    // In the order chosen, those split for it left out.
     let kept = 0;
     for (let n = 0; n < draw.length; n++)
       if (drawn.has(draw[n])) draw[kept++] = draw[n];
     draw.length = kept;
-    for (const key of added) if (drawn.has(key)) draw.push(key);
   };
 
   // Each drawn tile's parent and the parent's siblings not in: wanted last.
@@ -503,7 +550,7 @@ export function selectQuadtreeTiles(
     }
     balanceDrawn();
     prefetchAround();
-    return { draw, fills, want, split, prefetched };
+    return { draw, fills, want, split, prefetched, unbalanced };
   }
   const i0 = Math.floor((ex - reach) / rootSize);
   const i1 = Math.floor((ex + reach) / rootSize);
@@ -526,7 +573,7 @@ export function selectQuadtreeTiles(
   }
   balanceDrawn();
   prefetchAround();
-  return { draw, fills, want, split, prefetched };
+  return { draw, fills, want, split, prefetched, unbalanced };
 }
 
 /**

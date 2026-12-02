@@ -263,15 +263,12 @@ describe('the choice (selectQuadtreeTiles)', () => {
     expect(cameDown(false)).toBe('');
   });
 
-  // Balanced, coming down from 300 one tile differs (6/29/27): its parent split for balance,
-  // cold it is drawn as it is, at 2.24 px (the adequacy case above); come from 300, with
-  // other tiles in, it is split on.
-  it.fails(
-    'determinism: balanced, the same whichever height the camera came down from: plan step 5',
-    () => {
-      expect(cameDown(true)).toBe('');
-    },
-  );
+  // Balanced. Until 2026-12-02, coming down from 300 one tile differed (6/29/27): its parent
+  // split for balance, cold it was drawn as it was, at 2.24 px (the adequacy case below);
+  // come from 300, with other tiles in, it was split on.
+  it('determinism: balanced, the same whichever height the camera came down from', () => {
+    expect(cameDown(true)).toBe('');
+  });
   it('adequacy: no tile chosen shows its error over the limit, once in', () => {
     const faults: string[] = [];
     const setup = { real: truth(MAX_DEPTH, true) };
@@ -284,22 +281,19 @@ describe('the choice (selectQuadtreeTiles)', () => {
     expect(faults.join('\n')).toBe('');
   });
 
-  // A tile split for balance has its children drawn as they are, their own error unchecked:
-  // one reading finer data than its parent was built from can show more than the parent did.
-  it.fails(
-    'adequacy: a tile chosen for balance shows its error under the limit too: plan step 5',
-    () => {
-      const faults: string[] = [];
-      const setup = { real: truth(MAX_DEPTH, true), balance: true };
-      for (const height of [NEAR, 120, 300, MID]) {
-        const settled = settle(setup, new Set([ROOT]), height);
-        const { worst, where } = worstShown(setup, settled, height);
-        if (worst > PIXEL_ERROR)
-          faults.push(`at ${height}: ${where} shows ${worst} px`);
-      }
-      expect(faults.join('\n')).toBe('');
-    },
-  );
+  // Until 2026-12-02 a tile split for balance had its children drawn as they were, their own
+  // error unchecked: one could show more than its parent did (2.9 px).
+  it('adequacy: a tile chosen for balance shows its error under the limit too', () => {
+    const faults: string[] = [];
+    const setup = { real: truth(MAX_DEPTH, true), balance: true };
+    for (const height of [NEAR, 120, 300, MID]) {
+      const settled = settle(setup, new Set([ROOT]), height);
+      const { worst, where } = worstShown(setup, settled, height);
+      if (worst > PIXEL_ERROR)
+        faults.push(`at ${height}: ${where} shows ${worst} px`);
+    }
+    expect(faults.join('\n')).toBe('');
+  });
 
   // The relief's "bleeding" hillside: a leaf with 123 m of triangle error, never split until
   // 2026-12-02.
@@ -392,17 +386,27 @@ function partition(rand: () => number, deepest = 4, p = 0.55): number[] {
 }
 
 // The choice for `target` with what is in: those in drawn, the rest filled from the nearest
-// tile in over them and wanted (as `selectQuadtreeTiles` with `fill` gives it).
+// tile in over them and wanted (as `selectQuadtreeTiles` with `fill` gives it), and the
+// target's tiles more than a level coarser than one touching them told as `unbalanced`.
 function choiceOf(
   target: readonly number[],
   resident: ReadonlySet<number>,
 ): TileCommitChoice {
   const draw = target.filter(key => resident.has(key));
   const missing = target.filter(key => !resident.has(key));
+  const targetSet = new Set(target);
+  const unbalanced = new Set<number>();
+  for (const key of target)
+    for (const next of neighbours(key)) {
+      const coarse = coverIn(targetSet, next);
+      if (coarse !== null && tileDepth(coarse) < tileDepth(key) - 1)
+        unbalanced.add(coarse);
+    }
   return {
     draw,
     fills: missing.map(key => ({ key, source: coverIn(resident, key)! })),
     want: missing.map(key => ({ key, priority: 1 })),
+    unbalanced: [...unbalanced],
   };
 }
 
@@ -419,9 +423,10 @@ type Run = {
 
 // Tiles come in one a frame in a seeded order, after the first frame (only the root in); at
 // `switchAt` (a frame) the target changes. Each frame what is shown is checked: never empty;
-// no swap shows tiles more than a level apart (by the data drawn) unless the target itself is
-// there — a pair shown as it was the frame before is no swap; a target tile shown as its own
-// is never taken back while the target stands; and at the end, the target is shown.
+// no swap shows tiles more than a level apart (by the data drawn) but beside a tile the choice
+// tells it leaves so, and no further apart than it leaves them — a pair shown as it was the
+// frame before is no swap; a target tile shown as its own is never taken back while the
+// target stands; and at the end, the target is shown.
 function runSwaps(seed: number, change: boolean): Run {
   const rand = random(seed);
   let target = partition(rand);
@@ -442,7 +447,8 @@ function runSwaps(seed: number, change: boolean): Run {
       );
       own = new Set();
     }
-    const drawn = commits.update(choiceOf(target, resident), frame * 16, {
+    const choice = choiceOf(target, resident);
+    const drawn = commits.update(choice, frame * 16, {
       isIn: key => resident.has(key),
       neighbours,
     });
@@ -452,11 +458,16 @@ function runSwaps(seed: number, change: boolean): Run {
     if (fault) run.empty.push(`frame ${frame}: ${fault}`);
     const targetSet = new Set(target);
     const kept = (key: number) => before.get(key) === shown.get(key);
+    // Only beside a tile the choice tells it leaves unbalanced, and no further apart than it
+    // leaves them: the coarse side shown no coarser than chosen, the fine side no finer.
+    const declared = new Set(choice.unbalanced);
     const allowed = (fine: number, coarse: number) => {
       if (kept(fine) && kept(coarse)) return true;
-      const a = coverIn(targetSet, fine);
-      const b = coverIn(targetSet, coarse);
-      return a !== null && b !== null && tileDepth(a) - tileDepth(b) > 1;
+      const chosen = coverIn(targetSet, coarse);
+      if (chosen === null || !declared.has(chosen)) return false;
+      if (shown.get(coarse)! < tileDepth(chosen)) return false;
+      const over = coverIn(targetSet, fine);
+      return over === null || shown.get(fine)! <= tileDepth(over);
     };
     for (const apart of new Set(imbalance(shown, allowed)))
       run.apart.push(`frame ${frame}: ${apart}`);
@@ -534,9 +545,12 @@ function swapContracts(count: number) {
     });
   }
 
-  it('balance: no swap shows tiles more than a level apart where the target is not', () => {
-    expect(faultsOf(false, run => run.apart)).toBe('');
-  });
+  for (const change of [false, true]) {
+    const how = change ? ', the target changing on the way' : '';
+    it(`balance: no swap shows tiles more than a level apart but beside one the choice tells, as far as it leaves them${how}`, () => {
+      expect(faultsOf(change, run => run.apart)).toBe('');
+    });
+  }
 
   it('stability: a target tile shown as its own is not taken back while the target stands', () => {
     expect(faultsOf(false, run => run.settledTwice)).toBe('');
@@ -545,37 +559,35 @@ function swapContracts(count: number) {
 
 describe('the swaps (TileCommits)', () => {
   swapContracts(4);
-  // A merge commits beside a region shown two levels finer that waits for its own merge: the
-  // exception for a choice two levels apart (b9408848, `chosenOver`) judges the coarse side's
-  // choice against the fine side as shown, not as chosen. Found by the runs above with the
-  // target changing (1 in 100); once mended, check their `apart` too.
-  it.fails(
-    'balance: a merge waits beside a region shown two levels finer that waits for its own: chosenOver',
-    () => {
-      const commits = new TileCommits(0);
-      const depth1 = [0, 1, 2, 3].map(c => tileChildren(ROOT)[c]);
-      // Balanced: each depth-1 tile split, and 2/1/1 again (3/3/3 beside 1/1/1's tiles).
-      const fine = depth1
-        .flatMap(key => tileChildren(key))
-        .flatMap(key => (key === tileKey(2, 1, 1) ? tileChildren(key) : [key]));
-      const resident = new Set([ROOT, ...fine]);
-      const tiles = { isIn: (key: number) => resident.has(key), neighbours };
-      let shown: number[] = [];
-      for (let frame = 0; frame < 4; frame++)
-        shown = commits
-          .update(choiceOf(fine, resident), frame * 16, tiles)
-          .map(d => d.key);
-      expect(coverFault(shown), 'shown before').toBeNull();
-      expect(new Set(shown)).toEqual(new Set(fine));
-      // Out to the depth-1 tiles, all in but 1/0/0.
-      for (const key of depth1) if (key !== tileKey(1, 0, 0)) resident.add(key);
-      const after = commits.update(choiceOf(depth1, resident), 64, tiles);
-      const depthOf = new Map(
-        after.map(d => [d.key, tileDepth(d.proxy ?? d.key)]),
-      );
-      expect([...new Set(imbalance(depthOf))].join('\n')).toBe('');
-    },
-  );
+  // Until 2026-12-02 a merge committed here beside a region shown two levels finer that waited
+  // for its own merge: the exception for a choice two levels apart (b9408848, `chosenOver`)
+  // judged any chosen tile two levels coarser, nothing wanted under it, as the choice's own;
+  // now only those the choice tells (`unbalanced`). Found by the runs above with the target
+  // changing (1 in 100).
+  it('balance: a merge waits beside a region shown two levels finer that waits for its own', () => {
+    const commits = new TileCommits(0);
+    const depth1 = [0, 1, 2, 3].map(c => tileChildren(ROOT)[c]);
+    // Balanced: each depth-1 tile split, and 2/1/1 again (3/3/3 beside 1/1/1's tiles).
+    const fine = depth1
+      .flatMap(key => tileChildren(key))
+      .flatMap(key => (key === tileKey(2, 1, 1) ? tileChildren(key) : [key]));
+    const resident = new Set([ROOT, ...fine]);
+    const tiles = { isIn: (key: number) => resident.has(key), neighbours };
+    let shown: number[] = [];
+    for (let frame = 0; frame < 4; frame++)
+      shown = commits
+        .update(choiceOf(fine, resident), frame * 16, tiles)
+        .map(d => d.key);
+    expect(coverFault(shown), 'shown before').toBeNull();
+    expect(new Set(shown)).toEqual(new Set(fine));
+    // Out to the depth-1 tiles, all in but 1/0/0.
+    for (const key of depth1) if (key !== tileKey(1, 0, 0)) resident.add(key);
+    const after = commits.update(choiceOf(depth1, resident), 64, tiles);
+    const depthOf = new Map(
+      after.map(d => [d.key, tileDepth(d.proxy ?? d.key)]),
+    );
+    expect([...new Set(imbalance(depthOf))].join('\n')).toBe('');
+  });
 });
 
 describe(
