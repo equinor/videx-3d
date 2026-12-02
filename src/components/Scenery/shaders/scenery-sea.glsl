@@ -427,25 +427,31 @@ float scenerySeaDepthAt(vec3 world) {
   return covered > 0.5 ? max(-height, 0.0) : uScenerySeaDepth;
 }
 
+// The least share of what lies under the sea that its water's own colour covers, however
+// shallow (waterUnderSurfaceClearest's `veil`). Until 2026-12-01 none: by the waterline the
+// seabed showed bare, its colour a band along every coast, whatever colour it was (a dark one
+// a brown halo round every island).
+#define SCENERY_SEA_VEIL 0.5
+
 // The water under a sea point with its seabed `depth` down (scenerySeaDepthAt) and `up` there,
 // seen from the air along `dir`: a layer (premultiplied) between what the surface reflects and
 // what lies under it, down to that seabed, lit where the line gathers its light (water-fog.glsl's
-// waterUnderSurface). Far off, where the waves' detail has faded by `flatness`
-// (waterFlatness), water too deep to see through, seen from any height alike. No derivatives.
+// waterUnderSurface), and never thinner than SCENERY_SEA_VEIL. Far off, where the waves' detail
+// has faded by `flatness` (waterFlatness), water too deep to see through, seen from any height
+// alike. No derivatives.
 vec4 scenerySeaWaterUnder(float depth, vec3 up, vec3 dir, float flatness) {
   if(uScenerySeaWater < 0.5)
     return vec4(0.0);
   float facing = dot(dir, up);
   float path = waterPathDown(depth, facing);
-  vec4 water = waterUnderSurfaceClearest(path, facing, uScenerySeaExtinction, uScenerySeaWaterColor, scenerySeaLightAlong(0.0, depth, path));
+  vec4 water = waterUnderSurfaceClearest(path, facing, uScenerySeaExtinction, uScenerySeaWaterColor, scenerySeaLightAlong(0.0, depth, path), SCENERY_SEA_VEIL);
   if(flatness > 0.0)
-    water = mix(water, waterUnderSurfaceClearest(1e6, facing, uScenerySeaExtinction, uScenerySeaWaterColor, scenerySeaLightAlong(0.0, depth, 1e6)), flatness);
+    water = mix(water, waterUnderSurfaceClearest(1e6, facing, uScenerySeaExtinction, uScenerySeaWaterColor, scenerySeaLightAlong(0.0, depth, 1e6), SCENERY_SEA_VEIL), flatness);
   return water;
 }
 
 // How much darker what lies in the water shows than in the air: wet, as wet sand is (some 30 %
-// less of the light comes back off a wet grain), from the waterline down. A beach's wet sand
-// above it is as dark (GeoRelief's `beaches`), so the two meet without a line.
+// less of the light comes back off a wet grain), from the waterline down.
 #define SCENERY_SEA_WET 0.7
 
 // What lies under a sea point with its seabed `depth` down (scenerySeaDepthAt) and `up` there,

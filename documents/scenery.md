@@ -580,7 +580,7 @@ a bright bed through fjords hundreds of metres deep.
 **What lies under the water takes the water's colour (2026-12-01).** The surface is a layer
 over what is drawn under it, and one alpha cannot shift that colour channel by channel: it let
 what lay under it through by the channels' mean, grey, so the shallows showed the seabed's own
-colour (and a beach's sand) as if painted on the water. Now the surface lets it through by the
+colour as if painted on the water. Now the surface lets it through by the
 water's clearest channel, and a tint pass of the stage's surface, drawn first with a multiply
 (`STAGE_SURFACE_TINT`, `createSceneryStageMaterial`'s `tint`), shifts it per channel by the
 water along the view down to the bed (`scenerySeaTintUnder`: the ground map's depth there),
@@ -589,8 +589,21 @@ takes the same in its own shading. Nothing under the water is tinted by its own 
 relief's seabed, a zone's or a layer's, all take it from the pass. No refraction: the bed is
 seen where it lies. The pass is drawn from above the water only, nowhere the water hides what
 lies under it, and costs some 0.6 ms of a 2440 × 2050 view of a coast (RTX A1000; the sky's
-own draw about as much). How strongly it shows is the water's: with the North Sea's
-(`#102c3a`, clarity 15 m), 2 m of water keeps 81 % of red against all of blue.
+own draw about as much). How strongly it shows is the water's optics: pure water absorbs red
+some twenty times as fast as blue ([water.md](./water.md)), so with the North Sea's
+(`#102c3a`, clarity 15 m) 2 m of water keeps some 48 % of red against all of blue, and sand
+there turns green-teal.
+
+However shallow, the water's own colour covers at least half of what lies under it
+(`SCENERY_SEA_VEIL`, 0.5; water-fog.glsl's `waterUnderSurfaceClearest`, its `veil`): the light
+the water scatters toward the eye, which no thin film of it is without. Before (2026-12-01)
+the see-through thinned to nothing at the waterline, so the seabed showed bare there in its
+own colour, a band along every coast whatever that colour was: a dark seabed (`#2d2b25`) drew
+a brown halo round every island. A clarity short enough to hide it only narrowed the band.
+And the seabed is drawn wet under the water: its colour (the relief's `seabed.color`) is how
+it looks dry, as a dry sea (`water` off) draws it, and with water the sky's material draws it
+at 60 % of its saturation and 80 % of its light (`SceneryMaterial.seabedColor`), for the
+relief, the stage's seabed and the background alike.
 
 The relief's `fieldOpacity` (default 1)
 lets the void, or the scene under a stage's seabed, show through it. Each of these only

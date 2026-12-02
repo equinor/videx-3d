@@ -100,11 +100,14 @@ vec4 waterUnderSurface(float path, float facing, vec3 extinction, vec3 waterColo
 // waterUnderSurface letting what lies under it through by its clearest channel, not their
 // mean: for a surface that has what lies under it tinted per channel (waterTintUnder), by a
 // pass of its own drawn first, so the two together let each channel through as the water does.
-vec4 waterUnderSurfaceClearest(float path, float facing, vec3 extinction, vec3 waterColor, vec3 light) {
+// However shallow, the water's own colour covers at least `veil` of what lies under it, in
+// every channel: the light the water scatters toward the eye, which no thin film of it is
+// without.
+vec4 waterUnderSurfaceClearest(float path, float facing, vec3 extinction, vec3 waterColor, vec3 light, float veil) {
   float f = waterFacing(facing, true);
   vec3 shown = waterTransmittance(path, extinction);
-  float through = max(shown.r, max(shown.g, shown.b));
-  return vec4(waterColor * light * waterGlow(f) * (1.0 - shown), 1.0 - through);
+  float through = min(max(shown.r, max(shown.g, shown.b)), 1.0 - veil);
+  return vec4(waterColor * light * waterGlow(f) * max(1.0 - shown, vec3(veil)), 1.0 - through);
 }
 
 // What waterUnderSurfaceClearest leaves to the tint under it: each channel's share of the

@@ -36,9 +36,15 @@ it in metres. One colour for every part of it: the surface's own tone, the view 
 a body's walls (seen from outside, their tint builds by the same clarity), and a `ZoneStack`'s
 interior fog in its water (lit as its walls are from inside looking level, at the camera's
 depth, so the far walls melt into it). What lies in the water fades toward that colour along its path
-through it, the channel the colour is darkest in first (`waterExtinctionOf`), so the colour
-also sets how the water turns with depth: a greener one turns the bed greener the deeper it
-lies. The `Scenery`'s sea and a `ZoneStack`'s take the same `optics`. Left out, it comes from
+through it (`waterExtinctionOf`): pure water's own absorption first, red some twenty times as
+fast as blue whatever the colour (`PURE_WATER_ABSORPTION`, about 0.35, 0.06 and 0.015 per metre),
+so shallows over sand turn green-teal; and the rest of the clarity's extinction shared out by
+the colour, the channel it is darkest in first, so the colour also sets how the water turns
+with depth: a greener one turns the bed greener the deeper it lies. Water clearer than pure
+water's absorption allows (`'clear'`) takes its shape, scaled to the clarity. Until 2026-12-01
+the colour alone shared it out: for `#102c3a` red went only 1.7 times as fast as blue, and a
+sandy seabed under 2 m of water kept 81 % of its red against all of its blue (now about 48 %),
+its own colour, as if the water had none. The `Scenery`'s sea and a `ZoneStack`'s take the same `optics`. Left out, it comes from
 the deprecated props: `deepColor` for its colour, and for its clarity `bodyFogDensity` (ln 20
 over it) or else `waterOpacity`, taken as the share of the light the water hides over 10 m.
 

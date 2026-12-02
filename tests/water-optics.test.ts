@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PURE_WATER_ABSORPTION,
   WATER_FADE,
   WATER_OPACITY_DEPTH,
   WATER_OPTICS_PRESETS,
@@ -20,9 +21,25 @@ describe('water optics', () => {
     expect(mean).toBeCloseTo(0.05, 6);
     expect(shown[0]).toBeLessThan(shown[1]);
     expect(shown[1]).toBeLessThan(shown[2]);
-    // Grey water takes all channels alike.
+    // Red goes many times as fast as blue, pure water's own absorption under any colour.
+    const extinction = waterExtinctionOf(optics);
+    expect(extinction[0] / extinction[2]).toBeGreaterThan(5);
+    // Grey water shares out the rest alike: red first by the water itself, no further.
     const grey = waterExtinctionOf({ color: '#808080', clarity: 10 });
-    expect(grey[0]).toBeCloseTo(grey[2], 9);
+    expect(grey[0] - grey[2]).toBeCloseTo(
+      PURE_WATER_ABSORPTION[0] - PURE_WATER_ABSORPTION[2],
+      9,
+    );
+    // Clearer than pure water allows: its shape, scaled to the clarity.
+    const clear = WATER_OPTICS_PRESETS.clear;
+    const clearExtinction = waterExtinctionOf(clear);
+    expect(
+      (clearExtinction[0] + clearExtinction[1] + clearExtinction[2]) / 3,
+    ).toBeCloseTo(WATER_FADE / clear.clarity, 9);
+    expect(clearExtinction[0] / clearExtinction[2]).toBeCloseTo(
+      PURE_WATER_ABSORPTION[0] / PURE_WATER_ABSORPTION[2],
+      9,
+    );
   });
 
   it('takes a preset by name, else the deprecated deep colour and fog density', () => {

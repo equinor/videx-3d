@@ -4,7 +4,6 @@ import type { Group } from 'three';
 import type { ReliefLayer } from '../../sdk/geometries/relief-tiles';
 import type { ProgressReport } from '../Progress/progress-store';
 import {
-  ReliefBeaches,
   ReliefColor,
   ReliefContours,
   ReliefLook,
@@ -116,16 +115,6 @@ export type GeoReliefProps = {
    * `labels`, their heights written along them on the ground. Default none
    */
   contours?: boolean | ReliefContours;
-  /**
-   * beaches along its coasts (see {@link ReliefBeaches}): the seabed's colour up the gentle
-   * ground by the waterline to a height over the sea, wet and darker by the water, the sea's
-   * tint carrying on under it. `true` for the defaults, a real sandy beach's. Only with a
-   * `Scenery`, and only where the land is one flat colour (`color`), never over a ramp. Off,
-   * nothing of them is compiled in; turning them on or off builds the relief's materials
-   * again, changing them does not. Pair them with the sea's surf (`ScenerySea`'s
-   * `shoreFoam`). Default off
-   */
-  beaches?: boolean | ReliefBeaches;
   /**
    * a look of its own for a layer, by its id: its `color` and `contours` where it gave the
    * ground, over the relief's (a local survey by a rainbow and 10 m contours, say). Where
@@ -239,7 +228,6 @@ export const GeoRelief = ({
   contours,
   layerLooks,
   seabed,
-  beaches = false,
   visible = true,
   opacity = 1,
   fieldOpacity = 1,
@@ -263,15 +251,6 @@ export const GeoRelief = ({
         'GeoRelief draws nothing outside a <World>: it says where the relief lies on the Earth',
       );
   }, [world]);
-
-  // Its beaches, compared by value: a new object each render sets nothing again.
-  const beachesKey = beaches
-    ? JSON.stringify(beaches === true ? {} : beaches)
-    : '';
-  const beachesSet = useMemo(
-    () => (beachesKey ? (JSON.parse(beachesKey) as ReliefBeaches) : null),
-    [beachesKey],
-  );
 
   // Its looks, and its layers', as its shaders read them: a texture, so a change of colour or
   // contours is an upload, never a new program. Compared by value.
@@ -437,7 +416,6 @@ export const GeoRelief = ({
         opacity={scenery ? 1 : opacity}
         fieldOpacity={fieldOpacity}
         seabed={ground.seabed}
-        beaches={beachesSet}
         debug={debug}
         manualTiles={manualTiles}
         grounds={stage?.grounds}

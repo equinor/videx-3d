@@ -71,7 +71,8 @@ export type ReliefColor = 'ramp' | ColorRepresentation | ReliefColorRamp;
 export type ReliefSeabed = {
   /**
    * its colour, darker with depth, where the relief's `color` gives the seabed no ramp
-   * (`'plain'`, the default). Default `#8c8573`
+   * (`'plain'`, the default), as it looks dry: under a `Scenery`'s sea with water it is drawn
+   * wet, darker and duller (60 % of its saturation, 80 % of its light). Default `#8c8573`
    */
   color?: ColorRepresentation;
   /** specular highlight colour. Default `#1a1a1a`, as on `ZoneMaterial` */
@@ -85,40 +86,6 @@ export type ReliefSeabed = {
    * draws it; `false` for none. Default `'seabed'`
    */
   detail?: SurfaceDetail | false;
-};
-
-/**
- * Beaches along a relief's coasts (`GeoRelief`'s `beaches`): the seabed's colour carried up the
- * gentle ground by the waterline, to a height over the sea, as sand, and wet by the water,
- * darker. Under the water the sea's own tint and wetness carry on from it (the surface's tint
- * pass). Drawn only with a `Scenery`, and only where the land is one flat colour (`color`),
- * never over a ramp. The defaults are a real sandy beach's.
- *
- * @group Components
- */
-export type ReliefBeaches = {
-  /**
-   * metres over the sea's level the sand reaches up to, its edge a little ragged: where the
-   * storm waves leave it (a berm, or the dunes' foot). Default 2: some 40 m of sand on a 3°
-   * beach. Its edge is a height, as the ground's is, so it follows the ground smoothly
-   */
-  height?: number;
-  /**
-   * the steepest ground it lies on, degrees. Default 6: a sandy foreshore lies at 1–5°, a
-   * coarse one up to some 8°
-   */
-  maxSlope?: number;
-  /**
-   * metres over the sea's level the sand is wet, darker: where the swash runs up. Default 0.5
-   */
-  wetHeight?: number;
-};
-
-/** {@link ReliefBeaches}' defaults. */
-export const RELIEF_BEACH_DEFAULTS: Required<ReliefBeaches> = {
-  height: 2,
-  maxSlope: 6,
-  wetHeight: 0.5,
 };
 
 /**

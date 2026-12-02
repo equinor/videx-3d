@@ -269,7 +269,20 @@ export class TileCommits {
 
     // Neighbours a level apart: a commit that would leave a tile more than a level finer than
     // what covers a tile touching it — by the depth of the data drawn — waits, until none does.
-    // Only what a commit adds is judged: what is shown already stays as it is.
+    // Only what a commit adds is judged: what is shown already stays as it is. Where the choice
+    // itself puts a tile two levels coarser beside it, nothing wanted under it (it splits no
+    // tile whose children lie out of view, say), it does not wait: nothing would ever change.
+    // Until 2026-12-02 such a commit waited for good, and every commit beside it in turn, as
+    // finer than what it left: with the view held still, whole regions drawn from the root.
+    // The tile the choice draws over a square, or under which it is drawn: a commit is never
+    // waited on beside one two levels coarser that nothing under it is wanted for, the choice's
+    // own (see below).
+    const chosenOver = (key: number): number | null => {
+      for (let at = key; ; at = tileParent(at)) {
+        if (target.has(at)) return at;
+        if (tileDepth(at) === 0) return null;
+      }
+    };
     if (neighbours && commits.length > 0) {
       for (let changed = true; changed; ) {
         changed = false;
@@ -296,6 +309,14 @@ export class TileCommits {
           for (const next of neighbours(key)) {
             const cover = coverOf(next);
             if (cover === null || after.get(cover)! >= depth - 1) continue;
+            // The choice itself leaves the two apart there: waiting would never end.
+            const chosen = chosenOver(next);
+            if (
+              chosen !== null &&
+              tileDepth(chosen) < depth - 1 &&
+              !unsettled.has(chosen)
+            )
+              continue;
             const mine = owner.get(key);
             const theirs = owner.get(cover);
             if (mine !== undefined && !anyFixed(commits[mine].add.keys()))

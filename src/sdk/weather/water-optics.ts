@@ -118,20 +118,41 @@ export function waterColorOf(optics: Required<WaterOptics>): Vec3 {
 }
 
 /**
- * A water's extinction per metre, per channel (linear red, green, blue): the mean
- * {@link WATER_FADE} over its clarity, shared out as its colour has it (−ln of each channel),
- * so the channel the water is darkest in goes first. Grey water takes them all alike.
+ * Pure water's own absorption per metre, per channel (linear red, green, blue), at wavelengths
+ * that stand for them (about 640, 550 and 470 nm; Pope and Fry 1997): red goes some twenty times
+ * as fast as blue, in any water. What makes shallows over sand green.
+ *
+ * @group Weather
+ */
+export const PURE_WATER_ABSORPTION: Vec3 = [0.35, 0.06, 0.015];
+
+/**
+ * A water's extinction per metre, per channel (linear red, green, blue), their mean
+ * {@link WATER_FADE} over its clarity: pure water's own absorption
+ * ({@link PURE_WATER_ABSORPTION}), and what the rest of the water holds shared out as its colour
+ * has it (−ln of each channel), so the channel the water is darkest in goes first. Grey water
+ * shares that rest alike. Water clearer than pure water's absorption allows (the `clear`
+ * preset) takes that absorption's shape, scaled to its clarity.
+ *
+ * Until 2026-12-01 the colour alone shared the extinction out: for the North Sea's `#102c3a`
+ * red went only 1.7 times as fast as blue, and the seabed under shallow water kept its own
+ * colour, as if the water had none.
  *
  * @group Weather
  */
 export function waterExtinctionOf(optics: Required<WaterOptics>): Vec3 {
   const mean = WATER_FADE / Math.max(optics.clarity, 1e-3);
+  const [ar, ag, ab] = PURE_WATER_ABSORPTION;
+  const pure = (ar + ag + ab) / 3;
+  if (mean <= pure)
+    return PURE_WATER_ABSORPTION.map(a => (a * mean) / pure) as Vec3;
+  const rest = mean - pure;
   const logs = waterColorOf(optics).map(c =>
     Math.log(Math.min(Math.max(c, 1e-3), 0.999)),
   );
   const average = (logs[0] + logs[1] + logs[2]) / 3;
-  if (!(average < -1e-3)) return [mean, mean, mean];
-  return logs.map(l => (mean * l) / average) as Vec3;
+  const shape = average < -1e-3 ? logs.map(l => l / average) : [1, 1, 1];
+  return PURE_WATER_ABSORPTION.map((a, i) => a + rest * shape[i]) as Vec3;
 }
 
 /**

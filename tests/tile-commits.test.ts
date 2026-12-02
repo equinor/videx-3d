@@ -4,7 +4,7 @@ import {
   TileCommits,
   type TileCommitChoice,
 } from '../src/sdk/tiles/tile-commits';
-import { tileChildren, tileKey } from '../src/sdk/tiles/tile-keys';
+import { tileChildren, tileKey, tileParent } from '../src/sdk/tiles/tile-keys';
 import type { TileTransitionDraw } from '../src/sdk/tiles/tile-transitions';
 
 const ROOT = tileKey(0, 0, 0);
@@ -103,6 +103,43 @@ describe('TileCommits', () => {
     expect(keys(draw)).toEqual(sorted([a, b]));
     draw = commits.update(choose([...aGrand, ...bChildren]), 20, tiles);
     expect(keys(draw)).toEqual(sorted([...aGrand, ...bChildren]));
+  });
+
+  it('does not wait on a neighbour the choice itself leaves two levels coarser', () => {
+    const commits = new TileCommits(0);
+    const a = tileKey(2, 1, 1);
+    const b = tileKey(2, 2, 1);
+    const aGrand = tileChildren(a).flatMap(c => tileChildren(c));
+    const tiles = {
+      ...tilesIn(a, b, ...tileChildren(a), ...aGrand),
+      neighbours: geoTileNeighbours,
+    };
+    commits.update(choose([a, b]), 0, tiles);
+    // `b` stays as it is, nothing under it wanted (its children out of view, say): `a`'s
+    // grandchildren are shown beside it, as chosen, rather than wait for ever.
+    const draw = commits.update(choose([...aGrand, b]), 10, tiles);
+    expect(keys(draw)).toEqual(sorted([...aGrand, b]));
+  });
+
+  it('nor on one coming in at the same time, the choice leaving them two levels apart', () => {
+    const commits = new TileCommits(0);
+    const a = tileKey(2, 1, 1);
+    const b = tileKey(2, 2, 1);
+    const above = tileParent(b);
+    const aGrand = tileChildren(a).flatMap(c => tileChildren(c));
+    const tiles = {
+      ...tilesIn(a, b, above, ...tileChildren(a), ...aGrand),
+      neighbours: geoTileNeighbours,
+    };
+    // `b` shown from the tile over it meanwhile; then in, and chosen as it is beside `a`'s
+    // grandchildren: both regions are shown as chosen. Until 2026-12-02 `a` waited on `b`
+    // shown from over it, and then on `b` as chosen, for ever.
+    commits.update(choose([a], [b], [{ key: b, source: above }]), 0, tiles);
+    let draw = commits.update(choose([...aGrand, b]), 10, tiles);
+    expect(keys(draw)).toEqual(sorted([...aGrand, b]));
+    expect(byKey(draw).get(b)!.proxy).toBeUndefined();
+    draw = commits.update(choose([...aGrand, b]), 20, tiles);
+    expect(keys(draw)).toEqual(sorted([...aGrand, b]));
   });
 
   it('refines one level alone: a level apart is allowed', () => {

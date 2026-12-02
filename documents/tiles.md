@@ -554,6 +554,29 @@ patch, a node every `detail` of them:
   data under it is not split for its cells, only for its error. The overview's 2-pixel limit
   is on the heights' cells.
 - **Slots**: the textures may hold 64 MB: 1024 tiles at detail 1 and 2, 434 at 4.
+- **Lit as the data, where finer than it (2026-12-02)**: where a tile's heights lie closer
+  than a layer's own values (`LayerRead.across` under 1, the deepest tiles past the data's
+  resolution), a node's normal is the layer's own slope there (`LevelWindow.slope`): at each
+  of the layer's values across its neighbours, blended bilinearly between them, as a tile no
+  finer than the data is lit between its nodes; turned into the tile's by how the layer's grid
+  runs along it (`Lattice.along`), and eased in by the layers' weights as the heights are
+  (`GridSlopes`). Taken from the heights a node apart, as elsewhere, it showed every data cell
+  as a flat facet: the heights between the data's values are bilinear, so across a cell their
+  slope holds and at its edges turns at once (ETOPO 15″, 460 × 230 m, from 10 km up over
+  Rogaland, at detail 2 and worse at 4; at 1 the deepest tiles' nodes lay a data cell apart
+  and the facets did not show). The layer's own slope is the same for every tile, so two
+  meet without a seam. The heights stay bilinear: what lies between the data's values is not
+  known, and the coast, the contours and a colour ramp keep to it (a ramp shows the data's
+  cells as blocks once a pixel is far finer than they are, at any detail). Tried and left:
+  - widening each node's slope across the data's cell, from the tile's own heights: the same
+    light, but a band along each tile's edges at 4, where a tile holds a node past them only;
+  - reading the data through a cubic: Catmull-Rom overshoots at a step (a 150 m step dipped
+    10.5 m past its foot); a monotone cubic (Fritsch–Butland) does not, but lies flat at
+    every data value a row or column turns at, a grid of flat spots in the light.
+
+  Built over 36 tiles at depths 9–12 over Jæren against before, interleaved, the story's loop
+  paused: the same at detail 1, 2.84 → 3.48 ms a tile at 2, 9.88 → 11.51 ms at 4 (four look-ups
+  of the lattice per node instead of `along`'s one took 5.2 and 23.8).
 
 Measured with `tests/relief-tile-ladder.test.ts` (the worker as one thread, its builds timed
 here) and in Chrome on the RTX A1000:
@@ -1014,7 +1037,14 @@ place of `TileTransitions` for the relief (`GeoTileLayer` keeps it):
 - **Never from a blend under way**: a region waits until what is shown there has settled.
 - **Neighbours a level apart, in groups**: a commit that would leave a tile more than a level
   finer than what covers a tile touching it (by the depth of the data drawn: a fill's, its
-  source's) waits; regions ready together commit together.
+  source's) waits; regions ready together commit together. It never waits beside a tile the
+  choice itself puts two levels coarser, nothing wanted under it: the choice is balanced
+  only as far as it can split, and it splits no tile whose children lie out of view, so it
+  may leave two such tiles at the frame's edge for good. Until 2026-12-02 a commit waited on
+  that for ever, and every commit beside it in turn, finer than what it left; and with the
+  view held still the frame loop asked again of nothing. Switched cold to `detail` 4 at a
+  view 40 km out over Rogaland, 10 km up, 12 tiles stayed drawn from the root tile, the
+  choice's 50 all in and none wanted; now it settles in 6 s.
 - **New ground** — nothing shown over a square chosen, at the start or turning into view —
   is shown at once from what is in; **out of view**, a tile shown goes at once.
 - Over the ground handed to a column, a region commits as chosen at once, unblended.

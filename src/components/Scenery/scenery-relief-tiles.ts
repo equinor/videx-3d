@@ -62,8 +62,7 @@ import plainFragmentShader from './shaders/relief-plain-fragment.glsl';
 import vertexShader from './shaders/relief-tiles-vertex.glsl';
 import type { SceneryMaterial } from './scenery-material';
 import { sceneryDefaults } from './scenery-model';
-import type { ReliefBeaches, ReliefSeabed } from './scenery-relief-look';
-import { RELIEF_BEACH_DEFAULTS } from './scenery-relief-look';
+import type { ReliefSeabed } from './scenery-relief-look';
 import { scenerySeaDefines } from './scenery-stage';
 
 /** The most relief tiles drawn at once. */
@@ -448,8 +447,6 @@ export type SceneryReliefTileOccupants = {
  *   (`setReliefRegions`) to {@link createSceneryReliefTileSeeThroughMaterial}; omitted, the
  *   tiles are drawn everywhere
  * @param occupants the stage's occupants' outlines, and the cut of one of them
- * @param beaches compile in the beaches (`RELIEF_BEACHES`), set by `uReliefBeach`
- *   ({@link setReliefTileBeaches}); without, nothing of them is in the shader
  */
 export function createSceneryReliefTileMaterial(
   scenery: SceneryMaterial,
@@ -458,7 +455,6 @@ export function createSceneryReliefTileMaterial(
   stage?: 'around',
   debug?: SceneryReliefTileDebug,
   occupants?: SceneryReliefTileOccupants,
-  beaches = false,
 ) {
   const defines = scenerySeaDefines(scenery);
   reliefTileDefines(defines, stage, debug);
@@ -466,10 +462,6 @@ export function createSceneryReliefTileMaterial(
     Object.create(scenery.uniforms) as Record<string, IUniform>,
     reliefTileUniforms(textures, looks),
   );
-  if (beaches) {
-    defines.RELIEF_BEACHES = '';
-    uniforms.uReliefBeach = new Uniform(new Vector3());
-  }
   if (occupants && occupants.fields.count > 0) {
     defines.RELIEF_OCCUPANTS = occupants.fields.count;
     uniforms.uReliefOccupantFields = new Uniform(occupants.fields.texture);
@@ -567,27 +559,6 @@ export function setReliefPlainSeabed(
   const ambient = seabed.ambient ?? bed.ambient;
   const [up, down] = ambient || [1, 1];
   (u.uReliefBedAmbient.value as Vector2).set(up, down);
-}
-
-/**
- * Set a sky's relief material compiled with beaches ({@link createSceneryReliefTileMaterial})
- * to `beaches`, what it leaves out from {@link RELIEF_BEACH_DEFAULTS}. A no-op for one without.
- */
-export function setReliefTileBeaches(
-  material: ShaderMaterial,
-  beaches: ReliefBeaches = {},
-) {
-  const uniform = material.uniforms.uReliefBeach;
-  if (!uniform) return;
-  const { height, maxSlope, wetHeight } = {
-    ...RELIEF_BEACH_DEFAULTS,
-    ...beaches,
-  };
-  (uniform.value as Vector3).set(
-    Math.max(height, 0),
-    Math.tan((Math.min(Math.max(maxSlope, 0), 89) * Math.PI) / 180),
-    Math.max(wetHeight, 0),
-  );
 }
 
 // What every relief tile material compiles with: its tiles, the area it leaves to a

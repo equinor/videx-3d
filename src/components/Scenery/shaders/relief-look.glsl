@@ -30,12 +30,6 @@ vec4 reliefLookRow(int look, int row) {
   return texelFetch(uReliefLook, ivec2(look, row), 0);
 }
 
-// Whether look `look` colours the land in one flat colour, not by height through a ramp: only
-// there may a relief draw its beaches over it, never over colours that tell the ground's height.
-bool reliefLookFlat(int look) {
-  return reliefLookRow(look, 0).x < 0.0;
-}
-
 // The colour of ground `height` metres from the sea's level by look `look`. Where the look
 // gives the seabed no ramp, it is `bedColor`, darkened with depth from `bedDepth` metres
 // below the sea (the flat seabed's) down, unless the look keeps it even. Land and seabed meet

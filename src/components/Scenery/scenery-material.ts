@@ -142,6 +142,23 @@ export function createSceneryGeometry() {
   return geometry;
 }
 
+// How the seabed looks under the sea's water: its saturation, and the share of its light it
+// keeps, against how it looks dry. Wet and silted, a seabed is darker and duller than the colour
+// it is given, which is how it looks dry (a dry sea's, `ScenerySea`'s `water` off). Kept mild:
+// the sea's own tint and wetness darken it further (scenery-sea.glsl's SCENERY_SEA_WET).
+const SCENERY_SEABED_WET = { saturation: 0.6, light: 0.8 } as const;
+
+// `dry` (linear) as it looks wet (SCENERY_SEABED_WET), into `target`.
+function seabedWet(dry: Color, target: Color): Color {
+  const luma = 0.2126 * dry.r + 0.7152 * dry.g + 0.0722 * dry.b;
+  const { saturation, light } = SCENERY_SEABED_WET;
+  return target.setRGB(
+    (luma + saturation * (dry.r - luma)) * light,
+    (luma + saturation * (dry.g - luma)) * light,
+    (luma + saturation * (dry.b - luma)) * light,
+  );
+}
+
 /**
  * The {@link Scenery}'s own material: the uniforms and switches of every layer of its
  * background, and the first of those layers, the sky itself, drawn on
@@ -187,6 +204,9 @@ export class SceneryMaterial extends ShaderMaterial {
   private readonly ownsGlobe: boolean;
   private bedDetail: SurfaceDetail | undefined;
   private bedDetailKey = '';
+  // The seabed's colour as given (seabedColor), as it looks dry: the uniform holds it wet
+  // while the sea has water (seabedWet).
+  private readonly bedDry = new Color(sceneryDefaults.relief.seabed.color);
   // The disc the sea is flat over (setFlatSea): the globe's.
   private get flatSea(): Vector4 {
     return this.uniforms.uSceneryStageFlat.value;
@@ -371,7 +391,9 @@ export class SceneryMaterial extends ShaderMaterial {
         uSceneryStageFlat: new Uniform(new Vector4()),
         uScenerySeaLevel: new Uniform(seaDefaults.level),
         uScenerySeaDepth: new Uniform(seaDefaults.depth),
-        uScenerySeabedColor: new Uniform(new Color(bedDefaults.color)),
+        uScenerySeabedColor: new Uniform(
+          seabedWet(new Color(bedDefaults.color), new Color()),
+        ),
         uScenerySeabedSpecular: new Uniform(new Color(bedDefaults.specular)),
         uScenerySeabedShininess: new Uniform(bedDefaults.shininess),
         uScenerySeabedAmbient: new Uniform(new Vector2(...bedDefaults.ambient)),
@@ -1190,11 +1212,23 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uScenerySeaDepth.value = Math.max(value, 0);
   }
 
+  /**
+   * the seabed's colour, as it looks dry: under the sea's water it is drawn wet, darker and
+   * duller (60 % of its saturation, 80 % of its light)
+   */
   get seabedColor(): Color {
-    return this.uniforms.uScenerySeabedColor.value;
+    return this.bedDry;
   }
   set seabedColor(value: ColorRepresentation) {
-    this.uniforms.uScenerySeabedColor.value.set(value);
+    this.bedDry.set(value);
+    this.syncSeabedColor();
+  }
+
+  // The seabed's colour as drawn: wet while the sea has water, else as given.
+  private syncSeabedColor() {
+    const color = this.uniforms.uScenerySeabedColor.value as Color;
+    if (this.seaWater) seabedWet(this.bedDry, color);
+    else color.copy(this.bedDry);
   }
 
   /** the seabed's specular highlight colour */
@@ -1296,6 +1330,7 @@ export class SceneryMaterial extends ShaderMaterial {
   }
   set seaWater(value: boolean) {
     this.uniforms.uScenerySeaWater.value = value ? 1 : 0;
+    this.syncSeabedColor();
   }
 
   /** the sea has a seabed (the `World`'s `GeoRelief`), not peeled; without it the void lies below the water */

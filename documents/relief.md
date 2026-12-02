@@ -320,36 +320,13 @@ Land and seabed meet at the waterline within a pixel, anti-aliased (2026-12-01).
 their colours blended over a metre of height either side of it, which on a flat coast (a
 slope of 0.5 %) smeared the seabed's colour some 200 m up the land.
 
-### Beaches
-
-**`beaches`** (`true` or `ReliefBeaches`, default off) carries the seabed's colour up the
-gentle ground by the waterline, as sand, darker where the swash keeps it wet. Under the water
-the sea's own tint and wetness carry on from it ([scenery.md](./scenery.md)), so the shallow
-bottom is the same sand, seen through the water. Only with a `Scenery`, on the relief's tiles
-(not the overview past them, where a beach is narrower than a pixel), and only where the land
-is one flat colour: never over a ramp, whose colours tell the ground's height.
-
-- The sand reaches up to `height` metres over the sea's level (default 2: where storm waves
-  leave it, a berm or the dunes' foot; some 40 m of sand on a 3° beach), only where the slope
-  is under `maxSlope` degrees (default 6: a sandy foreshore lies at 1–5°, a coarse one up to
-  some 8°), and is wet up to `wetHeight` (default 0.5 m, the swash), darkened as the water
-  darkens what it covers (to 70 %), and shining.
-- Its edge is a level of the ground, so it follows the ground smoothly. Until 2026-12-01 it was
-  a distance across from the waterline, the height over the tile's slope: the slope stepped
-  from texel to texel, and the edge with it; and the wet band was drawn under the water too,
-  a dark ring through the shallows.
-- Its edges are soft over 15 % of their height and a pixel's change in height, and wander by a
-  fifth of it over some 30 m of ground (a value noise in the ground's map X/Z), so a beach has a
-  clear but natural line.
-- On data coarser than a beach (ETOPO 15″ by Jæren, 460 m) the ground is the data's: the flat
-  ground by a flat coast is sand as far as it lies under the height, as Jæren's is.
-- Compiled in only while on (`RELIEF_BEACHES`): off, nothing of it is in the shader. Turning
-  it on or off builds the relief's materials again; changing it sets a uniform. On, it is
-  skipped wherever the ground lies under the water or higher than any beach reaches: 0.07 ms
-  of the relief's 5.3 ms at 2440 × 2050 (RTX A1000), seen level from 4 m over Stavanger's
-  shore, a view almost all within a few metres of the sea's level (0.45 ms drawn everywhere).
-- Pair it with the sea's surf (`ScenerySea`'s `shoreFoam`), which the sea draws from the depth
-  of the ground under it.
+On steep ground the tiles' triangles lie off the data between their nodes (a node every second
+height: 25 m, up to 70, along a fjord's walls by Stavanger), so the data's waterline can lie
+tens of metres up a wall the triangles hold above the sea. The sea covers only what both put
+under it: ground the data puts under the sea whose triangle stands more than a metre over it,
+or that the view meets before any sea, is drawn as dry ground at the water's edge. Until
+2026-12-01 the sea was drawn up such walls, and past the stage, seen looking up, the seabed was
+left to a sea that lay nowhere behind it: holes into the sky.
 
 ### Contour labels
 
@@ -486,7 +463,10 @@ lets a region that has waited that long show what is in so far (see
   isthmus, a strait — stays drawn at every level, where at 1 it could come and go from one
   level to the next. Each tile takes about `detail²` the memory; at 2 a tile builds as fast
   as at 1, and a view draws fewer tiles; at 4 a tile takes about three times as long, and
-  434 are held instead of 1024. See [tiles.md](./tiles.md#detail-finer-heights-than-triangles-2026-12-01). A split tile is drawn until
+  434 are held instead of 1024. See [tiles.md](./tiles.md#detail-finer-heights-than-triangles-2026-12-01).
+  Where the heights lie closer than a layer's own values, they are lit by the layer's own
+  slope, as a tile no finer than the data is, so coarse data is not shaded in facets a data
+  cell wide. A split tile is drawn until
 its four children are in, so ground is never missing. No tile is drawn more than a level
 coarser than one touching it (edges and corners), and toward an edge or corner a coarser
 tile touches, a tile's surface eases into its parent's over 4 cells, which meets that tile
@@ -566,3 +546,9 @@ the tiles, and the stage's sea and seabed, keep their vertices just inside it.
     each lake's surface, not grown into the relief's or the sea's shaders;
   - a water look of its own for them, calmer and simpler than the sea's (no waves, no
     depth colour from the sea).
+- **Beaches** are not drawn. They were tried (2026-12-01) as sand up to a height over the sea
+  on gentle ground (under some 20°), and dropped: on these coasts sand is the exception — rock,
+  kelp and mud are the rule — and a rule by height and slope put sand on most of them, the
+  shallows over it turquoise. **Open item:** place them from data (a shoreline type, such as
+  Kartverket's or OpenStreetMap's `natural=beach`), and draw sand under the water as far as they
+  reach, the seabed past them as it is.

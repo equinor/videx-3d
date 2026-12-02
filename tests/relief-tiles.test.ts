@@ -1,3 +1,4 @@
+import { DataUtils } from 'three';
 import { describe, expect, it } from 'vitest';
 import { gridToRelief } from '../src/sdk/data/relief/grid-to-relief';
 import { reliefWindow } from '../src/sdk/data/relief/relief-window';
@@ -528,5 +529,66 @@ describe('detail: heights finer than the triangles drawn', () => {
     const coarse = await build(1);
     expect(coarse.sharp ?? coarse.leaf).toBe(false);
     expect(coarse.leaf).toBe(false);
+  });
+
+  describe('read finer than the data', () => {
+    // 200 m data, a smooth swell: its slope turns by at most 30/400² a metre east.
+    const swell = (x: number, y: number) =>
+      -60 + 30 * Math.sin(x / 400) * Math.cos(y / 300);
+    const data = () => grid('swell', swell, 200);
+    // At detail 2 a tile holds a height every `cell` metres (`depth` 4: 50 m, four to the
+    // data's cell; 5: 25 m).
+    const buildOver = (key: number, cells: number) =>
+      buildReliefTile(
+        storeOf(data()).reader,
+        source([{ id: 'swell' }]),
+        key,
+        2 * cells,
+        ROOT,
+        2,
+      );
+    const eastOf =
+      (tile: { normals: Uint16Array }, nodes: number) =>
+      (u: number, v: number) =>
+        DataUtils.fromHalfFloat(tile.normals[2 * (v * nodes + u)]);
+
+    it('lights it as a tile no finer than the data would be: no flat facet a data cell wide', async () => {
+      const tile = await buildOver(tileKey(4, 0, 0), CELLS);
+      const nodes = 2 * CELLS + 3;
+      const east = eastOf(tile, nodes);
+      // Read bilinearly, the heights' slope holds across each data cell and turns a cell's
+      // worth at its edges: taken a node apart, the light turned at once there, by up to
+      // twice `smooth` between two nodes. The data's own slope, blended between its values,
+      // turns about as much from node to node as the swell's.
+      const smooth = (30 / 400 ** 2) * 50;
+      let worst = 0;
+      let where = '';
+      for (let v = 8; v < nodes - 8; v += 7)
+        for (let u = 8; u < nodes - 9; u++) {
+          const step = Math.abs(east(u + 1, v) - east(u, v));
+          if (step > worst) [worst, where] = [step, `${u}, ${v}`];
+        }
+      expect(worst, `at node ${where}`).toBeLessThan(1.5 * smooth);
+      // Its heights are the data's, read bilinearly as before.
+      const at = (u: number, v: number) => tile.heights[v * nodes + u];
+      const x = 6 * 50;
+      const y = -9 * 50;
+      const bilinear =
+        (swell(200, -400) * 0.5 + swell(400, -400) * 0.5) * 0.75 +
+        (swell(200, -600) * 0.5 + swell(400, -600) * 0.5) * 0.25;
+      expect(at(1 + x / 50, 1 - y / 50)).toBeCloseTo(bilinear, 3);
+    });
+
+    it('lights two tiles alike where they meet', async () => {
+      const west = await buildOver(tileKey(5, 0, 0), CELLS);
+      const east = await buildOver(tileKey(5, 1, 0), CELLS);
+      const nodes = 2 * CELLS + 3;
+      const a = eastOf(west, nodes);
+      const b = eastOf(east, nodes);
+      let worst = 0;
+      for (let v = 1; v < nodes - 1; v++)
+        worst = Math.max(worst, Math.abs(a(nodes - 2, v) - b(1, v)));
+      expect(worst).toBeLessThan(1e-3);
+    });
   });
 });

@@ -704,6 +704,41 @@ class LevelWindow {
     out[0] = weight > 0 ? sum / weight : 0;
     out[1] = weight;
   }
+
+  /**
+   * The height's slope at fractional value (`col`, `row`) of the level, per value along its
+   * columns and along its rows, into `out`: the slope at each of the four values around it,
+   * across its neighbours either side, blended bilinearly between them, as the light is read
+   * between the nodes of a tile no finer than the data. False where a value it takes lacks
+   * data, or lies past the window.
+   */
+  slope(col: number, row: number, out: Float64Array): boolean {
+    const c = col - this.i0;
+    const r = row - this.j0;
+    const c0 = Math.floor(c);
+    const r0 = Math.floor(r);
+    const { values, width } = this;
+    if (c0 < 1 || r0 < 1 || c0 + 2 >= width || r0 + 2 >= this.height)
+      return false;
+    const tc = c - c0;
+    const tr = r - r0;
+    let alongColumns = 0;
+    let alongRows = 0;
+    for (let b = 0; b < 2; b++) {
+      for (let a = 0; a < 2; a++) {
+        const k = (r0 + b) * width + c0 + a;
+        const sc = (values[k + 1] - values[k - 1]) / 2;
+        const sr = (values[k + width] - values[k - width]) / 2;
+        if (!(sc === sc && sr === sr)) return false;
+        const w = (a ? tc : 1 - tc) * (b ? tr : 1 - tr);
+        alongColumns += w * sc;
+        alongRows += w * sr;
+      }
+    }
+    out[0] = alongColumns;
+    out[1] = alongRows;
+    return true;
+  }
 }
 
 /**
@@ -1110,6 +1145,39 @@ class Lattice {
       (rows[k] * (1 - tu) + rows[k + 1] * tu) * (1 - tv) +
       (rows[k + n] * (1 - tu) + rows[k + n + 1] * tu) * tv;
   }
+
+  /**
+   * How the layer's grid runs along the grid's at grid node (`u`, `v`), into `out`: its
+   * columns and rows per grid node along `u`, then along `v` (the lattice's own slope there,
+   * {@link node}'s, as it is read between its stops).
+   */
+  along(u: number, v: number, out: Float64Array) {
+    const { atU, atV, cols, rows } = this;
+    const n = atU.length;
+    const a = Math.min(Math.floor(u / LATTICE), n - 2);
+    const b = Math.min(Math.floor(v / LATTICE), atV.length - 2);
+    const su = atU[a + 1] - atU[a];
+    const sv = atV[b + 1] - atV[b];
+    const tu = (u - atU[a]) / su;
+    const tv = (v - atV[b]) / sv;
+    const k = b * n + a;
+    out[0] =
+      ((cols[k + 1] - cols[k]) * (1 - tv) +
+        (cols[k + n + 1] - cols[k + n]) * tv) /
+      su;
+    out[1] =
+      ((rows[k + 1] - rows[k]) * (1 - tv) +
+        (rows[k + n + 1] - rows[k + n]) * tv) /
+      su;
+    out[2] =
+      ((cols[k + n] - cols[k]) * (1 - tu) +
+        (cols[k + n + 1] - cols[k + 1]) * tu) /
+      sv;
+    out[3] =
+      ((rows[k + n] - rows[k]) * (1 - tu) +
+        (rows[k + n + 1] - rows[k + 1]) * tu) /
+      sv;
+  }
 }
 
 /** One layer made ready to merge onto a grid: where the grid lands on it, and its windows. */
@@ -1439,10 +1507,19 @@ async function readReliefLayers(
 }
 
 /**
+ * Per node of a grid, the slope its height takes from the layers read finer than their own
+ * values (`LayerRead.across` under 1), per node along its columns (`u`) and its rows (`v`),
+ * merged as the heights are; and how much of the height they gave (`own`): the rest of the
+ * slope is taken from the merged heights.
+ */
+type GridSlopes = { u: Float32Array; v: Float32Array; own: Float32Array };
+
+/**
  * Merge one layer onto a grid's `heights` (`nodesU` per row): eased toward the layer by
  * how much of it each node gets. With `layers`, a node more than half the layer's takes
- * its id (1 + its index). Returns how many nodes it gave anything, and how many it gave
- * all of theirs.
+ * its id (1 + its index). With `slopes`, a layer read finer than its own values gives its
+ * own slope there ({@link LevelWindow.slope}), eased in alike. Returns how many nodes it gave
+ * anything, and how many it gave all of theirs.
  */
 function mergeReliefLayer(
   read: LayerRead,
@@ -1450,20 +1527,26 @@ function mergeReliefLayer(
   nodesU: number,
   nodesV: number,
   layers?: Uint8Array,
+  slopes?: GridSlopes,
 ): [number, number] {
   const { index, lattice, level, window, weightAt } = read;
   const node = new Float64Array(2);
   const sample = new Float64Array(2);
+  const slope = new Float64Array(2);
+  const along = new Float64Array(4);
   // reliefNodeToLevel, without a pair per node.
   const step = 2 ** level;
   const half = (step - 1) / 2;
+  const finer = !!slopes && read.across < 1;
   let gives = 0;
   let whole = 0;
   for (let v = 0; v < nodesV; v++) {
     for (let u = 0; u < nodesU; u++) {
       lattice.node(u, v, node);
       if (!(node[0] === node[0])) continue;
-      window.sample((node[0] - half) / step, (node[1] - half) / step, sample);
+      const col = (node[0] - half) / step;
+      const row = (node[1] - half) / step;
+      window.sample(col, row, sample);
       const weight = weightAt(node[0], node[1], sample[1]);
       if (weight <= 0) continue;
       gives++;
@@ -1471,6 +1554,18 @@ function mergeReliefLayer(
       const k = v * nodesU + u;
       heights[k] += (sample[0] - heights[k]) * weight;
       if (layers && weight > 0.5) layers[k] = index + 1;
+      if (!slopes) continue;
+      const keep = 1 - weight;
+      slopes.u[k] *= keep;
+      slopes.v[k] *= keep;
+      slopes.own[k] *= keep;
+      if (!finer || !window.slope(col, row, slope)) continue;
+      lattice.along(u, v, along);
+      slopes.u[k] +=
+        (weight * (slope[0] * along[0] + slope[1] * along[1])) / step;
+      slopes.v[k] +=
+        (weight * (slope[0] * along[2] + slope[1] * along[3])) / step;
+      slopes.own[k] += weight;
     }
   }
   return [gives, whole];
@@ -2064,6 +2159,15 @@ async function buildTile(
     halved,
     !heightsOnly,
   );
+  // Where a layer is read finer than its own values, the slope it gives (see the normals).
+  const slopes: GridSlopes | undefined =
+    !heightsOnly && reads.some(read => read.across < 1)
+      ? {
+          u: new Float32Array(nodes * nodes),
+          v: new Float32Array(nodes * nodes),
+          own: new Float32Array(nodes * nodes),
+        }
+      : undefined;
 
   for (const read of reads) {
     const { lattice, halfLevel, halfWindow, weightAt } = read;
@@ -2075,6 +2179,7 @@ async function buildTile(
       nodes,
       nodes,
       layers,
+      slopes,
     );
     for (let v = 0; v < fine; v++) {
       for (let u = 0; u < fine; u++) {
@@ -2188,6 +2293,13 @@ async function buildTile(
     }
   }
 
+  // Each node's slope across its neighbours. Where its height came from a layer read finer
+  // than its own values (detail over 1, at the deepest tiles), the layer's own slope there
+  // instead, as a tile no finer than the data would be lit between its nodes (`slopes`): the
+  // heights between its values are read bilinearly, so across each of its cells their slope
+  // holds and at the cells' edges it turns at once, and taken a node apart the light showed
+  // every data cell as a flat facet (until 2026-12-02). The layer's own slope is the same
+  // for every tile, so two tiles meet without a seam.
   const normals = new Uint16Array(heightsOnly ? 0 : nodes * nodes * 2);
   for (let v = 0; v < (heightsOnly ? 0 : nodes); v++) {
     const v0 = Math.max(v - 1, 0);
@@ -2196,14 +2308,16 @@ async function buildTile(
     for (let u = 0; u < nodes; u++) {
       const u0 = Math.max(u - 1, 0);
       const u1 = Math.min(u + 1, nodes - 1);
-      const dx =
-        (heights[v * nodes + u1] - heights[v * nodes + u0]) /
-        ((u1 - u0) * cellU);
-      const dz =
-        (heights[v1 * nodes + u] - heights[v0 * nodes + u]) /
-        ((v1 - v0) * grid.cellV);
+      const i = v * nodes + u;
+      const across =
+        (heights[v * nodes + u1] - heights[v * nodes + u0]) / (u1 - u0);
+      const down =
+        (heights[v1 * nodes + u] - heights[v0 * nodes + u]) / (v1 - v0);
+      const own = slopes ? slopes.own[i] : 0;
+      const dx = ((slopes ? slopes.u[i] : 0) + (1 - own) * across) / cellU;
+      const dz = ((slopes ? slopes.v[i] : 0) + (1 - own) * down) / grid.cellV;
       const length = Math.hypot(dx, 1, dz);
-      const k = 2 * (v * nodes + u);
+      const k = 2 * i;
       normals[k] = toHalfFloatBits(-dx / length);
       normals[k + 1] = toHalfFloatBits(-dz / length);
     }
