@@ -263,9 +263,15 @@ Each frame, from the roots within reach:
   15.2 px to 2, for 259 tiles drawn where 79 were (settled 1.8 s, 1.0 before); over Jæren
   150 where 141 were, the zooms unchanged (the ladder probe, `tests/relief-tile-ladder.test.ts`). Most
   of the new tiles are 6–12 times finer than the data, chasing the gap between flat
-  triangles and the data's bilinear surface; stopping a leaf's error split at half a data
-  cell halved them, but then the drawn surface leaves the data by up to 12 px close up,
-  where pinned objects meet it: to be weighed now that guesses (`predict`) are gone. A tile
+  triangles and the data's bilinear surface. In the browser, at that pose, 4 times the
+  triangles cost 2–3 ms of GPU a frame (17.0 and 16.2 ms against 14.2), the view
+  unchanged to the eye. **Weighed and kept (2026-12-02):** stopping a leaf's error split
+  once its patch cells are half a data cell drew 128 tiles there where 204 are (the probe,
+  without guesses), but the drawn surface then leaves the data by up to 12.2 px close up; a
+  quarter of a data cell, 193 and 3.6 px. Elsewhere neither changed anything. Where the
+  surface leaves the data is where it matters: on steep ground, where triangles and node
+  heights disagreeing opened the fjord walls (relief.md), and where pinned objects and
+  sampled heights meet the ground. A tile
   marked `sharp` (its own heights hold all the data under
   it, finer than its patch: see [Detail](#detail-finer-heights-than-triangles-2026-12-01))
   is split for its error alone, not its cells. **Across a coast it takes more** (built 2026-11-15): where a layer's
