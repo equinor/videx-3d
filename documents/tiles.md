@@ -1141,6 +1141,16 @@ Measured as above (`RELIEF_PROBE_SWAPS=transitions` swaps tile by tile as before
   within 0.8 s after it stopped; with the tiles in, each level settled as the camera reached it.
   `settleTimeout` trades that for steps.
 
+What is shown is then drawn by `reliefTileDisplay` (`components/Scenery/scenery-relief-display.ts`,
+free of React and three.js; 2026-12-03): each tile shown as an instance — its slot, skirt,
+the tile it blends from and how much, its edge mask (`tileCoarserEdges`, none for a fill or
+over the ground handed out) — the tiles inside the hollow's open opening last, past those
+drawn. The stage and the ladder probe share it, so the probe's depths (`coarse`,
+`framesApart`) are those drawn. A tile shown whose data is not in, or has no slot, was left
+out silently, a hole; it is now counted (`missing` in the stats, shown when above 0, and the
+probe's `missingMax`): 0 in the probe's four zooms. Moved there unchanged: the probe's zooms
+ended on the same tiles, depths, worst error and gaps as before.
+
 ### Predicted descent (2026-12-01, removed 2026-12-02)
 
 For a day the choice went on down through tiles not in yet by a guess from an ancestor in

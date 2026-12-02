@@ -54,12 +54,7 @@ import {
   tileNearestIn,
   tileParent,
 } from '../../sdk/tiles/tile-keys';
-import { tileCoarserEdges, TILE_EDGE_SIDES } from '../../sdk/tiles/tile-edges';
 import { TileStreamer, type TileWant } from '../../sdk/tiles/tile-streamer';
-import {
-  tileOffsetIn,
-  type TileTransitionDraw,
-} from '../../sdk/tiles/tile-transitions';
 import { TileCommits } from '../../sdk/tiles/tile-commits';
 import { setFrustumFromMatrix } from '../../sdk/utils/depth-buffer';
 import { pixelsPerUnit } from '../../sdk/utils/lod';
@@ -82,6 +77,10 @@ import {
   RELIEF_OVERVIEW_MAX_ENTRIES,
   type ReliefChoiceInput,
 } from './scenery-relief-choice';
+import {
+  createReliefDisplay,
+  reliefTileDisplay,
+} from './scenery-relief-display';
 import {
   manualReliefCoarser,
   manualReliefFiner,
@@ -130,8 +129,6 @@ const tileBytes = (detail: number) =>
   (RELIEF_TILE_CELLS * detail + 3) ** 2 * (4 + 4 + 1);
 // Triangles a tile draws: its grid, and its skirts.
 const TILE_TRIANGLES = 2 * RELIEF_TILE_CELLS ** 2 + 8 * RELIEF_TILE_CELLS;
-// A tile blending from nothing: `reliefTileFrom` with no source's slot.
-const NO_SOURCE = [0, 0, 1, -1];
 // Frames between reports.
 const STATS_EVERY = 15;
 // What a click on a tile does (see the clicks after the frame loop).
@@ -186,6 +183,8 @@ export type SceneryReliefTileStats = {
   leaves: number;
   /** of the tiles drawn, those drawn meanwhile from a tile two or more levels coarser */
   coarse: number;
+  /** tiles shown whose data is not in or has no slot: holes, 0 while the swaps hold */
+  missing: number;
   /**
    * tiles chosen more than a level coarser than one touching them, which the choice can never
    * split (`selectQuadtreeTiles`'s `unbalanced`): where seams may show
@@ -802,22 +801,17 @@ export const SceneryStageReliefTiles = ({
       // Soft swaps between levels of detail; the relief appears at once where nothing was.
       // Swaps between levels of detail, a region at a time once it has settled.
       commits: new TileCommits(transition, settleTimeout),
-      // The tiles drawn, in the order of their instances.
-      drawnKeys: [] as number[],
-      // Per tile drawn, how deep the data drawn over it is (a fill's, its source's).
-      drawnDepth: new Map<number, number>(),
-      // The tiles in the order of their instances while the hollow is open: those it peels
-      // wholly away last, past the draw (see the frame loop), and which those are, per tile
+      // The tiles drawn, as instances (`reliefTileDisplay`): their order, the data drawn over
+      // each (a fill's, its source: what a click finds the ground and the tile under the
+      // pointer by) and its depth.
+      display: createReliefDisplay(),
+      // Which tiles the hollow's open opening holds wholly (see the frame loop), per tile
       // while the globe and the hollow's radius hold.
-      hollowOrder: [] as TileTransitionDraw[],
-      hollowCut: [] as TileTransitionDraw[],
       hollowHolds: new Map<number, boolean>(),
       hollowHoldsKey: '',
       // The fills chosen this frame: each tile not in, and the ancestor it is drawn from.
       fillSource: new Map<number, number>(),
-      // Per tile drawn, the tile whose data is drawn over it (a fill's, its source): what a
-      // click finds the ground and the tile under the pointer by.
-      drawnData: new Map<number, number>(),
+
       // The overview's last choice: with the tiles drawn by hand (`manualTiles`), held.
       lastOverview: null as QuadtreeSelection | null,
       // The budget's last fit (`fitTileBudget`): its step, and the tiles held and in all.
@@ -1238,103 +1232,39 @@ export const SceneryStageReliefTiles = ({
 
     const array = tiles.array as Float32Array;
     const chiArray = chis.array as Float32Array;
-    const drops = skirts.array as Float32Array;
     const fromArray = froms.array as Float32Array;
     const blendArray = blends.array as Float32Array;
     const edgeArray = edges.array as Float32Array;
-    const drawnKeys = view.drawnKeys;
-    drawnKeys.length = 0;
-    const drawnData = view.drawnData;
-    drawnData.clear();
-    // How deep the data drawn over each tile is: what its neighbours' edges meet.
-    const drawnDepth = view.drawnDepth;
-    drawnDepth.clear();
-    let coarse = 0;
-    for (const { key, proxy } of drawnTiles) {
-      const data = proxy ?? key;
-      if ((slotOf.get(data) ?? -1) >= 0 && streamer.get(data)) {
-        drawnDepth.set(key, tileDepth(data));
-        if (tileDepth(key) - tileDepth(data) >= 2) coarse++;
-      }
-    }
-    const depthOf = (key: number) => drawnDepth.get(key);
-    // Seen from over it, the hollow's open opening peels the ground away (relief-fragment):
-    // the tiles wholly inside it go last and are not drawn, which spares their vertices and
-    // their pixels, each of which would only be discarded. Still told to the hub: what lies
-    // on the relief takes its ground from them. From under the ground they are the lid.
-    let order = drawnTiles;
-    let kept = drawnTiles.length;
-    if (scenery?.hollowOpen && !under) {
-      order = view.hollowOrder;
-      const cut = view.hollowCut;
-      order.length = 0;
-      cut.length = 0;
-      for (const tile of drawnTiles)
-        (inOpening(tile.key) ? cut : order).push(tile);
-      kept = order.length;
-      for (const tile of cut) order.push(tile);
-    }
-    let count = 0;
-    let drawn = -1;
-    let deepest = 0;
-    let leaves = 0;
-    for (let at = 0; at < order.length; at++) {
-      if (at === kept) drawn = count;
-      const { key, from, blend, proxy } = order[at];
-      if (count >= SCENERY_RELIEF_MAX_TILES) break;
-      // A fill: its own square, all of it drawn from the ancestor in its place.
-      const data = proxy ?? key;
-      const tile = streamer.get(data);
-      const slot = slotOf.get(data);
-      if (!tile || slot === undefined || slot < 0) continue;
-      const depth = tileDepth(key);
-      deepest = Math.max(deepest, tileDepth(data));
-      if (proxy === undefined && tile.leaf) leaves++;
-      geoTileOffsets(globe, key, array, 4 * count, chiArray, 3 * count);
-      // Its depth, + 0.5 where its data says it is a leaf: only the debug view reads it.
-      array[4 * count + 2] = depth + (tile.leaf ? 0.5 : 0);
-      array[4 * count + 3] = slot;
-      // Deep enough to close the crack to a neighbour a level coarser.
-      const parent =
-        proxy === undefined && depth > 0
-          ? streamer.get(tileParent(key))
-          : undefined;
-      drops[count] =
-        Math.max(tile.error, parent?.error ?? 0) +
-        (geoTileWidth(globe, key) / RELIEF_TILE_CELLS) * 0.05;
-      const blendSource = proxy ?? from;
-      const fromSlot =
-        blendSource === null ? -1 : (slotOf.get(blendSource) ?? -1);
-      if (fromSlot >= 0) {
-        fromArray.set(tileOffsetIn(key, blendSource!), 4 * count);
-        fromArray[4 * count + 3] = fromSlot;
-        // Blending from a coarser tile, its skirt drops as deep as that tile's error.
-        drops[count] = Math.max(
-          drops[count],
-          streamer.get(blendSource!)?.error ?? 0,
-        );
-      } else {
-        fromArray.set(NO_SOURCE, 4 * count);
-      }
-      blendArray[count] = proxy !== undefined ? 0 : fromSlot >= 0 ? blend : 1;
-      // Toward the edges and corners a coarser tile touches, its parent's surface, which
-      // meets that tile (tileCoarserEdges). Not a fill's, drawn from its parent already,
-      // nor over the ground handed out.
-      const parentSlot =
-        proxy === undefined && depth > 0 && !onHanded?.(key)
-          ? (slotOf.get(tileParent(key)) ?? -1)
-          : -1;
-      const mask =
-        parentSlot >= 0
-          ? tileCoarserEdges(key, depth, depthOf, geoTileNeighbour)
-          : 0;
-      edgeArray[2 * count] = mask;
-      edgeArray[2 * count + 1] = mask & TILE_EDGE_SIDES ? parentSlot : -1;
-      drawnKeys.push(key);
-      drawnData.set(key, data);
-      count++;
-    }
-    geometry.instanceCount = drawn < 0 ? count : drawn;
+    // Each tile shown as an instance. Seen from over it, the hollow's open opening peels the
+    // ground away (relief-fragment): the tiles wholly inside it go last and are not drawn,
+    // which spares their vertices and their pixels, each of which would only be discarded.
+    // Still told to the hub: what lies on the relief takes its ground from them. From under
+    // the ground they are the lid.
+    const display = reliefTileDisplay(
+      {
+        shown: drawnTiles,
+        tile: key => streamer.get(key),
+        slot: key => slotOf.get(key) ?? -1,
+        hidden: scenery?.hollowOpen && !under ? inOpening : undefined,
+        fixed: onHanded,
+        neighbour: geoTileNeighbour,
+        place: (key, into, at, chiInto, chiAt) =>
+          geoTileOffsets(globe, key, into, at, chiInto, chiAt),
+        cellWidth: key => geoTileWidth(globe, key) / RELIEF_TILE_CELLS,
+        maxTiles: SCENERY_RELIEF_MAX_TILES,
+      },
+      {
+        tiles: array,
+        chis: chiArray,
+        skirts: skirts.array as Float32Array,
+        froms: fromArray,
+        blends: blendArray,
+        edges: edgeArray,
+      },
+      view.display,
+    );
+    const { count, keys: drawnKeys } = display;
+    geometry.instanceCount = display.drawn;
     // What lies on the relief (a draped GeoTileLayer) meets these tiles, as drawn now. With
     // none drawn — past the far plane — still told: the ground in (heightAt), the overview's
     // tiles too, is what lies on it there stands on.
@@ -1495,16 +1425,20 @@ export const SceneryStageReliefTiles = ({
     view.stats = {
       drawn: count,
       triangles: count * TILE_TRIANGLES,
-      leaves,
-      coarse,
+      leaves: display.leaves,
+      coarse: display.coarse,
+      missing: display.missing,
       unbalanced: selection.unbalanced.length,
       budgetUsed: view.budget.used,
       budgetCapacity: Math.floor(slots * STREAM_SHARE),
       budgetStep: view.budget.step,
       slotless: [...slotOf.values()].filter(slot => slot < 0).length,
-      depth: deepest,
+      depth: display.deepest,
       cell:
-        ((180 / 2 ** deepest / textures.cells) * Math.PI * globe.radius) / 180,
+        ((180 / 2 ** display.deepest / textures.cells) *
+          Math.PI *
+          globe.radius) /
+        180,
       resident: streamed.resident,
       loading: streamed.loading,
       queued: streamed.queued,
@@ -1540,7 +1474,7 @@ export const SceneryStageReliefTiles = ({
     // balance).
     const reliefTileAccount = (key: number) => {
       const { streamer, slotOf } = streaming;
-      const data = view.drawnData.get(key) ?? key;
+      const data = view.display.data.get(key) ?? key;
       const tile = streamer.get(data);
       const names = source.layers.map(layer => layer.id);
       const nameOf = (index: number) => names[index] ?? `layer ${index}`;
@@ -1689,7 +1623,7 @@ export const SceneryStageReliefTiles = ({
       const drawnAt = (longitude: number, latitude: number) => {
         for (let depth = RELIEF_MAX_DEPTH; depth >= 0; depth--) {
           const square = geoTileKeyAt(depth, longitude, latitude);
-          if (view.drawnData.has(square)) return square;
+          if (view.display.data.has(square)) return square;
         }
         return null;
       };
@@ -1703,7 +1637,7 @@ export const SceneryStageReliefTiles = ({
           const tile =
             square === null
               ? undefined
-              : streamer.get(view.drawnData.get(square)!);
+              : streamer.get(view.display.data.get(square)!);
           return tile
             ? globe.altitude(at) -
                 geoReliefTileHeightAt(tile, longitude, latitude, true)

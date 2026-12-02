@@ -35,10 +35,13 @@ import { getProjectionDefFromUtmZone } from '../src/sdk/projection/crs';
 import { Globe } from '../src/sdk/projection/globe';
 import {
   geoTileLayout,
+  geoTileOffsets,
+  geoTileWidth,
   type GeoTileView,
 } from '../src/sdk/tiles/geo-tile-globe';
 import {
   geoTileKeyAt,
+  geoTileNeighbour,
   geoTileNeighbours,
   geoTileRegion,
 } from '../src/sdk/tiles/geo-tile-keys';
@@ -47,6 +50,10 @@ import {
   RELIEF_MAX_DEPTH as MAX_DEPTH,
   RELIEF_OVERVIEW_CELL_PIXELS,
 } from '../src/components/Scenery/scenery-relief-choice';
+import {
+  createReliefDisplay,
+  reliefTileDisplay,
+} from '../src/components/Scenery/scenery-relief-display';
 import { tileDepth, tileParent } from '../src/sdk/tiles/tile-keys';
 import { TileStreamer } from '../src/sdk/tiles/tile-streamer';
 import { TileCommits } from '../src/sdk/tiles/tile-commits';
@@ -72,6 +79,8 @@ const WORKERS = Number(process.env.RELIEF_PROBE_WORKERS ?? 1);
 const TILE_BYTES = (RELIEF_TILE_CELLS * DETAIL + 3) ** 2 * (4 + 4 + 1);
 const SLOTS = Math.min(1024, Math.floor((64 * 1024 * 1024) / TILE_BYTES));
 const STREAM_SHARE = 0.9;
+// The most instances, as the stage's (`SCENERY_RELIEF_MAX_TILES`).
+const MAX_TILES = 2048;
 const REACH = 3_000_000;
 const WIDTH = 1860;
 const HEIGHT = 1008;
@@ -295,6 +304,16 @@ async function run(
   const swaps = BY_TILE ? transitions : commits;
   let split = new Set<number>();
   const isIn = (key: number) => streamer.get(key) !== undefined;
+  // What is drawn of what is shown, as the stage draws it (one slot for every tile in).
+  const display = createReliefDisplay();
+  const instances = {
+    tiles: new Float32Array(4 * MAX_TILES),
+    chis: new Float32Array(3 * MAX_TILES),
+    skirts: new Float32Array(MAX_TILES),
+    froms: new Float32Array(4 * MAX_TILES),
+    blends: new Float32Array(MAX_TILES),
+    edges: new Float32Array(2 * MAX_TILES),
+  };
 
   // What was drawn, per key, last frame: for what changed.
   let lastDrawn = new Map<number, TileTransitionDraw>();
@@ -319,6 +338,8 @@ async function run(
     coarseGapMax: 0,
     // The furthest step the budget took (`RELIEF_BUDGET_STEPS`; 0 as asked).
     budgetStepMax: 0,
+    // The most tiles shown in a frame with their data not in: holes.
+    missingMax: 0,
     // Frames that showed tiles more than a level apart beside one the choice did not tell, and
     // the most such touches in a frame.
     framesApart: 0,
@@ -431,6 +452,21 @@ async function run(
       ],
       choice.want,
     );
+    reliefTileDisplay(
+      {
+        shown: draw,
+        tile: key => streamer.get(key),
+        slot: key => (isIn(key) ? 0 : -1),
+        neighbour: geoTileNeighbour,
+        place: (key, into, at, chiInto, chiAt) =>
+          geoTileOffsets(globe, key, into, at, chiInto, chiAt),
+        cellWidth: key => geoTileWidth(globe, key) / RELIEF_TILE_CELLS,
+        maxTiles: MAX_TILES,
+      },
+      instances,
+      display,
+    );
+    m.missingMax = Math.max(m.missingMax, display.missing);
 
     // The workers build what they have time for in this frame, each one at a time, a job
     // to the first free.
@@ -494,21 +530,15 @@ async function run(
       if (!Number.isNaN(firstSettled)) m.changesAfterSettle++;
     }
     if (measuring && draw.length > 0) {
-      let coarse = 0;
-      for (const entry of draw) {
-        if (entry.proxy === undefined) continue;
-        const gap = tileDepth(entry.key) - tileDepth(entry.proxy);
-        if (gap >= 2) coarse++;
-        m.coarseGapMax = Math.max(m.coarseGapMax, gap);
-      }
-      const share = coarse / draw.length;
+      // By the data drawn over each tile, as the stage draws it.
+      const depthOf = display.depth;
+      for (const [key, depth] of depthOf)
+        m.coarseGapMax = Math.max(m.coarseGapMax, tileDepth(key) - depth);
+      const share = display.coarse / draw.length;
       m.coarseShareMax = Math.max(m.coarseShareMax, share);
       m.coarseShareSum += share;
       // Tiles shown more than a level apart (by the data drawn) beside a tile the choice did
       // not tell it leaves so (`unbalanced`): where seams can open.
-      const depthOf = new Map<number, number>();
-      for (const entry of draw)
-        depthOf.set(entry.key, tileDepth(entry.proxy ?? entry.key));
       const told = new Set(selection.unbalanced);
       let apart = 0;
       for (const [key, depth] of depthOf) {
@@ -742,6 +772,7 @@ async function run(
       ).toFixed(3),
       coarseGapMax: m.coarseGapMax,
       budgetStepMax: m.budgetStepMax,
+      missingMax: m.missingMax,
       framesApart: m.framesApart,
       apartMax: m.apartMax,
       swapsPerSample: perSample(m.swapsPerSample),
