@@ -729,6 +729,19 @@ async function run(
     }
   }
   const leaves = [...finalKeys].filter(key => streamer.get(key)?.leaf).length;
+  // The most error a tile drawn as its own shows from the final pose, and the leaves over the
+  // limit (never split by their error until 2026-12-02).
+  let worstShown = 0;
+  let leavesOver = 0;
+  for (const entry of finalDraw) {
+    const tile =
+      entry.proxy === undefined ? streamer.get(entry.key) : undefined;
+    if (!tile) continue;
+    const shown =
+      tile.error * perUnit(layout.distance(entry.key, tile.min, tile.max));
+    worstShown = Math.max(worstShown, shown);
+    if (tile.leaf && shown > PIXEL_ERROR) leavesOver++;
+  }
   return {
     report: {
       scenario: scenario.name,
@@ -743,6 +756,8 @@ async function run(
       peakResident: `${peakResident} of ${SLOTS}`,
       drawnFinal: finalKeys.size,
       leavesFinal: leaves,
+      worstErrorPx: +worstShown.toFixed(1),
+      leavesOverLimit: leavesOver,
       depthsFinal: [...depths]
         .sort((a, b) => a[0] - b[0])
         .map(([d, c]) => `${d}:${c}`)
@@ -814,6 +829,14 @@ const SCENARIOS: Scenario[] = [
       { t: 7000, lat: AT[0], lon: AT[1], altitude: 120_000 },
     ],
     from: 6000,
+  },
+  {
+    // From nothing, 1.5 km over Lysefjorden, looking east along its walls (600 m cliffs).
+    name: 'cold-lysefjord',
+    keys: [
+      { t: 0, lat: 58.99, lon: 6.12, altitude: 1_500, look: [58.985, 6.2] },
+    ],
+    from: 0,
   },
 ];
 

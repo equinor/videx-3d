@@ -279,24 +279,21 @@ describe('the choice (selectQuadtreeTiles)', () => {
   });
 
   // The build flags a leaf at depth 4 that the guess takes for one at 7 (FINER on cells
-  // drawn at detail 2, say): straight in, the guesses split on past it and hold the splits;
-  // from 300 up, where depth 4 is drawn, the leaves are in and stop the choice. Mended by
-  // plan step 3 (a leaf no longer vetoes a split by error) or 4 (no guesses).
-  it.fails(
-    'determinism: settled at a view, the choice is the same whichever way the camera came (a guess unlike the build): plan step 3',
-    () => {
-      const setup = {
-        real: truth(4),
-        predict: true,
-        balance: true,
-        guessLeaf: 7,
-      };
-      const cold = settle(setup, new Set([ROOT]), NEAR);
-      const resident = new Set([ROOT]);
-      const flown = settle(setup, resident, NEAR, settle(setup, resident, 300));
-      expect(drawnApart(cold, flown)).toBe(SAME);
-    },
-  );
+  // drawn at detail 2, say). Until a leaf was split by its error (2026-12-02): straight in,
+  // the guesses split on past it and held the splits; from 300 up, where depth 4 is drawn,
+  // the leaves came in and stopped the choice.
+  it('determinism: settled at a view, the choice is the same whichever way the camera came (a guess unlike the build)', () => {
+    const setup = {
+      real: truth(4),
+      predict: true,
+      balance: true,
+      guessLeaf: 7,
+    };
+    const cold = settle(setup, new Set([ROOT]), NEAR);
+    const resident = new Set([ROOT]);
+    const flown = settle(setup, resident, NEAR, settle(setup, resident, 300));
+    expect(drawnApart(cold, flown)).toBe(SAME);
+  });
 
   it('adequacy: no tile chosen shows its error over the limit, once in', () => {
     const faults: string[] = [];
@@ -335,16 +332,14 @@ describe('the choice (selectQuadtreeTiles)', () => {
     },
   );
 
-  // The relief's "bleeding" hillside: a leaf with 123 m of triangle error, never split.
-  it.fails(
-    'adequacy: a leaf chosen shows its error under the limit too: plan step 3',
-    () => {
-      const setup = { real: truth(3) };
-      const settled = settle(setup, new Set([ROOT]), NEAR);
-      const { worst, where } = worstShown(setup, settled, NEAR);
-      expect(worst, `at ${where}`).toBeLessThanOrEqual(PIXEL_ERROR);
-    },
-  );
+  // The relief's "bleeding" hillside: a leaf with 123 m of triangle error, never split until
+  // 2026-12-02.
+  it('adequacy: a leaf chosen shows its error under the limit too', () => {
+    const setup = { real: truth(3) };
+    const settled = settle(setup, new Set([ROOT]), NEAR);
+    const { worst, where } = worstShown(setup, settled, NEAR);
+    expect(worst, `at ${where}`).toBeLessThanOrEqual(PIXEL_ERROR);
+  });
 
   it('never empty: what is drawn and filled covers the root once, at every step', () => {
     const faults = new Set<string>();

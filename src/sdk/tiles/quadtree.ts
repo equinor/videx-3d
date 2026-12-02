@@ -25,7 +25,10 @@ export type QuadtreeTileInfo = {
   /** the lowest and highest Y it reaches */
   minY: number;
   maxY: number;
-  /** nothing finer lies under it: it is never split */
+  /**
+   * nothing finer lies under it: its cells' size never splits it (`cellPixels`), but its
+   * error still does — its children, drawn finer, follow the same data more closely
+   */
   leaf: boolean;
   /**
    * what it shades holds all there is (finer than it is drawn, say): `cellPixels` does not
@@ -203,8 +206,9 @@ export type QuadtreeSelection = {
  * A tile is split while its error, on screen at its nearest point, is over `pixelError`
  * — and merged back only once under it by `LOD_COARSEN_MARGIN`, as `selectLodLevel`
  * does — or while its error is over `errorCap` there, or (with `cellPixels`) while its
- * cells span more pixels there than allowed. Over `finer` squares the limit is theirs. A
- * split tile is drawn until all four of its
+ * cells span more pixels there than allowed — but a `leaf` or `sharp` tile's cells, which
+ * hold all the data there is. Over `finer` squares the limit is theirs. Only `maxDepth`
+ * stops a tile's error from splitting it. A split tile is drawn until all four of its
  * children in view are in — or, with `fill`, its children in are drawn and the squares of
  * those not in are filled from it — and those not in are wanted: the ground is never
  * missing, nor drawn twice. Tiles out of view are left out, judged by their own heights
@@ -311,9 +315,12 @@ export function selectQuadtreeTiles(
 
   // How far a tile is over the limits that split it, in pixels: above 0 it is split (with
   // the margin a tile split last time keeps, also when under 0); -Infinity where it is never.
+  // A leaf is split by its error as any tile: drawn a patch cell to several of its nodes
+  // (`detail`), a leaf's triangles missed steep data by 100 m and more, never split, so the
+  // hillside behind showed through (until 2026-12-02).
   const excessOf = (key: number, tile: QuadtreeTileInfo): number => {
     const depth = tileDepth(key);
-    if (tile.leaf || depth >= maxDepth) return -Infinity;
+    if (depth >= maxDepth) return -Infinity;
     const distance = distanceOf(key, tile.minY, tile.maxY);
     const scale = pixelsPerUnit(distance);
     const shown = tile.error * scale;
@@ -330,6 +337,7 @@ export function selectQuadtreeTiles(
     const cellOver =
       cellPixels &&
       !tile.sharp &&
+      !tile.leaf &&
       (!cellPixels.minSlope ||
         tile.rough ||
         tile.error > (cellPixels.minSlope * cell) / 2)

@@ -1025,13 +1025,15 @@ export const SceneryStageReliefTiles = ({
       const tile = streamer.get(key);
       const slot = slotOf.get(key);
       if (!tile || slot === undefined || slot < 0) return undefined;
+      const hidden = !under && inOpening(key) && !overHanded(key);
       return {
-        error: tile.error,
+        // Never seen inside the open opening from over it: no finer tiles loaded there, as if
+        // none lay under it and it matched its data, but over the ground handed out. What is
+        // pinned is held apart.
+        error: hidden ? 0 : tile.error,
         minY: level + tile.min,
         maxY: level + tile.max,
-        // Never seen inside the open opening from over it: no finer tiles loaded there, as if
-        // none lay under it, but over the ground handed out. What is pinned is held apart.
-        leaf: tile.leaf || (!under && inOpening(key) && !overHanded(key)),
+        leaf: tile.leaf || hidden,
         // Its own nodes hold all the data under it: its cells' size does not split it.
         sharp: tile.sharp ?? tile.leaf,
         // Across the coast, land and sea are shaded apart however flat the tile; and across
@@ -1045,11 +1047,12 @@ export const SceneryStageReliefTiles = ({
       const tile = streamer.get(from);
       const guess = tile && guessGeoReliefTile(tile, key);
       if (!guess) return undefined;
+      const hidden = !under && inOpening(key) && !overHanded(key);
       return {
-        error: guess.error,
+        error: hidden ? 0 : guess.error,
         minY: level + guess.min,
         maxY: level + guess.max,
-        leaf: guess.leaf || (!under && inOpening(key) && !overHanded(key)),
+        leaf: guess.leaf || hidden,
         sharp: guess.sharp,
         // Over its own square of the ancestor: where the ancestor's nodes cross the coast
         // (not its range widened by its error, which would hold splits needed nowhere).
@@ -1770,19 +1773,23 @@ export const SceneryStageReliefTiles = ({
           !!known.rough || known.error > (CELL_MIN_SLOPE * cellMetres) / 2;
         const byError = errorPixels > pixelError;
         const byCells =
-          cellLimit !== null && !known.sharp && sloped && cellShown > cellLimit;
-        splits = !known.leaf && depth < MAX_DEPTH && (byError || byCells);
-        why = known.leaf
-          ? tile?.leaf
-            ? 'a leaf: no layer under it is finer than its cells, nor crosses the sea there too coarse for them'
-            : 'inside the open hollow, seen from over it'
-          : depth >= MAX_DEPTH
+          cellLimit !== null &&
+          !known.sharp &&
+          !known.leaf &&
+          sloped &&
+          cellShown > cellLimit;
+        const hidden = known.leaf && !tile?.leaf;
+        splits = depth < MAX_DEPTH && (byError || byCells);
+        why =
+          depth >= MAX_DEPTH
             ? 'the deepest level'
-            : byError
-              ? `its error shows ${errorPixels.toFixed(1)} px, over ${pixelError}`
-              : byCells
-                ? `its cells span ${cellShown.toFixed(1)} px, over ${cellLimit!.toFixed(1)}`
-                : `under both limits: error ${errorPixels.toFixed(2)} px of ${pixelError}, cells ${cellShown.toFixed(1)} px of ${cellLimit === null ? 'none (from below)' : cellLimit.toFixed(1)}${known.sharp ? ', sharp: its own nodes hold all the data, the cell limit does not apply' : sloped || cellLimit === null ? '' : ', flat: the cell limit does not apply'}`;
+            : hidden
+              ? 'inside the open hollow, seen from over it'
+              : byError
+                ? `its error shows ${errorPixels.toFixed(1)} px, over ${pixelError}${known.leaf ? ' (a leaf: split by its error alone)' : ''}`
+                : byCells
+                  ? `its cells span ${cellShown.toFixed(1)} px, over ${cellLimit!.toFixed(1)}`
+                  : `under both limits: error ${errorPixels.toFixed(2)} px of ${pixelError}, cells ${cellShown.toFixed(1)} px of ${cellLimit === null ? 'none (from below)' : cellLimit.toFixed(1)}${known.leaf ? ', a leaf: no layer under it is finer than its cells, nor crosses the sea there too coarse for them, the cell limit does not apply' : known.sharp ? ', sharp: its own nodes hold all the data, the cell limit does not apply' : sloped || cellLimit === null ? '' : ', flat: the cell limit does not apply'}`;
         verdict = {
           distance,
           pixelsPerMetre: scale,

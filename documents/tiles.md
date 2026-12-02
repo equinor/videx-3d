@@ -254,8 +254,19 @@ Each frame, from the roots within reach:
   `LOD_COARSEN_MARGIN`, so a tile on the edge does not flip every frame (as
   `selectLodLevel`);
 - a tile marked `leaf` — no data finer than it under it, by the data in its layers'
-  windows, not only what its nodes took — is never split for the view (only for
-  `balance`, below). A tile marked `sharp` (its own heights hold all the data under
+  windows, not only what its nodes took — is never split for its cells, but still for its
+  error (and for `balance`, below): drawn a patch cell to several of its nodes (`detail`), a
+  leaf's triangles can miss steep data by far more than its cells suggest. **Until
+  2026-12-02 a leaf was never split at all**, and over steep ground a leaf missed its data by
+  100 m and more: a hillside drawn low enough for the ground behind it to show through.
+  Split by its error, over Lysefjorden (15″ data) from 1.5 km the worst error shown fell from
+  15.2 px to 2, for 259 tiles drawn where 79 were (settled 1.8 s, 1.0 before); over Jæren
+  150 where 141 were, the zooms unchanged (the ladder probe, `tests/relief-tile-ladder.test.ts`). Most
+  of the new tiles are 6–12 times finer than the data, chasing the gap between flat
+  triangles and the data's bilinear surface; stopping a leaf's error split at half a data
+  cell halved them, but then the drawn surface leaves the data by up to 12 px close up,
+  where pinned objects meet it: to be weighed once guesses (`predict`) are gone. A tile
+  marked `sharp` (its own heights hold all the data under
   it, finer than its patch: see [Detail](#detail-finer-heights-than-triangles-2026-12-01))
   is split for its error alone, not its cells. **Across a coast it takes more** (built 2026-11-15): where a layer's
   data under the tile crosses the sea's level, a leaf has at least 2.5 cells to one of the
@@ -1463,7 +1474,8 @@ type ReliefSampler = SurfaceSampler & {
   changes with the camera by up to `pixelError` pixels; an object settled on it would
   bob as the view moves. So an object PINS the finest tiles (leaves) under its footprint
   — the streamer loads them whatever the view, as it loads the roots — and settles once
-  they are in. Close up the drawn tile is that leaf, so it meets the ground exactly; far
+  they are in. Close up the drawn tile is that leaf, or one under it split for its error,
+  standing for the same data: either meets the ground within `pixelError` pixels; far
   off it misses by less than `pixelError` pixels, by construction.
 - **Long routes** — a pipeline to shore crosses hundreds of leaves — ask the worker
   instead: `sampleReliefSource(store, source, points)` (see [Sampling the same ground

@@ -173,8 +173,9 @@ export type ReliefTile = {
   error: number;
   /**
    * no layer under it has data finer than the cells it is drawn with, nor, where its data
-   * crosses the sea's level, coarser than a few of them: its children would draw the same
-   * ground, and the same coast. It need not be split
+   * crosses the sea's level, coarser than a few of them: its children would hold no finer
+   * data, nor another coast. Its cells' size on screen need not split it; its error still
+   * may, as its triangles can miss steep data between them
    */
   leaf: boolean;
   /**

@@ -21,13 +21,14 @@ const ROOT = 1024;
 // One pixel per unit at distance 1000, as a perspective camera falls off.
 const ppu = (distance: number) => 1000 / Math.max(distance, 1);
 
-// Every tile is in, with an error of a tenth of its width, flat at Y 0.
+// Every tile is in, with an error of a tenth of its width, flat at Y 0; a leaf (from
+// `leafDepth`) matches its data, so nothing splits it.
 const everyTile =
   (leafDepth = 8) =>
   (key: number): QuadtreeTileInfo => {
     const [depth] = tileAddress(key);
     return {
-      error: ROOT / 2 ** depth / 10,
+      error: depth >= leafDepth ? 0 : ROOT / 2 ** depth / 10,
       minY: 0,
       maxY: 0,
       leaf: depth >= leafDepth,
@@ -140,16 +141,28 @@ describe('selectQuadtreeTiles', () => {
     expect(Math.min(...depths)).toBeLessThan(tileAddress(under)[0]);
   });
 
-  it('never splits a leaf, and stops at the deepest allowed', () => {
-    const leaves = selectQuadtreeTiles({
-      eye: [10, 1, 10],
-      reach: 100,
-      pixelsPerUnit: ppu,
-      pixelError: 0.01,
-      rootSize: ROOT,
-      info: everyTile(3),
-    });
-    expect(Math.max(...leaves.draw.map(key => tileAddress(key)[0]))).toBe(3);
+  it('splits a leaf by its error as any tile, and stops at the deepest allowed', () => {
+    const deepest = (info: (key: number) => QuadtreeTileInfo) =>
+      Math.max(
+        ...selectQuadtreeTiles({
+          eye: [10, 1, 10],
+          reach: 100,
+          pixelsPerUnit: ppu,
+          pixelError: 0.01,
+          rootSize: ROOT,
+          maxDepth: 6,
+          info,
+        }).draw.map(key => tileAddress(key)[0]),
+      );
+    // Leaves from depth 3, their error over the limit: split on to the deepest allowed.
+    expect(
+      deepest(key => ({
+        ...everyTile(3)(key),
+        error: ROOT / 2 ** tileAddress(key)[0] / 10,
+      })),
+    ).toBe(6);
+    // The same leaves matching their data: not split.
+    expect(deepest(everyTile(3))).toBe(3);
     const capped = selectQuadtreeTiles({
       eye: [10, 1, 10],
       reach: 100,

@@ -449,7 +449,8 @@ split while its error — the largest gap between its triangles and the merged d
 more than `pixelError` pixels (default 2), or while its cells span more than `cellPixels`
 (default 8) where the ground is rough, across a coast, or where a finer layer ends, as the
 relief is shaded from them — unless its own heights already hold all the data under it. A
-tile with no finer data under it is never split; a layer smaller than a tile's cells still
+tile with no finer data under it is never split for its cells, but still for its error (its
+triangles may miss steep data between them); a layer smaller than a tile's cells still
 splits it, so a small local layer draws at its own detail from every height. What is shown changes a region at a time,
 once every tile chosen there is in and none is still wanted: the levels the choice passes
 through as tiles load are never shown, and a region's tiles blend together over
