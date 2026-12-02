@@ -3,7 +3,6 @@
 // one root wide, tile information made up per depth, tiles coming in in a seeded random order.
 // No timers, no data, no browser. A contract known to be broken today is marked `it.fails`
 // with the step of the plan that mends it: it fails the suite once mended, until unmarked.
-// The budget (what must stay in fits the slots) is not checked yet: plan step 6.
 
 import { describe, expect, it } from 'vitest';
 import {
@@ -12,6 +11,7 @@ import {
   type QuadtreeSelection,
   type QuadtreeTileInfo,
 } from '../src/sdk/tiles/quadtree';
+import { fitTileBudget } from '../src/sdk/tiles/tile-budget';
 import {
   TileCommits,
   type TileCommitChoice,
@@ -367,6 +367,68 @@ describe('the choice (selectQuadtreeTiles)', () => {
     }
     expect([...faults].slice(0, 3).join('\n')).toBe('');
     expect(excused, 'the exceptions were met').toBeGreaterThan(0);
+  });
+});
+// --- The budget ---------------------------------------------------------------------------
+
+describe('the budget (fitTileBudget with the choice)', () => {
+  // The choice with its limits `scale` times coarser, as the stage's steps.
+  const scaled = (
+    resident: ReadonlySet<number>,
+    last: QuadtreeSelection | null,
+    scale: number,
+  ) =>
+    selectQuadtreeTiles({
+      eye: [R / 2, NEAR, R / 2],
+      reach: R,
+      pixelsPerUnit: perUnit,
+      pixelError: PIXEL_ERROR * scale,
+      rootSize: R,
+      maxDepth: MAX_DEPTH,
+      info: key =>
+        resident.has(key) ? truth(MAX_DEPTH, true)(key) : undefined,
+      fill: true,
+      split: last?.split,
+      balance: neighbours,
+    });
+  const SCALES = [1, 1.5, 2.25, 3.375, 5];
+
+  it('holds and asks for no more than the capacity, every round, and fits the same inputs the same way', () => {
+    const faults: string[] = [];
+    // Less than the view near the ground wants as asked (the last assertion).
+    const capacity = 120;
+    const resident = new Set([ROOT]);
+    let last: QuadtreeSelection | null = null;
+    const steps: number[] = [];
+    for (let round = 0; round < 40; round++) {
+      const fitOnce = () =>
+        fitTileBudget({
+          capacity,
+          keep: [ROOT],
+          steps: SCALES.length - 1,
+          choose: step => {
+            const chosen = scaled(resident, last, SCALES[step]);
+            return {
+              held: [...chosen.draw, ...chosen.split],
+              want: [...chosen.want].sort((a, b) => b.priority - a.priority),
+              chosen,
+            };
+          },
+        });
+      const fit = fitOnce();
+      if (JSON.stringify(fitOnce().want) !== JSON.stringify(fit.want))
+        faults.push(`round ${round}: fitted again otherwise`);
+      if (!fit.over && fit.used > capacity)
+        faults.push(`round ${round}: ${fit.used} of ${capacity}`);
+      steps.push(fit.step);
+      last = fit.choice.chosen;
+      const wanted = fit.want.filter(({ key }) => underRoot(key));
+      if (wanted.length === 0) break;
+      for (const { key } of wanted) resident.add(key);
+    }
+    expect(faults.join('\n')).toBe('');
+    // It had to go coarser at some point: the test bites.
+    expect(Math.max(...steps)).toBeGreaterThan(0);
   });
 });
 // --- The swaps ----------------------------------------------------------------------------

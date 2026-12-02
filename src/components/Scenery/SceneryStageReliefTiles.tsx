@@ -34,6 +34,7 @@ import {
   selectPinnedTiles,
   selectQuadtreeTiles,
 } from '../../sdk/tiles/quadtree';
+import { fitTileBudget } from '../../sdk/tiles/tile-budget';
 import {
   GEO_TILE_ROOT_SPAN,
   geoTileKeyAt,
@@ -143,15 +144,31 @@ const OVERVIEW_MAX_DEPTH = 14;
 // its coast drawn per pixel from the tiles' heights, so they must be about as fine as the
 // pixels — the tiles', drawn as geometry and lit from filtered normals, need not be.
 const OVERVIEW_CELL_PIXELS = 2;
-// The share of the slots the overview's tiles may take: past it, its cells are chosen again
-// larger on screen (by half, at most OVERVIEW_BUDGET_ATTEMPTS times) until they fit, so the
-// tiles near the camera never go without.
-const OVERVIEW_SLOT_SHARE = 0.5;
-const OVERVIEW_BUDGET_ATTEMPTS = 3;
+// The steps the budget goes coarser by, in turn, until what is held and asked for fits the
+// streamer's (`fitTileBudget`): first nothing fetched ahead, then the overview's cells larger
+// on screen (by half, three times), then the near tiles no longer eased toward its rules,
+// then their limits larger (by half, three times). The near tiles go last: they never go
+// without for the overview.
+const BUDGET_STEPS: readonly {
+  prefetch: boolean;
+  overview: number;
+  easing: boolean;
+  near: number;
+}[] = [
+  { prefetch: true, overview: 1, easing: true, near: 1 },
+  { prefetch: false, overview: 1, easing: true, near: 1 },
+  { prefetch: false, overview: 1.5, easing: true, near: 1 },
+  { prefetch: false, overview: 2.25, easing: true, near: 1 },
+  { prefetch: false, overview: 3.375, easing: true, near: 1 },
+  { prefetch: false, overview: 3.375, easing: false, near: 1 },
+  { prefetch: false, overview: 3.375, easing: false, near: 1.5 },
+  { prefetch: false, overview: 3.375, easing: false, near: 2.25 },
+  { prefetch: false, overview: 3.375, easing: false, near: 3.375 },
+];
 // The streamer's lane the overview's tiles load in (`TileWant.lane`), beside the tiles'.
 const OVERVIEW_LANE = 1;
-// The share of the slots the streamer keeps tiles in (its budget, below): the overview's
-// share and the tiles' detail toward their reach (taking its rules) must fit in it together.
+// The share of the slots the streamer keeps tiles in (its budget, below): what is shown,
+// pinned, chosen near and in the overview, and asked for must fit in it together.
 const STREAM_SHARE = 0.9;
 // The nearest the overview starts, as a share of the tiles' reach (its shader's
 // uReliefHandoverMin, the same): where the view meets the deepest ground past the reach, but
@@ -246,6 +263,12 @@ export type SceneryReliefTileStats = {
   /** the deepest tile drawn, and its cells' width */
   depth: number;
   cell: number;
+  /** the budget: tiles held and asked for together, of how many (`fitTileBudget`), and the step it went coarser to (0: none) */
+  budgetUsed: number;
+  budgetCapacity: number;
+  budgetStep: number;
+  /** tiles in with no texture slot to draw them from: 0 while the budget holds */
+  slotless: number;
   /** tiles in, loading and waiting */
   resident: number;
   loading: number;
@@ -866,6 +889,8 @@ export const SceneryStageReliefTiles = ({
       drawnData: new Map<number, number>(),
       // The overview's last choice: with the tiles drawn by hand (`manualTiles`), held.
       lastOverview: null as QuadtreeSelection | null,
+      // The budget's last fit (`fitTileBudget`): its step, and the tiles held and in all.
+      budget: { step: 0, held: 0, used: 0, over: false },
       // How the view chose last (see the frame loop), for a click's account of a tile.
       choice: null as {
         perUnit: (distance: number) => number;
@@ -978,8 +1003,8 @@ export const SceneryStageReliefTiles = ({
     // Toward their reach, where the overview takes over, the tiles take its rules, eased in
     // from half the reach: cells as fine on screen as its (as it last chose them), and every
     // tile split by them where it colours by height — with the water off, or above the sea —
-    // so the two meet at the same detail. Nearer, as before. Not if that would want more
-    // than their share of the slots (below).
+    // so the two meet at the same detail. Nearer, as before. Not where the budget cannot hold
+    // it (`BUDGET_STEPS`, below).
     overviewState.handover = wet
       ? OVERVIEW_HANDOVER_MIN
       : OVERVIEW_HANDOVER_MIN_DRY;
@@ -1094,18 +1119,28 @@ export const SceneryStageReliefTiles = ({
     view.chosen.handed = handed;
 
     const perUnit = pixelsPerUnit(camera, size.height * viewport.dpr);
-    const choose = () =>
-      selectQuadtreeTiles({
+    // The tiles' own choice, eased toward the overview or not, its limits `scale` times
+    // coarser (the budget's steps, below); each asked once a frame.
+    const nearChoices = new Map<string, QuadtreeSelection>();
+    const chooseNear = (ease: boolean, scale: number) => {
+      const key = `${ease}|${scale}`;
+      let chosen = nearChoices.get(key);
+      if (chosen) return chosen;
+      // `towardOverview` and `tilesInfo` read it.
+      easing = ease;
+      chosen = selectQuadtreeTiles({
         eye: [0, y, 0],
         reach: seen,
         pixelsPerUnit: perUnit,
-        pixelError,
+        pixelError: pixelError * scale,
         // Under the ground the tiles' tops face away: their shading is not seen.
         cellPixels: under
           ? undefined
           : {
               cells: RELIEF_TILE_CELLS,
-              pixels: easing ? tileCellPixels : cellPixels,
+              pixels: ease
+                ? (distance: number) => tileCellPixels(distance) * scale
+                : cellPixels * scale,
               minSlope: CELL_MIN_SLOPE,
             },
         maxDepth: MAX_DEPTH,
@@ -1126,42 +1161,10 @@ export const SceneryStageReliefTiles = ({
         // toward its parent where a coarser one touches it (reliefTileEdges), and so meets it.
         balance: geoTileNeighbours,
       });
-    let selection: QuadtreeSelection;
-    if (manualSet) {
-      selection = manualReliefSelection(
-        manualSet,
-        key => (slotOf.get(key) ?? -1) >= 0,
-      );
-    } else {
-      selection = choose();
-      // Taking the overview's detail, they may hold no more than what the overview leaves
-      // of the streamer's budget (drawn, gone through and wanted; prefetches aside, at
-      // priority below 0): past it they are chosen again as before, rather than load tiles
-      // and let them go in turn (2939 asked for, 2026-10-30).
-      const held =
-        selection.draw.length +
-        selection.split.size +
-        selection.want.filter(({ priority }) => priority >= 0).length;
-      if (easing && held > slots * (STREAM_SHARE - OVERVIEW_SLOT_SHARE)) {
-        easing = false;
-        selection = choose();
-      }
-      streaming.split = selection.split;
-      // Set just now: what the view chose is drawn by hand from here on.
-      if (manualTiles) {
-        manual.current.tiles = new Set([
-          ...selection.draw,
-          ...selection.fills.map(({ key }) => key),
-        ]);
-        manual.current.version++;
-      }
-    }
-    // How it chose, for a click's account of a tile: as the view would, by hand too.
-    view.choice = {
-      perUnit,
-      cellLimit: under ? null : easing ? tileCellPixels : () => cellPixels,
-      info: tilesInfo,
+      nearChoices.set(key, chosen);
+      return chosen;
     };
+
     // The deepest ground in view, metres over the sea (0 or below): of the tiles drawn (a fill
     // by its source) and the overview's as it last chose them, where a view past the reach can
     // meet ground. Where the overview hands over follows it. Not of every tile in
@@ -1169,22 +1172,28 @@ export const SceneryStageReliefTiles = ({
     // floor the overview then started as near as it may wherever the sea was dry (135 more
     // tiles at 2 km over the North Sea, for nothing seen; 2026-11-19).
     const overview = view.overview;
-    let lowest = overviewState.beyond ? overview.lowest : 0;
-    for (const key of selection.draw)
-      lowest = Math.min(lowest, streamer.get(key)?.min ?? 0);
-    for (const fill of selection.fills)
-      lowest = Math.min(lowest, streamer.get(fill.source)?.min ?? 0);
-    overviewState.lowest = lowest;
-    // Past the tiles' reach, while the ground in view lies farther: the overview's tiles,
-    // by the same rules, out to the horizon and no deeper than its index allows.
-    let overviewSelection: QuadtreeSelection | null = null;
-    if (manualSet) {
-      // By hand, as it last chose: its tiles kept in, none wanted.
-      overviewSelection = view.lastOverview && {
-        ...view.lastOverview,
-        want: [],
-      };
-    } else if (overviewState.beyond && visible) {
+    const lowestOf = (near: QuadtreeSelection) => {
+      let lowest = overviewState.beyond ? overview.lowest : 0;
+      for (const key of near.draw)
+        lowest = Math.min(lowest, streamer.get(key)?.min ?? 0);
+      for (const fill of near.fills)
+        lowest = Math.min(lowest, streamer.get(fill.source)?.min ?? 0);
+      return lowest;
+    };
+    // Past the tiles' reach, while the ground in view lies farther: the overview's tiles, by
+    // the same rules, out to the horizon, its cells `coarser` times larger on screen (the
+    // budget's steps), and no deeper than its index allows over the region it covers (chosen
+    // again in the same frame where it would be).
+    const overviewChoices = new Map<
+      QuadtreeSelection,
+      Map<number, QuadtreeSelection>
+    >();
+    const chooseOverview = (near: QuadtreeSelection, coarser: number) => {
+      let byFactor = overviewChoices.get(near);
+      if (!byFactor) overviewChoices.set(near, (byFactor = new Map()));
+      const known = byFactor.get(coarser);
+      if (known) return known;
+      const lowest = lowestOf(near);
       overview.frustum.copy(view.frustum);
       overview.frustum.planes[4].set(NO_PLANE_NORMAL, 1);
       overview.layout.globe = globe;
@@ -1202,22 +1211,17 @@ export const SceneryStageReliefTiles = ({
       // Land is coloured by its height per pixel, and with the water off so is the seabed:
       // their cells split by their size on screen however flat. Under the water only a
       // slope's shading would show — and the water hides it.
-      const water = wet;
       const overviewInfo = (key: number) => {
-        const known = info(key);
-        if (!known) return undefined;
-        known.rough ||= !water || known.maxY > level;
-        return known;
+        const tile = info(key);
+        if (!tile) return undefined;
+        tile.rough ||= !wet || tile.maxY > level;
+        return tile;
       };
-      // As fine as OVERVIEW_CELL_PIXELS and OVERVIEW_MAX_DEPTH, chosen again in the same
-      // frame no deeper than its index allows over the region it covers, and coarser on
-      // screen while it wants more than its share of the slots: from the finest each time,
-      // so a pose has one choice whatever came before it.
-      const share = slots * OVERVIEW_SLOT_SHARE;
-      let pixels = OVERVIEW_CELL_PIXELS;
+      const pixels = OVERVIEW_CELL_PIXELS * coarser;
       let maxDepth = OVERVIEW_MAX_DEPTH;
+      let chosen: QuadtreeSelection;
       for (let attempt = 0; ; attempt++) {
-        const chosen = selectQuadtreeTiles({
+        chosen = selectQuadtreeTiles({
           eye: [0, y, 0],
           reach: horizon,
           pixelsPerUnit: perUnit,
@@ -1235,45 +1239,138 @@ export const SceneryStageReliefTiles = ({
           split: streaming.overviewSplit,
           layout: overview.tiles,
         });
-        overviewSelection = chosen;
-        if (attempt >= OVERVIEW_BUDGET_ATTEMPTS) break;
+        if (attempt > 0) break;
         const allowed = overviewRegion(chosen.draw).depth;
         const deepest = Math.max(
           0,
           ...chosen.draw.map(key => tileDepth(key)),
           ...chosen.want.map(({ key }) => tileDepth(key)),
         );
-        if (deepest > allowed) maxDepth = allowed;
-        else if (
-          chosen.draw.length + chosen.split.size + chosen.want.length >
-          share
-        )
-          pixels *= 1.5;
-        else break;
+        if (deepest <= allowed) break;
+        maxDepth = allowed;
       }
-      // Still over its share past its attempts: it wants only what fits, the most wanted
-      // first. What it holds — drawn, and gone through to reach them — and wants together
-      // never pass it, so the streamer is never asked for more than its budget holds: it
-      // would let tiles go that were wanted again, without end (2026-10-30).
-      const chosen = overviewSelection!;
-      const room = Math.max(
-        Math.floor(share) - chosen.draw.length - chosen.split.size,
-        0,
+      byFactor.set(coarser, chosen);
+      return chosen;
+    };
+
+    // What is pinned is held in down to the finest, whatever the view.
+    const pinning =
+      pinnedNow.length > 0
+        ? selectPinnedTiles({
+            squares: pinnedNow,
+            info: key => {
+              const tile = streamer.get(key);
+              return tile ? { leaf: tile.leaf } : undefined;
+            },
+            maxDepth: MAX_DEPTH,
+            layout,
+          })
+        : null;
+
+    let selection: QuadtreeSelection;
+    let overviewSelection: QuadtreeSelection | null = null;
+    let prefetching = true;
+    let wanted: TileWant[];
+    const overviewWanted = overviewState.beyond && visible;
+    if (manualSet) {
+      selection = manualReliefSelection(
+        manualSet,
+        key => (slotOf.get(key) ?? -1) >= 0,
       );
-      if (chosen.want.length > room)
-        chosen.want = [...chosen.want]
-          .sort((a, b) => b.priority - a.priority)
-          .slice(0, room);
-      streaming.overviewSplit = chosen.split;
-      overview.pixels = pixels;
+      easing = overviewState.beyond;
+      // By hand, as it last chose: its tiles kept in, none wanted.
+      overviewSelection = view.lastOverview && {
+        ...view.lastOverview,
+        want: [],
+      };
+      wanted = pinning ? [...pinning.want] : [];
+      view.budget = { step: 0, held: 0, used: 0, over: false };
+    } else {
+      // The budget: what is shown (and blended from) and pinned stays; with it, what the near
+      // tiles and the overview hold and ask for must fit the streamer's budget, or each goes
+      // coarser in turn (BUDGET_STEPS). From the first step every frame: a pose has one choice
+      // whatever came before it. Until 2026-12-02 the overview went coarser alone, against a
+      // share of its own, and the near tiles were chosen again without easing past theirs:
+      // nothing bounded the two, and at `detail` 4 over steep ground the tiles came in with no
+      // texture slot left to draw them from.
+      const keep = new Set<number>(view.commits.keep);
+      if (pinning) for (const key of pinning.keep) keep.add(key);
+      for (const key of streamer.keys())
+        if (tileDepth(key) <= streamer.keptDepth) keep.add(key);
+      const fit = fitTileBudget({
+        capacity: Math.floor(slots * STREAM_SHARE),
+        keep,
+        steps: BUDGET_STEPS.length - 1,
+        choose: step => {
+          const {
+            prefetch,
+            overview: coarser,
+            easing: ease,
+            near,
+          } = BUDGET_STEPS[step];
+          const chosen = chooseNear(ease && overviewState.beyond, near);
+          const beyond = overviewWanted
+            ? chooseOverview(chosen, coarser)
+            : null;
+          const held: number[] = [...chosen.draw, ...chosen.split];
+          if (prefetch) held.push(...chosen.prefetched);
+          if (beyond) held.push(...beyond.draw, ...beyond.split);
+          // Pinned first, then the near tiles', then the overview's: kept in that order
+          // where not all fit.
+          const want: TileWant[] = pinning ? [...pinning.want] : [];
+          for (const entry of [...chosen.want].sort(
+            (a, b) => b.priority - a.priority,
+          ))
+            if (prefetch || entry.priority >= 0) want.push(entry);
+          if (beyond)
+            for (const { key, priority } of [...beyond.want].sort(
+              (a, b) => b.priority - a.priority,
+            ))
+              want.push({ key, priority, lane: OVERVIEW_LANE });
+          return { held, want, near: chosen, beyond, prefetch, ease, coarser };
+        },
+      });
+      selection = fit.choice.near;
+      overviewSelection = fit.choice.beyond;
+      prefetching = fit.choice.prefetch;
+      easing = fit.choice.ease && overviewState.beyond;
+      wanted = fit.want;
+      view.budget = {
+        step: fit.step,
+        held: fit.held,
+        used: fit.used,
+        over: fit.over,
+      };
+      streaming.split = selection.split;
+      if (overviewSelection) {
+        streaming.overviewSplit = overviewSelection.split;
+        overview.pixels = OVERVIEW_CELL_PIXELS * fit.choice.coarser;
+      }
+      // Set just now: what the view chose is drawn by hand from here on.
+      if (manualTiles) {
+        manual.current.tiles = new Set([
+          ...selection.draw,
+          ...selection.fills.map(({ key }) => key),
+        ]);
+        manual.current.version++;
+      }
+    }
+    // How it chose, for a click's account of a tile: as the view would, by hand too.
+    view.choice = {
+      perUnit,
+      cellLimit: under ? null : easing ? tileCellPixels : () => cellPixels,
+      info: tilesInfo,
+    };
+    overviewState.lowest = lowestOf(selection);
+    if (overviewSelection && !manualSet) {
       overview.lowest = 0;
-      for (const key of chosen.draw)
+      for (const key of overviewSelection.draw)
         overview.lowest = Math.min(
           overview.lowest,
           streamer.get(key)?.min ?? 0,
         );
-      view.lastOverview = chosen;
-    } else {
+      view.lastOverview = overviewSelection;
+    } else if (!overviewSelection) {
       overview.lowest = 0;
       view.lastOverview = null;
     }
@@ -1319,33 +1416,13 @@ export const SceneryStageReliefTiles = ({
       neighbours: geoTileNeighbours,
       fixed: onHanded,
     });
-    // What is pinned is held in down to the finest, whatever the view.
-    const pinned = pinnedNow;
-    const pinning =
-      pinned.length > 0
-        ? selectPinnedTiles({
-            squares: pinned,
-            info: key => {
-              const tile = streamer.get(key);
-              return tile ? { leaf: tile.leaf } : undefined;
-            },
-            maxDepth: MAX_DEPTH,
-            layout,
-          })
-        : null;
-    // The overview's in a lane of their own: they load beside the tiles', not after them.
-    const wanted: TileWant[] = [
-      ...(pinning ? pinning.want : []),
-      ...selection.want,
-    ];
-    if (overviewSelection)
-      for (const { key, priority } of overviewSelection.want)
-        wanted.push({ key, priority, lane: OVERVIEW_LANE });
+    // What the budget let it ask for: the pinned first, the overview's in a lane of their own
+    // (they load beside the tiles', not after them).
     streamer.update(
       [
         ...selection.draw,
         ...selection.split,
-        ...selection.prefetched,
+        ...(prefetching ? selection.prefetched : []),
         ...(pinning ? pinning.keep : []),
         ...commits.keep,
         ...(overviewSelection
@@ -1659,6 +1736,10 @@ export const SceneryStageReliefTiles = ({
       leaves,
       coarse,
       unbalanced: selection.unbalanced.length,
+      budgetUsed: view.budget.used,
+      budgetCapacity: Math.floor(slots * STREAM_SHARE),
+      budgetStep: view.budget.step,
+      slotless: [...slotOf.values()].filter(slot => slot < 0).length,
       depth: deepest,
       cell:
         ((180 / 2 ** deepest / textures.cells) * Math.PI * globe.radius) / 180,

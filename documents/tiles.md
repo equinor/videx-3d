@@ -404,6 +404,35 @@ type TileSource<T> = {
   coarse tiles (lane 1) never wait behind the view's. Each worker prepares the layers it
   reads itself (about 0.3 s for the demo's five), and holds a reader of 64 MB.
 
+### The budget (2026-12-02)
+
+A relief tile in needs a layer of each tile texture (a slot: 1024 at `detail` 2, 434 at 4,
+under 64 MB), and the streamer keeps 90 % of the slots' worth (`STREAM_SHARE`). What must
+stay in — what is shown and blended from (`TileCommits.keep`), what is pinned, the top two
+levels the streamer never lets go — with what the near tiles and the overview hold (drawn,
+gone through, fetched ahead) and ask for must fit it. `fitTileBudget`
+(`sdk/tiles/tile-budget.ts`) takes the choice as asked, then each of `BUDGET_STEPS` in turn
+until it fits: nothing fetched ahead; the overview's cells larger on screen by half, three
+times; the near tiles no longer eased toward its rules; their limits larger by half, three
+times. Past the last, what is asked for is trimmed to the room left — the pinned first, then
+the near tiles', then the overview's. From the first step every frame, so a pose fits the
+same way whatever came before it; a choice is asked once a step needs it, the near tiles'
+only where a step changes them.
+
+Before, the overview went coarser alone against half the slots and the near tiles were
+chosen again without easing past their own share; nothing bounded the two together, nor
+the pins and what was shown. The streamer, asked for more than it held, let go of tiles
+still wanted and loaded them again; and a tile came in with no slot left (`put` gave none),
+in but never drawn, wanted on. The stats tell the budget (`budget 361 of 390 (step 1)` in
+`tileStats`) and any tile in without a slot (`slotless`, 0 while it holds).
+
+Measured in Chrome (`debug-scenery-relief-tiles--earth`, 2438 × 2050, the overview on), from
+1.5 km over Lysefjorden: at `detail` 4 the choice as asked did not fit; without fetching
+ahead it did, 361 of 390, 215 tiles drawn, none slotless. At `detail` 2, 373 of 921 as asked.
+In the contract tests (`tests/tile-contracts.test.ts`), the choice and the budget together,
+at a capacity the view as asked passes, never pass it, round after round as tiles come in,
+and fit the same inputs the same way.
+
 ---
 
 ## 4. Relief tiles
@@ -703,15 +732,14 @@ number of layers. Now the overview draws the relief's own tiles, as the `Minimap
   its cells' size however flat (`rough`): `minSlope` kept plains, lakes and the seabed at
   20 km cells from 3500 km up. Under the water only a slope's shading would show, and the
   water hides it.
-- **One choice per pose.** Should it want more than `OVERVIEW_SLOT_SHARE` (half) of the
-  slots, or tiles deeper than its index holds over the region they cover (below), it is
-  chosen again in the same frame — coarser on screen by half, or no deeper — at most
-  `OVERVIEW_BUDGET_ATTEMPTS` (3) times, always from the finest. It first adapted across
-  frames (a quarter coarser while over its share, finer once under half of it), which left
-  it as coarse as the way to a pose had made it: 4.9 px cells over Europe from 3500 km where
-  2 were asked for, and a zoom that stepped finer, coarser and finer again. Now a slow zoom
-  out from there trades depth 6 for 5 steadily (156 → 136 tiles at 6 over a fifth more
-  height), and the same pose settles on the same tiles (450) each time.
+- **One choice per pose.** Should it want tiles deeper than its index holds over the region
+  they cover (below), it is chosen again in the same frame, no deeper. It first adapted
+  across frames (a quarter coarser while over its share, finer once under half of it), which
+  left it as coarse as the way to a pose had made it: 4.9 px cells over Europe from 3500 km
+  where 2 were asked for, and a zoom that stepped finer, coarser and finer again. Until
+  2026-12-02 it was also chosen again coarser by half, at most 3 times, while it wanted more
+  than half the slots, and the near tiles chosen again without easing past their own share:
+  [the budget](#the-budget-2026-12-02) now does both, for everything at once.
 - **Shares the tiles' streamer.** Without `fill`: a tile is drawn until its four children
   are in. Its kept and wanted tiles go into the same `TileStreamer.update` as the tiles', so
   it shares their streamer, their slots and their textures: no maps of its own on the GPU,

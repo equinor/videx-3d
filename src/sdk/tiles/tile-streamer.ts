@@ -87,6 +87,16 @@ export class TileStreamer<T> {
     return this.resident.get(key)?.tile;
   }
 
+  /** The tiles in. */
+  keys(): IterableIterator<number> {
+    return this.resident.keys();
+  }
+
+  /** The depth down to which tiles in are never let go (`keepDepth`). */
+  get keptDepth(): number {
+    return this.keepDepth;
+  }
+
   /**
    * Whether the tile is `loading` or `queued` (wanted at the last {@link update}, its turn
    * to come); null if neither: in, back without a tile or failed, or not wanted.
