@@ -5,9 +5,8 @@
 // `RELIEF_PROBE_DETAIL` the tiles' `detail` (2), `RELIEF_PROBE_SETTLE` a region's
 // `settleTimeout` (0), and `RELIEF_PROBE_SWAPS=transitions` swaps tile by tile as before
 // (`TileTransitions`) instead of a settled region at a time (`TileCommits`), and
-// `RELIEF_PROBE_WORKERS` how many workers build tiles (1). `RELIEF_PROBE_PREFETCH` fetches the
-// next zoom-out's level ahead always (`1`, as the stage), once the view has settled
-// (`settled`) or never (`0`).
+// `RELIEF_PROBE_WORKERS` how many workers build tiles (1). It chooses as the stage does
+// (`chooseReliefTiles`), within its budget.
 //
 // The worker is one thread: a tile builds when the worker is free, taking as long as its
 // build takes here, plus a message's delay; it is in at the first frame after that. What
@@ -43,7 +42,11 @@ import {
   geoTileNeighbours,
   geoTileRegion,
 } from '../src/sdk/tiles/geo-tile-keys';
-import { selectQuadtreeTiles } from '../src/sdk/tiles/quadtree';
+import {
+  chooseReliefTiles,
+  RELIEF_MAX_DEPTH as MAX_DEPTH,
+  RELIEF_OVERVIEW_CELL_PIXELS,
+} from '../src/components/Scenery/scenery-relief-choice';
 import { tileDepth, tileParent } from '../src/sdk/tiles/tile-keys';
 import { TileStreamer } from '../src/sdk/tiles/tile-streamer';
 import { TileCommits } from '../src/sdk/tiles/tile-commits';
@@ -59,8 +62,6 @@ const DATA = join(__dirname, '..', 'public', 'relief');
 const HAS_DATA = existsSync(join(DATA, 'relief-meta.json'));
 
 // As the stage and the stories have them (SceneryStageReliefTiles, GeoRelief, the decorator).
-const MAX_DEPTH = 19;
-const CELL_MIN_SLOPE = 0.01;
 const PIXEL_ERROR = 2;
 const CELL_PIXELS = 8;
 const TRANSITION = Number(process.env.RELIEF_PROBE_TRANSITION ?? 300);
@@ -68,8 +69,6 @@ const DETAIL = Number(process.env.RELIEF_PROBE_DETAIL ?? 2);
 const SETTLE = Number(process.env.RELIEF_PROBE_SETTLE ?? 0);
 const BY_TILE = process.env.RELIEF_PROBE_SWAPS === 'transitions';
 const WORKERS = Number(process.env.RELIEF_PROBE_WORKERS ?? 1);
-// Prefetch: once the view has settled (as the stage), always, or never ('0').
-const PREFETCH = process.env.RELIEF_PROBE_PREFETCH ?? '1';
 const TILE_BYTES = (RELIEF_TILE_CELLS * DETAIL + 3) ** 2 * (4 + 4 + 1);
 const SLOTS = Math.min(1024, Math.floor((64 * 1024 * 1024) / TILE_BYTES));
 const STREAM_SHARE = 0.9;
@@ -295,7 +294,6 @@ async function run(
   const commits = new TileCommits(TRANSITION, SETTLE);
   const swaps = BY_TILE ? transitions : commits;
   let split = new Set<number>();
-  let viewSettled = false;
   const isIn = (key: number) => streamer.get(key) !== undefined;
 
   // What was drawn, per key, last frame: for what changed.
@@ -319,6 +317,8 @@ async function run(
     coarseShareMax: 0,
     coarseShareSum: 0,
     coarseGapMax: 0,
+    // The furthest step the budget took (`RELIEF_BUDGET_STEPS`; 0 as asked).
+    budgetStepMax: 0,
     // Frames that showed tiles more than a level apart beside one the choice did not tell, and
     // the most such touches in a frame.
     framesApart: 0,
@@ -374,37 +374,41 @@ async function run(
     layoutView.eyeAt = eyeAt;
     layoutView.altitude = altitude;
     layoutView.seen = Math.min(REACH, horizon);
-    const info = (key: number) => {
-      const tile = streamer.get(key);
-      if (!tile) return undefined;
-      return {
-        error: tile.error,
-        minY: tile.min,
-        maxY: tile.max,
-        leaf: tile.leaf,
-        sharp: tile.sharp ?? tile.leaf,
-        rough: tile.edge || (tile.min < 0 && tile.max > 0),
-      };
-    };
-    const selection = selectQuadtreeTiles({
-      eye: [0, altitude, 0],
-      reach: layoutView.seen,
-      pixelsPerUnit: perUnit,
+    // The stage's own choice (`chooseReliefTiles`), with no overview past the reach, no pins,
+    // no hollow and no ground handed out; within the same budget.
+    const keep = new Set<number>(swaps.keep);
+    for (const key of streamer.keys())
+      if (tileDepth(key) <= streamer.keptDepth) keep.add(key);
+    const choice = chooseReliefTiles({
+      y: altitude,
+      perUnit,
+      seen: layoutView.seen,
+      reach: REACH,
+      horizon,
+      level: 0,
+      wet: true,
+      under: false,
       pixelError: PIXEL_ERROR,
-      cellPixels: {
-        cells: RELIEF_TILE_CELLS,
-        pixels: CELL_PIXELS,
-        minSlope: CELL_MIN_SLOPE,
-      },
-      maxDepth: MAX_DEPTH,
-      info,
-      split,
-      finer: [],
+      cellPixels: CELL_PIXELS,
+      detail: DETAIL,
       layout,
-      fill: true,
-      prefetch: PREFETCH === 'settled' ? viewSettled : PREFETCH !== '0',
-      balance: geoTileNeighbours,
+      neighbours: geoTileNeighbours,
+      tile: key => streamer.get(key),
+      resident: key => streamer.get(key),
+      hidden: () => false,
+      handed: [],
+      pinned: [],
+      overview: null,
+      history: {
+        split,
+        overviewSplit: new Set(),
+        overviewLowest: 0,
+        overviewPixels: RELIEF_OVERVIEW_CELL_PIXELS,
+      },
+      budget: { capacity: Math.floor(SLOTS * STREAM_SHARE), keep },
     });
+    const selection = choice.near;
+    m.budgetStepMax = Math.max(m.budgetStepMax, choice.budget.step);
     split = selection.split;
     const fillSource = new Map<number, number>();
     for (const fill of selection.fills) fillSource.set(fill.key, fill.source);
@@ -418,16 +422,14 @@ async function run(
           isIn,
           neighbours: geoTileNeighbours,
         });
-    viewSettled =
-      !swaps.active && selection.want.every(({ priority }) => priority < 0);
     streamer.update(
       [
         ...selection.draw,
         ...selection.split,
-        ...selection.prefetched,
+        ...(choice.prefetching ? selection.prefetched : []),
         ...swaps.keep,
       ],
-      selection.want,
+      choice.want,
     );
 
     // The workers build what they have time for in this frame, each one at a time, a job
@@ -739,6 +741,7 @@ async function run(
         m.coarseShareSum / Math.max(m.framesMeasured, 1)
       ).toFixed(3),
       coarseGapMax: m.coarseGapMax,
+      budgetStepMax: m.budgetStepMax,
       framesApart: m.framesApart,
       apartMax: m.apartMax,
       swapsPerSample: perSample(m.swapsPerSample),

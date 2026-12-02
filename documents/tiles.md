@@ -411,7 +411,7 @@ under 64 MB), and the streamer keeps 90 % of the slots' worth (`STREAM_SHARE`). 
 stay in — what is shown and blended from (`TileCommits.keep`), what is pinned, the top two
 levels the streamer never lets go — with what the near tiles and the overview hold (drawn,
 gone through, fetched ahead) and ask for must fit it. `fitTileBudget`
-(`sdk/tiles/tile-budget.ts`) takes the choice as asked, then each of `BUDGET_STEPS` in turn
+(`sdk/tiles/tile-budget.ts`) takes the choice as asked, then each of `RELIEF_BUDGET_STEPS` in turn
 until it fits: nothing fetched ahead; the overview's cells larger on screen by half, three
 times; the near tiles no longer eased toward its rules; their limits larger by half, three
 times. Past the last, what is asked for is trimmed to the room left — the pinned first, then
@@ -433,6 +433,14 @@ In the contract tests (`tests/tile-contracts.test.ts`), the choice and the budge
 at a capacity the view as asked passes, never pass it, round after round as tiles come in,
 and fit the same inputs the same way.
 
+The whole choice — the near tiles, the overview, the pins, the budget — is one function of one
+frame's inputs, `chooseReliefTiles` (`components/Scenery/scenery-relief-choice.ts`, free of
+React and three.js), with the rules and constants it goes by. The stage builds its input
+each frame; the ladder probe calls the same function, so what it measures is the stage's
+choice, not a copy of it; `tests/scenery-relief-choice.test.ts` checks it from made-up tiles.
+Moved there unchanged (2026-12-03): the probe's four zooms ended on the same tiles, depths
+and worst error as before, and in Chrome the same tiles were drawn at both details (the
+budget's count varies by a few tiles from run to run with what came in on the way).
 ---
 
 ## 4. Relief tiles
@@ -720,12 +728,12 @@ terabyte layer, all of it — and the shader's cost and the texture units grew w
 number of layers. Now the overview draws the relief's own tiles, as the `Minimap` does
 ([minimap.md](./minimap.md)):
 
-- **Chosen in the tiles' frame loop** (`SceneryStageReliefTiles`), by a second
+- **Chosen with the tiles** (`chooseReliefTiles`, see the budget), by a second
   `selectQuadtreeTiles` over the same geographic layout and the same rules (error,
   `minSlope`, coasts), but out to the horizon (`seen`) with the camera's frustum less its far
-  plane, no deeper than `OVERVIEW_MAX_DEPTH` (14: 38 m cells), and leaving out tiles wholly
+  plane, no deeper than `RELIEF_OVERVIEW_MAX_DEPTH` (14: 38 m cells), and leaving out tiles wholly
   within the tiles' reach (their nearest point and twice their width). Its cells may span at
-  most `OVERVIEW_CELL_PIXELS` (2) on screen, not the tiles' `cellPixels` (8): it colours,
+  most `RELIEF_OVERVIEW_CELL_PIXELS` (2) on screen, not the tiles' `cellPixels` (8): it colours,
   lights and draws its coast per pixel from the tiles' heights, where the tiles are geometry
   lit from filtered normals — at 8 the coast far off stepped in blocks of cells. For the same
   reason every tile reaching above the sea — and with the water off, every tile — is split by
@@ -747,7 +755,7 @@ number of layers. Now the overview draws the relief's own tiles, as the `Minimap
 - **Read per pixel through an index** (`SceneryReliefAtlas`, `relief-atlas.glsl`): the
   tiles drawn, by `buildHeightFieldIndex` over the region they cover in `geoTileSquare`'s
   coordinates (longitude east, latitude south), built again only when they change. The
-  index's entries are as wide as its narrowest tile, at most `OVERVIEW_MAX_ENTRIES` (512)
+  index's entries are as wide as its narrowest tile, at most `RELIEF_OVERVIEW_MAX_ENTRIES` (512)
   along a side — 4 MB — so over a region too wide for its finest tiles it is chosen no
   deeper than the region allows (above). Seen
   from 100 km over the coast with the 200 km far plane, the region is about 24° across and
@@ -770,7 +778,7 @@ number of layers. Now the overview draws the relief's own tiles, as the `Minimap
   the view meets the deepest ground in past the tiles' reach, not the sea's level, and keeps
   its tiles that far in: the tiles win by depth where both draw, and no ring of the
   background's seabed is left between them. Toward their reach the tiles are chosen by its
-  rules (`OVERVIEW_CELL_PIXELS`, and `rough` where it colours by height), eased in from half
+  rules (`RELIEF_OVERVIEW_CELL_PIXELS`, and `rough` where it colours by height), eased in from half
   the reach through a `cellPixels.pixels` by distance (`selectQuadtreeTiles`); over the North
   Sea from 470 km up they stopped at depth 7 where it went on to 9. Finer than a cell, it
   takes the tiles' contour gradient and normals (`reliefAtlasNormal`).
