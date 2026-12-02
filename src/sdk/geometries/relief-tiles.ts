@@ -9,12 +9,7 @@ import type { ReliefMeta, ReliefWindow } from '../data/types/ReliefMeta';
 import { WGS84_A, WGS84_E2 } from '../projection/conformal-sphere';
 import { wgs84Def } from '../projection/crs';
 import { geoTileRegion } from '../tiles/geo-tile-keys';
-import {
-  TILE_ROOT_SIZE,
-  tileDepth,
-  tileKey,
-  tileSquare,
-} from '../tiles/tile-keys';
+import { TILE_ROOT_SIZE, tileKey, tileSquare } from '../tiles/tile-keys';
 import type { Vec2 } from '../types/common';
 import { toHalfFloatBits } from '../utils/half-float';
 import { chamferDistance } from './chamfer';
@@ -63,8 +58,6 @@ const FINER = 0.75;
 // of the tiles' cells at a depth. Only there: elsewhere cells finer than the data shade it
 // no better (split for them, Volve's seabed drew 5 times the triangles).
 const COAST_CELLS = 2.5;
-// How a tile's error falls a level down, as `guessGeoReliefTile` guesses it: by 2^this.
-const ERROR_FALL = 1.4;
 
 /**
  * One relief data set of a relief, and how it eases in where its data ends.
@@ -191,48 +184,7 @@ export type ReliefTile = {
   edge: boolean;
   /** each layer with data under it, as it was read: what made it a leaf or not */
   reads?: ReliefTileRead[];
-  /**
-   * a geographic tile's: the layers over it with data finer than its own nodes — where each
-   * spans (longitudes and latitudes: west, south, east, north) and metres between its nodes
-   * (`ReliefLayer`'s resolution): what lies under its descendants, told before they are
-   * built (see `reliefTileFinerAt`, `guessGeoReliefTile`)
-   */
-  spans?: ReliefTileSpan[];
 };
-
-/**
- * A layer finer than a tile's own nodes, over it (`ReliefTile.spans`).
- *
- * @group Geometries
- */
-export type ReliefTileSpan = {
-  bounds: [west: number, south: number, east: number, north: number];
-  spacing: number;
-  /** its index in the relief's layers (`ReliefTile.layers` holds 1 + it) */
-  layer?: number;
-};
-
-/**
- * The finest data `spans` hold over the square west…east, south…north (degrees): the least
- * metres between a layer's nodes of those over it, Infinity where none is.
- *
- * @group Geometries
- */
-export function reliefTileFinerAt(
-  spans: readonly ReliefTileSpan[],
-  west: number,
-  south: number,
-  east: number,
-  north: number,
-): number {
-  let finest = Infinity;
-  for (const { bounds, spacing } of spans) {
-    if (bounds[0] >= east || bounds[2] <= west) continue;
-    if (bounds[1] >= north || bounds[3] <= south) continue;
-    finest = Math.min(finest, spacing);
-  }
-  return finest;
-}
 
 /**
  * A layer as a tile read it (`ReliefTile.reads`): whether its data lets the tile be split.
@@ -1947,7 +1899,7 @@ export async function buildGeoReliefTile(
     Math.min(Math.max(north - (v - 1) * step, -90), 90);
   const [meridian] = ellipsoidRadii(north - span / 2);
   const cellV = step * DEG * meridian;
-  const tile = await buildTile(
+  return buildTile(
     reader,
     source,
     key,
@@ -1969,138 +1921,6 @@ export async function buildGeoReliefTile(
     heightsOnly,
     detail,
   );
-  if (heightsOnly) return tile;
-  // The layers over it finer than its own nodes (along a meridian, the finer way at most
-  // latitudes): what its descendants may be split for.
-  const spans: ReliefTileSpan[] = [];
-  const layers = await Promise.all(
-    source.layers.map(({ id }) => reader.layer(id, null)),
-  );
-  for (let index = 0; index < layers.length; index++) {
-    const layer = layers[index];
-    if (!layer?.bounds || !(layer.spacing < cellV)) continue;
-    const [w, s, e, n] = layer.bounds;
-    if (w >= west + span || e <= west || s >= north || n <= north - span)
-      continue;
-    spans.push({ bounds: [w, s, e, n], spacing: layer.spacing, layer: index });
-  }
-  tile.spans = spans;
-  return tile;
-}
-
-/**
- * What a geographic tile not built yet (`key`) is likely to be, from `from`, an ancestor of it
- * built with its layers' `spans`, read over `key`'s square: its heights within those of
- * `from`'s nodes there, widened by `from`'s error; an error 2^1.4 smaller each level down
- * (the median measured);
- * whether finer data lies under it than it would be drawn with (`leaf`) or would shade
- * (`sharp`), by the layers over it that gave `from`'s nodes there; whether a layer's edge crosses it (`edge`: more than
- * one layer gave `from`'s nodes there, or a layer's bounds cross it); and whether the sea's
- * level does (`coast`: `from`'s nodes there, as they are, lie either side of it). Null
- * without `spans` (a tile from before they were told).
- *
- * Where it may be wrong, it guesses a tile split less, not more: a tile split by a guess
- * stays split while the guess holds (`selectQuadtreeTiles`'s `guessed`), whereas one that
- * splits on once in only takes a level longer to settle. So a finer layer's coast between
- * `from`'s nodes is not guessed (measured over the Jæren coast: guessing it from the range
- * widened by `from`'s error left 236 tiles drawn after a cold start, not 141).
- *
- * @group Geometries
- */
-export function guessGeoReliefTile(
-  from: ReliefTile,
-  key: number,
-):
-  | (Pick<ReliefTile, 'min' | 'max' | 'error' | 'leaf' | 'sharp' | 'edge'> & {
-      coast: boolean;
-    })
-  | null {
-  if (!from.spans) return null;
-  const levels = tileDepth(key) - tileDepth(from.key);
-  const [west, north, span] = geoTileRegion(key);
-  const [fromWest, fromNorth, fromSpan] = geoTileRegion(from.key);
-  // Its square in `from`'s nodes, and the nodes on and around it.
-  const cells = from.cells;
-  const east = ((((west - fromWest + 180) % 360) + 360) % 360) - 180;
-  const u0 = (east / fromSpan) * cells;
-  const v0 = ((fromNorth - north) / fromSpan) * cells;
-  const across = (span / fromSpan) * cells;
-  const i0 = Math.max(Math.floor(u0), 0);
-  const i1 = Math.min(Math.ceil(u0 + across), cells);
-  const j0 = Math.max(Math.floor(v0), 0);
-  const j1 = Math.min(Math.ceil(v0 + across), cells);
-  const stride = cells + 3;
-  let low = Infinity;
-  let high = -Infinity;
-  let layer = -1;
-  let layers = false;
-  // The layers that gave `from`'s nodes there (bit 1 + index; past 30, all).
-  let gave = from.layers.length > 0 ? 0 : -1;
-  for (let j = j0; j <= j1; j++) {
-    for (let i = i0; i <= i1; i++) {
-      const at = (j + 1) * stride + i + 1;
-      const height = from.heights[at];
-      if (height < low) low = height;
-      if (height > high) high = height;
-      if (from.layers.length > 0) {
-        const id = from.layers[at];
-        if (layer < 0) layer = id;
-        else if (id !== layer) layers = true;
-        gave |= id < 31 ? 1 << id : -1;
-      }
-    }
-  }
-  if (low > high) {
-    low = from.min;
-    high = from.max;
-  }
-  const min = low - from.error;
-  const max = high + from.error;
-  // The error falls by 2^ERROR_FALL a level down: the median of the tiles built over the
-  // Jæren coast (2^0.36 to 2^3.6 between the 10th and the 90th percentile).
-  const error = from.error / 2 ** (ERROR_FALL * levels);
-  const south = north - span;
-  const crossed = from.spans.some(
-    ({ bounds }) =>
-      bounds[0] < west + span &&
-      bounds[2] > west &&
-      bounds[1] < north &&
-      bounds[3] > south &&
-      (bounds[0] > west ||
-        bounds[2] < west + span ||
-        bounds[1] > south ||
-        bounds[3] < north),
-  );
-  const edge = layers || crossed;
-  const coast = low < 0 && high > 0;
-  if (from.leaf)
-    return { min, max, error, leaf: true, sharp: true, edge, coast };
-  const [meridian] = ellipsoidRadii(north - span / 2);
-  // Its own nodes' spacing along a meridian, and its patch's.
-  const cell = (span / from.cells) * DEG * meridian;
-  const drawn = cell * (from.detail ?? 1);
-  // The finest layer over it that gave some of `from`'s nodes there: one whose bounds hold
-  // it but whose data does not (a sea's over land) splits nothing. A layer only a few of
-  // `from`'s cells wide may give no node at all: it counts wherever it lies.
-  const few = (4 * fromSpan) / cells;
-  let finest = Infinity;
-  for (const { bounds, spacing, layer: index } of from.spans) {
-    if (bounds[0] >= west + span || bounds[2] <= west) continue;
-    if (bounds[1] >= north || bounds[3] <= south) continue;
-    const small = bounds[2] - bounds[0] < few || bounds[3] - bounds[1] < few;
-    const given =
-      index === undefined || index >= 30 || (gave & (1 << (index + 1))) !== 0;
-    if (small || given) finest = Math.min(finest, spacing);
-  }
-  return {
-    min,
-    max,
-    error,
-    leaf: !(finest < FINER * drawn),
-    sharp: !(finest < FINER * cell),
-    edge,
-    coast,
-  };
 }
 
 /** Where a tile's nodes lie, and how far apart, for `buildTile`. */

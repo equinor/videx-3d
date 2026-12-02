@@ -265,7 +265,7 @@ Each frame, from the roots within reach:
   of the new tiles are 6–12 times finer than the data, chasing the gap between flat
   triangles and the data's bilinear surface; stopping a leaf's error split at half a data
   cell halved them, but then the drawn surface leaves the data by up to 12 px close up,
-  where pinned objects meet it: to be weighed once guesses (`predict`) are gone. A tile
+  where pinned objects meet it: to be weighed now that guesses (`predict`) are gone. A tile
   marked `sharp` (its own heights hold all the data under
   it, finer than its patch: see [Detail](#detail-finer-heights-than-triangles-2026-12-01))
   is split for its error alone, not its cells. **Across a coast it takes more** (built 2026-11-15): where a layer's
@@ -812,13 +812,12 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
     - **Prefetch:** each drawn tile's parent and the parent's siblings are wanted last
       (`prefetch`, `PREFETCH_TILE_PRIORITY`), and kept in once loaded, so a zoom-out finds
       the next level in, and what turns into view is drawn meanwhile from them rather than
-      from a tile levels coarser. With prediction the parent level was never loaded; a
-      prefetched tile tells more than the guess the choice went down by, and chose the view
-      again after it settled — a second swap (244 → 205 tiles after a cold start) — until a
-      guess's splits were held while the view is still
-      ([predicted descent](#predicted-descent-2026-12-01)). Since, the relief fetches ahead
-      always: fetching only once the view had settled left zoom-outs slower (1.05 s against
-      0.73 s to settle in the probe) and drawn from coarser stand-ins meanwhile.
+      from a tile levels coarser. While the choice went down by guesses (2026-12-01 to 12-02,
+      [predicted descent](#predicted-descent-2026-12-01-removed-2026-12-02)), the parent level
+      was never loaded, and a prefetched tile chose the view again after it settled — a
+      second swap — until a guess's splits were held while the view was still. The relief
+      fetches ahead always: fetching only once the view had settled left zoom-outs slower
+      (1.05 s against 0.73 s to settle in the probe) and drawn from coarser stand-ins meanwhile.
     - **The frustum** is built from the camera's matrices of this frame
       (`camera.updateMatrixWorld()` first): controls move the camera before the frame loop
       but leave its matrices to the render. Measured, it changed nothing in the story; kept,
@@ -1033,8 +1032,8 @@ tile still blending, and the coast flipped land to sea up to 3 times a point
 A worker answering cheap summaries of tiles, to choose down to the final depth at once, was
 weighed and left out: a tile's error needs its layers merged at its own detail, most of a
 build (about 70 % at detail 2), and deep levels need data finer than the layers' prepared
-summaries hold. The levels in between still load; they are no longer shown (and since
-[predicted descent](#predicted-descent-2026-12-01), they are not loaded either).
+summaries hold. The levels in between still load; they are no longer shown (for a day they
+were skipped by a guess: [predicted descent](#predicted-descent-2026-12-01-removed-2026-12-02)).
 
 `TileCommits` (`sdk/tiles/tile-commits.ts`) stands between the choice and what is drawn, in
 place of `TileTransitions` for the relief (`GeoTileLayer` keeps it):
@@ -1081,56 +1080,50 @@ Measured as above (`RELIEF_PROBE_SWAPS=transitions` swaps tile by tile as before
   within 0.8 s after it stopped; with the tiles in, each level settled as the camera reached it.
   `settleTimeout` trades that for steps.
 
-### Predicted descent (2026-12-01)
+### Predicted descent (2026-12-01, removed 2026-12-02)
 
-Settled swaps no longer show the levels between, but they still loaded them: a region
-waited for each level to come in before its children were known. Now the choice goes on
-down through tiles not in yet by a guess from an ancestor in (`selectQuadtreeTiles`'s
-`predict`, with `fill`), so the tiles the view will draw are wanted at once, drawn meanwhile
-from the nearest tile in over them; a real tile met on the way is taken as it is.
+For a day the choice went on down through tiles not in yet by a guess from an ancestor in
+(`selectQuadtreeTiles`'s `predict`, with `fill`): `guessGeoReliefTile` read the ancestor's
+nodes over the descendant's square and its `spans` (the bounds and spacing of each layer over
+it finer than its nodes), so the tiles the view would draw were wanted at once and the levels
+between never loaded. A tile split by a guess stayed split while the view was still
+(`guessed`), whatever it held once in.
 
-A geographic relief tile tells what lies under it: `spans`, the bounds (in degrees) of each
-layer over it finer than its nodes, the metres between that layer's nodes and its index.
-`guessGeoReliefTile` reads the ancestor over the descendant's square:
+**Removed: the choice then depended on the route the camera took.** Whether a tile came in
+depended on whether a guess passed over it, and a guess held its splits. The hillside that
+showed the ground behind it through its crest did so only coming from far out, where a
+depth-10 leaf loaded on the way (see the leaf rule, above); the contract tests
+(`tests/tile-contracts.test.ts`) found 492 tiles apart between two routes down to one view
+where a guess put the leaves elsewhere than the build. Now a tile is chosen by what it holds
+once in; the levels between load, and are not shown (settled swaps). Coming down, the choice
+is the same whichever height the camera came from; balanced, one tile in the tests still
+differs (`balance` adds children unchecked by their own error: the next step).
 
-- its heights: those of the ancestor's nodes there, widened by the ancestor's error (what the
-  view culls by);
-- `leaf` where no layer over it that gave some of the ancestor's nodes there is finer than its
-  triangles (`sharp`: than its texels) — a sea's layer over land splits nothing; a layer only
-  a few of the ancestor's cells wide counts wherever it lies, as it may give no node;
-- `edge` where more than one layer gave those nodes or a layer's bounds cross it, and `coast`
-  where those nodes, as they are, lie either side of the sea's level: together its `rough`;
-- its error, 2^1.4 smaller each level down: the median measured over the Jæren coast (2^0.36
-  to 2^3.6 between the 10th and the 90th percentile).
+In the probe (`tests/relief-tile-ladder.test.ts`, one worker, after the leaf fix), with
+guesses → without:
 
-**Wrong the cheap way.** A tile guessed split is never loaded, so what it holds cannot undo
-the guess; a tile guessed whole that splits on once in only takes a level longer — its
-region is still unsettled, so it still swaps once. The guess leans to the second. Guessing a
-finer layer's coast between the ancestor's nodes (the range widened by its error) left 236
-tiles drawn after a cold start, not 141, and took 0.5 s longer to settle; it was taken out.
+| | settled after the stop | drawn | built | frames that changed what was shown |
+|--|--|--|--|--|
+| zoom-in 300 → 8 km | 0 → 0 s | 16 → 16 | 269 → 263 | 85 → 60 |
+| cold start over Jæren | 1.22 → 1.35 s | 150 → 143 | 267 → 255 | 39 → 20 |
+| zoom-out 8 → 120 km | 0.73 → 0.40 s | 92 → 80 | 316 → 270 | 103 → 83 |
+| cold start over Lysefjorden | 1.80 → 1.80 s | 259 → 204 | 419 → 347 | 31 → 19 |
 
-**A guess's splits are held while the view is still** (`guessed`): a tile split by a guess
-last time, in since (a prefetch), stays split as long as the same guess splits it, so tiles
-coming in under a settled view never choose it again. On the move a tile in is judged by
-what it holds, and what a guess split for nothing merges as the view changes anyway. What
-a guess over-splits stays until the camera moves: after a cold start over the coast 141
-tiles are drawn where choosing level by level draws 128, after a zoom-out 98 where it draws
-80.
+The guess was meant to pay most where a level costs more than a build: in the browser each
+level waits for a message to the worker, the store's answer and the next frame. It did not.
+In Chrome (1859 × 1265, detail 2, `debug-scenery-relief-tiles--earth`), three runs each, a
+fresh page each, a 2-second fly-in from 60 km to 2.5 km over Jæren then out to 300 km, with
+guesses → without:
 
-Measured in the probe (`tests/relief-tile-ladder.test.ts`, 3 workers, the machine idle;
-`RELIEF_PROBE_PREDICT=0` chooses level by level):
+| | fly-in: settled after the stop / most coarse / drawn | zoom-out: settled after the stop / most coarse / drawn |
+|--|--|--|
+| with guesses | 1.72–2.01 s / 0–8 / 243–273 | 0.94–5.32 s / 122–183 / 240–243 |
+| without | 0.79–2.36 s / 0 / 237 every run | 0.16–1.54 s / 3 / 213–216 |
 
-| | cold start, settled / drawn / built | zoom-out 8 → 120 km, settled after the stop / drawn / built | changes after settling |
-|--|--|--|--|
-| level by level | 1.37 s / 128 / 223 | 1.02 s / 80 / 242 | 0 |
-| predicted, prefetch once settled | 1.10–1.37 s / 141 / 234 | 1.05 s / 98 / 329 | 0 |
-| predicted, prefetch always (the stage's) | 1.10 s / 141 / 234 | 0.73 s / 92 / 308 | 0 |
+The fly-in settles as soon either way, within the runs' spread; the zoom-out shows no
+coarse stand-ins and settles sooner; and the same pose draws the same tiles every run.
 
-Each coast point swapped once on the cold start in all. With builds this fast and three
-workers the ladder of levels costs little in the probe; the guess pays where a level costs
-more than a build: in the browser, each level waits for a message to the worker, the store's
-answer on the main thread and the next frame.
-
+Measured there with guesses before (2026-12-01):
 - In Chrome (RTX A1000, 1860 × 1265, detail 2), prefetching once settled, a 2-second fly-in
   from 300 to 6 km after a
   page reload settled 54–488 ms after the camera stopped (prefetch off before: 144–512 ms);

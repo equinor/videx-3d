@@ -21,7 +21,6 @@ import {
 } from '../../rendering/precompile';
 import {
   geoReliefTileHeightAt,
-  guessGeoReliefTile,
   RELIEF_TILE_CELLS,
   ReliefLayersSource,
   ReliefTile,
@@ -638,8 +637,6 @@ export const SceneryStageReliefTiles = ({
       heightAt,
       tileAt,
       split: new Set<number>(),
-      // The tiles split by a guess last time, with the tile guessed from (`predict`).
-      guessed: new Map<number, number>(),
       overviewSplit: new Set<number>(),
       // The tiles waited for with nothing drawn in their place, and how many such came in
       // (see the frame loop's report of the loading).
@@ -846,9 +843,6 @@ export const SceneryStageReliefTiles = ({
       // Soft swaps between levels of detail; the relief appears at once where nothing was.
       // Swaps between levels of detail, a region at a time once it has settled.
       commits: new TileCommits(transition, settleTimeout),
-      // The view's matrix the tiles were last chosen with: a guess's splits are held only
-      // while it is still (`guessed`).
-      choicePose: '',
       // The tiles drawn, in the order of their instances.
       drawnKeys: [] as number[],
       // Per tile drawn, how deep the data drawn over it is (a fill's, its source's).
@@ -1041,24 +1035,6 @@ export const SceneryStageReliefTiles = ({
         rough: tile.edge || (tile.min < 0 && tile.max > 0),
       };
     };
-    // A tile not in yet, as its ancestor `from` (in) tells of it: what the choice goes on
-    // down by, so the levels between are never loaded (`predict`).
-    const guessed = (key: number, from: number) => {
-      const tile = streamer.get(from);
-      const guess = tile && guessGeoReliefTile(tile, key);
-      if (!guess) return undefined;
-      const hidden = !under && inOpening(key) && !overHanded(key);
-      return {
-        error: hidden ? 0 : guess.error,
-        minY: level + guess.min,
-        maxY: level + guess.max,
-        leaf: guess.leaf || hidden,
-        sharp: guess.sharp,
-        // Over its own square of the ancestor: where the ancestor's nodes cross the coast
-        // (not its range widened by its error, which would hold splits needed nowhere).
-        rough: guess.edge || guess.coast,
-      };
-    };
     // The tiles' own choice: rough as the overview's toward their reach (above).
     const toward = (key: number, known: QuadtreeTileInfo | undefined) => {
       if (
@@ -1071,8 +1047,6 @@ export const SceneryStageReliefTiles = ({
       return known;
     };
     const tilesInfo = (key: number) => toward(key, info(key));
-    const tilesGuess = (key: number, from: number) =>
-      toward(key, guessed(key, from));
     // Where the tiles lie: on the globe by their latitudes and longitudes. Their lowest
     // reaches a skirt lower.
     view.layout.globe = globe;
@@ -1115,12 +1089,6 @@ export const SceneryStageReliefTiles = ({
     view.chosen.handed = handed;
 
     const perUnit = pixelsPerUnit(camera, size.height * viewport.dpr);
-    // Held still, what a guess split stays split as tiles come in under it; on the move,
-    // a tile in is judged by what it holds, so what a guess split for nothing merges as the
-    // view changes anyway.
-    const pose = e.join(',');
-    const still = pose === view.choicePose;
-    view.choicePose = pose;
     const choose = () =>
       selectQuadtreeTiles({
         eye: [0, y, 0],
@@ -1146,17 +1114,12 @@ export const SceneryStageReliefTiles = ({
         layout,
         // After a zoom-out, finer tiles in stay drawn; the squares still loading are filled
         // from the nearest tile in over them. The level a zoom-out goes to next is fetched
-        // ahead, last: drawn in the meantime over what turns into view, never choosing a still
-        // view again (`guessed`).
+        // ahead, last: drawn in the meantime over what turns into view.
         fill: true,
         prefetch: true,
         // No tile more than a level coarser than one touching it: each blends its edges
         // toward its parent where a coarser one touches it (reliefTileEdges), and so meets it.
         balance: geoTileNeighbours,
-        // Below a tile in, on down by what it tells of its layers: the tiles the view will
-        // draw are loaded at once, not the levels between.
-        predict: tilesGuess,
-        guessed: still ? streaming.guessed : undefined,
       });
     let selection: QuadtreeSelection;
     if (manualSet) {
@@ -1179,7 +1142,6 @@ export const SceneryStageReliefTiles = ({
         selection = choose();
       }
       streaming.split = selection.split;
-      streaming.guessed = selection.guessed;
       // Set just now: what the view chose is drawn by hand from here on.
       if (manualTiles) {
         manual.current.tiles = new Set([

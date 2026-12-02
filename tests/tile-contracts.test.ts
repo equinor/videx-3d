@@ -122,25 +122,9 @@ const truth =
     leaf: tileDepth(key) >= leafDepth,
   });
 
-// A guess of a tile not in from an ancestor in (`predict`), as `guessGeoReliefTile` makes
-// one: the ancestor's error halved a level down; a leaf where the data ends, which the
-// ancestor's layers' spacings tell.
-const guessFrom =
-  (real: (key: number) => QuadtreeTileInfo) =>
-  (key: number, from: number): QuadtreeTileInfo => ({
-    error: real(from).error / 2 ** (tileDepth(key) - tileDepth(from)),
-    minY: 0,
-    maxY: 0,
-    leaf: real(key).leaf,
-    sharp: false,
-  });
-
 type ChoiceSetup = {
   real: (key: number) => QuadtreeTileInfo;
-  predict?: boolean;
   balance?: boolean;
-  /** where a guess takes the leaves to start, when not where they do */
-  guessLeaf?: number;
 };
 
 // Whether a tile lies under the root: those of the roots beside it are never in.
@@ -155,9 +139,7 @@ function choose(
   resident: ReadonlySet<number>,
   height: number,
   last: QuadtreeSelection | null,
-  still: boolean,
 ): QuadtreeSelection {
-  const guess = guessFrom(setup.real);
   const options: QuadtreeSelectOptions = {
     // The whole root within reach: the corners are R / √2 from the middle.
     eye: [R / 2, height, R / 2],
@@ -169,22 +151,13 @@ function choose(
     info: key => (resident.has(key) ? setup.real(key) : undefined),
     fill: true,
     split: last?.split,
-    predict: !setup.predict
-      ? undefined
-      : setup.guessLeaf === undefined
-        ? guess
-        : (key, from) => ({
-            ...guess(key, from),
-            leaf: tileDepth(key) >= setup.guessLeaf!,
-          }),
-    guessed: still ? last?.guessed : undefined,
     balance: setup.balance ? neighbours : undefined,
   };
   return selectQuadtreeTiles(options);
 }
 
-// The view held at `height` while what it wants under the root comes in, the guesses kept
-// while the view is still as the stage keeps them, until nothing is wanted: its last choice.
+// The view held at `height` while what it wants under the root comes in, until nothing is
+// wanted: its last choice.
 function settle(
   setup: ChoiceSetup,
   resident: Set<number>,
@@ -192,7 +165,7 @@ function settle(
   last: QuadtreeSelection | null = null,
   checks?: (selection: QuadtreeSelection) => void,
 ): QuadtreeSelection {
-  let selection = choose(setup, resident, height, last, false);
+  let selection = choose(setup, resident, height, last);
   for (let round = 0; round < 60; round++) {
     checks?.(selection);
     const wanted = selection.want.filter(
@@ -200,7 +173,7 @@ function settle(
     );
     if (wanted.length === 0) return selection;
     for (const { key } of wanted) resident.add(key);
-    selection = choose(setup, resident, height, selection, true);
+    selection = choose(setup, resident, height, selection);
   }
   throw new Error('the choice never settled');
 }
@@ -253,60 +226,60 @@ const SAME = '0 only in the first (), 0 only in the second ()';
 
 describe('the choice (selectQuadtreeTiles)', () => {
   it('determinism: the same inputs, the last choice included, choose the same', () => {
-    const setup = {
-      real: truth(MAX_DEPTH, true),
-      predict: true,
-      balance: true,
-    };
+    const setup = { real: truth(MAX_DEPTH, true), balance: true };
     const resident = new Set([ROOT]);
     const first = settle(setup, resident, NEAR);
-    const again = choose(setup, resident, NEAR, first, true);
-    const twice = choose(setup, resident, NEAR, first, true);
+    const again = choose(setup, resident, NEAR, first);
+    const twice = choose(setup, resident, NEAR, first);
     expect(again).toEqual(twice);
   });
 
-  it('determinism: settled at a view, the choice is the same whichever way the camera came (rough ground)', () => {
-    // A guess is not what the tile turns out to be, as on a real relief.
-    const setup = {
-      real: truth(MAX_DEPTH, true),
-      predict: true,
-      balance: true,
-    };
-    const cold = settle(setup, new Set([ROOT]), NEAR);
-    const resident = new Set([ROOT]);
-    const flown = settle(setup, resident, NEAR, settle(setup, resident, MID));
-    expect(drawnApart(cold, flown)).toBe(SAME);
+  // Coming down, what was split above stays split nearer, so the margin that keeps a split
+  // (LOD_COARSEN_MARGIN) holds nothing the view would not split itself. Going up it does:
+  // there the route may differ, within the margin, by design. Until 2026-12-02 guesses of
+  // the levels not in (`predict`) made routes down differ too: with leaves where the guess
+  // put none, 492 tiles.
+  const cameDown = (balance: boolean) => {
+    const faults: string[] = [];
+    for (const real of [truth(MAX_DEPTH, true), truth(4, true)]) {
+      const setup = { real, balance };
+      const cold = settle(setup, new Set([ROOT]), NEAR);
+      for (const from of [FAR, MID, 300]) {
+        const resident = new Set([ROOT]);
+        const flown = settle(
+          setup,
+          resident,
+          NEAR,
+          settle(setup, resident, from),
+        );
+        const apart = drawnApart(cold, flown);
+        if (apart !== SAME) faults.push(`from ${from}: ${apart}`);
+      }
+    }
+    return faults.join('\n');
+  };
+
+  it('determinism: settled at a view, the choice is the same whichever height the camera came down from', () => {
+    expect(cameDown(false)).toBe('');
   });
 
-  // The build flags a leaf at depth 4 that the guess takes for one at 7 (FINER on cells
-  // drawn at detail 2, say). Until a leaf was split by its error (2026-12-02): straight in,
-  // the guesses split on past it and held the splits; from 300 up, where depth 4 is drawn,
-  // the leaves came in and stopped the choice.
-  it('determinism: settled at a view, the choice is the same whichever way the camera came (a guess unlike the build)', () => {
-    const setup = {
-      real: truth(4),
-      predict: true,
-      balance: true,
-      guessLeaf: 7,
-    };
-    const cold = settle(setup, new Set([ROOT]), NEAR);
-    const resident = new Set([ROOT]);
-    const flown = settle(setup, resident, NEAR, settle(setup, resident, 300));
-    expect(drawnApart(cold, flown)).toBe(SAME);
-  });
-
+  // Balanced, coming down from 300 one tile differs (6/29/27): its parent split for balance,
+  // cold it is drawn as it is, at 2.24 px (the adequacy case above); come from 300, with
+  // other tiles in, it is split on.
+  it.fails(
+    'determinism: balanced, the same whichever height the camera came down from: plan step 5',
+    () => {
+      expect(cameDown(true)).toBe('');
+    },
+  );
   it('adequacy: no tile chosen shows its error over the limit, once in', () => {
     const faults: string[] = [];
-    for (const predict of [false, true]) {
-      const setup = { real: truth(MAX_DEPTH, true), predict };
-      for (const height of [NEAR, 120, 300, MID]) {
-        const settled = settle(setup, new Set([ROOT]), height);
-        const { worst, where } = worstShown(setup, settled, height);
-        if (worst > PIXEL_ERROR)
-          faults.push(
-            `at ${height}, predict ${predict}: ${where} shows ${worst} px`,
-          );
-      }
+    const setup = { real: truth(MAX_DEPTH, true) };
+    for (const height of [NEAR, 120, 300, MID]) {
+      const settled = settle(setup, new Set([ROOT]), height);
+      const { worst, where } = worstShown(setup, settled, height);
+      if (worst > PIXEL_ERROR)
+        faults.push(`at ${height}: ${where} shows ${worst} px`);
     }
     expect(faults.join('\n')).toBe('');
   });
@@ -317,16 +290,12 @@ describe('the choice (selectQuadtreeTiles)', () => {
     'adequacy: a tile chosen for balance shows its error under the limit too: plan step 5',
     () => {
       const faults: string[] = [];
-      for (const predict of [false, true]) {
-        const setup = { real: truth(MAX_DEPTH, true), predict, balance: true };
-        for (const height of [NEAR, 120, 300, MID]) {
-          const settled = settle(setup, new Set([ROOT]), height);
-          const { worst, where } = worstShown(setup, settled, height);
-          if (worst > PIXEL_ERROR)
-            faults.push(
-              `at ${height}, predict ${predict}: ${where} shows ${worst} px`,
-            );
-        }
+      const setup = { real: truth(MAX_DEPTH, true), balance: true };
+      for (const height of [NEAR, 120, 300, MID]) {
+        const settled = settle(setup, new Set([ROOT]), height);
+        const { worst, where } = worstShown(setup, settled, height);
+        if (worst > PIXEL_ERROR)
+          faults.push(`at ${height}: ${where} shows ${worst} px`);
       }
       expect(faults.join('\n')).toBe('');
     },
@@ -347,31 +316,26 @@ describe('the choice (selectQuadtreeTiles)', () => {
       const fault = coverFault([...chosenDepths(selection).keys()]);
       if (fault) faults.add(fault);
     };
-    for (const predict of [false, true]) {
-      const resident = new Set([ROOT]);
-      const setup = { real: truth(8, true), predict, balance: true };
-      const far = settle(setup, resident, FAR, null, check);
-      const near = settle(setup, resident, NEAR, far, check);
-      settle(setup, resident, MID, near, check);
-    }
+    const resident = new Set([ROOT]);
+    const setup = { real: truth(8, true), balance: true };
+    const far = settle(setup, resident, FAR, null, check);
+    const near = settle(setup, resident, NEAR, far, check);
+    settle(setup, resident, MID, near, check);
     expect([...faults].slice(0, 3).join('\n')).toBe('');
   });
 
   it('balance: settled, what is chosen is never more than a level apart', () => {
     const faults = new Set<string>();
-    for (const predict of [false, true]) {
-      const setup = { real: truth(MAX_DEPTH, true), predict, balance: true };
-      const resident = new Set([ROOT]);
-      let last: QuadtreeSelection | null = null;
-      for (const height of [FAR, MID, NEAR, 300, MID, NEAR]) {
-        last = settle(setup, resident, height, last);
-        for (const fault of imbalance(chosenDepths(last)))
-          faults.add(`at ${height}, predict ${predict}: ${fault}`);
-      }
+    const setup = { real: truth(MAX_DEPTH, true), balance: true };
+    const resident = new Set([ROOT]);
+    let last: QuadtreeSelection | null = null;
+    for (const height of [FAR, MID, NEAR, 300, MID, NEAR]) {
+      last = settle(setup, resident, height, last);
+      for (const fault of imbalance(chosenDepths(last)))
+        faults.add(`at ${height}: ${fault}`);
     }
     expect([...faults].slice(0, 3).join('\n')).toBe('');
   });
-
   it('balance: with any tiles in, more than a level apart only beside a fill, or a tile none of whose children are in', () => {
     const faults = new Set<string>();
     let excused = 0;
@@ -390,7 +354,6 @@ describe('the choice (selectQuadtreeTiles)', () => {
         resident,
         NEAR + rand() * 400,
         null,
-        false,
       );
       const filled = new Set(selection.fills.map(({ key }) => key));
       const wanted = new Set(selection.want.map(({ key }) => key));

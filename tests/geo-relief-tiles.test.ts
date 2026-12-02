@@ -11,7 +11,6 @@ import {
   buildGeoReliefTileGrid,
   buildReliefTile,
   geoReliefTileGrid,
-  guessGeoReliefTile,
   geoReliefTileHeightAt,
   ReliefReader,
   ReliefTile,
@@ -487,91 +486,5 @@ describe('geoReliefTileGrid', () => {
     expect(built).toEqual(
       geoReliefTileGrid(key => tiles.get(key), depth, column, 2, row, 2, CELLS),
     );
-  });
-});
-
-describe('guessGeoReliefTile', () => {
-  // A depth-8 tile near 58.7°N, 5.7°E, 64 cells: land at 300 m but for a strip of sea
-  // (−100 m) along its western edge, all from layer 1 but where 50 m data (layer 2) lies,
-  // over a small square in its north-east.
-  const from = geoTileKeyAt(8, 5.7, 58.7);
-  const [west, north, span] = geoTileRegion(from);
-  const cells = 64;
-  const stride = cells + 3;
-  const heights = new Float32Array(stride * stride);
-  const layers = new Uint8Array(stride * stride);
-  const lonOf = (i: number) => west + ((i - 1) / cells) * span;
-  const latOf = (j: number) => north - ((j - 1) / cells) * span;
-  const fine = [6.0, 58.8, 6.3, 59.0] as const;
-  for (let j = 0; j < stride; j++)
-    for (let i = 0; i < stride; i++) {
-      heights[j * stride + i] = i <= 4 ? -100 : 300;
-      const [lon, lat] = [lonOf(i), latOf(j)];
-      layers[j * stride + i] =
-        lon >= fine[0] && lon <= fine[2] && lat >= fine[1] && lat <= fine[3]
-          ? 2
-          : 1;
-    }
-  const tile = {
-    key: from,
-    cells,
-    detail: 2,
-    heights,
-    normals: new Uint16Array(0),
-    layers,
-    min: -100,
-    max: 300,
-    error: 40,
-    leaf: false,
-    edge: false,
-    // The 50 m data, layer 1; and 40 m data over all of it that gave none of its nodes
-    // (a sea's over land, say), layer 2.
-    spans: [
-      { bounds: [...fine], spacing: 50, layer: 1 } as never,
-      {
-        bounds: [west, north - span, west + span, north],
-        spacing: 40,
-        layer: 2,
-      },
-    ],
-  } as ReliefTile;
-  // Depth 11: an eighth of its side.
-  const inland = geoTileKeyAt(11, west + span / 2, north - span / 2);
-  const coast = geoTileKeyAt(11, west + span / 32, north - span / 2);
-  const fineInside = geoTileKeyAt(11, 6.15, 58.9);
-
-  it('reads its range from the ancestor over its square, widened by its error', () => {
-    const a = guessGeoReliefTile(tile, inland)!;
-    expect(a.error).toBeCloseTo(40 / 2 ** (1.4 * 3));
-    expect([a.min, a.max]).toEqual([260, 340]);
-    const b = guessGeoReliefTile(tile, coast)!;
-    expect([b.min, b.max]).toEqual([-140, 340]);
-    // The coast by its nodes as they are, not as widened.
-    expect(b.coast).toBe(true);
-    expect(guessGeoReliefTile(tile, inland)!.coast).toBe(false);
-  });
-
-  it('is a leaf where no finer layer lies, and finds where one ends', () => {
-    expect(guessGeoReliefTile(tile, inland)!.leaf).toBe(true);
-    expect(guessGeoReliefTile(tile, inland)!.edge).toBe(false);
-    const under = guessGeoReliefTile(tile, fineInside)!;
-    expect(under.leaf).toBe(false);
-    expect(under.edge).toBe(false);
-    // Where the 50 m data's square ends: more than one layer there.
-    const across = geoTileKeyAt(11, fine[0], 58.9);
-    expect(guessGeoReliefTile(tile, across)!.edge).toBe(true);
-    // Deep enough that the 50 m data is no finer than its cells: a leaf there too.
-    expect(guessGeoReliefTile(tile, geoTileKeyAt(16, 6.15, 58.9))!.leaf).toBe(
-      true,
-    );
-    // Layer 2 counts only where it gave some of the nodes over the square.
-    const given = new Uint8Array(layers);
-    given.fill(3, stride * 30, stride * 40);
-    expect(guessGeoReliefTile({ ...tile, layers: given }, inland)!.leaf).toBe(
-      false,
-    );
-    expect(
-      guessGeoReliefTile({ ...tile, spans: undefined }, inland),
-    ).toBeNull();
   });
 });

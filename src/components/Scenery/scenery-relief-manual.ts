@@ -72,7 +72,7 @@ export function manualReliefSelection(
       split.add(at);
     }
   }
-  return { draw, fills, want, split, guessed: new Map(), prefetched: [] };
+  return { draw, fills, want, split, prefetched: [] };
 }
 
 const MAX_STEPS = 4096;
