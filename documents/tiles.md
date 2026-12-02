@@ -1075,9 +1075,11 @@ place of `TileTransitions` for the relief (`GeoTileLayer` keeps it):
   0.38–0.42 s, regions that merged alone beside a finer neighbour now merging with it.
   **Open:** in that zoom-out 56 frames still show tiles more than a level apart beside one
   the choice did not tell (`framesApart` in the probe; 84 places at most), under the rule
-  before as now: new ground shown at once from a coarser tile beside a region still shown
-  finer, and regions waiting to merge beside neighbours already coarser. Neither is a commit
-  the rule judges.
+  before as now. Measured by what is wanted under the coarse side of each pair: 70 % the
+  view's own (new ground drawn whole from a tile whose children are not in yet, beside
+  ground already as fine as chosen: loading at the view's growing edge), 28 % nothing, 1 %
+  the balance alone. Merging back a side split by the margin alone, rather than load tiles
+  to balance it, changed nothing (tried and left out, 2026-12-02).
 - **New ground** — nothing shown over a square chosen, at the start or turning into view —
   is shown at once from what is in; **out of view**, a tile shown goes at once.
 - Over the ground handed to a column, a region commits as chosen at once, unblended.
