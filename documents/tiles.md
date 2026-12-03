@@ -1086,6 +1086,11 @@ shader runs for the pixels along its edges too.
   (`ReliefTile.patchErrors`, never less than `error`): a few percent more building at
   `detail` 4, none to tell at 2. Fixed ground, the see-through regions (`full`) take the full
   patch, as what another draw meets must; a fill the patch its source was last drawn with.
+- **Coasts keep the full patch**: a tile whose heights cross the sea's level (`min < 0 < max`),
+  and a fill from one, is drawn full. relief-fragment takes seabed under a triangle standing
+  over the sea (`RELIEF_ALOFT`) for dry ground; a coarse triangle across a coast stands over sea
+  far out, and from 4000 km the Baltic, the Adriatic and the Caspian were drawn as stepped land
+  (fixed the same day). So the waterline is the full patch's, whatever patch a tile would take.
 - **Three draws**: the display writes the instances by patch (`ReliefDisplay.patchStart`,
   `patchCount`), the full patch's geometry holding them all for the hub, the others a copy of
   their range (`createSceneryReliefTilePatch`'s `step`: the same node coordinates, a node every

@@ -234,4 +234,35 @@ describe('reliefTileDisplay patches', () => {
       0, 0, 2, 2,
     ]);
   });
+
+  it('draws a tile across the sea level with the full patch, a fill from it too', () => {
+    const coarse = new Map(quarters.map(key => [key, [1, 1, 1]]));
+    let coast = false;
+    const input: ReliefDisplayInput = {
+      shown: [shown(nw), shown(sw)],
+      tile: key => ({
+        ...withErrors(coarse)(key),
+        ...(coast && key === nw ? { min: -20, max: 30 } : { min: 5, max: 30 }),
+      }),
+      slot: key => quarters.indexOf(key),
+      neighbour,
+      place: () => {},
+      maxTiles: MAX,
+      perUnit: () => 1,
+      pixelError: 2,
+    };
+    const out = createReliefDisplay();
+    reliefTileDisplay(input, arrays(), out);
+    expect([nw, sw].map(key => out.patch.get(key))).toEqual([2, 2]);
+    coast = true;
+    reliefTileDisplay(input, arrays(), out);
+    expect([nw, sw].map(key => out.patch.get(key))).toEqual([0, 2]);
+    // A fill from it, whatever its source was drawn with before.
+    coast = false;
+    reliefTileDisplay(input, arrays(), out);
+    coast = true;
+    input.shown = [shown(nwA, nw), shown(sw)];
+    reliefTileDisplay(input, arrays(), out);
+    expect(out.patch.get(nwA)).toBe(0);
+  });
 });

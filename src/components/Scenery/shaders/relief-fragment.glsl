@@ -78,7 +78,9 @@ vec3 reliefAlbedo(float height, float weight, int look, float edge) {
 #define RELIEF_DEPTH_TIE 1e-5
 // Metres over the sea's level the seabed's triangle stands at before it is dry ground (`height`
 // in main): over the waves, and over the few centimetres a gentle shore's triangles lie off its
-// heights, so the waterline there stays the data's.
+// heights, so the waterline there stays the data's. ⚠️ Only as long as a tile crossing the sea's
+// level is drawn with the full patch (reliefTilePatch): a coarser one's triangles across a coast
+// stand in the air over sea far out, which this took for land.
 #define RELIEF_ALOFT 1.0
 
 // The depth of the point `t` along this pixel's view ray `dir`, as the stage writes the curved sea's.

@@ -26,18 +26,28 @@ const NO_SOURCE = [0, 0, 1, -1];
  * The patch a tile is drawn with, as an index into `[1, ...RELIEF_PATCH_COARSER]` (how many
  * times coarser than the full patch): the coarsest whose triangles still miss the data
  * (`patchErrors`) by no more than `pixelError` on screen, `perUnit` the pixels a unit spans at
- * the tile's nearest point. The full patch for a tile without `patchErrors`.
+ * the tile's nearest point. The full patch for a tile without `patchErrors`, and for one whose
+ * heights cross the sea's level: relief-fragment takes seabed under a triangle standing in the
+ * air (`RELIEF_ALOFT`) for dry ground, and a coarse triangle across a coast stands in the air
+ * over sea far from it (the Baltic and the Adriatic drawn as land from 4000 km, 2026-12-03).
+ * Kept full, the waterline is the full patch's, whatever patch the tile would take.
  */
 export function reliefTilePatch(
-  tile: Pick<ReliefTile, 'patchErrors'>,
+  tile: Pick<ReliefTile, 'patchErrors' | 'min' | 'max'>,
   perUnit: number,
   pixelError: number,
 ): number {
+  if (reliefTileCrossesSea(tile)) return 0;
   const errors = tile.patchErrors ?? [];
   let patch = 0;
   while (patch < errors.length && errors[patch] * perUnit <= pixelError)
     patch++;
   return patch;
+}
+
+// Its heights over the sea's level and under it.
+function reliefTileCrossesSea(tile: Pick<ReliefTile, 'min' | 'max'>) {
+  return tile.min < 0 && tile.max > 0;
 }
 
 // The most tiles `known` keeps the last patch of: past it, it starts over.
@@ -190,13 +200,16 @@ export function reliefTileDisplay(
 
   const pixelError = input.pixelError ?? 0;
   // A fill takes the patch its source was last drawn with: it draws that surface, its own
-  // triangles a subdivision of the source's.
+  // triangles a subdivision of the source's. Over a coast, the full patch (reliefTilePatch).
   const patchFor = (
     key: number,
     tile: ReliefTile,
     proxy: number | undefined,
   ) => {
-    if (proxy !== undefined) return known.get(key) ?? known.get(proxy) ?? 0;
+    if (proxy !== undefined)
+      return reliefTileCrossesSea(tile)
+        ? 0
+        : (known.get(key) ?? known.get(proxy) ?? 0);
     if (!input.perUnit || fixed?.(key) || input.full?.(key)) return 0;
     const perUnit = input.perUnit(key, tile);
     const loose = reliefTilePatch(tile, perUnit, pixelError);
