@@ -118,6 +118,22 @@ const mapLongitude = (n: number, lambda: number) => {
 };
 
 /**
+ * A {@link Globe} as plain data ({@link Globe.state}): its radius as given, switch, sea level,
+ * up, disc (centre X, Z and radius) and frame. What makes the same globe elsewhere, in a
+ * worker say ({@link Globe.fromState}).
+ *
+ * @group Utils
+ */
+export type GlobeState = {
+  radius: number;
+  enabled: boolean;
+  level: number;
+  up: [number, number, number];
+  disc: [number, number, number];
+  frame: GeoFrame | null;
+};
+
+/**
  * The Earth as the scene draws it: a sphere fixed in the scene whose cap over a disc is
  * cut flat by the sea's level plane, its centre just far enough below for the plane to
  * meet the sphere exactly on the disc's edge. A field on the disc lies on the plane, as
@@ -251,6 +267,31 @@ export class Globe {
     copy.toMap = this.toMap;
     copy.update();
     return copy;
+  }
+
+  /** What makes this globe, as plain data ({@link Globe.fromState}): to send it to a worker. */
+  state(): GlobeState {
+    return {
+      radius: this.givenRadius,
+      enabled: this.on,
+      level: this.seaLevel,
+      up: [this.sceneUp.x, this.sceneUp.y, this.sceneUp.z],
+      disc: [this.discX, this.discZ, this.discR],
+      frame: this.mapFrame,
+    };
+  }
+
+  /** A globe made from {@link Globe.state}: placing all as the one it was taken from. */
+  static fromState(state: GlobeState): Globe {
+    const globe = new Globe(state.radius);
+    globe.on = state.enabled;
+    globe.seaLevel = state.level;
+    globe.sceneUp.fromArray(state.up);
+    [globe.discX, globe.discZ, globe.discR] = state.disc;
+    globe.mapFrame = state.frame;
+    globe.toMap = state.frame ? proj4(wgs84Def, state.frame.projection) : null;
+    globe.update();
+    return globe;
   }
 
   /** the scene's up (normalised); read only, see {@link setUp} */

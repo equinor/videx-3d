@@ -3,6 +3,7 @@ This section provides further documentation and examples on how to use this libr
 - [Architecture](./architecture.md)
 - [Camera navigation: keys and the mouse for moving about](./camera-navigation.md)
 - [Clouds and weather](./clouds.md)
+- [Companion: per-frame work off the main thread](./companion.md)
 - [Data](./data.md)
 - [Distance & bounds (level of detail)](./distance.md)
 - [Generators](./generators.md)

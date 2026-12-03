@@ -80,6 +80,12 @@ Where `store` is an implementation of the `Store` interface and `registry` is an
 
 As with data set names, existing components depends on generators available in the registry with specific key names. For example, the `BasicTrajectory` component will depend on a generator named `'basicTrajectory'`. These names are declared and exported with the components, and you will find which dependencies each component have in the api docs.
 
+### CompanionProvider
+
+Runs work the main thread would otherwise do every frame — the relief's choice of tiles, say — on a worker of its own, each component's with its own state there (`useCompanionTask`). The host app makes the worker from a file calling `exposeCompanion(LIBRARY_COMPANION_TASKS)`; without one, the same tasks run on the main thread.
+
+See: [companion](companion.md)
+
 ### SDK
 The SDK (software development kit) contains supporting functions and classes, which can be imported from `videx-3d/sdk`. This contains data type definitions, utility functions and other shared code, which may be used across boundaries. 
 

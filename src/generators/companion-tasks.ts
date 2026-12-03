@@ -1,3 +1,4 @@
+import { sceneryReliefFrame } from '../components/Scenery/scenery-relief-frame';
 import type { AnyCompanionTask } from '../sdk/companion/companion-task';
 
 /**
@@ -12,4 +13,6 @@ import type { AnyCompanionTask } from '../sdk/companion/companion-task';
  *
  * @group Companion
  */
-export const LIBRARY_COMPANION_TASKS: readonly AnyCompanionTask[] = [];
+export const LIBRARY_COMPANION_TASKS: readonly AnyCompanionTask[] = [
+  sceneryReliefFrame,
+];

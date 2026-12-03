@@ -1,6 +1,7 @@
 import {
   RELIEF_PATCH_STEPS,
   type ReliefTile,
+  type ReliefTileInfo,
 } from '../../sdk/geometries/relief-tiles';
 import {
   tileCoarserEdges,
@@ -65,7 +66,7 @@ export type ReliefDisplayInput = {
   /** the tiles to show, as the swaps tell them (a fill drawn from its `proxy`) */
   shown: readonly TileTransitionDraw[];
   /** a tile in, slot or not */
-  tile: (key: number) => ReliefTile | undefined;
+  tile: (key: number) => ReliefTileInfo | undefined;
   /** a tile's texture slot, or -1 for none */
   slot: (key: number) => number;
   /**
@@ -91,7 +92,7 @@ export type ReliefDisplayInput = {
    * the pixels a unit spans at a tile's nearest point, which chooses its patch with
    * `pixelError` ({@link reliefTilePatch}); omitted, every tile is drawn with the full patch
    */
-  perUnit?: (key: number, tile: ReliefTile) => number;
+  perUnit?: (key: number, tile: ReliefTileInfo) => number;
   pixelError?: number;
   /** drawn with the full patch whatever its error (besides fixed ground): what another draw must meet */
   full?: (key: number) => boolean;
@@ -210,7 +211,7 @@ export function reliefTileDisplay(
   // triangles a subdivision of the source's. Over a coast, the full patch (reliefTilePatch).
   const patchFor = (
     key: number,
-    tile: ReliefTile,
+    tile: ReliefTileInfo,
     proxy: number | undefined,
   ) => {
     if (proxy !== undefined)

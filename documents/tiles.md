@@ -1275,9 +1275,24 @@ which changes the text node in place.
   left out): the tiles' work orbiting 13.4 → 8.1 and 10.9 → 8.3 ms a frame, frames over 33 ms
   in 5 s 26 → 21 and 31 → 18; after the camera stops, none over 33 ms either side. The choice fell
   to a third; the commits and the display did not: orbiting, tiles come in nearly every frame,
-  and each runs them. **Open:** the passes cost 5–15 ms a call on this machine (tile keys are
-  52-bit doubles: every lookup hashes one), the next step a worker for the choice, the commits
-  and the display.
+  and each runs them.
+- **On the companion worker** (`sceneryReliefFrame`, scenery-relief-frame.ts;
+  documents/companion.md): the choice, the swaps and the instances run off the main thread. The
+  stage keeps the gating above, and when work is due sends one input of plain data — the view
+  chosen for, the settings, the tiles come in and gone since (`ReliefTileInfo` and a slot each,
+  not their heights), the globe when it changed (`Globe.state`) — built when it goes, so what was
+  due meanwhile is one run; and draws what comes back a frame or two later: the instances'
+  arrays (moved, not copied), what to keep in and ask for, and per blending instance when it
+  started, its blends advanced here every frame. All the tiles and the globe go again to a
+  state made anew (a new source, a worker restarted). A result made before a tile it draws from
+  was let go (its slot since another's) is dropped and asked for again: the stage keeps which
+  tile holds each slot. Without a worker the same runs here, as asynchronously.
+- Measured, interleaved with the stage before it in three rounds (the fast orbit above, 1.8 km
+  over Lysefjorden): main-thread tile work 8.4 → 1.0, 7.4 → 1.0, 7.8 → 1.3 ms a frame (what is left
+  applies the result: the arrays, the streamer, the hub, the ground handed out); frames over
+  33 ms in 5 s 27 → 19, 21 → 0, 19 → 4 (the first round's renders slower throughout). The
+  latency opens no holes: with only the tiles and the overview drawn, the pixels nothing drew
+  matched the stage before within 0.3 %, either way, through the orbit.
 
 ### Predicted descent (2026-12-01, removed 2026-12-02)
 

@@ -1,6 +1,6 @@
 import {
   RELIEF_TILE_CELLS,
-  type ReliefTile,
+  type ReliefTileInfo,
 } from '../../sdk/geometries/relief-tiles';
 import {
   GEO_TILE_ROOT_SPAN,
@@ -147,9 +147,9 @@ export type ReliefChoiceInput = {
   /** the tiles touching a tile at its depth (`geoTileNeighbours`) */
   neighbours: (key: number) => readonly number[];
   /** a tile in with a slot to draw it from, or undefined */
-  tile: (key: number) => ReliefTile | undefined;
+  tile: (key: number) => ReliefTileInfo | undefined;
   /** a tile in, slot or not */
-  resident: (key: number) => ReliefTile | undefined;
+  resident: (key: number) => ReliefTileInfo | undefined;
   /** never seen (inside the open hollow, from over it): never split, as if no finer lay under it */
   hidden: (key: number) => boolean;
   /** the ground handed out, whose limit is `RELIEF_GROUND_PIXEL_ERROR` (in the layout's coordinates) */

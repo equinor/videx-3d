@@ -36,6 +36,9 @@ The generator functions can be imported from `@equinor/videx-3d/generators` (def
 | **WellboreLabel** | wellboreLabel | generateWellboreLabel | - position-logs<br/>- wellbore-headers |
 | **WellboreSeismicSection** | wellboreSeismicSection | generateWellboreSeismicSection | - wellbore-seismic-section |
 
+For work done every frame, with state kept between runs (the relief's choice of tiles), see the
+[companion](./companion.md) worker instead.
+
 ## Generator function
 A generator function is simply an async function that will have a all the read methods from the `store` interface available in its scope (accessed using the `this` keyword):
 

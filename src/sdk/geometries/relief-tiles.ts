@@ -208,6 +208,17 @@ export type ReliefTile = {
 };
 
 /**
+ * What choosing and drawing a tile read of it (`chooseReliefTiles`, `reliefTileDisplay`): its
+ * heights' range, errors and kind, not its heights. Small enough to send to a worker.
+ *
+ * @group Geometries
+ */
+export type ReliefTileInfo = Pick<
+  ReliefTile,
+  'min' | 'max' | 'error' | 'leaf' | 'sharp' | 'edge' | 'patchErrors'
+>;
+
+/**
  * A layer as a tile read it (`ReliefTile.reads`): whether its data lets the tile be split.
  *
  * @group Geometries

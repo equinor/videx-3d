@@ -102,6 +102,15 @@ export class CompanionInstance<Init, Input, Output> {
     return this.done;
   }
 
+  /**
+   * Counts each time its state was made anew: by {@link reset}, or on a new worker after one
+   * failed. An owner that sends its state in pieces (what changed since) sends all of it again
+   * when this changes.
+   */
+  get generation() {
+    return this.epoch;
+  }
+
   /** There is something new: run once more, now if nothing is in flight, else after it. */
   due() {
     if (this.done) return;

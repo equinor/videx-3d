@@ -461,6 +461,15 @@ export class TileCommits {
     const t = this.progress(entry, now);
     return entry.held ? 1 - t : t;
   }
+
+  /**
+   * When a tile {@link update} showed started blending, and whether back toward what it
+   * blends from (a merge's): its blend is `t` over {@link duration} from `start`, or `1 − t`.
+   */
+  blendState(key: number): { start: number; held: boolean } {
+    const entry = this.shown.get(key);
+    return { start: entry?.start ?? -Infinity, held: entry?.held ?? false };
+  }
 }
 
 function push(map: Map<number, number[]>, key: number, value: number) {
