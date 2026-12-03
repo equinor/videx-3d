@@ -1,6 +1,8 @@
 /**
  * @module sdk
  */
+export * from './companion/companion';
+export * from './companion/companion-task';
 export * from './data/DataLoader';
 export * from './data/GeneratorRegistry';
 export * from './data/helpers/formations-helpers';
