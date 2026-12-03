@@ -28,6 +28,29 @@ export const TILE_EDGE = {
 export const TILE_EDGE_SIDES = 255;
 
 /**
+ * Where a drawn tile's edge mask holds patch codes, two bits each from these bits: which patch
+ * it is drawn with (`RELIEF_PATCH_COARSER`'s index + 1, 0 the full patch), the patch the tile it
+ * blends from was drawn with, and the patch of the tile drawn across each of its edges. A vertex
+ * on an edge where the tile across is drawn coarser — by depth or by patch — lies on that
+ * tile's edge (`reliefTileVertexHeight`), so the two meet with no crack.
+ *
+ * @group Tiles
+ */
+export const TILE_EDGE_PATCH = {
+  own: 10,
+  from: 12,
+  west: 14,
+  east: 16,
+  north: 18,
+  south: 20,
+} as const;
+
+/** A patch code at `shift` (see {@link TILE_EDGE_PATCH}) as edge mask bits. */
+export function tileEdgePatchBits(code: number, shift: number): number {
+  return (code & 3) * 2 ** shift;
+}
+
+/**
  * How far into a tile, in its cells, its surface blends toward its parent's from an edge
  * or a corner where a tile drawn coarser touches it ({@link tileEdgeWeight}).
  *

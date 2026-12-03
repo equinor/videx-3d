@@ -182,8 +182,8 @@ so each tile of the layer is drawn as one square per relief tile under it
 (`tilesUnder`): the tile itself where a relief tile holds all of it, or each finer relief
 tile drawn under it. Each square is a patch of 32 cells — the relief's own, so its nodes
 include the relief's — whose heights are read on the relief tile's triangles as the relief
-reads them, eased toward its parent's at the edges a coarser tile touches and mixed with
-the tile it blends from as the relief does both (tiles.md, Seams between depths). The layer's
+draws them, each vertex as drawn: on a coarser neighbour's edge where one touches it, and mixed
+with the tile it blends from (tiles.md, Patches and stitching). The layer's
 data is read at the square's place in its own tile (`tileOffsetIn`), so no tile of the layer
 is loaded for the relief's sake. Where no relief tile is drawn, flat at `height`: the whole
 tile, or each part of it no relief tile is drawn under (`tilesUnder` with `fill`), so none

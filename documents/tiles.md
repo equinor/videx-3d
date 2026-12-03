@@ -297,8 +297,8 @@ Each frame, from the roots within reach:
   choice. A tile the balance can never split — none of its children in view, as at the
   frame's edge, or the deepest — is left as it is and told (`unbalanced`; the stats count
   them, `tileStats` in the debug story): the swaps go on beside it and nowhere else. The
-  relief blends a tile's edges toward its parent where a coarser tile touches it, so
-  neighbours at different depths meet (see [Seams between depths](#5-drawing-the-relief));
+  relief stitches a tile's edges to a coarser tile touching it, so neighbours at different
+  depths meet (see [Seams between depths](#5-drawing-the-relief));
 - a region may cap the error (the bridge does, see
   [Seams](#seams)): a tile over it is split while its error is over the cap, whatever its
   size on screen;
@@ -601,12 +601,13 @@ patch, a node every `detail` of them:
 
 - **Per pixel, all of them**: height, coast, contours, colour, light, the overview past the
   reach and the contour labels (`ReliefTile.cells` is the heights' cells).
-- **On the triangles, a node every `detail`**: the vertex shader, a swap's geomorph and the
-  edge blend's parent surface (`reliefTileTriangleAt`, `shaderLib/relief-tile-triangles.glsl`),
-  what is draped on the relief (`GeoTileLayer`, `GeoTubes`: `SceneryReliefDrawn.detail`), the
+- **On the triangles, a node every `detail`** (or 2 or 4 times that, the tile's patch: see
+  [Patches and stitching](#patches-and-stitching-2026-12-03)): the vertex shader, a swap's geomorph and the
+  edges stitched to a coarser neighbour (`reliefTileVertexHeight`, `shaderLib/relief-tile-vertex.glsl`,
+  on `reliefTileTriangleAt`), what is draped on the relief (`GeoTileLayer`, `GeoTubes`: `SceneryReliefDrawn.detail`), the
   ground handed to a column (`HeightFieldClip`, its stride in `heightClipRegion.w`), the
-  sampler and `heightAt` (`reliefTileDrawnCells`, `reliefTileDrawnNode`). The band a tile's
-  edges blend over toward its parent stays 4 cells of the patch.
+  sampler and `heightAt` (`reliefTileDrawnCells`, `reliefTileDrawnNode`, on the full patch). The
+  band a tile's shading blends over toward its parent stays 4 cells of the full patch.
 - **Choosing**: `cellPixels` stays on the patch's cells, so the heights are `cellPixels /
   detail` pixels apart on screen. A tile's error is measured on its triangles, at its own
   nodes (at detail 1 at its half-cell points, as before). `leaf` is judged at the patch's
@@ -902,15 +903,17 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
     instance a `reliefTileEdges` (its edge mask, `tileCoarserEdges`: which edges and
     corners a tile drawn coarser touches, by the depth of the data drawn over each, a fill's
     its source's; and its parent's slot): within `TILE_EDGE_BAND` (4) cells of a marked
-    edge or corner, its heights (vertex, on the parent's triangles; fragment, bilinear)
-    and normals ease toward its parent's (`tileEdgeWeight`, a smoothstep). From a corner
+    edge or corner, its shading's heights (bilinear) and normals ease toward its parent's
+    (`tileEdgeWeight`, a smoothstep). Its triangles do not since 2026-12-03: their vertices on
+    such an edge lie on the coarser tile's edge (see [Patches and stitching](#patches-and-stitching-2026-12-03)). From a corner
     the distance is the larger one along the axes, so two tiles at one depth either side of
     an edge — one with a coarser tile beside it, the other with that tile at its corner —
     blend alike along it. The parent is always in: the choice holds every tile it split.
     Not a fill's (drawn from its parent already), nor over the ground handed out.
-  - What lies on the relief follows it: a draped `GeoTileLayer` (`layerTileReliefEdges`),
-    `GeoTubes` (the groups' texels' spare two floats) and the contour labels
-    (`blendTileEdgeHeights` on the tile's nodes), from `SceneryReliefDrawn.edges`.
+  - What lies on the relief follows it: a draped `GeoTileLayer` (`layerTileReliefEdges`) and
+    `GeoTubes` (the groups' texels' spare two floats) on the triangles as drawn
+    (`reliefTileDrawnAt`), the contour labels on the shading's heights (`blendTileEdgeHeights`),
+    from `SceneryReliefDrawn.edges`.
   - Seams remain only for a moment where a tile's children are still loading (a fill two
     levels finer than its neighbour), and over the ground handed out.
   - `tests/tile-edges.test.ts` builds two tiles at one depth and the finer child of one
@@ -1068,10 +1071,47 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
   - **Wireframe (2026-12-03):** `wireframe` (`tileWireframe` in the debug story) draws the
     triangles as lines over the ground (`createReliefTileWireframeMaterial`,
     `relief-wireframe-fragment.glsl`): the tiles' own vertex shader, so the lines lie on the
-    triangles as drawn, a geomorph and the edge blends included; skirts left out; from above
+    triangles as drawn, a geomorph and the stitched edges included; skirts left out; from above
     the ground only. Under the sea the relief writes the water's depth over its seabed, so
     the seabed's lines lie behind it: turn the sea off to see them. Made only while on.
 
+### Patches and stitching (2026-12-03)
+
+A tile's depth is set by its shading (`cellPixels` on the per-pixel heights) and its error;
+its triangles were always the full 32 x 32 patch, 2 × 32² of them, however flat the ground.
+In the wireframe (`tileWireframe`) they were 2–4 px apart near the camera and under 2 px from
+mid-distance on, and a tiny triangle is costly beyond its count: the relief's heavy fragment
+shader runs for the pixels along its edges too.
+
+- **One rule**: each tile is drawn with the coarsest of three patches — 32, 16 or 8 cells along a
+  side (`RELIEF_PATCH_STEPS`) — whose triangles still miss the data by no more than `pixelError`
+  on screen at its nearest point (`reliefTilePatch`), kept within `LOD_COARSEN_MARGIN` of the
+  last so it does not flip. The build measures a tile's error on the coarser patches too
+  (`ReliefTile.patchErrors`, never less than `error`): a few percent more building at
+  `detail` 4, none to tell at 2. Fixed ground, the see-through regions (`full`) take the full
+  patch, as what another draw meets must; a fill the patch its source was last drawn with.
+- **Three draws**: the display writes the instances by patch (`ReliefDisplay.patchStart`,
+  `patchCount`), the full patch's geometry holding them all for the hub, the others a copy of
+  their range (`createSceneryReliefTilePatch`'s `step`: the same node coordinates, a node every
+  2 or 4).
+- **Stitching, not skirts**: a vertex on an edge where the tile across is drawn coarser — a level
+  up (`tileCoarserEdges`: its parent's surface, which meets that tile) or with a coarser patch —
+  lies on that tile's edge, a straight line between its vertices (`reliefTileVertexHeight`), so
+  the two meet with no crack. Each tile's edge mask carries its own patch, the patch of the tile
+  it blends from and that of the tile across each edge (`TILE_EDGE_PATCH`, two bits each). It is
+  applied after a swap's blend, so a blend never opens a crack either. What lies on the relief
+  reads the same surface (`reliefTileDrawnAt`: the three vertices about a point, each as drawn).
+- Measured (detail 2, the ladder probe's final views): grid triangles 32 768 → 2 432 zoomed in
+  to 8 km, 292 864 → 85 120 cold over the coast, 163 840 → 29 824 zoomed out to 120 km,
+  417 792 → 180 480 cold over Lysefjorden; the same tiles, depths and worst error. In Chrome
+  (RTX A1000, 1860 × 1265, Lysefjorden from 1.5 km, 160 tiles): the tiles' draws 7.7 → 5.5 ms of
+  GPU in six interleaved rounds, the sky's beside them unchanged (whole frames swing by several
+  ms with the GPU's clock: time the draws, not the frame).
+- **Seams**: the seam audit (`owners`) found no background through the ground with the
+  skirts' drop set to 0, as with them, at four poses (Lysefjorden, the coast, grazing, 400 km);
+  without the stitching, 8 px at Lysefjorden. The skirts are redundant and go next.
+  **Open:** a draped `GeoTileLayer` shows a dashed 1 px seam along one line seen low over the
+  sea (the layer's story, 6 km out), the same before this change.
 ### Settled swaps (2026-12-01)
 
 A tile's children are known only once it is in: its error, its range and whether finer data

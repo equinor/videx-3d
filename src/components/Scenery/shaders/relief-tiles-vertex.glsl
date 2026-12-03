@@ -11,6 +11,7 @@
 #include ../../../sdk/materials/shaderLib/geo-tile.glsl
 #include ../../../sdk/materials/shaderLib/tile-edges.glsl
 #include ../../../sdk/materials/shaderLib/relief-tile-triangles.glsl
+#include ../../../sdk/materials/shaderLib/relief-tile-vertex.glsl
 #include ../../../sdk/materials/shaderLib/depth.glsl
 
 uniform highp sampler2DArray uReliefTileHeights;
@@ -68,29 +69,14 @@ varying vec3 vReliefFlat;
 varying vec3 vViewPosition;
 #endif
 
-// The height at `at` (the patch's node coordinates) of the tile in `slot`, on its triangles
-// as the patch draws them: where a tile blending from it starts, exactly on what it drew.
-float reliefTileTriangleHeight(int slot, vec2 at) {
-  return reliefTileTriangleAt(uReliefTileHeights, slot, at, uReliefTileCells, uReliefTileDetail);
-}
-
 void main() {
-  // The patch's cells along a side: a node every uReliefTileDetail of the heights'.
+  // The patch's cells along a side: a node every uReliefTileDetail of the heights'. A coarser
+  // patch's nodes lie further apart over the same coordinates (createSceneryReliefTilePatch).
   float patchCells = uReliefTileCells / uReliefTileDetail;
-  ivec2 node = ivec2(position.xz * uReliefTileDetail + 0.5) + 1;
-  float height = texelFetch(uReliefTileHeights, ivec3(node, int(reliefTile.w + 0.5)), 0).r;
   vec2 t = position.xz / patchCells;
-  // Toward an edge a coarser tile touches: its parent's surface, which meets that tile.
-  if(reliefTileEdges.y >= 0.0) {
-    float edge = tileEdgeWeight(reliefTileEdges.x, t, patchCells);
-    if(edge > 0.0)
-      height = mix(height, reliefTileTriangleHeight(int(reliefTileEdges.y + 0.5), tileEdgeParentAt(reliefTileEdges.x, t) * patchCells), edge);
-  }
-  // A soft swap: from the surface of the tile it replaces, at the same place (a geomorph).
-  if(reliefTileBlend < 1.0 && reliefTileFrom.w >= 0.0) {
-    float from = reliefTileTriangleHeight(int(reliefTileFrom.w + 0.5), geoTileFrom(reliefTileFrom.xyz, t) * patchCells);
-    height = mix(from, height, reliefTileBlend);
-  }
+  // Its own node, blended from the tile it replaces while it does, and on an edge where the
+  // tile across is drawn coarser, on that tile's edge (relief-tile-vertex.glsl).
+  float height = reliefTileVertexHeight(uReliefTileHeights, int(reliefTile.w + 0.5), position.xz, reliefTileEdges, reliefTileFrom, reliefTileBlend, uReliefTileCells, uReliefTileDetail);
   height -= reliefSkirt * reliefTileSkirt;
   vec2 offset = geoTileOffset(reliefTile.xy, reliefTileChi, t);
 

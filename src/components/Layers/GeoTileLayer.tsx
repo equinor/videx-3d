@@ -595,15 +595,9 @@ export const GeoTileLayer = ({
           reliefs[4 * i + 3] = relief.tiles[4 * at + 3];
           const sourceSlot = relief.froms[4 * at + 3];
           if (sourceSlot >= 0) {
-            reliefFroms.set(
-              composeTileOffsets(onRelief, [
-                relief.froms[4 * at],
-                relief.froms[4 * at + 1],
-                relief.froms[4 * at + 2],
-              ]),
-              4 * i,
-            );
-            reliefFroms[4 * i + 3] = sourceSlot;
+            // The relief's tile's own: its vertices are drawn from it (geoTileReliefGround).
+            for (let k = 0; k < 4; k++)
+              reliefFroms[4 * i + k] = relief.froms[4 * at + k];
           } else {
             reliefFroms.set(NO_SOURCE, 4 * i);
           }

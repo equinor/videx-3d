@@ -1,5 +1,12 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createRef,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useCameraProbe } from '../../hooks/useCameraSite';
 import {
   CAMERA_PROBE_ORDER,
@@ -21,6 +28,7 @@ import {
 } from '../../rendering/precompile';
 import {
   geoReliefTileHeightAt,
+  RELIEF_PATCH_STEPS,
   RELIEF_TILE_CELLS,
   ReliefLayersSource,
   ReliefTile,
@@ -129,8 +137,10 @@ const MAX_TEXTURE_BYTES = 64 * 1024 * 1024;
 // What one tile holds at `detail`: heights, normals and layer ids per node.
 const tileBytes = (detail: number) =>
   (RELIEF_TILE_CELLS * detail + 3) ** 2 * (4 + 4 + 1);
-// Triangles a tile draws: its grid, and its skirts.
-const TILE_TRIANGLES = 2 * RELIEF_TILE_CELLS ** 2 + 8 * RELIEF_TILE_CELLS;
+// Triangles a tile draws with a patch `step` of the full one's cells apart: its grid, and its
+// skirts.
+const patchTriangles = (step: number) =>
+  2 * (RELIEF_TILE_CELLS / step) ** 2 + 8 * (RELIEF_TILE_CELLS / step);
 // Frames between reports.
 const STATS_EVERY = 15;
 // What a click on a tile does (see the clicks after the frame loop).
@@ -382,11 +392,27 @@ export const SceneryStageReliefTiles = ({
     () => ({ beyond: false, lowest: 0, handover: OVERVIEW_HANDOVER_MIN }),
     [],
   );
-  const geometry = useMemo(
-    () => createSceneryReliefTilePatch(RELIEF_TILE_CELLS),
+  // The patches a tile is drawn with (`reliefTilePatch`): the full, a half and a quarter as many
+  // cells along a side, each a draw of its own. The full one's instances are every tile's, in
+  // the order the display writes them; the others take theirs, a range of them, each frame.
+  const patches = useMemo(
+    () =>
+      RELIEF_PATCH_STEPS.map(step =>
+        createSceneryReliefTilePatch(
+          RELIEF_TILE_CELLS / step,
+          SCENERY_RELIEF_MAX_TILES,
+          step,
+        ),
+      ),
     [],
   );
-  useEffect(() => () => geometry.dispose(), [geometry]);
+  useEffect(
+    () => () => {
+      for (const patch of patches) patch.dispose();
+    },
+    [patches],
+  );
+  const geometry = patches[0];
 
   // Without a sky, see-through everywhere below an opacity of 1: one draw of every tile,
   // instead of the opaque one.
@@ -474,10 +500,20 @@ export const SceneryStageReliefTiles = ({
     },
     [gl, wireMaterial],
   );
-  const wireMesh = useRef<Mesh>(null);
-  const aboveMesh = useRef<Mesh>(null);
+  // Per patch, its draws.
+  const wireMeshes = useMemo(
+    () => patches.map(() => createRef<Mesh>()),
+    [patches],
+  );
+  const aboveMeshes = useMemo(
+    () => patches.map(() => createRef<Mesh>()),
+    [patches],
+  );
   const aboveSeeThroughMesh = useRef<Mesh>(null);
-  const belowMesh = useRef<Mesh>(null);
+  const belowMeshes = useMemo(
+    () => patches.map(() => createRef<Mesh>()),
+    [patches],
+  );
   const belowSeeThroughMesh = useRef<Mesh>(null);
   // The tiles over the stage's area, drawn again see-through.
   const subset = useMemo(
@@ -909,13 +945,18 @@ export const SceneryStageReliefTiles = ({
     // what lies under the ground is seen unhindered. The camera site's answer while it is
     // wanted, the one the sky takes too (`buried`, `trench`).
     for (const [mesh, shows] of [
-      [aboveMesh, !under],
       [aboveSeeThroughMesh, !under],
-      [wireMesh, !under],
-      [belowMesh, under],
       [belowSeeThroughMesh, under],
     ] as const) {
       if (mesh.current) mesh.current.visible = visible && shows;
+    }
+    for (const [meshes, shows] of [
+      [aboveMeshes, !under],
+      [wireMeshes, !under],
+      [belowMeshes, under],
+    ] as const) {
+      for (const mesh of meshes)
+        if (mesh.current) mesh.current.visible = visible && shows;
     }
     // Not drawn (hidden, or its sky's background off): nothing chosen or loaded. The tiles in
     // stay in, and what was handed out — the hub's tiles, the grounds — stands until it is
@@ -1219,6 +1260,24 @@ export const SceneryStageReliefTiles = ({
       }
     }
 
+    // The regions drawn again see-through (`seeThrough`): their tiles are drawn with the full
+    // patch, which that draw's own patch is.
+    const regionsSeeThrough = !!seeThroughMaterial && !seeAll;
+    if (regionsSeeThrough && view.regions.squaresKey !== regionKey) {
+      view.regions.squaresKey = regionKey;
+      view.regions.squares = view.regions.boxes.map(box =>
+        geoSquareOver(globe, box),
+      );
+    }
+    const overRegions = regionsSeeThrough
+      ? (key: number) => {
+          const [a, b, width] = geoTileSquare(key);
+          return view.regions.squares.some(
+            ([s0, t0, s1, t1]) =>
+              a < s1 && b < t1 && a + width > s0 && b + width > t0,
+          );
+        }
+      : undefined;
     const array = tiles.array as Float32Array;
     const chiArray = chis.array as Float32Array;
     const fromArray = froms.array as Float32Array;
@@ -1241,6 +1300,11 @@ export const SceneryStageReliefTiles = ({
           geoTileOffsets(globe, key, into, at, chiInto, chiAt),
         cellWidth: key => geoTileWidth(globe, key) / RELIEF_TILE_CELLS,
         maxTiles: SCENERY_RELIEF_MAX_TILES,
+        // Each with the coarsest patch whose triangles stay within the limit, as seen from here.
+        perUnit: (key, tile) =>
+          perUnit(layout.distance(key, level + tile.min, level + tile.max)),
+        pixelError,
+        full: overRegions,
       },
       {
         tiles: array,
@@ -1253,7 +1317,29 @@ export const SceneryStageReliefTiles = ({
       view.display,
     );
     const { count, keys: drawnKeys } = display;
-    geometry.instanceCount = display.drawn;
+    // The full patch draws its range of the instances; the others take theirs.
+    geometry.instanceCount = display.patchCount[0];
+    for (let p = 1; p < patches.length; p++) {
+      const patch = patches[p];
+      const start = display.patchStart[p];
+      const n = display.patchCount[p];
+      patch.instanceCount = n;
+      if (n === 0) continue;
+      for (const name of SCENERY_RELIEF_TILE_ATTRIBUTES) {
+        const to = patch.getAttribute(name) as InstancedBufferAttribute;
+        const from = geometry.getAttribute(name) as InstancedBufferAttribute;
+        const step = to.itemSize;
+        (to.array as Float32Array).set(
+          (from.array as Float32Array).subarray(
+            step * start,
+            step * (start + n),
+          ),
+        );
+        to.clearUpdateRanges();
+        to.addUpdateRange(0, step * n);
+        to.needsUpdate = true;
+      }
+    }
     // What lies on the relief (a draped GeoTileLayer) meets these tiles, as drawn now. With
     // none drawn — past the far plane — still told: the ground in (heightAt), the overview's
     // tiles too, is what lies on it there stands on.
@@ -1297,13 +1383,7 @@ export const SceneryStageReliefTiles = ({
 
     // The tiles that touch any region, again, for the see-through draw: each once.
     let inStage = 0;
-    if (seeThroughMaterial && !seeAll) {
-      if (view.regions.squaresKey !== regionKey) {
-        view.regions.squaresKey = regionKey;
-        view.regions.squares = view.regions.boxes.map(box =>
-          geoSquareOver(globe, box),
-        );
-      }
+    if (regionsSeeThrough) {
       const squares = view.regions.squares;
       const into = SCENERY_RELIEF_TILE_ATTRIBUTES.map(name => {
         const attribute = subset.getAttribute(name) as InstancedBufferAttribute;
@@ -1424,7 +1504,10 @@ export const SceneryStageReliefTiles = ({
     const streamed = streamer.stats;
     view.stats = {
       drawn: count,
-      triangles: count * TILE_TRIANGLES,
+      triangles: display.patchCount.reduce(
+        (sum, n, p) => sum + n * patchTriangles(RELIEF_PATCH_STEPS[p]),
+        0,
+      ),
       leaves: display.leaves,
       coarse: display.coarse,
       missing: display.missing,
@@ -1751,34 +1834,41 @@ export const SceneryStageReliefTiles = ({
           trackCompile={trackCompile}
         />
       )}
-      <mesh
-        ref={aboveMesh}
-        geometry={geometry}
-        material={aboveMaterial}
-        frustumCulled={false}
-        visible={false}
-        onBeforeRender={beforeDraw}
-      />
-      {wireMaterial && (
+      {patches.map((patch, p) => (
         <mesh
-          ref={wireMesh}
-          geometry={geometry}
-          material={wireMaterial}
+          key={patch.uuid}
+          ref={aboveMeshes[p]}
+          geometry={patch}
+          material={aboveMaterial}
           frustumCulled={false}
           visible={false}
           onBeforeRender={beforeDraw}
         />
-      )}
-      {belowMaterial && (
-        <mesh
-          ref={belowMesh}
-          geometry={geometry}
-          material={belowMaterial}
-          frustumCulled={false}
-          visible={false}
-          onBeforeRender={beforeDraw}
-        />
-      )}
+      ))}
+      {wireMaterial &&
+        patches.map((patch, p) => (
+          <mesh
+            key={patch.uuid}
+            ref={wireMeshes[p]}
+            geometry={patch}
+            material={wireMaterial}
+            frustumCulled={false}
+            visible={false}
+            onBeforeRender={beforeDraw}
+          />
+        ))}
+      {belowMaterial &&
+        patches.map((patch, p) => (
+          <mesh
+            key={patch.uuid}
+            ref={belowMeshes[p]}
+            geometry={patch}
+            material={belowMaterial}
+            frustumCulled={false}
+            visible={false}
+            onBeforeRender={beforeDraw}
+          />
+        ))}
       {seeThroughMaterial && !seeAll && (
         <mesh
           ref={aboveSeeThroughMesh}

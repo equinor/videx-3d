@@ -1,10 +1,19 @@
-import type { ReliefTile } from '../../sdk/geometries/relief-tiles';
-import { tileCoarserEdges, TILE_EDGE_SIDES } from '../../sdk/tiles/tile-edges';
+import {
+  RELIEF_PATCH_STEPS,
+  type ReliefTile,
+} from '../../sdk/geometries/relief-tiles';
+import {
+  tileCoarserEdges,
+  TILE_EDGE_PATCH,
+  TILE_EDGE_SIDES,
+  tileEdgePatchBits,
+} from '../../sdk/tiles/tile-edges';
 import { tileDepth, tileParent } from '../../sdk/tiles/tile-keys';
 import {
   tileOffsetIn,
   type TileTransitionDraw,
 } from '../../sdk/tiles/tile-transitions';
+import { LOD_COARSEN_MARGIN } from '../../sdk/utils/lod';
 
 // ⚠️ Free of React and three.js: how the tiles shown (`TileCommits.update`) are drawn — each
 // one's instance — from one frame's inputs. The stage and the probe
@@ -12,6 +21,34 @@ import {
 
 // A tile blending from nothing: `reliefTileFrom` with no source's slot.
 const NO_SOURCE = [0, 0, 1, -1];
+
+/**
+ * The patch a tile is drawn with, as an index into `[1, ...RELIEF_PATCH_COARSER]` (how many
+ * times coarser than the full patch): the coarsest whose triangles still miss the data
+ * (`patchErrors`) by no more than `pixelError` on screen, `perUnit` the pixels a unit spans at
+ * the tile's nearest point. The full patch for a tile without `patchErrors`.
+ */
+export function reliefTilePatch(
+  tile: Pick<ReliefTile, 'patchErrors'>,
+  perUnit: number,
+  pixelError: number,
+): number {
+  const errors = tile.patchErrors ?? [];
+  let patch = 0;
+  while (patch < errors.length && errors[patch] * perUnit <= pixelError)
+    patch++;
+  return patch;
+}
+
+// The most tiles `known` keeps the last patch of: past it, it starts over.
+const KNOWN_MAX = 8192;
+// The tiles across a tile's edges, as `neighbour` takes them, and where their patch goes.
+const EDGES: [columns: number, rows: number, shift: number][] = [
+  [-1, 0, TILE_EDGE_PATCH.west],
+  [1, 0, TILE_EDGE_PATCH.east],
+  [0, -1, TILE_EDGE_PATCH.north],
+  [0, 1, TILE_EDGE_PATCH.south],
+];
 
 /** One frame's inputs to {@link reliefTileDisplay}. Not changed by it. */
 export type ReliefDisplayInput = {
@@ -42,6 +79,14 @@ export type ReliefDisplayInput = {
   cellWidth: (key: number) => number;
   /** the most instances */
   maxTiles: number;
+  /**
+   * the pixels a unit spans at a tile's nearest point, which chooses its patch with
+   * `pixelError` ({@link reliefTilePatch}); omitted, every tile is drawn with the full patch
+   */
+  perUnit?: (key: number, tile: ReliefTile) => number;
+  pixelError?: number;
+  /** drawn with the full patch whatever its error (besides fixed ground): what another draw must meet */
+  full?: (key: number) => boolean;
 };
 
 /** The instances' arrays {@link reliefTileDisplay} writes, a tile at a time. */
@@ -56,21 +101,29 @@ export type ReliefDisplayArrays = {
   froms: Float32Array;
   /** 1 a tile: how much of its own look (1 settled, 0 for a fill) */
   blends: Float32Array;
-  /** 2 a tile: its edge mask (`tileCoarserEdges`), and its parent's slot where it blends */
+  /**
+   * 2 a tile: its edge mask (`tileCoarserEdges`, and the patch codes `TILE_EDGE_PATCH`), and
+   * its parent's slot where a tile a level up touches it
+   */
   edges: Float32Array;
 };
 
 /** What {@link reliefTileDisplay} drew, reused frame to frame. */
 export type ReliefDisplay = {
-  /** the tiles written, in the order of their instances (the hidden last) */
+  /** the tiles written, in the order of their instances: by patch, the hidden last */
   keys: number[];
   /** per tile written, the tile whose data is drawn over it (a fill's source) */
   data: Map<number, number>;
   /** per tile shown with its data in, how deep that data is: what its neighbours' edges meet */
   depth: Map<number, number>;
+  /** per tile shown with its data in, its patch (an index into `[1, ...RELIEF_PATCH_COARSER]`) */
+  patch: Map<number, number>;
   /** instances written, and of them drawn (the first; the hidden follow) */
   count: number;
   drawn: number;
+  /** of the instances drawn, where each patch's begin and how many there are */
+  patchStart: number[];
+  patchCount: number[];
   /** the deepest data written, and the tiles of their own that are leaves */
   deepest: number;
   leaves: number;
@@ -78,7 +131,13 @@ export type ReliefDisplay = {
   coarse: number;
   /** of the tiles shown, those whose data is not in or has no slot: not drawn, a hole */
   missing: number;
+  /**
+   * the patch each tile was last drawn with, kept while it is not: what a tile keeps within the
+   * margin (LOD_COARSEN_MARGIN), and the surface a swap blends from and a fill draws
+   */
+  known: Map<number, number>;
   order: TileTransitionDraw[];
+  byPatch: TileTransitionDraw[][];
   cut: TileTransitionDraw[];
 };
 
@@ -88,13 +147,18 @@ export function createReliefDisplay(): ReliefDisplay {
     keys: [],
     data: new Map(),
     depth: new Map(),
+    patch: new Map(),
     count: 0,
     drawn: 0,
+    patchStart: RELIEF_PATCH_STEPS.map(() => 0),
+    patchCount: RELIEF_PATCH_STEPS.map(() => 0),
     deepest: 0,
     leaves: 0,
     coarse: 0,
     missing: 0,
+    known: new Map(),
     order: [],
+    byPatch: RELIEF_PATCH_STEPS.map(() => []),
     cut: [],
   };
 }
@@ -102,10 +166,15 @@ export function createReliefDisplay(): ReliefDisplay {
 /**
  * Each tile shown as an instance, into `arrays` and `out`: where it lies, its slot, its
  * skirt (deep enough to close the crack to a neighbour a level coarser, or to the tile it
- * blends from), what it blends from and how much, and toward which edges and corners a
- * coarser tile touches it, its parent's surface (`tileCoarserEdges`) — not a fill's, drawn
- * from its parent already, nor over fixed ground. A tile whose data is not in, or has no
- * slot, is left out and counted (`missing`).
+ * blends from), what it blends from and how much, and its edge mask: toward which edges and
+ * corners a coarser tile touches it, its parent's surface (`tileCoarserEdges`) — not a fill's,
+ * drawn from its parent already, nor over fixed ground — and the patch codes. Each tile is
+ * drawn with the coarsest patch whose triangles stay within `pixelError` ({@link
+ * reliefTilePatch}, kept within LOD_COARSEN_MARGIN of the last), but fills, fixed ground and
+ * `full` tiles; on an edge where the tile across is drawn coarser its vertices lie on that
+ * tile's edge (`reliefTileVertexHeight`). The instances are written by patch, the full first,
+ * the hidden last. A tile whose data is not in, or has no slot, is left out and counted
+ * (`missing`).
  */
 export function reliefTileDisplay(
   input: ReliefDisplayInput,
@@ -118,43 +187,90 @@ export function reliefTileDisplay(
   keys.length = 0;
   dataOf.clear();
   drawnDepth.clear();
+  const patchOf = out.patch;
+  patchOf.clear();
+  const known = out.known;
+  if (known.size > KNOWN_MAX) known.clear();
 
+  const pixelError = input.pixelError ?? 0;
+  // A fill takes the patch its source was last drawn with: it draws that surface, its own
+  // triangles a subdivision of the source's.
+  const patchFor = (
+    key: number,
+    tile: ReliefTile,
+    proxy: number | undefined,
+  ) => {
+    if (proxy !== undefined) return known.get(key) ?? known.get(proxy) ?? 0;
+    if (!input.perUnit || fixed?.(key) || input.full?.(key)) return 0;
+    const perUnit = input.perUnit(key, tile);
+    const loose = reliefTilePatch(tile, perUnit, pixelError);
+    const strict = reliefTilePatch(
+      tile,
+      perUnit,
+      pixelError * LOD_COARSEN_MARGIN,
+    );
+    const was = known.get(key);
+    return was === undefined ? loose : Math.min(Math.max(was, strict), loose);
+  };
   let coarse = 0;
   let missing = 0;
   for (const { key, proxy } of shown) {
     const data = proxy ?? key;
-    if (slotOf(data) >= 0 && tileOf(data)) {
+    const tile = tileOf(data);
+    if (slotOf(data) >= 0 && tile) {
       drawnDepth.set(key, tileDepth(data));
+      patchOf.set(key, patchFor(key, tile, proxy));
       if (tileDepth(key) - tileDepth(data) >= 2) coarse++;
     } else missing++;
   }
   const depthOf = (key: number) => drawnDepth.get(key);
+  // The patch of the tile drawn over a square: it or the nearest over it drawn; 0 for none.
+  const patchOver = (key: number | null) => {
+    for (
+      let at = key;
+      at !== null;
+      at = tileDepth(at) > 0 ? tileParent(at) : null
+    ) {
+      const patch = patchOf.get(at);
+      if (patch !== undefined) return patch;
+    }
+    return 0;
+  };
 
-  let order = shown;
-  let kept = shown.length;
-  if (hidden) {
-    const { order: seen, cut } = out;
-    seen.length = 0;
-    cut.length = 0;
-    for (const entry of shown) (hidden(entry.key) ? cut : seen).push(entry);
-    kept = seen.length;
-    for (const entry of cut) seen.push(entry);
-    order = seen;
+  // By patch, the full first; the hidden last, not drawn.
+  const { byPatch, cut, order } = out;
+  for (const list of byPatch) list.length = 0;
+  cut.length = 0;
+  for (const entry of shown) {
+    const patch = patchOf.get(entry.key);
+    if (patch === undefined) continue;
+    if (hidden?.(entry.key)) cut.push(entry);
+    else byPatch[patch].push(entry);
   }
+  order.length = 0;
+  let start = 0;
+  for (let p = 0; p < byPatch.length; p++) {
+    out.patchStart[p] = Math.min(start, input.maxTiles);
+    out.patchCount[p] = Math.max(
+      Math.min(byPatch[p].length, input.maxTiles - start),
+      0,
+    );
+    start += byPatch[p].length;
+    for (const entry of byPatch[p]) order.push(entry);
+  }
+  const kept = order.length;
+  for (const entry of cut) order.push(entry);
 
   let count = 0;
-  let drawn = -1;
   let deepest = 0;
   let leaves = 0;
-  for (let at = 0; at < order.length; at++) {
-    if (at === kept) drawn = count;
+  for (let at = 0; at < order.length && count < input.maxTiles; at++) {
     const { key, from, blend, proxy } = order[at];
-    if (count >= input.maxTiles) break;
     // A fill: its own square, all of it drawn from the ancestor in its place.
     const data = proxy ?? key;
-    const tile = tileOf(data);
+    const tile = tileOf(data)!;
     const slot = slotOf(data);
-    if (!tile || slot < 0) continue;
+    const patch = patchOf.get(key)!;
     const depth = tileDepth(key);
     deepest = Math.max(deepest, tileDepth(data));
     if (proxy === undefined && tile.leaf) leaves++;
@@ -164,8 +280,10 @@ export function reliefTileDisplay(
     tiles[4 * count + 3] = slot;
     const parent =
       proxy === undefined && depth > 0 ? tileOf(tileParent(key)) : undefined;
+    const error = patch > 0 ? tile.patchErrors![patch - 1] : tile.error;
     skirts[count] =
-      Math.max(tile.error, parent?.error ?? 0) + input.cellWidth(key) * 0.05;
+      Math.max(error, parent?.error ?? 0) +
+      input.cellWidth(key) * RELIEF_PATCH_STEPS[patch] * 0.05;
     const source = proxy ?? from;
     const sourceSlot = source === null ? -1 : slotOf(source);
     if (sourceSlot >= 0) {
@@ -177,14 +295,25 @@ export function reliefTileDisplay(
       froms.set(NO_SOURCE, 4 * count);
     }
     blends[count] = proxy !== undefined ? 0 : sourceSlot >= 0 ? blend : 1;
-    const parentSlot =
-      proxy === undefined && depth > 0 && !fixed?.(key)
-        ? slotOf(tileParent(key))
-        : -1;
-    const mask =
+    const own = proxy === undefined && !fixed?.(key);
+    const parentSlot = own && depth > 0 ? slotOf(tileParent(key)) : -1;
+    let mask =
       parentSlot >= 0
         ? tileCoarserEdges(key, depth, depthOf, input.neighbour)
         : 0;
+    mask += tileEdgePatchBits(patch, TILE_EDGE_PATCH.own);
+    if (source !== null)
+      mask += tileEdgePatchBits(
+        patchOf.get(source) ?? known.get(source) ?? 0,
+        TILE_EDGE_PATCH.from,
+      );
+    // The patch of the tile drawn across each edge, which its vertices there meet.
+    if (own)
+      for (const [columns, rows, shift] of EDGES)
+        mask += tileEdgePatchBits(
+          patchOver(input.neighbour(key, columns, rows)),
+          shift,
+        );
     edges[2 * count] = mask;
     edges[2 * count + 1] = mask & TILE_EDGE_SIDES ? parentSlot : -1;
     keys.push(key);
@@ -192,8 +321,9 @@ export function reliefTileDisplay(
     count++;
   }
 
+  for (const [key, patch] of patchOf) known.set(key, patch);
   out.count = count;
-  out.drawn = drawn < 0 ? count : drawn;
+  out.drawn = Math.min(kept, count);
   out.deepest = deepest;
   out.leaves = leaves;
   out.coarse = coarse;

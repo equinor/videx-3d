@@ -92,11 +92,13 @@ const warped: [number, number] = [0, 0];
  * coarser tile touches, its parent's surface). Its triangles' diagonals run from node (i + 1, j) to
  * (i, j + 1), as `buildReliefTile` measures a tile's error; each triangle's last vertex
  * is a skirt's lower edge on a skirt and a grid node on the grid, which the shader's flat
- * `vReliefSkirt` relies on.
+ * `vReliefSkirt` relies on. With `step`, its nodes lie `step` apart (0…`cells * step`): a coarser
+ * patch over the same node coordinates (`RELIEF_PATCH_COARSER`).
  */
 export function createSceneryReliefTilePatch(
   cells: number,
   maxTiles = SCENERY_RELIEF_MAX_TILES,
+  step = 1,
 ): InstancedBufferGeometry {
   const n = cells + 1;
   // The grid, then each side's nodes again as its skirt's lower edge.
@@ -110,14 +112,14 @@ export function createSceneryReliefTilePatch(
   const skirt = new Float32Array(count);
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
-      positions[3 * (j * n + i)] = i;
-      positions[3 * (j * n + i) + 2] = j;
+      positions[3 * (j * n + i)] = i * step;
+      positions[3 * (j * n + i) + 2] = j * step;
     }
   }
   ring.forEach(([i, j], k) => {
     const at = n * n + k;
-    positions[3 * at] = i;
-    positions[3 * at + 2] = j;
+    positions[3 * at] = i * step;
+    positions[3 * at + 2] = j * step;
     skirt[at] = 1;
   });
   const indices: number[] = [];

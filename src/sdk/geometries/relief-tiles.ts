@@ -136,6 +136,22 @@ export type ReliefSource = ReliefTileSource & {
 };
 
 /**
+ * How many times coarser than `RELIEF_TILE_CELLS` a tile's patch may be drawn, each in turn: its
+ * cells a half and a quarter as many along a side (`ReliefTile.patchErrors`).
+ *
+ * @group Geometries
+ */
+export const RELIEF_PATCH_COARSER = [2, 4] as const;
+
+/**
+ * The full patch's cells a cell of each patch a tile may be drawn with spans: the full patch's
+ * 1, then `RELIEF_PATCH_COARSER`'s. A patch is told by its index here.
+ *
+ * @group Geometries
+ */
+export const RELIEF_PATCH_STEPS = [1, ...RELIEF_PATCH_COARSER] as const;
+
+/**
  * One tile of a relief: its heights on a grid of `cells + 1` nodes along each side, and a
  * border of one node around it, row by row from the tile's min Z. Drawn with a patch of
  * `cells / detail` cells, a node every `detail` of its own: what is shaded per pixel (its
@@ -164,6 +180,11 @@ export type ReliefTile = {
    * layer's data lies between its nodes, how far that data lies off its heights
    */
   error: number;
+  /**
+   * its `error` were it drawn with fewer of the patch's cells: `RELIEF_PATCH_COARSER`'s, in turn (a
+   * half, a quarter); never less than `error`. Absent for a tile of heights only
+   */
+  patchErrors?: number[];
   /**
    * no layer under it has data finer than the cells it is drawn with, nor, where its data
    * crosses the sea's level, coarser than a few of them: its children would hold no finer
@@ -2064,56 +2085,63 @@ async function buildTile(
       if (h > max) max = h;
     }
   }
-  let error = 0;
-  for (const read of reads) error = Math.max(error, read.detail);
+  let base = 0;
+  for (const read of reads) base = Math.max(base, read.detail);
   if (betweenMin <= betweenMax)
-    error = Math.max(error, betweenMax - min, max - betweenMin);
-  const drawnCells = cells / detail;
-  const span = 2 * detail;
-  const at = (a: number, b: number) =>
-    heights[(1 + b * detail) * nodes + 1 + a * detail];
-  for (let v = 0; v < fine; v++) {
-    const j = Math.min(Math.floor(v / span), drawnCells - 1);
-    const fv = v / span - j;
-    for (let u = 0; u < fine; u++) {
-      const i = Math.min(Math.floor(u / span), drawnCells - 1);
-      const fu = u / span - i;
+    base = Math.max(base, betweenMax - min, max - betweenMin);
+  // The gap between the merged data and the triangles drawn a node every `stride` of its own
+  // (their diagonal runs from (i + 1, j) to (i, j + 1)): at its half-cell points, and at its
+  // own nodes between those of the triangles.
+  const triangleError = (stride: number, nodesToo: boolean) => {
+    const drawnCells = cells / stride;
+    const span = 2 * stride;
+    const at = (a: number, b: number) =>
+      heights[(1 + b * stride) * nodes + 1 + a * stride];
+    const surfaceAt = (i: number, j: number, fu: number, fv: number) => {
       const h10 = at(i + 1, j);
       const h01 = at(i, j + 1);
-      let surface: number;
       if (fu + fv <= 1) {
         const h00 = at(i, j);
-        surface = h00 + fu * (h10 - h00) + fv * (h01 - h00);
-      } else {
-        const h11 = at(i + 1, j + 1);
-        surface = h11 + (1 - fu) * (h01 - h11) + (1 - fv) * (h10 - h11);
+        return h00 + fu * (h10 - h00) + fv * (h01 - h00);
       }
-      error = Math.max(error, Math.abs(halves[v * fine + u] - surface));
+      const h11 = at(i + 1, j + 1);
+      return h11 + (1 - fu) * (h01 - h11) + (1 - fv) * (h10 - h11);
+    };
+    let worst = 0;
+    for (let v = 0; v < fine; v++) {
+      const j = Math.min(Math.floor(v / span), drawnCells - 1);
+      const fv = v / span - j;
+      for (let u = 0; u < fine; u++) {
+        const i = Math.min(Math.floor(u / span), drawnCells - 1);
+        const surface = surfaceAt(i, j, u / span - i, fv);
+        worst = Math.max(worst, Math.abs(halves[v * fine + u] - surface));
+      }
     }
-  }
-  if (!heightsOnly && detail > 1) {
-    for (let v = 0; v <= cells; v++) {
-      const j = Math.min(Math.floor(v / detail), drawnCells - 1);
-      const fv = v / detail - j;
-      for (let u = 0; u <= cells; u++) {
-        const i = Math.min(Math.floor(u / detail), drawnCells - 1);
-        const fu = u / detail - i;
-        const h10 = at(i + 1, j);
-        const h01 = at(i, j + 1);
-        let surface: number;
-        if (fu + fv <= 1) {
-          const h00 = at(i, j);
-          surface = h00 + fu * (h10 - h00) + fv * (h01 - h00);
-        } else {
-          const h11 = at(i + 1, j + 1);
-          surface = h11 + (1 - fu) * (h01 - h11) + (1 - fv) * (h10 - h11);
+    if (nodesToo) {
+      for (let v = 0; v <= cells; v++) {
+        const j = Math.min(Math.floor(v / stride), drawnCells - 1);
+        const fv = v / stride - j;
+        for (let u = 0; u <= cells; u++) {
+          const i = Math.min(Math.floor(u / stride), drawnCells - 1);
+          const surface = surfaceAt(i, j, u / stride - i, fv);
+          const own = heights[(1 + v) * nodes + 1 + u];
+          worst = Math.max(worst, Math.abs(own - surface));
         }
-        const own = heights[(1 + v) * nodes + 1 + u];
-        error = Math.max(error, Math.abs(own - surface));
       }
     }
-  }
-
+    return worst;
+  };
+  const error = Math.max(
+    base,
+    triangleError(detail, !heightsOnly && detail > 1),
+  );
+  // As drawn with a half and a quarter of the patch's cells: what a distant tile may be drawn
+  // with (`patchErrors`).
+  const patchErrors = heightsOnly
+    ? undefined
+    : RELIEF_PATCH_COARSER.map(k =>
+        Math.max(error, base, triangleError(detail * k, true)),
+      );
   // Each node's slope across its neighbours. Where its height came from a layer read finer
   // than its own values (detail over 1, at the deepest tiles), the layer's own slope there
   // instead, as a tile no finer than the data would be lit between its nodes (`slopes`): the
@@ -2154,6 +2182,7 @@ async function buildTile(
     min,
     max,
     error: heightsOnly ? 0 : error,
+    patchErrors,
     leaf,
     sharp,
     edge,

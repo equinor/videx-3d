@@ -8,7 +8,11 @@ import {
   type ReliefDisplayInput,
 } from '../src/components/Scenery/scenery-relief-display';
 import type { ReliefTile } from '../src/sdk/geometries/relief-tiles';
-import { TILE_EDGE, TILE_EDGE_SIDES } from '../src/sdk/tiles/tile-edges';
+import {
+  TILE_EDGE,
+  TILE_EDGE_PATCH,
+  TILE_EDGE_SIDES,
+} from '../src/sdk/tiles/tile-edges';
 import { tileAddress, tileChildren, tileKey } from '../src/sdk/tiles/tile-keys';
 import type { TileTransitionDraw } from '../src/sdk/tiles/tile-transitions';
 
@@ -127,5 +131,104 @@ describe('reliefTileDisplay', () => {
     expect(out.keys).toEqual([nw, ne, sw]);
     expect(out.missing).toBe(1);
     expect(out.depth.has(se)).toBe(false);
+  });
+});
+
+describe('reliefTileDisplay patches', () => {
+  // Each tile's errors as drawn full, with a half and a quarter of the cells; a unit a pixel.
+  const withErrors = (errors: Map<number, number[]>) => (key: number) => ({
+    ...made(key),
+    error: errors.get(key)?.[0] ?? 1,
+    patchErrors: errors.get(key)?.slice(1) ?? [1, 1],
+  });
+  const quarters = [nw, ne, sw, se];
+  const patchesOf = (
+    errors: Map<number, number[]>,
+    over: Partial<ReliefDisplayInput> = {},
+  ) =>
+    draw(
+      quarters.map(key => shown(key)),
+      quarters,
+      {
+        tile: withErrors(errors),
+        perUnit: () => 1,
+        pixelError: 2,
+        ...over,
+      },
+    );
+
+  it('draws each tile with the coarsest patch within the limit, by patch', () => {
+    const { out } = patchesOf(
+      new Map([
+        [nw, [1, 1, 1]],
+        [ne, [1, 1, 3]],
+        [sw, [1, 3, 3]],
+        [se, [1, 1, 1]],
+      ]),
+    );
+    expect([nw, ne, sw, se].map(key => out.patch.get(key))).toEqual([
+      2, 1, 0, 2,
+    ]);
+    expect(out.keys).toEqual([sw, ne, nw, se]);
+    expect(out.patchStart).toEqual([0, 1, 2]);
+    expect(out.patchCount).toEqual([1, 1, 2]);
+  });
+
+  it('meets the patch of the tile drawn across each edge', () => {
+    const { out, into } = patchesOf(
+      new Map([
+        [nw, [1, 3, 3]],
+        [ne, [1, 1, 1]],
+        [sw, [1, 3, 3]],
+        [se, [1, 3, 3]],
+      ]),
+    );
+    const mask = (key: number) => into.edges[2 * out.keys.indexOf(key)];
+    const code = (key: number, shift: number) =>
+      Math.floor(mask(key) / 2 ** shift) & 3;
+    expect(code(ne, TILE_EDGE_PATCH.own)).toBe(2);
+    expect(code(nw, TILE_EDGE_PATCH.east)).toBe(2);
+    expect(code(se, TILE_EDGE_PATCH.north)).toBe(2);
+    expect(code(nw, TILE_EDGE_PATCH.south)).toBe(0);
+    expect(code(ne, TILE_EDGE_PATCH.west)).toBe(0);
+  });
+
+  it('keeps a coarser patch within the margin, and takes it only past it', () => {
+    const errors = new Map([[nw, [1, 1.8, 1.8]]]);
+    const input: ReliefDisplayInput = {
+      shown: [shown(nw)],
+      tile: withErrors(errors),
+      slot: key => (key === nw ? 0 : -1),
+      neighbour,
+      place: () => {},
+      cellWidth: () => 10,
+      maxTiles: MAX,
+      perUnit: () => 1,
+      pixelError: 2,
+    };
+    const out = createReliefDisplay();
+    reliefTileDisplay(input, arrays(), out);
+    expect(out.patch.get(nw)).toBe(2);
+    // Over the limit it goes finer at once; back under it, coarser only past the margin.
+    errors.set(nw, [1, 2.2, 2.2]);
+    reliefTileDisplay(input, arrays(), out);
+    expect(out.patch.get(nw)).toBe(0);
+    errors.set(nw, [1, 1.8, 1.8]);
+    reliefTileDisplay(input, arrays(), out);
+    expect(out.patch.get(nw)).toBe(0);
+    errors.set(nw, [1, 1.5, 1.5]);
+    reliefTileDisplay(input, arrays(), out);
+    expect(out.patch.get(nw)).toBe(2);
+  });
+
+  it('draws fixed and full tiles with the full patch', () => {
+    const coarse = new Map(quarters.map(key => [key, [1, 1, 1]]));
+    const { out } = patchesOf(coarse, {
+      fixed: key => key === nw,
+      full: key => key === ne,
+    });
+    expect([nw, ne, sw, se].map(key => out.patch.get(key))).toEqual([
+      0, 0, 2, 2,
+    ]);
   });
 });

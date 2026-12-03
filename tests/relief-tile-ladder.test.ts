@@ -26,6 +26,7 @@ import type {
 import {
   buildGeoReliefTile,
   geoReliefTileHeightAt,
+  RELIEF_PATCH_STEPS,
   RELIEF_TILE_CELLS,
   ReliefReader,
   type ReliefLayersSource,
@@ -485,6 +486,9 @@ async function run(
           geoTileOffsets(globe, key, into, at, chiInto, chiAt),
         cellWidth: key => geoTileWidth(globe, key) / RELIEF_TILE_CELLS,
         maxTiles: MAX_TILES,
+        perUnit: (key, tile) =>
+          perUnit(layout.distance(key, tile.min, tile.max)),
+        pixelError: PIXEL_ERROR,
       },
       instances,
       display,
@@ -824,6 +828,16 @@ async function run(
   // limit (never split by their error until 2026-12-02).
   let worstShown = 0;
   let leavesOver = 0;
+  // The patch each tile is drawn with (`reliefTilePatch`), as the display last chose: tiles per
+  // patch, and the triangles of their grids, as all drawn full and as chosen.
+  const patches = display.patchCount;
+  const fullTriangles =
+    patches.reduce((a, b) => a + b, 0) * 2 * RELIEF_TILE_CELLS ** 2;
+  const patchTriangles = patches.reduce(
+    (sum, n, p) =>
+      sum + n * 2 * (RELIEF_TILE_CELLS / RELIEF_PATCH_STEPS[p]) ** 2,
+    0,
+  );
   for (const entry of finalDraw) {
     const tile =
       entry.proxy === undefined ? streamer.get(entry.key) : undefined;
@@ -849,6 +863,8 @@ async function run(
       leavesFinal: leaves,
       worstErrorPx: +worstShown.toFixed(1),
       leavesOverLimit: leavesOver,
+      patchesFinal: `32:${patches[0]} 16:${patches[1]} 8:${patches[2]}`,
+      patchTrianglesFinal: `${fullTriangles} -> ${patchTriangles}`,
       depthsFinal: [...depths]
         .sort((a, b) => a[0] - b[0])
         .map(([d, c]) => `${d}:${c}`)
