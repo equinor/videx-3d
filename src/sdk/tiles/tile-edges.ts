@@ -29,25 +29,100 @@ export const TILE_EDGE_SIDES = 255;
 
 /**
  * Where a drawn tile's edge mask holds patch codes, two bits each from these bits: which patch
- * it is drawn with (`RELIEF_PATCH_COARSER`'s index + 1, 0 the full patch), the patch the tile it
- * blends from was drawn with, and the patch of the tile drawn across each of its edges. A vertex
- * on an edge where the tile across is drawn coarser — by depth or by patch — lies on that
- * tile's edge (`reliefTileVertexHeight`), so the two meet with no crack.
+ * it is drawn with (`RELIEF_PATCH_COARSER`'s index + 1, 0 the full patch), and the patch the
+ * tile it blends from was drawn with. What its edges meet is its stitch ({@link TILE_STITCH}).
  *
  * @group Tiles
  */
 export const TILE_EDGE_PATCH = {
   own: 10,
   from: 12,
-  west: 14,
-  east: 16,
-  north: 18,
-  south: 20,
 } as const;
 
 /** A patch code at `shift` (see {@link TILE_EDGE_PATCH}) as edge mask bits. */
 export function tileEdgePatchBits(code: number, shift: number): number {
   return (code & 3) * 2 ** shift;
+}
+
+/**
+ * Where a drawn tile's edge mask holds its column and its row, modulo 16, four bits each:
+ * where it lies in its ancestors up to {@link TILE_STITCH_DEPTHS} levels up.
+ *
+ * @group Tiles
+ */
+export const TILE_EDGE_PLACE = { column: 14, row: 18 } as const;
+
+/** Its column and row modulo 16 (see {@link TILE_EDGE_PLACE}) as edge mask bits. */
+export function tileEdgePlaceBits(key: number): number {
+  const i = ((tileColumn(key) % 16) + 16) % 16;
+  const j = ((tileRow(key) % 16) + 16) % 16;
+  return i * 2 ** TILE_EDGE_PLACE.column + j * 2 ** TILE_EDGE_PLACE.row;
+}
+
+/**
+ * The most levels up a tile's stitch reaches: a tile drawn coarser than that across an edge
+ * is met only as far as its ancestor that many levels up.
+ *
+ * @group Tiles
+ */
+export const TILE_STITCH_DEPTHS = 4;
+
+/**
+ * What a drawn tile's edge or corner meets (`reliefTileStitch`): the surface of its ancestor
+ * `up` levels up (0: its own), at a vertex every `step` patch code of that ancestor's — the
+ * surface of the tile drawn there coarser, which that ancestor is or meets; and `pin`, while it
+ * blends, its edge held as it settles rather than blended, the tile across not blending with
+ * it in the same swap. `up` null: nothing to meet (the tile across finer, or none); null:
+ * neither.
+ *
+ * @group Tiles
+ */
+export type TileStitch = {
+  up: number | null;
+  step: number;
+  pin: boolean;
+} | null;
+
+/**
+ * A drawn tile's stitch, as a `vec4` a tile (`reliefTileStitch`, relief-tile-vertex.glsl):
+ * `x` its four edges (west, east, north, south) and `y` its four corners (north-west,
+ * north-east, south-west, south-east), six bits each — `up` + 1 (0: none), the step's code
+ * and the pin (all 0: null); `z` and `w` the slots of its ancestors 1 and 2, 3 and 4 levels up, + 1 each
+ * (0: not in), 2048 apart.
+ *
+ * @group Tiles
+ */
+export const TILE_STITCH = { bits: 6, slots: 2048 } as const;
+
+/** Four edges' or corners' {@link TileStitch}es as one of `reliefTileStitch`'s values. */
+export function tileStitchBits(stitches: readonly TileStitch[]): number {
+  let bits = 0;
+  stitches.forEach((stitch, k) => {
+    if (!stitch) return;
+    const code =
+      (stitch.up === null ? 0 : stitch.up + 1) |
+      ((stitch.step & 3) << 3) |
+      (stitch.pin ? 32 : 0);
+    bits += code * 2 ** (TILE_STITCH.bits * k);
+  });
+  return bits;
+}
+
+/** The `k`th {@link TileStitch} of a `reliefTileStitch` value ({@link tileStitchBits}). */
+export function tileStitchAt(bits: number, k: number): TileStitch {
+  const code = Math.floor(bits / 2 ** (TILE_STITCH.bits * k)) % 64;
+  if (code === 0) return null;
+  const up = code & 7;
+  return {
+    up: up === 0 ? null : up - 1,
+    step: (code >> 3) & 3,
+    pin: (code & 32) !== 0,
+  };
+}
+
+/** Two ancestors' slots (-1: not in) as one of `reliefTileStitch`'s values. */
+export function tileStitchSlots(a: number, b: number): number {
+  return a + 1 + (b + 1) * TILE_STITCH.slots;
 }
 
 /**

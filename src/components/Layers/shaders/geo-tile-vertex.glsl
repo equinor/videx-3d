@@ -41,6 +41,7 @@ attribute vec4 layerTileRelief;
 attribute vec4 layerTileReliefFrom;
 attribute float layerTileReliefBlend;
 attribute vec2 layerTileReliefEdges;
+attribute vec4 layerTileReliefStitch;
 #endif
 
 // Across its tile's data, and across the data of the tile it blends from.
@@ -66,7 +67,7 @@ void main() {
   vec2 t = position.xz / uGeoTileCells;
   float height = uGeoTileHeight;
   #ifdef GEO_TILE_DRAPE
-  height = geoTileReliefGround(layerTileRelief, layerTileReliefFrom, layerTileReliefBlend, layerTileReliefEdges, t, height);
+  height = geoTileReliefGround(layerTileRelief, layerTileReliefFrom, layerTileReliefBlend, layerTileReliefEdges, layerTileReliefStitch, t, height);
   #endif
   height = max(height, uGeoTileFloor);
   // Revealed as a map, on the sea where it lies under it.

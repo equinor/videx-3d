@@ -134,6 +134,8 @@ export type ReliefFrameOutput = {
   froms: Float32Array;
   blends: Float32Array;
   edges: Float32Array;
+  /** 4 an instance: what its edges and corners meet, and its ancestors' slots */
+  stitch: Float32Array;
   /** per instance, its tile, the tile whose data is drawn over it, and the tile it blends from or is filled from (-1: none) */
   keys: Float64Array;
   data: Float64Array;
@@ -150,6 +152,8 @@ export type ReliefFrameOutput = {
   missing: number;
   /** tiles the choice leaves more than a level coarser than one touching them */
   unbalanced: number;
+  /** edges and corners meeting a tile drawn too much coarser to meet (`ReliefDisplay.unstitched`) */
+  unstitched: number;
   budget: { step: number; held: number; used: number; over: boolean };
   /** the tiles to keep in, and those to ask for (`TileStreamer.update`) */
   keep: Float64Array;
@@ -210,6 +214,7 @@ export class ReliefFrame {
     froms: Float32Array;
     blends: Float32Array;
     edges: Float32Array;
+    stitch: Float32Array;
   };
 
   constructor(private readonly init: ReliefFrameInit) {
@@ -240,6 +245,7 @@ export class ReliefFrame {
       froms: new Float32Array(4 * max),
       blends: new Float32Array(max),
       edges: new Float32Array(2 * max),
+      stitch: new Float32Array(4 * max),
     };
   }
 
@@ -399,6 +405,7 @@ export class ReliefFrame {
       froms: arrays.froms.slice(0, 4 * count),
       blends: arrays.blends.slice(0, count),
       edges: arrays.edges.slice(0, 2 * count),
+      stitch: arrays.stitch.slice(0, 4 * count),
       keys,
       data,
       sources,
@@ -410,6 +417,7 @@ export class ReliefFrame {
       coarse: display.coarse,
       missing: display.missing,
       unbalanced: selection.unbalanced.length,
+      unstitched: display.unstitched,
       budget: last.budget,
       // What the budget let it ask for: the pinned first, the overview's in a lane of their own.
       keep: new Float64Array([
@@ -580,6 +588,7 @@ export const sceneryReliefFrame: CompanionTask<
       output.froms,
       output.blends,
       output.edges,
+      output.stitch,
       output.keys,
       output.data,
       output.sources,

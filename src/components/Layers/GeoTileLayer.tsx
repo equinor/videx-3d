@@ -219,6 +219,7 @@ type Squares = {
   reliefFroms: Float32Array;
   reliefBlends: Float32Array;
   reliefEdges: Float32Array;
+  reliefStitch: Float32Array;
 };
 
 function squaresInto(geometry: InstancedBufferGeometry): Squares {
@@ -236,6 +237,7 @@ function squaresInto(geometry: InstancedBufferGeometry): Squares {
     reliefFroms: attribute('layerTileReliefFrom'),
     reliefBlends: attribute('layerTileReliefBlend'),
     reliefEdges: attribute('layerTileReliefEdges'),
+    reliefStitch: attribute('layerTileReliefStitch'),
   };
 }
 
@@ -574,6 +576,7 @@ export const GeoTileLayer = ({
           reliefFroms,
           reliefBlends,
           reliefEdges,
+          reliefStitch,
         } = into;
         const own =
           square === key ? GEO_TILE_IDENTITY : tileOffsetIn(square, key);
@@ -604,12 +607,15 @@ export const GeoTileLayer = ({
           reliefBlends[i] = relief.blends[at];
           reliefEdges[2 * i] = relief.edges[2 * at];
           reliefEdges[2 * i + 1] = relief.edges[2 * at + 1];
+          for (let k = 0; k < 4; k++)
+            reliefStitch[4 * i + k] = relief.stitch[4 * at + k];
         } else {
           reliefs.set(NO_SOURCE, 4 * i);
           reliefFroms.set(NO_SOURCE, 4 * i);
           reliefBlends[i] = 1;
           reliefEdges[2 * i] = 0;
           reliefEdges[2 * i + 1] = -1;
+          reliefStitch.fill(0, 4 * i, 4 * i + 4);
         }
       }
     }

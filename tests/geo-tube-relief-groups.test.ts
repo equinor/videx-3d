@@ -27,6 +27,7 @@ const relief = (keys: number[]): SceneryReliefDrawn => {
     tiles,
     froms,
     blends: new Float32Array(keys.length).fill(0.5),
+    stitch: new Float32Array(keys.length * 4),
     edges: new Float32Array(keys.length * 2).map((_, k) =>
       k % 2 === 0 ? 5 : 20 + k / 2 - 0.5,
     ),
@@ -51,7 +52,9 @@ const nodesAt = (points: [number, number][]) => {
 const groupOf = (nodes: GeoTubeNodes, i: number) =>
   (nodes.relief.array as Float32Array)[i * R + 2];
 const texel = (nodes: GeoTubeNodes, group: number) =>
-  Array.from(nodes.groups.texture.image.data!.slice(8 * group, 8 * group + 8));
+  Array.from(
+    nodes.groups.texture.image.data!.slice(12 * group, 12 * group + 8),
+  );
 
 describe('GeoTubeReliefGroups', () => {
   const inside: [number, number] = [1.91, 58.43];

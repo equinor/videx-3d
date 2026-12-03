@@ -32,6 +32,8 @@ attribute float reliefTileBlend;
 // Its edge mask (tile-edges.glsl): toward the edges and corners a coarser tile touches,
 // its parent's surface, which meets that tile; and its parent's slot, -1 for none.
 attribute vec2 reliefTileEdges;
+// What its edges and corners meet, and its ancestors' slots (TILE_STITCH, relief-tile-vertex.glsl).
+attribute vec4 reliefTileStitch;
 
 varying vec3 vReliefWorld;
 varying vec2 vReliefPlane;
@@ -68,7 +70,7 @@ void main() {
   vec2 t = position.xz / patchCells;
   // Its own node, blended from the tile it replaces while it does, and on an edge where the
   // tile across is drawn coarser, on that tile's edge (relief-tile-vertex.glsl).
-  float height = reliefTileVertexHeight(uReliefTileHeights, int(reliefTile.w + 0.5), position.xz, reliefTileEdges, reliefTileFrom, reliefTileBlend, uReliefTileCells, uReliefTileDetail);
+  float height = reliefTileVertexHeight(uReliefTileHeights, int(reliefTile.w + 0.5), position.xz, reliefTileEdges, reliefTileStitch, reliefTileFrom, reliefTileBlend, uReliefTileCells, uReliefTileDetail);
   vec2 offset = geoTileOffset(reliefTile.xy, reliefTileChi, t);
 
   // Heights from the sea's level, which is the globe's.

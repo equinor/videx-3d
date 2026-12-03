@@ -8,6 +8,11 @@ import {
   TILE_EDGE_PATCH,
   TILE_EDGE_SIDES,
   tileEdgePatchBits,
+  tileEdgePlaceBits,
+  TILE_STITCH_DEPTHS,
+  tileStitchBits,
+  tileStitchSlots,
+  type TileStitch,
 } from '../../sdk/tiles/tile-edges';
 import { tileDepth, tileParent } from '../../sdk/tiles/tile-keys';
 import {
@@ -53,12 +58,20 @@ function reliefTileCrossesSea(tile: Pick<ReliefTile, 'min' | 'max'>) {
 
 // The most tiles `known` keeps the last patch of: past it, it starts over.
 const KNOWN_MAX = 8192;
-// The tiles across a tile's edges, as `neighbour` takes them, and where their patch goes.
-const EDGES: [columns: number, rows: number, shift: number][] = [
-  [-1, 0, TILE_EDGE_PATCH.west],
-  [1, 0, TILE_EDGE_PATCH.east],
-  [0, -1, TILE_EDGE_PATCH.north],
-  [0, 1, TILE_EDGE_PATCH.south],
+// The squares across a tile's edges (west, east, north, south), as `neighbour` takes them; and
+// across its corners (north-west, north-east, south-west, south-east), with the two edges
+// that end there.
+const EDGES: [columns: number, rows: number][] = [
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+];
+const CORNERS: [columns: number, rows: number, a: number, b: number][] = [
+  [-1, -1, 0, 2],
+  [1, -1, 1, 2],
+  [-1, 1, 0, 3],
+  [1, 1, 1, 3],
 ];
 
 /** One frame's inputs to {@link reliefTileDisplay}. Not changed by it. */
@@ -113,6 +126,8 @@ export type ReliefDisplayArrays = {
    * its parent's slot where a tile a level up touches it
    */
   edges: Float32Array;
+  /** 4 a tile: what its edges and corners meet, and its ancestors' slots (`tileStitchBits`, `tileStitchSlots`) */
+  stitch: Float32Array;
 };
 
 /** What {@link reliefTileDisplay} drew, reused frame to frame. */
@@ -142,6 +157,8 @@ export type ReliefDisplay = {
   coarse: number;
   /** of the tiles shown, those whose data is not in or has no slot: not drawn, a hole */
   missing: number;
+  /** of the edges and corners drawn, those meeting a tile drawn more than TILE_STITCH_DEPTHS coarser: met only as far up as that, a crack */
+  unstitched: number;
   /**
    * the patch each tile was last drawn with, kept while it is not: what a tile keeps within the
    * margin (LOD_COARSEN_MARGIN), and the surface a swap blends from and a fill draws
@@ -169,6 +186,7 @@ export function createReliefDisplay(): ReliefDisplay {
     leaves: 0,
     coarse: 0,
     missing: 0,
+    unstitched: 0,
     known: new Map(),
     order: [],
     byPatch: RELIEF_PATCH_STEPS.map(() => []),
@@ -195,7 +213,7 @@ export function reliefTileDisplay(
   out: ReliefDisplay,
 ): ReliefDisplay {
   const { shown, tile: tileOf, slot: slotOf, hidden, fixed } = input;
-  const { tiles, chis, froms, blends, edges } = arrays;
+  const { tiles, chis, froms, blends, edges, stitch } = arrays;
   const { keys, data: dataOf, depth: drawnDepth, blending } = out;
   keys.length = 0;
   blending.length = 0;
@@ -214,10 +232,15 @@ export function reliefTileDisplay(
     tile: ReliefTileInfo,
     proxy: number | undefined,
   ) => {
+    // Its vertices no sparser than its source's (in the fill's nodes, 2^levels as many), so
+    // what it draws along its edges is its source's surface, which its neighbours meet.
     if (proxy !== undefined)
       return reliefTileCrossesSea(tile)
         ? 0
-        : (known.get(key) ?? known.get(proxy) ?? 0);
+        : Math.min(
+            known.get(key) ?? known.get(proxy) ?? 0,
+            (known.get(proxy) ?? 0) + tileDepth(key) - tileDepth(proxy),
+          );
     if (!input.perUnit || fixed?.(key) || input.full?.(key)) return 0;
     const perUnit = input.perUnit(key, tile);
     const loose = reliefTilePatch(tile, perUnit, pixelError);
@@ -256,19 +279,76 @@ export function reliefTileDisplay(
   // a fixed tile meets only those that are not.
   const depthBeside = (key: number) =>
     fixed?.(key) ? undefined : drawnDepth.get(key);
-  // The patch of the tile drawn over a square: it or the nearest over it drawn; 0 for none.
-  const patchOver = (key: number | null, besideFixed: boolean) => {
+  // The tile drawn over a square: it or the nearest over it; null where finer ones are, or
+  // none (from fixed ground, a fixed one as none).
+  const overOf = (square: number | null, besideFixed: boolean) => {
     for (
-      let at = key;
+      let at = square;
       at !== null;
       at = tileDepth(at) > 0 ? tileParent(at) : null
     ) {
-      if (besideFixed && fixed?.(at)) continue;
-      const patch = patchOf.get(at);
-      if (patch !== undefined) return patch;
-      if (above.has(at)) return 0;
+      if (drawnDepth.has(at) && !(besideFixed && fixed?.(at))) return at;
+      if (above.has(at)) return null;
     }
-    return 0;
+    return null;
+  };
+  // A fill's source, and the swap each tile blends in.
+  const proxyOf = new Map<number, number>();
+  const swapOf = new Map<number, TileTransitionDraw>();
+  for (const entry of shown) {
+    if (entry.proxy !== undefined) proxyOf.set(entry.key, entry.proxy);
+    else if (entry.from !== null) swapOf.set(entry.key, entry);
+  }
+  // Its vertices' step along its edges, in the nodes of the data drawn over it: a fill's,
+  // its source's (its own no sparser, `patchFor`).
+  const edgeStep = (key: number) => {
+    const proxy = proxyOf.get(key);
+    return proxy === undefined
+      ? patchOf.get(key)!
+      : (patchOf.get(proxy) ?? known.get(proxy) ?? 0);
+  };
+  const sameSwap = (a: number, b: number) => {
+    const x = swapOf.get(a);
+    const y = swapOf.get(b);
+    return !!x && !!y && x.from === y.from && x.blend === y.blend;
+  };
+  let unstitched = 0;
+  // What a tile's edge or corner meets: of the tiles drawn `across` it, the coarsest whose data
+  // is no deeper than its own (`ds`; a finer one meets it instead), its ancestor at that depth
+  // (`dk` its own), at that tile's step — the larger of theirs at the same depth. While it
+  // blends, held as it settles unless every tile across blends with it in the same swap.
+  const stitchTo = (
+    key: number,
+    dk: number,
+    ds: number,
+    step: number,
+    swapping: boolean,
+    across: readonly (number | null)[],
+  ): TileStitch => {
+    let coarsest = Infinity;
+    let meet = step;
+    for (const x of across) {
+      if (x === null) continue;
+      const dx = drawnDepth.get(x)!;
+      if (dx > ds) continue;
+      const s = edgeStep(x);
+      if (dx < coarsest) {
+        coarsest = dx;
+        meet = s;
+      } else if (dx === coarsest) meet = Math.max(meet, s);
+    }
+    let up: number | null = null;
+    if (coarsest <= ds) {
+      if (coarsest === ds) meet = Math.max(meet, step);
+      up = dk - coarsest;
+      if (up > TILE_STITCH_DEPTHS) {
+        unstitched++;
+        up = null;
+      } else if (up === 0 && meet === step) up = null;
+    }
+    const pin = swapping && !across.every(x => x !== null && sameSwap(key, x));
+    if (up === null && !pin) return null;
+    return { up, step: up === null ? 0 : meet, pin };
   };
 
   // By patch, the full first; the hidden last, not drawn.
@@ -341,15 +421,39 @@ export function reliefTileDisplay(
         patchOf.get(source) ?? known.get(source) ?? 0,
         TILE_EDGE_PATCH.from,
       );
-    // The patch of the tile drawn across each edge, which its vertices there meet.
-    if (own)
-      for (const [columns, rows, shift] of EDGES)
-        mask += tileEdgePatchBits(
-          patchOver(input.neighbour(key, columns, rows), onFixed),
-          shift,
-        );
+    mask += tileEdgePlaceBits(key);
     edges[2 * count] = mask;
     edges[2 * count + 1] = mask & TILE_EDGE_SIDES ? parentSlot : -1;
+    // What its edges and corners meet, and its ancestors' slots, which they meet on.
+    const dataDepth = tileDepth(data);
+    const step = edgeStep(key);
+    const swapping = own && sourceSlot >= 0;
+    const across = EDGES.map(([columns, rows]) =>
+      overOf(input.neighbour(key, columns, rows), onFixed),
+    );
+    const sides = across.map(x =>
+      stitchTo(key, depth, dataDepth, step, swapping, [x]),
+    );
+    const corners = CORNERS.map(([columns, rows, a, b]) =>
+      stitchTo(key, depth, dataDepth, step, swapping, [
+        overOf(input.neighbour(key, columns, rows), onFixed),
+        across[a],
+        across[b],
+      ]),
+    );
+    const ancestor = [-1, -1, -1, -1];
+    for (
+      let k = 0, up = key;
+      k < TILE_STITCH_DEPTHS && tileDepth(up) > 0;
+      k++
+    ) {
+      up = tileParent(up);
+      ancestor[k] = slotOf(up);
+    }
+    stitch[4 * count] = tileStitchBits(sides);
+    stitch[4 * count + 1] = tileStitchBits(corners);
+    stitch[4 * count + 2] = tileStitchSlots(ancestor[0], ancestor[1]);
+    stitch[4 * count + 3] = tileStitchSlots(ancestor[2], ancestor[3]);
     keys.push(key);
     dataOf.set(key, data);
     count++;
@@ -362,5 +466,6 @@ export function reliefTileDisplay(
   out.leaves = leaves;
   out.coarse = coarse;
   out.missing = missing;
+  out.unstitched = unstitched;
   return out;
 }

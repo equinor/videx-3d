@@ -38,7 +38,7 @@ import vertexShader from './shaders/geo-tube-vertex.glsl';
  */
 export const GEO_TUBE_RELIEF_STRIDE = 3;
 
-/** Texels along a row of {@link GeoTubeReliefGroups}' texture: two a group. */
+/** Texels along a row of {@link GeoTubeReliefGroups}' texture: three a group. */
 const GEO_TUBE_GROUPS_WIDTH = 256;
 
 type Walked = { key: number; drawn: boolean };
@@ -85,8 +85,9 @@ function walkTo(miss: number, relief: SceneryReliefDrawn): Walked | null {
  */
 class GeoTubeReliefGroups {
   /**
-   * two texels a group: its tile's slot, its blend, its edge mask and its parent's slot
-   * (`SceneryReliefDrawn.edges`); where it lies in the tile it blends from, that tile's slot
+   * three texels a group: its tile's slot, its blend, its edge mask and its parent's slot
+   * (`SceneryReliefDrawn.edges`); where it lies in the tile it blends from, that tile's slot;
+   * its stitch (`SceneryReliefDrawn.stitch`)
    */
   readonly texture: DataTexture;
   private readonly data: Float32Array;
@@ -108,7 +109,7 @@ class GeoTubeReliefGroups {
 
   constructor(max = SCENERY_RELIEF_MAX_TILES) {
     this.max = max;
-    const rows = Math.ceil((2 * max) / GEO_TUBE_GROUPS_WIDTH);
+    const rows = Math.ceil((3 * max) / GEO_TUBE_GROUPS_WIDTH);
     this.data = new Float32Array(GEO_TUBE_GROUPS_WIDTH * rows * 4);
     this.texture = new DataTexture(
       this.data,
@@ -156,8 +157,8 @@ class GeoTubeReliefGroups {
       if (this.cleared) return;
       this.cleared = true;
       for (let s = 0; s < this.keys.length; s++) {
-        data[8 * s] = -1;
-        data[8 * s + 7] = -1;
+        data[12 * s] = -1;
+        data[12 * s + 7] = -1;
       }
       this.texture.needsUpdate = true;
       return;
@@ -201,7 +202,7 @@ class GeoTubeReliefGroups {
       const key = this.keys[s];
       if (key < 0) continue;
       const instance = relief.index.get(key);
-      const at = 8 * s;
+      const at = 12 * s;
       const slot = instance === undefined ? -1 : relief.tiles[4 * instance + 3];
       const blend = instance === undefined ? 1 : relief.blends[instance];
       const mask = instance === undefined ? 0 : relief.edges[2 * instance];
@@ -224,6 +225,12 @@ class GeoTubeReliefGroups {
           instance === undefined ? -1 : relief.froms[4 * instance + k];
         if (data[at + 4 + k] !== from) {
           data[at + 4 + k] = from;
+          changed = true;
+        }
+        const stitch =
+          instance === undefined ? 0 : relief.stitch[4 * instance + k];
+        if (data[at + 8 + k] !== stitch) {
+          data[at + 8 + k] = stitch;
           changed = true;
         }
       }

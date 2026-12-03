@@ -59,6 +59,7 @@ import {
   tileNearestIn,
   tileParent,
 } from '../../sdk/tiles/tile-keys';
+import { TILE_STITCH, TILE_STITCH_DEPTHS } from '../../sdk/tiles/tile-edges';
 import { TileStreamer } from '../../sdk/tiles/tile-streamer';
 import { isReversedDepth } from '../../sdk/utils/depth-buffer';
 import { pixelsPerUnit } from '../../sdk/utils/lod';
@@ -914,6 +915,9 @@ export const SceneryStageReliefTiles = ({
   const edges = geometry.getAttribute(
     'reliefTileEdges',
   ) as InstancedBufferAttribute;
+  const stitches = geometry.getAttribute(
+    'reliefTileStitch',
+  ) as InstancedBufferAttribute;
 
   // The choice, the swaps and the instances, on the companion (sceneryReliefFrame): made anew
   // with each source's tiles. Sent what the frame loop last made ready (`view.next`), when it
@@ -1244,6 +1248,7 @@ export const SceneryStageReliefTiles = ({
     const fromArray = froms.array as Float32Array;
     const blendArray = blends.array as Float32Array;
     const edgeArray = edges.array as Float32Array;
+    const stitchArray = stitches.array as Float32Array;
     // The swaps' blends, as of now: each blending instance's, from when it started.
     const blendsNow = () => {
       const { blending } = view.shown;
@@ -1299,12 +1304,27 @@ export const SceneryStageReliefTiles = ({
     const { slotKeys } = streaming;
     const owns = (slot: number, key: number) =>
       slot < 0 || slotKeys.get(slot) === key;
+    // Its ancestors' slots, which its edges meet on (TILE_STITCH): each its own ancestor's.
+    const ownsAncestors = (i: number) => {
+      let key = out.keys[i];
+      for (let up = 1; up <= TILE_STITCH_DEPTHS && tileDepth(key) > 0; up++) {
+        key = tileParent(key);
+        const packed = out.stitch[4 * i + (up <= 2 ? 2 : 3)];
+        const slot =
+          (up & 1
+            ? packed % TILE_STITCH.slots
+            : Math.floor(packed / TILE_STITCH.slots)) - 1;
+        if (!owns(slot, key)) return false;
+      }
+      return true;
+    };
     for (let i = 0; i < count; i++) {
       if (
         !owns(out.tiles[4 * i + 3], out.data[i]) ||
         (out.sources[i] >= 0 && !owns(out.froms[4 * i + 3], out.sources[i])) ||
         (out.edges[2 * i + 1] >= 0 &&
-          !owns(out.edges[2 * i + 1], tileParent(out.keys[i])))
+          !owns(out.edges[2 * i + 1], tileParent(out.keys[i]))) ||
+        !ownsAncestors(i)
       ) {
         view.stale = true;
         return;
@@ -1315,6 +1335,7 @@ export const SceneryStageReliefTiles = ({
     fromArray.set(out.froms);
     blendArray.set(out.blends);
     edgeArray.set(out.edges);
+    stitchArray.set(out.stitch);
     const drawnKeys = Array.from(out.keys);
     const drawnData = new Map<number, number>();
     drawnKeys.forEach((key, i) => drawnData.set(key, out.data[i]));
@@ -1418,6 +1439,7 @@ export const SceneryStageReliefTiles = ({
           froms: fromArray,
           blends: blendArray,
           edges: edgeArray,
+          stitch: stitchArray,
           lowest: streaming.reached.lowest,
           highest: streaming.reached.highest,
           floor,
@@ -1436,6 +1458,7 @@ export const SceneryStageReliefTiles = ({
         [froms, 4],
         [blends, 1],
         [edges, 2],
+        [stitches, 4],
       ] as const) {
         attribute.clearUpdateRanges();
         attribute.addUpdateRange(0, itemSize * count);

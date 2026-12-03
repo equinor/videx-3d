@@ -113,7 +113,8 @@ export function createSceneryReliefTilePatch(
   }
   const geometry = new InstancedBufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(positions, 3));
-  geometry.setIndex(indices);  addTileAttributes(geometry, maxTiles);
+  geometry.setIndex(indices);
+  addTileAttributes(geometry, maxTiles);
   return geometry;
 }
 
@@ -876,7 +877,7 @@ export function createSceneryReliefTileSubset(
 }
 
 // Per tile (see createSceneryReliefTilePatch): `reliefTile`, `reliefTileChi`,
-// `reliefTileFrom`, `reliefTileBlend` and `reliefTileEdges`, for
+// `reliefTileFrom`, `reliefTileBlend`, `reliefTileEdges` and `reliefTileStitch`, for
 // `maxTiles` tiles, none drawn yet.
 function addTileAttributes(
   geometry: InstancedBufferGeometry,
@@ -888,6 +889,7 @@ function addTileAttributes(
     ['reliefTileFrom', 4],
     ['reliefTileBlend', 1],
     ['reliefTileEdges', 2],
+    ['reliefTileStitch', 4],
   ] as const) {
     const attribute = new InstancedBufferAttribute(
       new Float32Array(size * maxTiles),
@@ -906,4 +908,5 @@ export const SCENERY_RELIEF_TILE_ATTRIBUTES = [
   'reliefTileFrom',
   'reliefTileBlend',
   'reliefTileEdges',
+  'reliefTileStitch',
 ] as const;

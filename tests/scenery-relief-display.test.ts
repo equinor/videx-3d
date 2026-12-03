@@ -12,8 +12,15 @@ import {
   TILE_EDGE,
   TILE_EDGE_PATCH,
   TILE_EDGE_SIDES,
+  tileStitchAt,
 } from '../src/sdk/tiles/tile-edges';
-import { tileAddress, tileChildren, tileKey } from '../src/sdk/tiles/tile-keys';
+import {
+  tileAddress,
+  tileChildren,
+  tileDepth,
+  tileKey,
+  tileParent,
+} from '../src/sdk/tiles/tile-keys';
 import type { TileTransitionDraw } from '../src/sdk/tiles/tile-transitions';
 
 const made = (key: number): ReliefTile => ({
@@ -45,6 +52,7 @@ const arrays = () => ({
   froms: new Float32Array(4 * MAX),
   blends: new Float32Array(MAX),
   edges: new Float32Array(2 * MAX),
+  stitch: new Float32Array(4 * MAX),
 });
 
 // Every tile in `resident` in, its slot its place in the list.
@@ -188,13 +196,15 @@ describe('reliefTileDisplay patches', () => {
       ]),
     );
     const mask = (key: number) => into.edges[2 * out.keys.indexOf(key)];
-    const code = (key: number, shift: number) =>
-      Math.floor(mask(key) / 2 ** shift) & 3;
-    expect(code(ne, TILE_EDGE_PATCH.own)).toBe(2);
-    expect(code(nw, TILE_EDGE_PATCH.east)).toBe(2);
-    expect(code(se, TILE_EDGE_PATCH.north)).toBe(2);
-    expect(code(nw, TILE_EDGE_PATCH.south)).toBe(0);
-    expect(code(ne, TILE_EDGE_PATCH.west)).toBe(0);
+    // West, east, north, south.
+    const side = (key: number, k: number) =>
+      tileStitchAt(into.stitch[4 * out.keys.indexOf(key)], k);
+    expect(Math.floor(mask(ne) / 2 ** TILE_EDGE_PATCH.own) & 3).toBe(2);
+    // Its own surface at the coarser of the two patches; the coarser one's own already.
+    expect(side(nw, 1)).toEqual({ up: 0, step: 2, pin: false });
+    expect(side(se, 2)).toEqual({ up: 0, step: 2, pin: false });
+    expect(side(nw, 3)).toBeNull();
+    expect(side(ne, 0)).toBeNull();
   });
 
   it('keeps a coarser patch within the margin, and takes it only past it', () => {
@@ -266,3 +276,145 @@ describe('reliefTileDisplay patches', () => {
     expect(out.patch.get(nwA)).toBe(0);
   });
 });
+
+describe('reliefTileDisplay stitches', () => {
+  // Random quadtrees under the root: leaves up to six levels apart, some drawn from an
+  // ancestor (fills), some blending from their parent, their patches mixed.
+  it('meets, along every edge, the tile drawn coarser across it, held while it blends', () => {
+    let seed = 11;
+    const random = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    const SIDES: [number, number][] = [
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [0, 1],
+    ];
+    const wrong: string[] = [];
+    let checked = 0;
+    for (let round = 0; round < 40; round++) {
+      const leaves: number[] = [];
+      const grow = (key: number) => {
+        const depth = tileDepth(key);
+        if (depth < 6 && (depth < 1 || random() < 0.5))
+          for (const child of tileChildren(key)) grow(child);
+        else leaves.push(key);
+      };
+      grow(tileKey(0, 0, 0));
+      const resident = new Set<number>();
+      for (const leaf of leaves)
+        for (let at = leaf; ; at = tileParent(at)) {
+          resident.add(at);
+          if (tileDepth(at) === 0) break;
+        }
+      const entries = leaves.map(key => {
+        const r = random();
+        const depth = tileDepth(key);
+        if (r < 0.15 && depth >= 2)
+          return shown_fill(key, depth - 1 - Math.floor(random() * 2));
+        if (r < 0.3 && depth >= 1)
+          return { key, from: tileParent(key), blend: 0.5 };
+        return { key, from: null, blend: 1 };
+      });
+      const errors = new Map(
+        [...resident].map(key => [key, [random(), 3 * random(), 4 * random()]]),
+      );
+      // Room for every tile: none left out past the instances' limit.
+      const slots = new Map([...resident].map((key, slot) => [key, slot]));
+      const room = entries.length;
+      const into = {
+        tiles: new Float32Array(4 * room),
+        chis: new Float32Array(3 * room),
+        froms: new Float32Array(4 * room),
+        blends: new Float32Array(room),
+        edges: new Float32Array(2 * room),
+        stitch: new Float32Array(4 * room),
+      };
+      const out = reliefTileDisplay(
+        {
+          shown: entries,
+          tile: key => ({
+            ...made(key),
+            patchErrors: errors.get(key)!.slice(1),
+          }),
+          slot: key => slots.get(key) ?? -1,
+          neighbour,
+          place: () => {},
+          maxTiles: room,
+          perUnit: () => 1,
+          pixelError: 2,
+        },
+        into,
+        createReliefDisplay(),
+      );
+      const index = new Map(out.keys.map((key, i) => [key, i]));
+      const entryOf = new Map(entries.map(entry => [entry.key, entry]));
+      const dataDepth = (key: number) => tileDepth(out.data.get(key)!);
+      const stepOf = (key: number) => {
+        const data = out.data.get(key)!;
+        return data === key
+          ? out.patch.get(key)!
+          : (out.patch.get(data) ?? out.known.get(data) ?? 0);
+      };
+      const overOf = (square: number | null) => {
+        for (
+          let at = square;
+          at !== null;
+          at = tileDepth(at) > 0 ? tileParent(at) : null
+        )
+          if (index.has(at)) return at;
+        return null;
+      };
+      for (const [key, i] of index) {
+        const entry = entryOf.get(key)!;
+        const blending = entry.proxy === undefined && entry.from !== null;
+        SIDES.forEach(([columns, rows], side) => {
+          const across = overOf(neighbour(key, columns, rows));
+          const stitch = tileStitchAt(into.stitch[4 * i], side);
+          if (across === null || dataDepth(across) > dataDepth(key)) {
+            // Finer across (or none): nothing to meet; held while it blends.
+            if (blending && !stitch?.pin)
+              wrong.push(
+                `${key} side ${side}: not held beside finer, ${JSON.stringify(stitch)}`,
+              );
+            return;
+          }
+          const up = tileDepth(key) - dataDepth(across);
+          if (up > 4) return;
+          checked++;
+          const step =
+            dataDepth(across) < dataDepth(key)
+              ? stepOf(across)
+              : Math.max(stepOf(across), stepOf(key));
+          const nothing = up === 0 && step === stepOf(key);
+          if (
+            nothing
+              ? stitch?.up != null
+              : stitch?.up !== up || stitch.step !== step
+          )
+            wrong.push(
+              `${key} side ${side}: ${JSON.stringify(stitch)}, wanted up ${nothing ? 'none' : up} step ${step}`,
+            );
+          const other = entryOf.get(across)!;
+          const sameSwap =
+            other.proxy === undefined &&
+            other.from === entry.from &&
+            other.blend === entry.blend;
+          if (blending && !sameSwap && !stitch?.pin)
+            wrong.push(`${key} side ${side}: not held`);
+        });
+      }
+    }
+    expect(checked).toBeGreaterThan(500);
+    expect(wrong.slice(0, 5)).toEqual([]);
+  });
+});
+
+// A square drawn from its ancestor at `depth` (a fill).
+function shown_fill(key: number, depth: number): TileTransitionDraw {
+  let proxy = key;
+  while (tileDepth(proxy) > depth) proxy = tileParent(proxy);
+  return { key, from: null, blend: 1, proxy };
+}

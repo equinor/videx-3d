@@ -322,6 +322,7 @@ async function run(
     froms: new Float32Array(4 * MAX_TILES),
     blends: new Float32Array(MAX_TILES),
     edges: new Float32Array(2 * MAX_TILES),
+    stitch: new Float32Array(4 * MAX_TILES),
   };
 
   // What was drawn, per key, last frame: for what changed.

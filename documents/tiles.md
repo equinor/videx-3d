@@ -1098,8 +1098,7 @@ shader runs for the pixels along its edges too.
 - **Stitching, not skirts**: a vertex on an edge where the tile across is drawn coarser — a level
   up (`tileCoarserEdges`: its parent's surface, which meets that tile) or with a coarser patch —
   lies on that tile's edge, a straight line between its vertices (`reliefTileVertexHeight`), so
-  the two meet with no crack. Each tile's edge mask carries its own patch, the patch of the tile
-  it blends from and that of the tile across each edge (`TILE_EDGE_PATCH`, two bits each). It is
+  the two meet with no crack. (Since generalised to any depth: below.) It is
   applied after a swap's blend, so a blend never opens a crack either. What lies on the relief
   reads the same surface (`reliefTileDrawnAt`: the three vertices about a point, each as drawn).
 - Measured (detail 2, the ladder probe's final views): grid triangles 32 768 → 2 432 zoomed in
@@ -1124,6 +1123,27 @@ shader runs for the pixels along its edges too.
   depth 6 with the quarter patch, 0.2 px from 150 km up).
   **Open:** a draped `GeoTileLayer` shows a dashed 1 px seam along one line seen low over the
   sea (the layer's story, 6 km out), the same before this change.
+- **Stitched at any depth (2026-12-03)**: until then a vertex met only its parent's edge, and
+  fills met nothing: a tile two levels or more coarser across (an unbalanced one, a fill's), a
+  fill's edges, and a swap's blend beside a tile not in it each opened a crack. Now each tile
+  drawn carries a stitch (`reliefTileStitch`, `TILE_STITCH`, written by `reliefTileDisplay`):
+  per edge and per corner, of the tiles drawn across it, the coarsest whose data is no deeper
+  than its own — its depth as levels up from the tile, and its vertex step (a fill's, its
+  source's; the larger of the two at the same depth); and the slots of its ancestors up to
+  `TILE_STITCH_DEPTHS` (4) levels up. A vertex there lies on that ancestor's surface at that
+  step (`reliefTileAncestorAt`), where the tile lies in it from its column and row modulo 16
+  (`TILE_EDGE_PLACE`, in the edge mask): the ancestor is the tile across, or meets it, as tiles
+  at one depth meet each other. While a tile blends, an edge or corner whose tiles across do not
+  blend with it in the same swap is held as it settles (its `pin`): the region's border keeps
+  still while its inside morphs, rather than opening a crack. A fill draws no sparser than its
+  source's step, so what it draws along its edges is its source's surface. The drape and the
+  tubes read the same (`SceneryReliefDrawn.stitch`; the tubes' groups three texels each). The
+  stage checks the ancestors' slots of a result from the companion as it does the rest.
+  Checked by a contract over random quadtrees (leaves six levels apart, fills, swaps, patches
+  mixed: every edge names the tile drawn coarser across it, its step, and its hold while it
+  blends). Left uncovered: a tile across more than four levels coarser (counted,
+  `ReliefDisplay.unstitched`), an ancestor not in, and the sag of a stitched vertex on the
+  globe (above).
 ### Settled swaps (2026-12-01)
 
 A tile's children are known only once it is in: its error, its range and whether finer data

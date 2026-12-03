@@ -31,6 +31,8 @@ export type SceneryReliefDrawn = {
    * parent's (`tileEdgeWeight`), which meets that tile
    */
   edges: Float32Array;
+  /** per instance, 4 floats: what its edges and corners meet, and its ancestors' slots (`TILE_STITCH`): where its vertices there lie */
+  stitch: Float32Array;
   /** the lowest and highest ground in so far, metres over the sea */
   lowest: number;
   highest: number;
@@ -117,6 +119,7 @@ export class SceneryReliefHub {
         froms: drawn.froms,
         blends: drawn.blends,
         edges: drawn.edges,
+        stitch: drawn.stitch,
         lowest: drawn.lowest,
         highest: drawn.highest,
         floor: drawn.floor,

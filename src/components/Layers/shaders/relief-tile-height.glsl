@@ -16,10 +16,10 @@ uniform float uReliefTileDetail;
 // triangles, its own patch's, each vertex as the relief draws it — blended from the tile it
 // replaces (`from`: where the relief's tile lies in that one, its slot in w) by `blend`, and on
 // an edge where a coarser tile meets it, on that tile's edge (`edges`: its edge mask and its
-// parent's slot, SceneryReliefDrawn.edges).
-float geoTileReliefGround(vec4 own, vec4 from, float blend, vec2 edges, vec2 uv, float fallback) {
+// parent's slot, SceneryReliefDrawn.edges; `stitch`: what its edges meet, .stitch).
+float geoTileReliefGround(vec4 own, vec4 from, float blend, vec2 edges, vec4 stitch, vec2 uv, float fallback) {
   if(own.w < 0.0)
     return fallback;
   vec2 t = own.xy + uv * own.z;
-  return reliefTileDrawnAt(uReliefTileHeights, int(own.w + 0.5), t * (uReliefTileCells / uReliefTileDetail), edges, from, blend, uReliefTileCells, uReliefTileDetail);
+  return reliefTileDrawnAt(uReliefTileHeights, int(own.w + 0.5), t * (uReliefTileCells / uReliefTileDetail), edges, stitch, from, blend, uReliefTileCells, uReliefTileDetail);
 }
