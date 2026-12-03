@@ -1,5 +1,6 @@
 import { Remote, wrap } from 'comlink';
 import { ReactNode } from 'react';
+import { CompanionProvider } from '../../contexts/CompanionContextProvider';
 import { GeneratorsProvider } from '../../contexts/GeneratorsContextProvider';
 import { GeneratorRegistry } from '../../sdk/data/GeneratorRegistry';
 
@@ -32,18 +33,45 @@ function sceneryRegistries() {
   return registries;
 }
 
+// The companion's worker (documents/companion.md): one per CompanionProvider, made when it
+// mounts and again should it fail, stopped by it when it unmounts.
+const companionWorkers = new Set<Worker>();
+const companionWorker = () => {
+  const worker = new Worker(
+    new URL('workers/remote-companion.ts', import.meta.url),
+    { type: 'module' },
+  );
+  companionWorkers.add(worker);
+  return {
+    postMessage: (message: unknown, transfer: Transferable[]) =>
+      worker.postMessage(message, transfer),
+    addEventListener: (
+      type: 'message' | 'error' | 'messageerror',
+      listener: (event: Event) => void,
+    ) => worker.addEventListener(type, listener),
+    terminate: () => {
+      companionWorkers.delete(worker);
+      worker.terminate();
+    },
+  };
+};
+
 // ⚠️ A hot update re-executes this module: its workers would be orphaned.
-import.meta.hot?.dispose(() => workers.forEach(worker => worker.terminate()));
+import.meta.hot?.dispose(() => {
+  workers.forEach(worker => worker.terminate());
+  companionWorkers.forEach(worker => worker.terminate());
+});
 
 /**
  * The sky's generators on a pool of workers of their own (`POOL_SIZE`): wrap a `Scenery` in
  * it, inside the story's `GeneratorsProvider` and `DataProvider`. The nearest provider
  * answers `useGenerator`, so the relief's tiles (and the stage's seabed and single-texture
  * relief) are built there, side by side, and stream while a column builds on the story's
- * own worker. All read the same store.
+ * own worker. All read the same store. Its per-frame work runs on a companion worker beside
+ * them (`CompanionProvider`).
  */
 export const SceneryGenerators = ({ children }: { children: ReactNode }) => (
   <GeneratorsProvider registry={sceneryRegistries()}>
-    {children}
+    <CompanionProvider worker={companionWorker}>{children}</CompanionProvider>
   </GeneratorsProvider>
 );

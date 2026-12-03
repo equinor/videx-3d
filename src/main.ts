@@ -40,6 +40,8 @@ export * from './components/Wellbores/WellboreSeismicSection';
 export * from './components/Wellbores/Wells';
 export * from './components/World';
 
+export * from './contexts/CompanionContext';
+export * from './contexts/CompanionContextProvider';
 export * from './contexts/DataContext';
 export * from './contexts/DataContextProvider';
 export * from './contexts/GeneratorsContext';
@@ -53,6 +55,7 @@ export * from './events/interaction-events';
 export * from './events/wellbore-events';
 
 export * from './hooks/useCameraSite';
+export * from './hooks/useCompanionTask';
 export * from './hooks/useData';
 export * from './hooks/useGenerator';
 export * from './hooks/useWellboreContext';
