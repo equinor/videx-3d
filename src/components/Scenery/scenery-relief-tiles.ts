@@ -60,6 +60,7 @@ import type { Globe } from '../../sdk/projection/globe';
 import fragmentShader from './shaders/relief-fragment.glsl';
 import plainFragmentShader from './shaders/relief-plain-fragment.glsl';
 import vertexShader from './shaders/relief-tiles-vertex.glsl';
+import wireframeFragmentShader from './shaders/relief-wireframe-fragment.glsl';
 import type { SceneryMaterial } from './scenery-material';
 import { sceneryDefaults } from './scenery-model';
 import type { ReliefSeabed } from './scenery-relief-look';
@@ -830,6 +831,29 @@ export function createSceneryReliefTileFromBelowMaterial(
     side: BackSide,
     lights: true,
     dithering: true,
+  });
+}
+
+/**
+ * The triangles of a relief's tiles as lines over them, a debug view: `opaque`'s vertex
+ * shader, defines and uniform objects (from {@link createSceneryReliefTileMaterial} or
+ * {@link createReliefTilePlainMaterial}), drawn in `color`, a hair nearer than the faces, the
+ * skirts left out. Drawn from above the ground only.
+ */
+export function createReliefTileWireframeMaterial(
+  opaque: ShaderMaterial,
+  color = '#ffd23f',
+) {
+  const uniforms = Object.assign(
+    Object.create(opaque.uniforms) as Record<string, IUniform>,
+    { uReliefWireColor: new Uniform(new Color(color)) },
+  );
+  return new ShaderMaterial({
+    vertexShader: opaque.vertexShader,
+    fragmentShader: wireframeFragmentShader,
+    uniforms,
+    defines: { ...opaque.defines },
+    wireframe: true,
   });
 }
 

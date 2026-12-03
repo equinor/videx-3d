@@ -112,6 +112,7 @@ type ReliefTilesArgs = {
   stageWidth: number;
   tileDebug: 'none' | SceneryReliefTileDebug;
   tileManual: boolean;
+  tileWireframe: boolean;
   tileStats: boolean;
   hide: string[];
   panel: boolean;
@@ -166,6 +167,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
             settleTimeout={args.settleTimeout}
             debug={args.tileDebug === 'none' ? undefined : args.tileDebug}
             manualTiles={args.tileManual}
+            wireframe={args.tileWireframe}
             onStats={args.tileStats ? onStats : undefined}
             visible={hide.relief}
           />
@@ -224,6 +226,7 @@ const meta = {
         stageWidth: 16,
         tileDebug: 'none',
         tileManual: false,
+        tileWireframe: false,
         tileStats: true,
         hide: [],
         panel: true,
@@ -289,6 +292,11 @@ const meta = {
         tileManual: {
           description:
             'Draw the tiles by hand (`manualTiles`): the tiles drawn now stay whatever the view. Ctrl+click a tile to draw its four children instead (a leaf\u2019s too, to compare), Ctrl+right-click to draw its parent in place of it and its siblings, Alt+click for its account in the console. Off, the view chooses again.',
+          table: { category: 'Debug' },
+        },
+        tileWireframe: {
+          description:
+            'The triangles drawn, as lines over the ground (`wireframe`): where they lie apart from the finer heights each pixel is shaded from (`detail`). Under the sea the seabed\u2019s lines lie behind the water\u2019s depth: turn the sea off to see them.',
           table: { category: 'Debug' },
         },
         tileStats: {

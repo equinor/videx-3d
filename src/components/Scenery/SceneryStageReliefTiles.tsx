@@ -95,6 +95,7 @@ import {
 } from './scenery-relief-sampler';
 import {
   createReliefTilePlainMaterial,
+  createReliefTileWireframeMaterial,
   createSceneryReliefTileFromBelowMaterial,
   createSceneryReliefTileMaterial,
   createSceneryReliefTilePatch,
@@ -277,6 +278,8 @@ type SceneryStageReliefTilesProps = {
   seabed?: ReliefSeabed;
   /** a debug view of the tiles; Alt+click a tile for its account in the console */
   debug?: SceneryReliefTileDebug;
+  /** a debug view: the triangles drawn, as lines over them (from above the ground) */
+  wireframe?: boolean;
   /**
    * Tiles drawn by hand, a debugging aid: from when it is set, the tiles drawn stay as they
    * are whatever the view, none chosen; Ctrl+click one to draw its four children instead (a
@@ -344,6 +347,7 @@ export const SceneryStageReliefTiles = ({
   fieldOpacity = 1,
   seabed,
   debug,
+  wireframe = false,
   manualTiles = false,
   grounds,
   groundLive = false,
@@ -459,6 +463,18 @@ export const SceneryStageReliefTiles = ({
     },
     [gl, belowSeeThroughMaterial],
   );
+  // The triangles drawn, as lines over them (wireframe): made only while asked for.
+  const wireMaterial = useMemo(
+    () => (wireframe ? createReliefTileWireframeMaterial(material) : null),
+    [wireframe, material],
+  );
+  useEffect(
+    () => () => {
+      if (wireMaterial) releaseMaterial(gl, wireMaterial);
+    },
+    [gl, wireMaterial],
+  );
+  const wireMesh = useRef<Mesh>(null);
   const aboveMesh = useRef<Mesh>(null);
   const aboveSeeThroughMesh = useRef<Mesh>(null);
   const belowMesh = useRef<Mesh>(null);
@@ -895,6 +911,7 @@ export const SceneryStageReliefTiles = ({
     for (const [mesh, shows] of [
       [aboveMesh, !under],
       [aboveSeeThroughMesh, !under],
+      [wireMesh, !under],
       [belowMesh, under],
       [belowSeeThroughMesh, under],
     ] as const) {
@@ -1742,6 +1759,16 @@ export const SceneryStageReliefTiles = ({
         visible={false}
         onBeforeRender={beforeDraw}
       />
+      {wireMaterial && (
+        <mesh
+          ref={wireMesh}
+          geometry={geometry}
+          material={wireMaterial}
+          frustumCulled={false}
+          visible={false}
+          onBeforeRender={beforeDraw}
+        />
+      )}
       {belowMaterial && (
         <mesh
           ref={belowMesh}

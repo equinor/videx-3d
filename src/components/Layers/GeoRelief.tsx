@@ -150,6 +150,13 @@ export type GeoReliefProps = {
    */
   debug?: SceneryReliefTileDebug;
   /**
+   * Draw the tiles' triangles as lines over them, a debugging aid: where the triangles lie
+   * (the silhouettes, the depth the water and what enters the ground meet), apart from the
+   * finer heights each pixel is shaded from (detail). From above the ground; under the
+   * sea the seabed's lines lie behind the water's depth (turn the sea off to see them)
+   */
+  wireframe?: boolean;
+  /**
    * Draw the tiles by hand, a debugging aid: from when it is set, the tiles drawn stay as they
    * are whatever the view, none chosen. Ctrl+click one to draw its four children instead (a
    * leaf's too, to compare), Ctrl+right-click to draw its parent in place of it and its
@@ -232,6 +239,7 @@ export const GeoRelief = ({
   opacity = 1,
   fieldOpacity = 1,
   debug,
+  wireframe = false,
   manualTiles = false,
   onStats,
   onSampler,
@@ -417,6 +425,7 @@ export const GeoRelief = ({
         fieldOpacity={fieldOpacity}
         seabed={ground.seabed}
         debug={debug}
+        wireframe={wireframe}
         manualTiles={manualTiles}
         grounds={stage?.grounds}
         groundLive={stage?.groundLive ?? false}

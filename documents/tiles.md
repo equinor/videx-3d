@@ -1065,6 +1065,12 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
     leaf's too, Ctrl+right-click its parent in place of everything under it
     (`scenery-relief-manual.ts`). The tiles missing are loaded and filled from an ancestor
     meanwhile, as the view's choice does. Neighbours may then lie more than a level apart.
+  - **Wireframe (2026-12-03):** `wireframe` (`tileWireframe` in the debug story) draws the
+    triangles as lines over the ground (`createReliefTileWireframeMaterial`,
+    `relief-wireframe-fragment.glsl`): the tiles' own vertex shader, so the lines lie on the
+    triangles as drawn, a geomorph and the edge blends included; skirts left out; from above
+    the ground only. Under the sea the relief writes the water's depth over its seabed, so
+    the seabed's lines lie behind it: turn the sea off to see them. Made only while on.
 
 ### Settled swaps (2026-12-01)
 
