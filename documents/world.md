@@ -401,7 +401,7 @@ them with one return.
 | `scenery-sea.glsl` | `scenerySeaReach` (flat, then `½ κ (c t − run)²`); `sceneryOceanTilt` tips the normal by the fall | the reach on the globe; the waves' normal turned onto up at the hit, and `sceneryOceanTilt` goes |
 | `scenery.glsl` | the clouds' deck on a sphere centred under the camera; the band's sink and squash from `½ κ d²`; the stage's sky over the curved horizon | the deck about `C`; the band from the camera's altitude; the horizon from the globe |
 | Stage (`stage-fragment.glsl`) | the reach and the water's path below the surface beyond the disc | the same, through the globe's reach; the seabed facing up there; the planes sunk under a camera far off ([below](#the-stage-far-off)) |
-| Relief tiles (`relief-tiles-vertex.glsl`) | each vertex lowered by `sceneryCurveDrop`, its height along the scene's up | placed by the ground at its X/Z, its height and skirt along up there; `vReliefFlat` (the occupant's cut) stays flat |
+| Relief tiles (`relief-tiles-vertex.glsl`) | each vertex lowered by `sceneryCurveDrop`, its height along the scene's up | placed by the ground at its X/Z, its height along up there; `vReliefFlat` (the occupant's cut) stays flat |
 | Relief fragment, overview | the sea through `scenerySeaReach` | the same, through the globe's reach |
 | `applySkyCurve` | per vertex, the drop as the camera sees it, from a `SceneryMaterial` | per vertex, the ground at its X/Z and its height along up: the same from every camera. Takes a `Globe`; renamed `applyGlobe`, as nothing in it is the sky's |
 | `SceneryAnchor`, the stage's `anchor` (`placeOnSkyCurve`) | lowered and tilted each frame, from the camera, while `followAway` | placed on the globe at `at`, when the globe or `at` changes: nothing over the disc, so the chosen field is never moved. `SceneryAnchor` takes the enclosing sky's globe, or a `globe` of its own |
@@ -1484,8 +1484,7 @@ The relief without a sky, its tiles kept as the scenery comes and goes:
   own (`createSceneryReliefTileSeeThroughMaterial`, which keeps its opaque's shaders now).
   With a `Scenery`, the sea's `seabedOpacity` as before.
 - **Land and seabed on or off** (`land`, `seabed`): `RELIEF_NO_LAND`, `RELIEF_NO_SEABED`, by the
-  ground's height against the sea's level, on a skirt the edge it hangs from (judged by its
-  own, a land tile's skirt dropping below the sea showed as a line of seabed). Without a
+  ground's height against the sea's level. Without a
   `Scenery` only: with one, the sky decides. No custom material for now (decided
   2026-11-02): the plain one stays Blinn-Phong.
 - **Mounted whatever the sky:** `SceneryStageReliefTiles` takes `scenery` or null and the `World`'s

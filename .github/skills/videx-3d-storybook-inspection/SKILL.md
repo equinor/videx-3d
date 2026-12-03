@@ -177,9 +177,9 @@ pipeline only (an OIT pipeline's output pass covers every pixel).
 
 ⚠️ Hiding is by `object.layers.set(30)`: the `Scenery` sets `.visible` itself each frame.
 To find what a pixel is, swap a draw's `fragmentShader` for one that writes what it knows
-(skirt or not, its height against the camera's, its distance) into the colour, sample it
-with `frame({ at })`, then restore it; that told the void lid's dashed line apart from its
-skirts in one run (tiles.md, "Below the horizon").
+(its height against the camera's, its distance) into the colour, sample it with
+`frame({ at })`, then restore it; that told the void lid's dashed line apart from the tiles'
+edges in one run (tiles.md, "Below the horizon").
 
 ## Frame-time tour (performance)
 

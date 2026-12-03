@@ -1,6 +1,6 @@
 // The relief drawn from geographic tiles (GeoRelief `layers`): one patch per
-// tile, its heights read at its nodes from the tiles' texture array, a skirt down from each
-// side closing the cracks between tiles at different depths, each node placed on the globe
+// tile, its heights read at its nodes from the tiles' texture array, its edges stitched to a
+// coarser tile touching them (relief-tile-vertex.glsl), each node placed on the globe
 // where its latitude and longitude lie (globeGeodetic): flat over the disc about the scene,
 // the sphere beyond, the far side of the Earth too.
 // ⚠️ Assumes the default `up` (+Y), as the stage does.
@@ -19,14 +19,12 @@ uniform highp sampler2DArray uReliefTileHeights;
 uniform float uReliefTileCells;
 uniform float uReliefTileDetail;
 
-attribute float reliefSkirt; // 1 on a skirt's lower edge
 // The tile on the conformal sphere, from the disc's centre (Globe.sphereOffset): its west
 // and east edges' longitude, its depth (+ 0.5 where its data says it is a leaf, which only
 // the debug view reads) and its slot; and its north edge's, middle's and south edge's
 // latitude.
 attribute vec4 reliefTile;
 attribute vec3 reliefTileChi;
-attribute float reliefTileSkirt; // how far its skirt drops
 // The tile it blends from (TileTransitions): where it lies there (tileOffsetIn) and that
 // tile's slot, -1 for none; and how far it is from that tile's look (0) to its own (1).
 attribute vec4 reliefTileFrom;
@@ -52,13 +50,7 @@ flat varying vec2 vReliefTileDepthCell;
 flat varying vec4 vReliefTileFrom;
 flat varying float vReliefTileBlend;
 flat varying vec2 vReliefTileEdges;
-// 1 on a skirt, 0 on the grid: flat, from a triangle's last vertex (the provoking vertex in
-// WebGL 2), which the patch's index order makes a skirt's lower edge on every skirt's
-// triangle and a grid node on every other (createSceneryReliefTilePatch). Interpolated, a
-// skirt seen edge-on, a sliver under a pixel, is sampled past its edge, where the value
-// falls to 0 and below.
-flat varying float vReliefSkirt;
-// The height the vertex lies at, metres over the sea: on a skirt, down from the tile's edge.
+// The height the vertex lies at, metres over the sea.
 varying float vReliefHeight;
 #ifdef RELIEF_CUT_OCCUPANT
 // Where the ground lies, the curve's drop left out: the frame an occupant's cut is in.
@@ -77,7 +69,6 @@ void main() {
   // Its own node, blended from the tile it replaces while it does, and on an edge where the
   // tile across is drawn coarser, on that tile's edge (relief-tile-vertex.glsl).
   float height = reliefTileVertexHeight(uReliefTileHeights, int(reliefTile.w + 0.5), position.xz, reliefTileEdges, reliefTileFrom, reliefTileBlend, uReliefTileCells, uReliefTileDetail);
-  height -= reliefSkirt * reliefTileSkirt;
   vec2 offset = geoTileOffset(reliefTile.xy, reliefTileChi, t);
 
   // Heights from the sea's level, which is the globe's.
@@ -97,7 +88,6 @@ void main() {
   vReliefTileFrom = reliefTileFrom;
   vReliefTileBlend = reliefTileBlend;
   vReliefTileEdges = reliefTileEdges;
-  vReliefSkirt = reliefSkirt;
   vReliefHeight = height;
   #ifdef RELIEF_CUT_OCCUPANT
   vReliefFlat = vec3(world.x, globeLevel() + height, world.z);

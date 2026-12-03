@@ -52,7 +52,6 @@ import {
   geoTileLayout,
   geoTileOffsets,
   geoTileSquare,
-  geoTileWidth,
   GeoTileView,
 } from '../../sdk/tiles/geo-tile-globe';
 import {
@@ -137,10 +136,8 @@ const MAX_TEXTURE_BYTES = 64 * 1024 * 1024;
 // What one tile holds at `detail`: heights, normals and layer ids per node.
 const tileBytes = (detail: number) =>
   (RELIEF_TILE_CELLS * detail + 3) ** 2 * (4 + 4 + 1);
-// Triangles a tile draws with a patch `step` of the full one's cells apart: its grid, and its
-// skirts.
-const patchTriangles = (step: number) =>
-  2 * (RELIEF_TILE_CELLS / step) ** 2 + 8 * (RELIEF_TILE_CELLS / step);
+// Triangles a tile draws with a patch `step` of the full one's cells apart.
+const patchTriangles = (step: number) => 2 * (RELIEF_TILE_CELLS / step) ** 2;
 // Frames between reports.
 const STATS_EVERY = 15;
 // What a click on a tile does (see the clicks after the frame loop).
@@ -890,9 +887,6 @@ export const SceneryStageReliefTiles = ({
   const chis = geometry.getAttribute(
     'reliefTileChi',
   ) as InstancedBufferAttribute;
-  const skirts = geometry.getAttribute(
-    'reliefTileSkirt',
-  ) as InstancedBufferAttribute;
   const froms = geometry.getAttribute(
     'reliefTileFrom',
   ) as InstancedBufferAttribute;
@@ -1017,8 +1011,7 @@ export const SceneryStageReliefTiles = ({
       return inside;
     };
 
-    // Where the tiles lie: on the globe by their latitudes and longitudes. Their lowest
-    // reaches a skirt lower.
+    // Where the tiles lie: on the globe by their latitudes and longitudes.
     view.layout.globe = globe;
     view.layout.eye = camera.position;
     view.layout.altitude = altitude;
@@ -1298,7 +1291,6 @@ export const SceneryStageReliefTiles = ({
         neighbour: geoTileNeighbour,
         place: (key, into, at, chiInto, chiAt) =>
           geoTileOffsets(globe, key, into, at, chiInto, chiAt),
-        cellWidth: key => geoTileWidth(globe, key) / RELIEF_TILE_CELLS,
         maxTiles: SCENERY_RELIEF_MAX_TILES,
         // Each with the coarsest patch whose triangles stay within the limit, as seen from here.
         perUnit: (key, tile) =>
@@ -1309,7 +1301,6 @@ export const SceneryStageReliefTiles = ({
       {
         tiles: array,
         chis: chiArray,
-        skirts: skirts.array as Float32Array,
         froms: fromArray,
         blends: blendArray,
         edges: edgeArray,
@@ -1370,7 +1361,6 @@ export const SceneryStageReliefTiles = ({
       for (const [attribute, itemSize] of [
         [tiles, 4],
         [chis, 3],
-        [skirts, 1],
         [froms, 4],
         [blends, 1],
         [edges, 2],

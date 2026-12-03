@@ -42,7 +42,6 @@ const MAX = 64;
 const arrays = () => ({
   tiles: new Float32Array(4 * MAX),
   chis: new Float32Array(3 * MAX),
-  skirts: new Float32Array(MAX),
   froms: new Float32Array(4 * MAX),
   blends: new Float32Array(MAX),
   edges: new Float32Array(2 * MAX),
@@ -63,7 +62,6 @@ function draw(
       slot: key => slots.get(key) ?? -1,
       neighbour,
       place: () => {},
-      cellWidth: () => 10,
       maxTiles: MAX,
       ...over,
     },
@@ -97,7 +95,7 @@ describe('reliefTileDisplay', () => {
     expect(out.depth.get(nwB)).toBe(1);
   });
 
-  it('blends a tile toward its parent where a coarser one touches it, not over fixed ground', () => {
+  it('stitches a tile to a coarser one touching it, over fixed ground only at its border', () => {
     // nwB, the north-west quarter's north-east tile, touches the north-east quarter.
     const tiles = [shown(nwA), shown(nwB), shown(nwC), shown(nwD), shown(ne)];
     const resident = [nw, nwA, nwB, nwC, nwD, ne, sw, se];
@@ -108,8 +106,14 @@ describe('reliefTileDisplay', () => {
     const west = out.keys.indexOf(nwA);
     expect(into.edges[2 * west] & TILE_EDGE_SIDES).toBe(0);
 
-    const fixed = draw(tiles, resident, { fixed: () => true });
-    expect(fixed.into.edges[2 * fixed.out.keys.indexOf(nwB)]).toBe(0);
+    // Fixed ground meets a coarser tile that is not fixed (its border); not one that is.
+    const border = draw(tiles, resident, { fixed: key => key === nwB });
+    const atB = border.out.keys.indexOf(nwB);
+    expect(border.into.edges[2 * atB] & TILE_EDGE.east).toBe(TILE_EDGE.east);
+    const inside = draw(tiles, resident, { fixed: () => true });
+    expect(
+      inside.into.edges[2 * inside.out.keys.indexOf(nwB)] & TILE_EDGE_SIDES,
+    ).toBe(0);
   });
 
   it('draws the hidden tiles last, past the instances drawn', () => {
@@ -201,7 +205,6 @@ describe('reliefTileDisplay patches', () => {
       slot: key => (key === nw ? 0 : -1),
       neighbour,
       place: () => {},
-      cellWidth: () => 10,
       maxTiles: MAX,
       perUnit: () => 1,
       pixelError: 2,

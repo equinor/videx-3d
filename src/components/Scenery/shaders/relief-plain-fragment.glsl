@@ -48,7 +48,7 @@ void main() {
   vec3 up = normalize(vReliefUp);
   vec3 east = normalize(vReliefEast - up * dot(vReliefEast, up));
   vec3 normal = normalize(east * tileNormal.x + up * tileNormal.y + cross(east, up) * tileNormal.z);
-  float height = reliefTileSurfaceHeight();
+  float height = reliefTileHeight();
   bool under = height < 0.0;
   // The look of the layer that gave the nearest node, and the height's footprint for the
   // contours, before anything branches.

@@ -37,7 +37,6 @@ import { Globe } from '../src/sdk/projection/globe';
 import {
   geoTileLayout,
   geoTileOffsets,
-  geoTileWidth,
   type GeoTileView,
 } from '../src/sdk/tiles/geo-tile-globe';
 import {
@@ -320,7 +319,6 @@ async function run(
   const instances = {
     tiles: new Float32Array(4 * MAX_TILES),
     chis: new Float32Array(3 * MAX_TILES),
-    skirts: new Float32Array(MAX_TILES),
     froms: new Float32Array(4 * MAX_TILES),
     blends: new Float32Array(MAX_TILES),
     edges: new Float32Array(2 * MAX_TILES),
@@ -484,7 +482,6 @@ async function run(
         neighbour: geoTileNeighbour,
         place: (key, into, at, chiInto, chiAt) =>
           geoTileOffsets(globe, key, into, at, chiInto, chiAt),
-        cellWidth: key => geoTileWidth(globe, key) / RELIEF_TILE_CELLS,
         maxTiles: MAX_TILES,
         perUnit: (key, tile) =>
           perUnit(layout.distance(key, tile.min, tile.max)),

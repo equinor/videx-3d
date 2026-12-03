@@ -253,9 +253,7 @@ topography under its data, nothing of the sky in the way (world.md, step 7d-2).
     data under the seabed there shows through it; the lower of the two there. At `opacity` 1
     the tiles around are drawn opaque and those over the fields again, see-through, as with
     a sky.
-  - Without a `boundary` or a field loaded, `fieldOpacity` has nowhere to apply. Its skirts are
-    left out of a see-through draw (two over each other would show as a line), so a crack
-    between tiles of different detail may show as a hairline.
+  - Without a `boundary` or a field loaded, `fieldOpacity` has nowhere to apply.
   - With a `Scenery`, `fieldOpacity` holds over the same fields, and the sky's seabed takes it
     too; `opacity` is the sky's to decide.
 - **Hidden** (`visible={false}`; with a `Scenery`, also while the sky is not drawn, its
@@ -470,10 +468,9 @@ lets a region that has waited that long show what is in so far (see
   cell wide. A split tile is drawn until
 its four children are in, so ground is never missing. No tile is drawn more than a level
 coarser than one touching it (edges and corners), and toward an edge or corner a coarser
-tile touches, a tile's surface eases into its parent's over 4 cells, which meets that tile
-exactly: contour lines and shading run on across the seams (see
-[tiles.md, Seams between depths](./tiles.md#5-drawing-the-relief)). Skirts close what
-cracks are left. Tiles load a few at a time, the most wanted first, and the
+tile touches, a tile's shading eases into its parent's over 4 cells and its vertices on
+that edge lie on the coarser tile's edge: contour lines and shading run on across the seams,
+and no crack opens (see [tiles.md, Patches and stitching](./tiles.md#patches-and-stitching-2026-12-03)). Tiles load a few at a time, the most wanted first, and the
 least recently drawn go first under a budget. `onStats` reports what is drawn and held.
 
 ## The far plane

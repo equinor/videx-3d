@@ -2,17 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { createSceneryReliefTilePatch } from '../src/components/Scenery/scenery-relief-tiles';
 
 describe('createSceneryReliefTilePatch', () => {
-  it('ends every skirt triangle on a skirt vertex and every grid triangle on a grid node', () => {
-    // The shader tells a skirt by its triangle's last (provoking) vertex: `vReliefSkirt` is flat.
-    const patch = createSceneryReliefTilePatch(8, 1);
-    const skirt = patch.getAttribute('reliefSkirt').array;
-    const index = patch.getIndex()!.array;
-    let skirts = 0;
-    for (let t = 0; t < index.length; t += 3) {
-      const onSkirt = [0, 1, 2].some(k => skirt[index[t + k]] > 0);
-      expect(skirt[index[t + 2]] > 0).toBe(onSkirt);
-      if (onSkirt) skirts++;
+  it('lays a coarser patch over the same node coordinates, its nodes `step` apart', () => {
+    // The vertex shader reads a node's height at its coordinates: every patch spans 0…8 here.
+    for (const [cells, step] of [
+      [8, 1],
+      [4, 2],
+      [2, 4],
+    ]) {
+      const patch = createSceneryReliefTilePatch(cells, 1, step);
+      const position = patch.getAttribute('position');
+      const xs = new Set<number>();
+      for (let i = 0; i < position.count; i++) xs.add(position.getX(i));
+      expect([...xs].sort((a, b) => a - b)).toEqual(
+        Array.from({ length: cells + 1 }, (_, i) => i * step),
+      );
+      expect(patch.getIndex()!.count).toBe(6 * cells * cells);
     }
-    expect(skirts).toBe(2 * 4 * 8);
   });
 });

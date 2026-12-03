@@ -136,8 +136,7 @@ vec3 reliefVoidPlain(vec3 world, float dist, float footprint, vec3 surface, vec3
 // than the camera, which its walls' undersides stand in front of. Shaded as the lid the
 // background and a stage's flat seabed draw from below, facing the way it faces, so its
 // shape shows in the subsurface's raking light: where it lies level, the relief and the flat
-// lid past it meet in one colour. A skirt is shaded as the lid it hangs from, so a crack
-// between tiles shows none. Below the horizon it recedes into what the background draws
+// lid past it meet in one colour. Below the horizon it recedes into what the background draws
 // there.
 void main() {
   #include <logdepthbuf_fragment>
@@ -285,7 +284,7 @@ void main() {
   vec3 up = normalize(vReliefUp);
   vec3 east = normalize(vReliefEast - up * dot(vReliefEast, up));
   vec3 normal = normalize(east * tileNormal.x + up * tileNormal.y + cross(east, up) * tileNormal.z);
-  vec2 ground = vec2(reliefTileSurfaceHeight(), 1.0);
+  vec2 ground = vec2(reliefTileHeight(), 1.0);
   #endif
   float height = ground.x;
   bool water = uScenerySeaWater > 0.5;
@@ -300,7 +299,7 @@ void main() {
   // behind it, the sea drawn up the wall; past the stage, seen looking up, it was left to a sea
   // that lay nowhere behind it, holes into the sky. (Land whose triangles sag under the sea is
   // the other half: `clears`, below.)
-  if(water && altitude > 0.0 && height < 0.0 && vReliefSkirt < 0.5 && (seaHit.z > 0.5 || vReliefHeight > RELIEF_ALOFT))
+  if(water && altitude > 0.0 && height < 0.0 && (seaHit.z > 0.5 || vReliefHeight > RELIEF_ALOFT))
     height = max(gHeight, 1e-3);
   #endif
   bool under = height < 0.0;

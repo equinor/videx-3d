@@ -474,8 +474,8 @@ three.js-free in the sdk (`buildReliefTile`):
    points), `leaf`, and which layer gave each node (8-bit, for the debug view).
 
 Neighbours at the same depth share their edge nodes exactly: the same positions, the
-same merge. Neighbours at different depths are closed by skirts (see
-[Drawing](#5-drawing-the-relief)).
+same merge. Neighbours at different depths are stitched: a vertex on an edge a coarser tile
+touches lies on that tile's edge (see [Patches and stitching](#patches-and-stitching-2026-12-03)).
 
 **Geographic tiles (built 2026-10-26):** the relief draws `buildGeoReliefTile`'s, the
 same steps over a tile's longitudes and latitudes rather than scene X/Z, with no frame:
@@ -519,8 +519,8 @@ level, the tile reads the data itself.
   read, so its detail no longer counts (it split a tile where a coarse layer was rough
   under a smooth finer one). Where the finer layer covers only part of the tile, the one
   under it still counts in full.
-- **Skirts** drop by the tile's error, so they now close the cracks a coarse tile leaves
-  against finer neighbours where its layers hold detail.
+- **Skirts** dropped by the tile's error, so they closed the cracks a coarse tile left
+  against finer neighbours where its layers held detail (gone since 2026-12-03: stitched).
 
 **A layer's edges and holes stay put across levels (2026-11-30).** A level's value was the
 mean of whatever data lay under it, so one value of the grid in the 4^L under it made a
@@ -813,13 +813,14 @@ start-up only).
 (Until 2026-11-02 this was `SceneryStage`'s `relief` prop; the relief is the `World`'s now,
 see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
 
-- **One draw:** a `T × T` patch with a skirt round it, instanced once per tile drawn. Per
-  tile: its edges on the globe (its west and east longitude, its north, middle and south
-  latitude, as offsets on the conformal sphere from the disc's centre), its depth, slot
-  and skirt's drop. Heights and normals sit in two
+- **One draw a patch:** a `T × T` patch (or a half or a quarter as many cells: see [Patches
+  and stitching](#patches-and-stitching-2026-12-03)), instanced once per tile drawn. Per tile:
+  its edges on the globe (its west and east longitude, its north, middle and south latitude,
+  as offsets on the conformal sphere from the disc's centre), its depth and slot. Heights and
+  normals sit in two
   `DataArrayTexture`s (16-bit floats), one slot per resident tile; the layer ids in a third
   only while the debug view asks for them. The vertex shader reads its node with
-  `texelFetch`, and a skirt vertex drops by the tile's error.
+  `texelFetch`.
 - **Settled swaps (2026-12-01)** — see the section of that name below; what follows on soft
   swaps holds for how a swap blends, but the relief no longer swaps tile by tile.
 - **Soft swaps (built 2026-10-28; until then no morph, a tile changing depth popped by up
@@ -834,7 +835,6 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
     way.
   - On a merge the children stay drawn, blending back toward the parent, and are replaced
     by it when they look the same — when they cover it all; else at once.
-  - A blending tile's skirt drops as deep as its source's error.
   - **Never a hole**: a tile drawn stays drawn (a stand-in) until the tiles chosen in its
     place are in and cover all of it that is in view; those in already wait for the rest,
     so nothing is drawn twice. The relief's choice already draws a parent until its four
@@ -954,9 +954,8 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
   instances of its own) with a see-through variant
   (`createSceneryReliefTileSeeThroughMaterial`, OIT-wired as the stage's see-through seabed),
   which keeps only what lies inside them, each by its own shape, at the seabed's opacity; the opaque draw
-  leaves it out (`RELIEF_STAGE_AROUND`). The see-through draw has no skirts: two
-  see-through skirts over each other would show as a line. That leaves a crack only while
-  a finer tile next to a coarser one is loading.
+  leaves it out (`RELIEF_STAGE_AROUND`). Its tiles take the full patch, the see-through
+  draw's own (`full`).
 - **The occupants' cuts:** the relief cuts itself with each occupant's `cut` (its section
   plane and fence, bound with `applyFenceField` as every fence-cut material is), but only
   inside that occupant's `outline`: a signed distance field of the outline (sdk
@@ -1010,8 +1009,10 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
   back faces alone, shaded as the lid the background draws (`sceneryVoidCeiling`), raked by a
   level light by the way they face (`sceneryVoidLidRake`), so the ground's shape shows, and
   level, the two lids meet in one colour. Nothing above the lid is drawn from there — not the
-  water, the land, nor a trench's floor deeper than the camera — and a skirt is shaded as
-  the lid it hangs from, so the cracks show none. Both materials are compiled with the
+  water, the land, nor a trench's floor deeper than the camera — and the tiles meet
+  stitched, so no crack shows the void through the lid. Where the tiles end at their reach,
+  near the horizon from below, the void's own depths go on: a few pixels of it (71 of 2.35 M,
+  1.5 km under Lysefjorden) where the skirts used to hang. Both materials are compiled with the
   stage; the frame shows one pair of meshes or the other (opaque and see-through).
   - **Below the horizon (2026-11-27):** ground met below the camera's level is the lid
     sloping down, or the globe curving it away. Outside the hollow's rim the background draws
@@ -1035,11 +1036,6 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
     void) shaded as seen from above through the water: blue streaks along the horizon in
     the void. The lid itself was the background's,
     flat at the sea's depth.
-  - `vReliefSkirt` is `flat`, from each triangle's last vertex (the provoking vertex in
-    WebGL 2), which the patch's index order makes a skirt's lower edge on a skirt and a
-    grid node on the grid (`tests/scenery-relief-tile-patch.test.ts`); the see-through
-    draw's leaving out of skirts (`reliefTileLeftToOther`) relies on it. Interpolated, a
-    skirt seen edge-on far off, a sliver under a pixel, is sampled past its edge.
 - **From in the water (2026-10-28):** land seen from in the water is seen through it, as
   the seabed is: fogged over the stretch of the view under the sea surface, without the
   graticule (the sea's surface draws it). Before, only ground below the sea took the water,
@@ -1071,7 +1067,7 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
   - **Wireframe (2026-12-03):** `wireframe` (`tileWireframe` in the debug story) draws the
     triangles as lines over the ground (`createReliefTileWireframeMaterial`,
     `relief-wireframe-fragment.glsl`): the tiles' own vertex shader, so the lines lie on the
-    triangles as drawn, a geomorph and the stitched edges included; skirts left out; from above
+    triangles as drawn, a geomorph and the stitched edges included; from above
     the ground only. Under the sea the relief writes the water's depth over its seabed, so
     the seabed's lines lie behind it: turn the sea off to see them. Made only while on.
 
@@ -1109,7 +1105,18 @@ shader runs for the pixels along its edges too.
   ms with the GPU's clock: time the draws, not the frame).
 - **Seams**: the seam audit (`owners`) found no background through the ground with the
   skirts' drop set to 0, as with them, at four poses (Lysefjorden, the coast, grazing, 400 km);
-  without the stitching, 8 px at Lysefjorden. The skirts are redundant and go next.
+  without the stitching, 8 px at Lysefjorden.
+- **Skirts removed (2026-12-03)**: the patch is its grid alone, no `reliefTileSkirt`, no
+  `vReliefSkirt`. The ground handed out is stitched at its border, toward tiles that are not
+  fixed, so the ground inside the region stays as the clip reads it. Audited with the skirts
+  gone: no background through the ground over Lysefjorden, the coast and from 400 km (as with
+  them), the grazing view's 52 px of sky at the horizon as before, none through six audits of
+  2-second swaps after a zoom in, none over the field model's handed ground. From below, the
+  pixels at the lid's far edge (above). Left uncovered: a fill two levels or more coarser than its
+  neighbour, and a tile the choice tells unbalanced, are stitched to their parent's edge only,
+  as rare as the stats count them (`coarse`, `unbalanced`); and a vertex stitched in height
+  lies on the globe, not on the coarser tile's straight chord, a sag under a pixel (30 m at
+  depth 6 with the quarter patch, 0.2 px from 150 km up).
   **Open:** a draped `GeoTileLayer` shows a dashed 1 px seam along one line seen low over the
   sea (the layer's story, 6 km out), the same before this change.
 ### Settled swaps (2026-12-01)
@@ -1188,7 +1195,7 @@ Measured as above (`RELIEF_PROBE_SWAPS=transitions` swaps tile by tile as before
   `settleTimeout` trades that for steps.
 
 What is shown is then drawn by `reliefTileDisplay` (`components/Scenery/scenery-relief-display.ts`,
-free of React and three.js; 2026-12-03): each tile shown as an instance — its slot, skirt,
+free of React and three.js; 2026-12-03): each tile shown as an instance — its slot,
 the tile it blends from and how much, its edge mask (`tileCoarserEdges`, none for a fill or
 over the ground handed out) — the tiles inside the hollow's open opening last, past those
 drawn. The stage and the ladder probe share it, so the probe's depths (`coarse`,
@@ -1306,7 +1313,7 @@ The sky draws the Earth as a fixed globe (world.md
 [step 2](./world.md#9-step-2-in-detail-the-sky-on-a-fixed-globe)): a sphere fixed below
 the scene, its cap over the stage's disc cut flat. The relief's vertices are placed on it
 by their latitudes and longitudes (`globeGeodetic` in `relief-tiles-vertex.glsl`, since
-2026-10-26; before, `globePlace` at their map X/Z), their height and skirt along up there.
+2026-10-26; before, `globePlace` at their map X/Z), their height along up there.
 Nothing is measured from the camera but the horizon, so the relief
 and the sea hold still against each other as the camera moves or turns.
 
@@ -1367,7 +1374,7 @@ and the sea hold still against each other as the camera moves or turns.
   except where one hangs from land down under the sea (seabed there, under the water). Seen
   through the cracks a coarser tile's straight edge leaves under its finer neighbour's as the
   globe curves, skirts shaded deeper drew every tile's border as a dotted grid over the sea from
-  150 km up (`reliefTileSurfaceHeight`).
+  150 km up (`reliefTileSurfaceHeight`; gone with the skirts, 2026-12-03).
 
 Before the globe (2026-10-25) the sky lowered its sea beyond a flat disc, measured along
 each view's level line from where the view left the disc. Seen from far off to one side

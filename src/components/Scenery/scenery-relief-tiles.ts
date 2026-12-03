@@ -79,21 +79,17 @@ export const SCENERY_RELIEF_MAX_REGIONS = 8;
 const warped: [number, number] = [0, 0];
 
 /**
- * The patch every relief tile is drawn with: `cells` x `cells` cells over node
- * coordinates 0…`cells` in X/Z, facing up, and a skirt down from each side (its lower
- * edge marked by `reliefSkirt`), facing out. Instanced per geographic tile by a
- * `reliefTile` (its west and east edges' longitude on the conformal sphere from the
- * globe's disc's centre, its depth and its slot), a `reliefTileChi` (its north edge's,
- * middle's and south edge's latitude there: `Globe.sphereOffset`), a `reliefTileSkirt`
- * (how far its skirt drops), a `reliefTileFrom` (where it lies in the tile it blends from,
- * `tileOffsetIn`, and that tile's slot, -1 for none), a `reliefTileBlend` (0 that
- * tile's look, 1 its own: see `TileTransitions`) and a `reliefTileEdges` (its edge mask,
- * `tileCoarserEdges`, and its parent's slot, -1 for none: toward the edges and corners a
- * coarser tile touches, its parent's surface). Its triangles' diagonals run from node (i + 1, j) to
- * (i, j + 1), as `buildReliefTile` measures a tile's error; each triangle's last vertex
- * is a skirt's lower edge on a skirt and a grid node on the grid, which the shader's flat
- * `vReliefSkirt` relies on. With `step`, its nodes lie `step` apart (0…`cells * step`): a coarser
- * patch over the same node coordinates (`RELIEF_PATCH_COARSER`).
+ * The patch every relief tile is drawn with: `cells` x `cells` cells over node coordinates
+ * 0…`cells` in X/Z, facing up. Instanced per geographic tile by a `reliefTile` (its west and
+ * east edges' longitude on the conformal sphere from the globe's disc's centre, its depth and
+ * its slot), a `reliefTileChi` (its north edge's, middle's and south edge's latitude there:
+ * `Globe.sphereOffset`), a `reliefTileFrom` (where it lies in the tile it blends from,
+ * `tileOffsetIn`, and that tile's slot, -1 for none), a `reliefTileBlend` (0 that tile's look, 1
+ * its own: see `TileTransitions`) and a `reliefTileEdges` (its edge mask and its parent's slot,
+ * -1 for none: on an edge a coarser tile touches, its vertices lie on that tile's edge,
+ * `reliefTileVertexHeight`). Its triangles' diagonals run from node (i + 1, j) to (i, j + 1), as
+ * `buildReliefTile` measures a tile's error. With `step`, its nodes lie `step` apart
+ * (0…`cells * step`): a coarser patch over the same node coordinates (`RELIEF_PATCH_COARSER`).
  */
 export function createSceneryReliefTilePatch(
   cells: number,
@@ -101,27 +97,13 @@ export function createSceneryReliefTilePatch(
   step = 1,
 ): InstancedBufferGeometry {
   const n = cells + 1;
-  // The grid, then each side's nodes again as its skirt's lower edge.
-  const ring: [number, number][] = [];
-  for (let i = 0; i < cells; i++) ring.push([i, 0]);
-  for (let j = 0; j < cells; j++) ring.push([cells, j]);
-  for (let i = cells; i > 0; i--) ring.push([i, cells]);
-  for (let j = cells; j > 0; j--) ring.push([0, j]);
-  const count = n * n + ring.length;
-  const positions = new Float32Array(count * 3);
-  const skirt = new Float32Array(count);
+  const positions = new Float32Array(n * n * 3);
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
       positions[3 * (j * n + i)] = i * step;
       positions[3 * (j * n + i) + 2] = j * step;
     }
   }
-  ring.forEach(([i, j], k) => {
-    const at = n * n + k;
-    positions[3 * at] = i * step;
-    positions[3 * at + 2] = j * step;
-    skirt[at] = 1;
-  });
   const indices: number[] = [];
   for (let j = 0; j < cells; j++) {
     for (let i = 0; i < cells; i++) {
@@ -129,23 +111,9 @@ export function createSceneryReliefTilePatch(
       indices.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
     }
   }
-  for (let k = 0; k < ring.length; k++) {
-    const [i0, j0] = ring[k];
-    const [i1, j1] = ring[(k + 1) % ring.length];
-    const top0 = j0 * n + i0;
-    const top1 = j1 * n + i1;
-    const low0 = n * n + k;
-    const low1 = n * n + ((k + 1) % ring.length);
-    // Facing out: a crack shows the farther tile's skirt from outside. Each ends on its
-    // lower edge, as the grid's end on the grid: the shader tells a skirt by its
-    // triangle's last vertex (`vReliefSkirt`, flat).
-    indices.push(top0, top1, low0, top1, low1, low0);
-  }
   const geometry = new InstancedBufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(positions, 3));
-  geometry.setAttribute('reliefSkirt', new BufferAttribute(skirt, 1));
-  geometry.setIndex(indices);
-  addTileAttributes(geometry, maxTiles);
+  geometry.setIndex(indices);  addTileAttributes(geometry, maxTiles);
   return geometry;
 }
 
@@ -839,8 +807,8 @@ export function createSceneryReliefTileFromBelowMaterial(
 /**
  * The triangles of a relief's tiles as lines over them, a debug view: `opaque`'s vertex
  * shader, defines and uniform objects (from {@link createSceneryReliefTileMaterial} or
- * {@link createReliefTilePlainMaterial}), drawn in `color`, a hair nearer than the faces, the
- * skirts left out. Drawn from above the ground only.
+ * {@link createReliefTilePlainMaterial}), drawn in `color`, a hair nearer than the faces. Drawn
+ * from above the ground only.
  */
 export function createReliefTileWireframeMaterial(
   opaque: ShaderMaterial,
@@ -864,7 +832,7 @@ export function createReliefTileWireframeMaterial(
  * (`SceneryMaterial.seabedOpacity`), as the stage's own see-through seabed is; without
  * one (a plain `opaque`, {@link createReliefTilePlainMaterial}) at its `uReliefOpacity`. With
  * `'all'` (plain only), every tile, see-through everywhere, drawn instead of `opaque`. A
- * transparent part wired for the `OITRenderPass`, its skirts left out. It shares `opaque`'s
+ * transparent part wired for the `OITRenderPass`. It shares `opaque`'s
  * shaders and uniform objects (see {@link createSceneryReliefTileMaterial} with `'around'`),
  * and the side it draws (from below, see {@link createSceneryReliefTileFromBelowMaterial}).
  */
@@ -902,14 +870,13 @@ export function createSceneryReliefTileSubset(
 ): InstancedBufferGeometry {
   const geometry = new InstancedBufferGeometry();
   geometry.setAttribute('position', patch.getAttribute('position'));
-  geometry.setAttribute('reliefSkirt', patch.getAttribute('reliefSkirt'));
   geometry.setIndex(patch.getIndex());
   addTileAttributes(geometry, maxTiles);
   return geometry;
 }
 
 // Per tile (see createSceneryReliefTilePatch): `reliefTile`, `reliefTileChi`,
-// `reliefTileSkirt`, `reliefTileFrom`, `reliefTileBlend` and `reliefTileEdges`, for
+// `reliefTileFrom`, `reliefTileBlend` and `reliefTileEdges`, for
 // `maxTiles` tiles, none drawn yet.
 function addTileAttributes(
   geometry: InstancedBufferGeometry,
@@ -918,7 +885,6 @@ function addTileAttributes(
   for (const [name, size] of [
     ['reliefTile', 4],
     ['reliefTileChi', 3],
-    ['reliefTileSkirt', 1],
     ['reliefTileFrom', 4],
     ['reliefTileBlend', 1],
     ['reliefTileEdges', 2],
@@ -937,7 +903,6 @@ function addTileAttributes(
 export const SCENERY_RELIEF_TILE_ATTRIBUTES = [
   'reliefTile',
   'reliefTileChi',
-  'reliefTileSkirt',
   'reliefTileFrom',
   'reliefTileBlend',
   'reliefTileEdges',

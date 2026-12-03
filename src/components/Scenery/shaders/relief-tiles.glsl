@@ -30,7 +30,6 @@ flat varying float vReliefTileBlend;
 // tile-edges.glsl.
 flat varying vec2 vReliefTileEdges;
 varying vec3 vReliefEast;
-flat varying float vReliefSkirt;
 // The height the pixel lies at on its triangle, metres over the sea (the vertex shader's).
 varying float vReliefHeight;
 
@@ -82,20 +81,9 @@ float reliefTileHeightAt(vec2 node) {
   return height;
 }
 
-// The height at this pixel, as the tile holds it: on a skirt, its tile's edge above it, so
-// a skirt is shaded, and judged from below, as the ground it hangs from.
+// The height at this pixel, as the tile holds it.
 float reliefTileHeight() {
   return reliefTileHeightAt(vReliefTileNode);
-}
-
-// The height the pixel is judged and shaded at: on the grid the tile's; on a skirt the edge it
-// hangs from, so a crack between tiles (a coarser tile's straight edge sagging under its finer
-// neighbour's as the globe curves) shows the ground beside it, not a darker line of deeper
-// ground. Where a skirt hangs from land down under the sea, its own height: seabed under the
-// water, not the land at its top drawn in front of the sea.
-float reliefTileSurfaceHeight() {
-  float edge = reliefTileHeight();
-  return vReliefSkirt > 0.5 && edge >= 0.0 && vReliefHeight < 0.0 ? vReliefHeight : edge;
 }
 
 // The width of the tile's cells along a meridian.
@@ -201,16 +189,15 @@ bool reliefTileInRegion(vec3 world) {
 }
 
 // Whether this pixel is the other draw's: with a see-through seabed, the opaque tiles leave
-// the regions to the see-through draw, which keeps them alone — without skirts, as two
-// see-through skirts over each other would show as a line. RELIEF_SEE_THROUGH_ALL draws
-// every tile see-through, none left to another draw, its skirts left out as well.
+// the regions to the see-through draw, which keeps them alone. RELIEF_SEE_THROUGH_ALL draws
+// every tile see-through, none left to another draw.
 bool reliefTileLeftToOther(vec3 world) {
   #if defined(RELIEF_STAGE_AROUND)
   return reliefTileInRegion(world);
   #elif defined(RELIEF_SEE_THROUGH_ALL)
-  return vReliefSkirt > 0.0;
+  return false;
   #elif defined(RELIEF_SEE_THROUGH)
-  return !reliefTileInRegion(world) || vReliefSkirt > 0.0;
+  return !reliefTileInRegion(world);
   #else
   return false;
   #endif

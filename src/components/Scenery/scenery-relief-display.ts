@@ -75,8 +75,6 @@ export type ReliefDisplayInput = {
     chis: Float32Array,
     chisAt: number,
   ) => void;
-  /** a tile's cells' width, metres: its skirt drops a share of it below its error */
-  cellWidth: (key: number) => number;
   /** the most instances */
   maxTiles: number;
   /**
@@ -95,8 +93,6 @@ export type ReliefDisplayArrays = {
   tiles: Float32Array;
   /** 3 a tile (`place`) */
   chis: Float32Array;
-  /** 1 a tile: how far its skirt drops */
-  skirts: Float32Array;
   /** 4 a tile: where it lies in the tile it blends from (`tileOffsetIn`), and that one's slot */
   froms: Float32Array;
   /** 1 a tile: how much of its own look (1 settled, 0 for a fill) */
@@ -164,11 +160,11 @@ export function createReliefDisplay(): ReliefDisplay {
 }
 
 /**
- * Each tile shown as an instance, into `arrays` and `out`: where it lies, its slot, its
- * skirt (deep enough to close the crack to a neighbour a level coarser, or to the tile it
- * blends from), what it blends from and how much, and its edge mask: toward which edges and
- * corners a coarser tile touches it, its parent's surface (`tileCoarserEdges`) — not a fill's,
- * drawn from its parent already, nor over fixed ground — and the patch codes. Each tile is
+ * Each tile shown as an instance, into `arrays` and `out`: where it lies, its slot, what it
+ * blends from and how much, and its edge mask: toward which edges and corners a tile a level
+ * coarser touches it (`tileCoarserEdges`) — not a fill's, drawn from its parent already; over
+ * fixed ground only toward tiles that are not, so the ground handed out stays as drawn — and
+ * the patch codes. Each tile is
  * drawn with the coarsest patch whose triangles stay within `pixelError` ({@link
  * reliefTilePatch}, kept within LOD_COARSEN_MARGIN of the last), but fills, fixed ground and
  * `full` tiles; on an edge where the tile across is drawn coarser its vertices lie on that
@@ -182,7 +178,7 @@ export function reliefTileDisplay(
   out: ReliefDisplay,
 ): ReliefDisplay {
   const { shown, tile: tileOf, slot: slotOf, hidden, fixed } = input;
-  const { tiles, chis, skirts, froms, blends, edges } = arrays;
+  const { tiles, chis, froms, blends, edges } = arrays;
   const { keys, data: dataOf, depth: drawnDepth } = out;
   keys.length = 0;
   dataOf.clear();
@@ -224,13 +220,18 @@ export function reliefTileDisplay(
     } else missing++;
   }
   const depthOf = (key: number) => drawnDepth.get(key);
+  // Over fixed ground, the tiles across that are fixed too are as if none were drawn there:
+  // a fixed tile meets only those that are not.
+  const depthBeside = (key: number) =>
+    fixed?.(key) ? undefined : drawnDepth.get(key);
   // The patch of the tile drawn over a square: it or the nearest over it drawn; 0 for none.
-  const patchOver = (key: number | null) => {
+  const patchOver = (key: number | null, besideFixed: boolean) => {
     for (
       let at = key;
       at !== null;
       at = tileDepth(at) > 0 ? tileParent(at) : null
     ) {
+      if (besideFixed && fixed?.(at)) continue;
       const patch = patchOf.get(at);
       if (patch !== undefined) return patch;
     }
@@ -278,28 +279,26 @@ export function reliefTileDisplay(
     // Its depth, + 0.5 where its data says it is a leaf: only the debug view reads it.
     tiles[4 * count + 2] = depth + (tile.leaf ? 0.5 : 0);
     tiles[4 * count + 3] = slot;
-    const parent =
-      proxy === undefined && depth > 0 ? tileOf(tileParent(key)) : undefined;
-    const error = patch > 0 ? tile.patchErrors![patch - 1] : tile.error;
-    skirts[count] =
-      Math.max(error, parent?.error ?? 0) +
-      input.cellWidth(key) * RELIEF_PATCH_STEPS[patch] * 0.05;
     const source = proxy ?? from;
     const sourceSlot = source === null ? -1 : slotOf(source);
     if (sourceSlot >= 0) {
       froms.set(tileOffsetIn(key, source!), 4 * count);
       froms[4 * count + 3] = sourceSlot;
-      // Blending from a coarser tile, its skirt drops as deep as that tile's error.
-      skirts[count] = Math.max(skirts[count], tileOf(source!)?.error ?? 0);
     } else {
       froms.set(NO_SOURCE, 4 * count);
     }
     blends[count] = proxy !== undefined ? 0 : sourceSlot >= 0 ? blend : 1;
-    const own = proxy === undefined && !fixed?.(key);
+    const own = proxy === undefined;
+    const onFixed = !!fixed?.(key);
     const parentSlot = own && depth > 0 ? slotOf(tileParent(key)) : -1;
     let mask =
       parentSlot >= 0
-        ? tileCoarserEdges(key, depth, depthOf, input.neighbour)
+        ? tileCoarserEdges(
+            key,
+            depth,
+            onFixed ? depthBeside : depthOf,
+            input.neighbour,
+          )
         : 0;
     mask += tileEdgePatchBits(patch, TILE_EDGE_PATCH.own);
     if (source !== null)
@@ -311,7 +310,7 @@ export function reliefTileDisplay(
     if (own)
       for (const [columns, rows, shift] of EDGES)
         mask += tileEdgePatchBits(
-          patchOver(input.neighbour(key, columns, rows)),
+          patchOver(input.neighbour(key, columns, rows), onFixed),
           shift,
         );
     edges[2 * count] = mask;
