@@ -110,3 +110,9 @@ What a result refers to on the main thread may have changed by the time it is ta
 relief's results name texture slots: a tile let go meanwhile may have handed its slot to
 another, so the stage checks every slot a result draws from against the tile it expects, and
 drops a result that fails (asking again at once). Check what a result refers to the same way.
+
+Looked at and left on the main thread (2026-12-03, orbiting at 40°/s, 1860 × 1265): the sea's
+wave tables (`SeaState.layerTables`, 0.4–0.8 ms a frame) are of the frame's own time and needed
+in it — the phases are better turned on the GPU; a draped `GeoTileLayer`'s compose, 0.34 ms a
+frame orbiting, none held still. The layer's own choice of its tiles, 1.2 ms orbiting, is the
+next candidate.
