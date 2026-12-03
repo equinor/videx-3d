@@ -169,7 +169,6 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
             manualTiles={args.tileManual}
             wireframe={args.tileWireframe}
             onStats={args.tileStats ? onStats : undefined}
-            visible={hide.relief}
           />
         )}
       </SceneryGenerators>

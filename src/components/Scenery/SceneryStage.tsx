@@ -307,13 +307,14 @@ export const SceneryStage = ({
           // Drawn only without a relief, flat: past the disc the curved sea falls below its
           // plane (√(2R·depth) out: 34 km for 91 m), whose depth would hide what lies there.
           curvedDepth: true,
-          // Hidden for debugging, the surface hides nothing.
-          underSurface: surfaceShown,
+          // Also with the surface hidden for debugging: the bed drawn as under the sea, and no
+          // new program for a hide.
+          underSurface: true,
         }),
       },
     // The sky's defines are compiled in (the seabed's detail): new ones need new materials.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scenery, definesKey, seeThrough, reliefDrawn, surfaceShown],
+    [scenery, definesKey, seeThrough, reliefDrawn],
   );
 
   // The occupants' outlines, for the relief: over them the cutaway takes

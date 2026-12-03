@@ -1955,47 +1955,36 @@ export const sceneryBakedReliefLayer = (
   feather = 500,
 ): ReliefLayer => ({ id: bakedReliefId(surfaceId), feather });
 
-// The layers a `hide` control offers: the Scenery's own, by label, and a stage's.
-const SCENERY_HIDE_LAYERS: Record<string, SceneryLayer> = {
-  'scenery background': 'background',
-  'scenery sky': 'sky',
-  'scenery clouds': 'clouds',
-  'scenery void': 'void',
-  'scenery sea': 'sea',
-  'scenery water': 'water',
-  'scenery surface': 'surface',
+// What a `hide` control offers: parts of the scenery whose pixels are left out while the rest
+// is drawn and lit as with them there — what switching them off cannot show. Per part, what
+// it hides of the `Scenery` and of its stage.
+const SCENERY_HIDE: Record<
+  string,
+  { scenery: SceneryLayer[]; stage: SceneryStageLayer[] }
+> = {
+  sky: { scenery: ['sky'], stage: [] },
+  clouds: { scenery: ['clouds'], stage: [] },
+  sea: { scenery: ['sea', 'water', 'surface'], stage: ['surface'] },
+  void: { scenery: ['void'], stage: [] },
 };
-const STAGE_HIDE_LAYERS: SceneryStageLayer[] = ['surface', 'bed'];
-// And the relief, a `GeoRelief`'s `visible`.
-const RELIEF_HIDE_LAYER = 'relief';
 
-/** A `hide` control for a Scenery story: layers of the Scenery, of its stage and the relief not to draw (see {@link sceneryHideFromArgs}). */
+/** A `hide` control for a Scenery story: parts of the scenery not to draw (see {@link sceneryHideFromArgs}). */
 export const sceneryHideArgType = {
   control: { type: 'check' },
-  options: [
-    ...Object.keys(SCENERY_HIDE_LAYERS),
-    ...STAGE_HIDE_LAYERS,
-    RELIEF_HIDE_LAYER,
-  ],
+  options: Object.keys(SCENERY_HIDE),
   description:
-    'Layers not to draw. Only their visibility changes: nothing is rebuilt or baked again, but for the relief, whose hiding takes the sea\u2019s seabed with it (the void below the water).',
+    'Parts not to draw, for debugging: their pixels are left out, the rest drawn and lit as with them there, and nothing is rebuilt. SKY: the air behind the scene, its light and haze on the ground kept. CLOUDS: the 3D clouds, their shadows and light kept. SEA: its surface and the view in its water; the seabed is drawn as under the sea. VOID: its depths, its lid and the hollow, so what lies below the ground shows.',
   table: { category: 'Debug' },
 } as const;
 
-/**
- * The layers a `hide` control's `hide` names, as the `Scenery`'s and a `SceneryStage`'s debug
- * views take them, and whether the relief (a `GeoRelief`) is shown.
- */
+/** The layers a `hide` control's `hide` names, as the `Scenery`'s and a `SceneryStage`'s debug views take them. */
 export function sceneryHideFromArgs(hide: string[] = []) {
+  const parts = hide.filter(part => part in SCENERY_HIDE);
   return {
-    scenery: hide
-      .filter(l => l in SCENERY_HIDE_LAYERS)
-      .map(l => SCENERY_HIDE_LAYERS[l]),
-    stage: STAGE_HIDE_LAYERS.filter(l => hide.includes(l)),
-    relief: !hide.includes(RELIEF_HIDE_LAYER),
+    scenery: parts.flatMap(part => SCENERY_HIDE[part].scenery),
+    stage: parts.flatMap(part => SCENERY_HIDE[part].stage),
   };
 }
-
 /** A `SceneryStage`'s `outline` debug view as a control. */
 export const sceneryOutlineArgType = {
   description:

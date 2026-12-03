@@ -339,7 +339,7 @@ const StageDebug = (storyArgs: StageDebugArgs) => {
           />
         )}
       </Scenery>
-      {relief && <GeoRelief {...relief} visible={hide.relief} />}
+      {relief && <GeoRelief {...relief} />}
       {args.minimap && (
         <SceneryArgsMinimap frame={frame} reliefLayers={args.reliefLayers} />
       )}
