@@ -10,6 +10,7 @@ import {
 import { createRoot, Root } from 'react-dom/client';
 import { Camera, Vector3 } from 'three';
 import { sceneCameraNavigator } from '../../components/CameraNavigation/scene-navigator';
+import { setHudText } from '../../components/Html/hud';
 import { SCENERY_EARTH_RADIUS } from '../../components/Scenery/scenery-model';
 import { CameraLookAtEvent } from '../../events/camera-events';
 import { Vec3 } from '../../sdk';
@@ -535,9 +536,11 @@ export const SceneryDebugPanel = ({
     since.current = 0;
     const height = where().height;
     const clock = args.sunFromTime ? `  ${formatSunHour(args.sunHour)}` : '';
-    element.textContent =
+    setHudText(
+      element,
       `height ${formatHeight(height)}  dip ${(dip(height) / RAD).toFixed(2)}°` +
-      `  sun ${sun.elevation.toFixed(1)}°${clock}`;
+        `  sun ${sun.elevation.toFixed(1)}°${clock}`,
+    );
   });
 
   return null;

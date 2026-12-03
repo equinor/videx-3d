@@ -79,6 +79,8 @@ const SIDES: [bit: number, columns: number, rows: number][] = [
  * undefined for one not drawn; `neighbour` the tile at its depth `columns` east and `rows`
  * south of it, or null (`geoTileNeighbour`). The tile drawn over a neighbour is that
  * neighbour or its nearest ancestor drawn; none (finer ones, or none at all) is not coarser.
+ * `above`, if given, tells a tile with tiles drawn under it: the search stops there, finer,
+ * rather than going on up to the root.
  *
  * @group Tiles
  */
@@ -87,6 +89,7 @@ export function tileCoarserEdges(
   depth: number,
   depthOf: (key: number) => number | undefined,
   neighbour: (key: number, columns: number, rows: number) => number | null,
+  above?: (key: number) => boolean,
 ): number {
   const i = tileColumn(key);
   const j = tileRow(key);
@@ -103,7 +106,7 @@ export function tileCoarserEdges(
         if (drawn < depth) mask |= bit;
         break;
       }
-      if (tileDepth(at) === 0) break;
+      if (tileDepth(at) === 0 || above?.(at)) break;
     }
   }
   return mask;

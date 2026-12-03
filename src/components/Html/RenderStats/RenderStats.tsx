@@ -2,6 +2,7 @@ import { addAfterEffect, addEffect, useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
 import { Corner, cornerStyle } from '../../../common/corner-style';
 import { GpuTimer } from '../../../rendering';
+import { setHudText } from '../hud';
 
 /**
  * RenderStats props
@@ -161,27 +162,33 @@ export const RenderStats = ({
       lastReport = ts;
 
       const gpuMs = timer?.get('frame') ?? -1;
-      rows['GPU'].textContent = !gpuSupported
-        ? 'n/a'
-        : gpuMs < 0
-          ? '…'
-          : `${gpuMs.toFixed(2)} ms`;
-      rows['CPU'].textContent =
+      setHudText(
+        rows['GPU'],
+        !gpuSupported ? 'n/a' : gpuMs < 0 ? '…' : `${gpuMs.toFixed(2)} ms`,
+      );
+      setHudText(
+        rows['CPU'],
         emaCpuMs < 0
           ? '…'
-          : `${emaCpuMs.toFixed(2)} ms (${maxCpuMs.toFixed(1)})`;
+          : `${emaCpuMs.toFixed(2)} ms (${maxCpuMs.toFixed(1)})`,
+      );
       maxCpuMs = 0;
-      rows['Frame'].textContent =
-        emaFrameMs < 0 ? '…' : `${emaFrameMs.toFixed(2)} ms`;
-      rows['FPS'].textContent =
-        emaFrameMs > 0 ? `${(1000 / emaFrameMs).toFixed(0)}` : '…';
-      rows['Calls'].textContent = gl.info.render.calls.toLocaleString();
-      rows['Tris'].textContent = gl.info.render.triangles.toLocaleString();
-      rows['Geom'].textContent = gl.info.memory.geometries.toLocaleString();
-      rows['Tex'].textContent = gl.info.memory.textures.toLocaleString();
-      rows['Prog'].textContent = (
-        gl.info.programs?.length ?? 0
-      ).toLocaleString();
+      setHudText(
+        rows['Frame'],
+        emaFrameMs < 0 ? '…' : `${emaFrameMs.toFixed(2)} ms`,
+      );
+      setHudText(
+        rows['FPS'],
+        emaFrameMs > 0 ? `${(1000 / emaFrameMs).toFixed(0)}` : '…',
+      );
+      setHudText(rows['Calls'], gl.info.render.calls.toLocaleString());
+      setHudText(rows['Tris'], gl.info.render.triangles.toLocaleString());
+      setHudText(rows['Geom'], gl.info.memory.geometries.toLocaleString());
+      setHudText(rows['Tex'], gl.info.memory.textures.toLocaleString());
+      setHudText(
+        rows['Prog'],
+        (gl.info.programs?.length ?? 0).toLocaleString(),
+      );
     });
 
     return () => {

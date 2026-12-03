@@ -96,6 +96,7 @@ export class TileCommits {
   private readonly waiting = new Map<number, number>();
   private kept: number[] = [];
   private busy = false;
+  private until = Infinity;
 
   constructor(duration = 300, settleTimeout = 0) {
     this.duration = duration;
@@ -118,6 +119,7 @@ export class TileCommits {
     this.waiting.clear();
     this.kept = [];
     this.busy = false;
+    this.until = Infinity;
   }
 
   private progress(entry: Shown, now: number): number {
@@ -305,10 +307,20 @@ export class TileCommits {
             owner.set(key, i);
           });
         });
+        // Every tile with tiles under it after: looking up from a square, one of these is
+        // finer ground, none over it — the search stops there, not at the root.
+        const afterAbove = new Set<number>();
+        after.forEach((_, key) => {
+          for (let at = key; tileDepth(at) > 0; ) {
+            at = tileParent(at);
+            if (afterAbove.has(at)) break;
+            afterAbove.add(at);
+          }
+        });
         const coverOf = (key: number): number | null => {
           for (let at = key; ; at = tileParent(at)) {
             if (after.has(at)) return at;
-            if (tileDepth(at) === 0) return null;
+            if (tileDepth(at) === 0 || afterAbove.has(at)) return null;
           }
         };
         const drop = new Set<number>();
@@ -405,6 +417,10 @@ export class TileCommits {
     const draw: TileTransitionDraw[] = [];
     const keep = new Set<number>();
     let busy = this.settleTimeout > 0 && this.waiting.size > 0;
+    let until = Infinity;
+    if (this.settleTimeout > 0)
+      for (const since of this.waiting.values())
+        until = Math.min(until, since + this.settleTimeout);
     shown.forEach((entry, key) => {
       if (entry.proxy !== null) {
         keep.add(entry.proxy);
@@ -419,12 +435,31 @@ export class TileCommits {
         return;
       }
       busy = true;
+      until = Math.min(until, entry.start + duration);
       keep.add(entry.from);
       draw.push({ key, from: entry.from, blend: entry.held ? 1 - t : t });
     });
     this.kept = [...keep];
     this.busy = busy;
+    this.until = until;
     return draw;
+  }
+
+  /**
+   * When what {@link update} shows next changes other than by its blends: a blend ends, or a
+   * region's wait times out. Until then, with the choice and the tiles in as they were, a
+   * frame needs only the blends ({@link blendOf}), not another update. Infinity: nothing due.
+   */
+  get changesAt(): number {
+    return this.until;
+  }
+
+  /** How far a tile {@link update} showed blends at `now`, as its draw's `blend`: 1 settled. */
+  blendOf(key: number, now: number): number {
+    const entry = this.shown.get(key);
+    if (!entry || entry.proxy !== null || entry.from === null) return 1;
+    const t = this.progress(entry, now);
+    return entry.held ? 1 - t : t;
   }
 }
 

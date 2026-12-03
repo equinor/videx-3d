@@ -1250,6 +1250,35 @@ At detail 4 the same, longer: 120 frames (cold) and 185 (Lysefjorden, until 3.2 
 or a tube stands meanwhile on the ground still to be shown, up to hundreds of metres off the
 surface drawn under it, until the region swaps.
 
+### Per-frame cost (2026-12-03)
+
+Orbiting at medium or high speed took 30 ms and more a frame. Profiled (orbiting at 40°/s about
+a point 1 km ahead, 1.8 km over Lysefjorden, 1860 × 1265): the stage's frame loop chose, committed
+and laid out every tile again on every frame anything changed — the camera at all, a tile
+coming in, a swap's blend — 10–48 ms a frame (48 in a tab kept open all day, 10–13 freshly
+loaded). Besides, Storybook's highlights scanned every element's style each time a readout's
+text node was replaced (6–21 ms a frame, Storybook only): readouts write through `setHudText`,
+which changes the text node in place.
+
+- **Chosen for a wider view**: the tiles are chosen for a view wider than the camera's by
+  `CHOICE_FRUSTUM_MARGIN` (a quarter of its half-width and half-height), and again only once the
+  angle the camera turned and the distance it moved over its height above the ground together
+  pass that margin, or for tiles coming in at most every `CHOICE_ARRIVALS_MS` (100). Some 13 %
+  more tiles chosen (291 for 257).
+- **Blends alone**: between the commits' changes (`TileCommits.changesAt`: a blend ends, a wait
+  times out), with nothing chosen or come in anew, only the blending instances' `blends` are
+  written again (`blendOf`), not the commits or the display.
+- **No walks to the root**: looking up from a square across an edge, the display
+  (`tileCoarserEdges`' `above`, `patchOver`) and the commits' neighbour test (`coverOf`) stop at
+  the first tile with tiles under it.
+- Measured, interleaved with HEAD in two rounds (a third, its HEAD run 2–4× faster throughout,
+  left out): the tiles' work orbiting 13.4 → 8.1 and 10.9 → 8.3 ms a frame, frames over 33 ms
+  in 5 s 26 → 21 and 31 → 18; after the camera stops, none over 33 ms either side. The choice fell
+  to a third; the commits and the display did not: orbiting, tiles come in nearly every frame,
+  and each runs them. **Open:** the passes cost 5–15 ms a call on this machine (tile keys are
+  52-bit doubles: every lookup hashes one), the next step a worker for the choice, the commits
+  and the display.
+
 ### Predicted descent (2026-12-01, removed 2026-12-02)
 
 For a day the choice went on down through tiles not in yet by a guess from an ancestor in

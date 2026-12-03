@@ -76,6 +76,24 @@ describe('TileCommits', () => {
     expect(draw).toEqual([{ key: ROOT, from: null, blend: 1 }]);
   });
 
+  it('tells when what it shows next changes, and the blends until then, without an update', () => {
+    const commits = new TileCommits(300);
+    const all = tilesIn(ROOT, C0, C1, C2, C3);
+    commits.update(choose([ROOT]), 0, all);
+    expect(commits.changesAt).toBe(Infinity);
+    // A refine at 20 blends until 320; a merge at 100 holds what is shown until 400.
+    commits.update(choose([C0, C1, C2, C3]), 20, all);
+    expect(commits.changesAt).toBe(320);
+    expect(commits.blendOf(C0, 170)).toBe(0.5);
+    const merging = new TileCommits(300);
+    merging.update(choose([C0, C1, C2, C3]), 0, all);
+    merging.update(choose([ROOT]), 100, all);
+    expect(merging.changesAt).toBe(400);
+    const draw = byKey(merging.update(choose([ROOT]), 250, all));
+    expect(merging.blendOf(C0, 250)).toBe(draw.get(C0)!.blend);
+    expect(merging.blendOf(C0, 250)).toBe(0.5);
+  });
+
   it('starts no swap from a blend under way: the region waits for it', () => {
     const commits = new TileCommits(300);
     const all = tilesIn(ROOT, C0, C1, C2, C3, ...G0);

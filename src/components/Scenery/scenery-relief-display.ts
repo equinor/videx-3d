@@ -127,6 +127,10 @@ export type ReliefDisplay = {
   /** instances written, and of them drawn (the first; the hidden follow) */
   count: number;
   drawn: number;
+  /** the instances blending from a tile (their `blends` change frame to frame) */
+  blending: number[];
+  /** every tile with tiles shown under it */
+  above: Set<number>;
   /** of the instances drawn, where each patch's begin and how many there are */
   patchStart: number[];
   patchCount: number[];
@@ -156,6 +160,8 @@ export function createReliefDisplay(): ReliefDisplay {
     patch: new Map(),
     count: 0,
     drawn: 0,
+    blending: [],
+    above: new Set(),
     patchStart: RELIEF_PATCH_STEPS.map(() => 0),
     patchCount: RELIEF_PATCH_STEPS.map(() => 0),
     deepest: 0,
@@ -189,8 +195,9 @@ export function reliefTileDisplay(
 ): ReliefDisplay {
   const { shown, tile: tileOf, slot: slotOf, hidden, fixed } = input;
   const { tiles, chis, froms, blends, edges } = arrays;
-  const { keys, data: dataOf, depth: drawnDepth } = out;
+  const { keys, data: dataOf, depth: drawnDepth, blending } = out;
   keys.length = 0;
+  blending.length = 0;
   dataOf.clear();
   drawnDepth.clear();
   const patchOf = out.patch;
@@ -233,6 +240,17 @@ export function reliefTileDisplay(
     } else missing++;
   }
   const depthOf = (key: number) => drawnDepth.get(key);
+  // Every tile with tiles drawn under it: looking up from a square across an edge, one of
+  // these is finer ground, and none drawn over it — no need to go on up to the root.
+  const above = out.above;
+  above.clear();
+  for (const key of drawnDepth.keys())
+    for (let at = key; tileDepth(at) > 0; ) {
+      at = tileParent(at);
+      if (above.has(at)) break;
+      above.add(at);
+    }
+  const isAbove = (key: number) => above.has(key);
   // Over fixed ground, the tiles across that are fixed too are as if none were drawn there:
   // a fixed tile meets only those that are not.
   const depthBeside = (key: number) =>
@@ -247,6 +265,7 @@ export function reliefTileDisplay(
       if (besideFixed && fixed?.(at)) continue;
       const patch = patchOf.get(at);
       if (patch !== undefined) return patch;
+      if (above.has(at)) return 0;
     }
     return 0;
   };
@@ -301,6 +320,7 @@ export function reliefTileDisplay(
       froms.set(NO_SOURCE, 4 * count);
     }
     blends[count] = proxy !== undefined ? 0 : sourceSlot >= 0 ? blend : 1;
+    if (proxy === undefined && sourceSlot >= 0) blending.push(count);
     const own = proxy === undefined;
     const onFixed = !!fixed?.(key);
     const parentSlot = own && depth > 0 ? slotOf(tileParent(key)) : -1;
@@ -311,6 +331,7 @@ export function reliefTileDisplay(
             depth,
             onFixed ? depthBeside : depthOf,
             input.neighbour,
+            isAbove,
           )
         : 0;
     mask += tileEdgePatchBits(patch, TILE_EDGE_PATCH.own);

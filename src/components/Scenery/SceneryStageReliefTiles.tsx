@@ -17,6 +17,7 @@ import {
   InstancedBufferAttribute,
   Matrix4,
   Mesh,
+  Quaternion,
   Texture,
   Vector2,
   Vector3,
@@ -157,6 +158,15 @@ const OVERVIEW_HANDOVER_MIN_DRY = 0.25;
 const NO_PLANE_NORMAL = new Vector3();
 // A draw's hook without a sky: the plain relief reads none of the camera's globe uniforms.
 const NO_DRAW_HOOK = () => {};
+// The tiles are chosen for a view wider than the camera's by this share of its half-width and
+// half-height, and chosen again only once the camera has turned, and moved, past that margin:
+// the angle it turned, and the distance it moved over its height above the ground (how far the
+// ground nearest in view shifts, and the share its detail changes by) together. A camera on
+// the move does not choose every frame (until 2026-12-03 it did, 10–48 ms a frame orbiting at
+// 1.8 km over Lysefjorden). Tiles coming in choose again at most every CHOICE_ARRIVALS_MS;
+// their swaps are committed as they come.
+const CHOICE_FRUSTUM_MARGIN = 0.25;
+const CHOICE_ARRIVALS_MS = 100;
 
 /**
  * A relief tile clicked in a debug view (`GeoRelief`'s `debug` or `manualTiles`), in short: the
@@ -879,7 +889,31 @@ export const SceneryStageReliefTiles = ({
         pins: null as readonly [number, number, number, number][] | null,
         streaming: null as unknown,
         handed: null as unknown,
+        // the camera's pose then, how far it may turn before choosing again, its height over
+        // the ground then (a move over it counts as a turn), when, and the tiles in then
+        position: new Vector3(),
+        quaternion: new Quaternion(),
+        turn: 0,
+        height: 1,
+        at: -Infinity,
+        changes: -1,
       },
+      // The tiles in when the swaps were last committed.
+      committed: -1,
+      // What the hub was last told, told again as the blends move on.
+      published: null as Parameters<SceneryReliefHub['publish']>[1],
+      // Per instance of the see-through draw, the instance of the tiles' it copies.
+      inStage: [] as number[],
+      // The view chosen for: the camera's, wider by CHOICE_FRUSTUM_MARGIN.
+      projection: new Matrix4(),
+      // The last choice, kept while the camera stays within it.
+      last: null as {
+        selection: QuadtreeSelection;
+        overviewSelection: QuadtreeSelection | null;
+        prefetching: boolean;
+        wanted: TileWant[];
+        pinning: ReturnType<typeof reliefPinning>;
+      } | null,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- its duration and timeout are set each frame
   }, [globe]);
@@ -913,11 +947,6 @@ export const SceneryStageReliefTiles = ({
     // Controls move the camera before this runs but leave its matrices to the render: last
     // frame's frustum culls the tiles a quick turn or zoom-out brings in at the edges.
     camera.updateMatrixWorld();
-    view.matrix.multiplyMatrices(
-      camera.projectionMatrix,
-      camera.matrixWorldInverse,
-    );
-    setFrustumFromMatrix(view.frustum, view.matrix, camera);
 
     // The ground under the camera, from the finest tile in there, whether drawn or not:
     // the one under a camera looking level is out of view. On its triangles, so a camera
@@ -1022,8 +1051,8 @@ export const SceneryStageReliefTiles = ({
 
     // Nothing moved, nothing came in or went, nothing asked for changed: the tiles chosen,
     // their instances and the grounds handed out stand. A view held still costs nothing
-    // here once the swaps' blends are done (GeoPolygons does the same).
-    const e = view.matrix.elements;
+    // here once the swaps' blends are done (GeoPolygons does the same). A camera that stays
+    // within the view chosen for (CHOICE_FRUSTUM_MARGIN) keeps the choice.
     const pinnedNow = pinnedSquares();
     // The see-through regions, where they lie now (a switch of the anchor moves them): every
     // frame, a handful of matrices, into the uniforms the materials share.
@@ -1037,150 +1066,231 @@ export const SceneryStageReliefTiles = ({
     // By hand: none chosen, the set kept; off, the view chooses again.
     if (!manualTiles) manual.current.tiles = null;
     const manualSet = manual.current.tiles;
-    const chosenKey = `${e.join(',')}|${size.width}x${size.height}x${viewport.dpr}|${streaming.resident.changes}|${y}|${seen}|${pixelError}|${cellPixels}|${transition}|${settleTimeout}|${under}|${globe.version}|${groundsKey}|${groundLive}|${visible}|${!!seeThroughMaterial}|${seeAll}|${regionKey}|${wet}|${!!scenery}|${opening}|${manualTiles ? manual.current.version : -1}`;
-    if (
-      chosenKey === view.chosen.key &&
-      pinnedNow === view.chosen.pins &&
-      streaming === view.chosen.streaming &&
-      handed === view.chosen.handed &&
-      !view.commits.active
-    )
+    const chosenKey = `${camera.projectionMatrix.elements.join(',')}|${size.width}x${size.height}x${viewport.dpr}|${pixelError}|${cellPixels}|${transition}|${settleTimeout}|${under}|${globe.version}|${groundsKey}|${groundLive}|${visible}|${!!seeThroughMaterial}|${seeAll}|${regionKey}|${wet}|${!!scenery}|${opening}|${manualTiles ? manual.current.version : -1}`;
+    const chosen = view.chosen;
+    const now = performance.now();
+    const changes = streaming.resident.changes;
+    const choose =
+      !view.last ||
+      chosenKey !== chosen.key ||
+      pinnedNow !== chosen.pins ||
+      streaming !== chosen.streaming ||
+      handed !== chosen.handed ||
+      camera.quaternion.angleTo(chosen.quaternion) +
+        camera.position.distanceTo(chosen.position) / chosen.height >
+        chosen.turn ||
+      (changes !== chosen.changes && now - chosen.at >= CHOICE_ARRIVALS_MS);
+    // Between the commits' changes (`changesAt`), with nothing chosen or come in anew, only the
+    // swaps' blends move on: those instances' `blends` are written again, nothing else.
+    const commits = view.commits;
+    if (!choose && changes === view.committed && now < commits.changesAt) {
+      if (!commits.active) return;
+      const blendArray = blends.array as Float32Array;
+      const { blending, keys: shownKeys, count } = view.display;
+      for (const i of blending)
+        blendArray[i] = commits.blendOf(shownKeys[i], now);
+      if (count > 0) {
+        blends.clearUpdateRanges();
+        blends.addUpdateRange(0, count);
+        blends.needsUpdate = true;
+      }
+      for (let p = 1; p < patches.length; p++) {
+        const n = view.display.patchCount[p];
+        if (n === 0) continue;
+        const start = view.display.patchStart[p];
+        const to = patches[p].getAttribute(
+          'reliefTileBlend',
+        ) as InstancedBufferAttribute;
+        (to.array as Float32Array).set(blendArray.subarray(start, start + n));
+        to.clearUpdateRanges();
+        to.addUpdateRange(0, n);
+        to.needsUpdate = true;
+      }
+      if (view.inStage.length > 0) {
+        const to = subset.getAttribute(
+          'reliefTileBlend',
+        ) as InstancedBufferAttribute;
+        const into = to.array as Float32Array;
+        view.inStage.forEach((i, at) => (into[at] = blendArray[i]));
+        to.clearUpdateRanges();
+        to.addUpdateRange(0, view.inStage.length);
+        to.needsUpdate = true;
+      }
+      hub?.publish(hubOwner, view.published);
       return;
-    view.chosen.key = chosenKey;
-    view.chosen.pins = pinnedNow;
-    view.chosen.streaming = streaming;
-    view.chosen.handed = handed;
+    }
+    view.committed = changes;
 
     const perUnit = pixelsPerUnit(camera, size.height * viewport.dpr);
     const overview = view.overview;
-    // One frame's inputs to the choice (`chooseReliefTiles`): the near tiles, the overview
-    // past their reach while ground lies there, the pinned, within the budget — what is shown
-    // (and blended from), pinned and never let go stays.
-    const keep = new Set<number>(view.commits.keep);
-    for (const key of streamer.keys())
-      if (tileDepth(key) <= streamer.keptDepth) keep.add(key);
-    const choiceInput: ReliefChoiceInput = {
-      y,
-      perUnit,
-      seen,
-      reach,
-      horizon,
-      level,
-      wet,
-      under,
-      pixelError,
-      cellPixels,
-      detail,
-      layout,
-      neighbours: geoTileNeighbours,
-      tile: key =>
-        (slotOf.get(key) ?? -1) >= 0 ? streamer.get(key) : undefined,
-      resident: key => streamer.get(key),
-      hidden: key => !under && inOpening(key) && !overHanded(key),
-      handed: handed.map(({ square }) => square),
-      pinned: pinnedNow,
-      overview:
-        overviewState.beyond && visible
-          ? {
-              prepare: lowest => {
-                overview.frustum.copy(view.frustum);
-                overview.frustum.planes[4].set(NO_PLANE_NORMAL, 1);
-                overview.layout.globe = globe;
-                overview.layout.eye = camera.position;
-                overview.layout.altitude = altitude;
-                overview.layout.seen = horizon;
-                overview.layout.level = level;
-                overview.layout.floor = floor;
-                overview.reach =
-                  reach *
-                  Math.max(
-                    Math.max(altitude, 1) / (Math.max(altitude, 1) - lowest),
-                    overviewState.handover,
-                  );
-                return overview.tiles;
-              },
-            }
-          : null,
-      history: {
-        split: streaming.split,
-        overviewSplit: streaming.overviewSplit,
-        overviewLowest: overview.lowest,
-        overviewPixels: overview.pixels,
-      },
-      budget: { capacity: Math.floor(slots * STREAM_SHARE), keep },
-    };
-
     let selection: QuadtreeSelection;
     let overviewSelection: QuadtreeSelection | null;
     let prefetching = true;
     let wanted: TileWant[];
     let pinning: ReturnType<typeof reliefPinning>;
-    if (manualSet) {
-      selection = manualReliefSelection(
-        manualSet,
-        key => (slotOf.get(key) ?? -1) >= 0,
-      );
-      pinning = reliefPinning(choiceInput);
-      // By hand, as it last chose: its tiles kept in, none wanted.
-      overviewSelection = view.lastOverview && {
-        ...view.lastOverview,
-        want: [],
-      };
-      wanted = pinning ? [...pinning.want] : [];
-      view.budget = { step: 0, held: 0, used: 0, over: false };
-      // How it chose, for a click's account of a tile: as the view would, by hand too.
-      view.choice = {
-        perUnit,
-        ...reliefChoiceRules(choiceInput, overviewState.beyond),
-      };
-      overviewState.lowest = overviewState.beyond ? overview.lowest : 0;
-      for (const key of selection.draw)
-        overviewState.lowest = Math.min(
-          overviewState.lowest,
-          streamer.get(key)?.min ?? 0,
+    if (choose) {
+      chosen.key = chosenKey;
+      chosen.pins = pinnedNow;
+      chosen.streaming = streaming;
+      chosen.handed = handed;
+      chosen.at = now;
+      chosen.changes = changes;
+      chosen.position.copy(camera.position);
+      chosen.quaternion.copy(camera.quaternion);
+      chosen.height = Math.max(Math.abs(y - (ground ?? level)), 1);
+      // Chosen for a view wider than the camera's: a perspective one by the margin, and it may
+      // turn and move until an edge of its own reaches that view's. Any other chooses as it
+      // turns or moves at all.
+      const projection = view.projection.copy(camera.projectionMatrix);
+      const p = projection.elements;
+      const perspective = p[15] === 0;
+      chosen.turn = 0;
+      if (perspective) {
+        const widen = 1 + CHOICE_FRUSTUM_MARGIN;
+        chosen.turn = Math.min(
+          Math.atan(widen / p[0]) - Math.atan(1 / p[0]),
+          Math.atan(widen / p[5]) - Math.atan(1 / p[5]),
         );
-      for (const fill of selection.fills)
-        overviewState.lowest = Math.min(
-          overviewState.lowest,
-          streamer.get(fill.source)?.min ?? 0,
-        );
-      if (!overviewSelection) {
-        overview.lowest = 0;
-        view.lastOverview = null;
+        p[0] /= widen;
+        p[5] /= widen;
       }
-    } else {
-      const choice = chooseReliefTiles(choiceInput);
-      selection = choice.near;
-      overviewSelection = choice.overview;
-      prefetching = choice.prefetching;
-      wanted = choice.want;
-      pinning = choice.pinning;
-      view.budget = choice.budget;
-      view.choice = {
+      view.matrix.multiplyMatrices(projection, camera.matrixWorldInverse);
+      setFrustumFromMatrix(view.frustum, view.matrix, camera);
+      // One frame's inputs to the choice (`chooseReliefTiles`): the near tiles, the overview
+      // past their reach while ground lies there, the pinned, within the budget — what is shown
+      // (and blended from), pinned and never let go stays.
+      const keep = new Set<number>(view.commits.keep);
+      for (const key of streamer.keys())
+        if (tileDepth(key) <= streamer.keptDepth) keep.add(key);
+      const choiceInput: ReliefChoiceInput = {
+        y,
         perUnit,
-        info: choice.info,
-        cellLimit: choice.cellLimit,
+        seen,
+        reach,
+        horizon,
+        level,
+        wet,
+        under,
+        pixelError,
+        cellPixels,
+        detail,
+        layout,
+        neighbours: geoTileNeighbours,
+        tile: key =>
+          (slotOf.get(key) ?? -1) >= 0 ? streamer.get(key) : undefined,
+        resident: key => streamer.get(key),
+        hidden: key => !under && inOpening(key) && !overHanded(key),
+        handed: handed.map(({ square }) => square),
+        pinned: pinnedNow,
+        overview:
+          overviewState.beyond && visible
+            ? {
+                prepare: lowest => {
+                  overview.frustum.copy(view.frustum);
+                  overview.frustum.planes[4].set(NO_PLANE_NORMAL, 1);
+                  overview.layout.globe = globe;
+                  overview.layout.eye = camera.position;
+                  overview.layout.altitude = altitude;
+                  overview.layout.seen = horizon;
+                  overview.layout.level = level;
+                  overview.layout.floor = floor;
+                  overview.reach =
+                    reach *
+                    Math.max(
+                      Math.max(altitude, 1) / (Math.max(altitude, 1) - lowest),
+                      overviewState.handover,
+                    );
+                  return overview.tiles;
+                },
+              }
+            : null,
+        history: {
+          split: streaming.split,
+          overviewSplit: streaming.overviewSplit,
+          overviewLowest: overview.lowest,
+          overviewPixels: overview.pixels,
+        },
+        budget: { capacity: Math.floor(slots * STREAM_SHARE), keep },
       };
-      overviewState.lowest = choice.lowest;
-      streaming.split = selection.split;
-      if (overviewSelection) {
-        streaming.overviewSplit = overviewSelection.split;
-        overview.pixels = choice.overviewPixels;
-        overview.lowest = choice.overviewLowest;
-        view.lastOverview = overviewSelection;
+
+      if (manualSet) {
+        selection = manualReliefSelection(
+          manualSet,
+          key => (slotOf.get(key) ?? -1) >= 0,
+        );
+        pinning = reliefPinning(choiceInput);
+        // By hand, as it last chose: its tiles kept in, none wanted.
+        overviewSelection = view.lastOverview && {
+          ...view.lastOverview,
+          want: [],
+        };
+        wanted = pinning ? [...pinning.want] : [];
+        view.budget = { step: 0, held: 0, used: 0, over: false };
+        // How it chose, for a click's account of a tile: as the view would, by hand too.
+        view.choice = {
+          perUnit,
+          ...reliefChoiceRules(choiceInput, overviewState.beyond),
+        };
+        overviewState.lowest = overviewState.beyond ? overview.lowest : 0;
+        for (const key of selection.draw)
+          overviewState.lowest = Math.min(
+            overviewState.lowest,
+            streamer.get(key)?.min ?? 0,
+          );
+        for (const fill of selection.fills)
+          overviewState.lowest = Math.min(
+            overviewState.lowest,
+            streamer.get(fill.source)?.min ?? 0,
+          );
+        if (!overviewSelection) {
+          overview.lowest = 0;
+          view.lastOverview = null;
+        }
       } else {
-        overview.lowest = 0;
-        view.lastOverview = null;
+        const choice = chooseReliefTiles(choiceInput);
+        selection = choice.near;
+        overviewSelection = choice.overview;
+        prefetching = choice.prefetching;
+        wanted = choice.want;
+        pinning = choice.pinning;
+        view.budget = choice.budget;
+        view.choice = {
+          perUnit,
+          info: choice.info,
+          cellLimit: choice.cellLimit,
+        };
+        overviewState.lowest = choice.lowest;
+        streaming.split = selection.split;
+        if (overviewSelection) {
+          streaming.overviewSplit = overviewSelection.split;
+          overview.pixels = choice.overviewPixels;
+          overview.lowest = choice.overviewLowest;
+          view.lastOverview = overviewSelection;
+        } else {
+          overview.lowest = 0;
+          view.lastOverview = null;
+        }
+        // Set just now: what the view chose is drawn by hand from here on.
+        if (manualTiles) {
+          manual.current.tiles = new Set([
+            ...selection.draw,
+            ...selection.fills.map(({ key }) => key),
+          ]);
+          manual.current.version++;
+        }
       }
-      // Set just now: what the view chose is drawn by hand from here on.
-      if (manualTiles) {
-        manual.current.tiles = new Set([
-          ...selection.draw,
-          ...selection.fills.map(({ key }) => key),
-        ]);
-        manual.current.version++;
-      }
-    } // The overview's index over the region its tiles cover, built again only when they
+      view.last = {
+        selection,
+        overviewSelection,
+        prefetching,
+        wanted,
+        pinning,
+      };
+    } else {
+      ({ selection, overviewSelection, prefetching, wanted, pinning } =
+        view.last!);
+    }
+    // The overview's index over the region its tiles cover, built again only when they
     // change; tiles deeper than the region allows (the last choice's, past its attempts)
     // stand in for by their ancestors, in as a tile is split only once in.
     const indexOverview = (draw: number[]) => {
@@ -1211,10 +1321,9 @@ export const SceneryStageReliefTiles = ({
     // levels the choice passes through as tiles come in are never shown. Each swap blends
     // from what it replaces; neighbours are shown no more than a level apart. Over the ground
     // handed out, as chosen at once, which must meet what is drawn exactly.
-    const commits = view.commits;
     commits.duration = transition;
     commits.settleTimeout = settleTimeout;
-    const drawnTiles = commits.update(selection, performance.now(), {
+    const drawnTiles = commits.update(selection, now, {
       isIn: key => (slotOf.get(key) ?? -1) >= 0,
       neighbours: geoTileNeighbours,
       fixed: onHanded,
@@ -1334,28 +1443,26 @@ export const SceneryStageReliefTiles = ({
     // What lies on the relief (a draped GeoTileLayer) meets these tiles, as drawn now. With
     // none drawn — past the far plane — still told: the ground in (heightAt), the overview's
     // tiles too, is what lies on it there stands on.
-    hub?.publish(
-      hubOwner,
-      visible
-        ? {
-            heights: textures.heights,
-            cells: textures.cells,
-            detail: textures.detail,
-            keys: drawnKeys,
-            tiles: array,
-            froms: fromArray,
-            blends: blendArray,
-            edges: edgeArray,
-            lowest: streaming.reached.lowest,
-            highest: streaming.reached.highest,
-            floor,
-            rangeAt: streaming.rangeAt,
-            heightAt: streaming.heightAt,
-            tileAt: streaming.tileAt,
-            resident: streaming.resident.changes,
-          }
-        : null,
-    );
+    view.published = visible
+      ? {
+          heights: textures.heights,
+          cells: textures.cells,
+          detail: textures.detail,
+          keys: drawnKeys,
+          tiles: array,
+          froms: fromArray,
+          blends: blendArray,
+          edges: edgeArray,
+          lowest: streaming.reached.lowest,
+          highest: streaming.reached.highest,
+          floor,
+          rangeAt: streaming.rangeAt,
+          heightAt: streaming.heightAt,
+          tileAt: streaming.tileAt,
+          resident: streaming.resident.changes,
+        }
+      : null;
+    hub?.publish(hubOwner, view.published);
     // ⚠️ An empty update range uploads the whole array's tail instead.
     if (count > 0) {
       for (const [attribute, itemSize] of [
@@ -1373,6 +1480,8 @@ export const SceneryStageReliefTiles = ({
 
     // The tiles that touch any region, again, for the see-through draw: each once.
     let inStage = 0;
+    const stageOf = view.inStage;
+    stageOf.length = 0;
     if (regionsSeeThrough) {
       const squares = view.regions.squares;
       const into = SCENERY_RELIEF_TILE_ATTRIBUTES.map(name => {
@@ -1394,6 +1503,7 @@ export const SceneryStageReliefTiles = ({
         if (!over) continue;
         for (const { step, to, from } of into)
           to.set(from.subarray(step * i, step * (i + 1)), step * inStage);
+        stageOf.push(i);
         inStage++;
       }
       if (inStage > 0) {

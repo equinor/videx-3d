@@ -32,6 +32,7 @@ import {
   progressArgTypes,
 } from '../../../storybook/decorators/progress-decorator';
 import { SceneryGenerators } from '../../../storybook/decorators/scenery-generators';
+import { setHudText } from '../../Html/hud';
 import { GeoRelief } from '../../Layers/GeoRelief';
 import { World } from '../../World/World';
 import { Scenery } from '../Scenery';
@@ -93,12 +94,14 @@ function useTileStats(shown: boolean) {
         ? `${(value / 1000).toFixed(1)} km`
         : `${value.toFixed(0)} m`;
     const picked = stats.picked;
-    element.current.textContent =
+    setHudText(
+      element.current,
       `tiles ${stats.drawn} (${stats.leaves} leaves, ${stats.coarse} coarse, ${stats.unbalanced} unbalanced)  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.depth} (${metres(stats.cell)} cells)\n` +
-      `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  budget ${stats.budgetUsed} of ${stats.budgetCapacity}${stats.budgetStep > 0 ? ` (step ${stats.budgetStep})` : ''}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}${stats.missing > 0 ? `  ·  ${stats.missing} missing` : ''}  ·  loading ${stats.loading}  ·  waiting ${stats.queued}` +
-      (picked
-        ? `\npicked ${picked.key}: depth ${picked.depth} (${metres(picked.cell)} cells)  ·  ${picked.leaf ? 'leaf' : 'not a leaf'}${picked.edge ? '  ·  edge' : ''}  ·  ${picked.layers.join(', ')}\n${picked.splits ? 'splits' : 'not split'}: ${picked.why}`
-        : '');
+        `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  budget ${stats.budgetUsed} of ${stats.budgetCapacity}${stats.budgetStep > 0 ? ` (step ${stats.budgetStep})` : ''}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}${stats.missing > 0 ? `  ·  ${stats.missing} missing` : ''}  ·  loading ${stats.loading}  ·  waiting ${stats.queued}` +
+        (picked
+          ? `\npicked ${picked.key}: depth ${picked.depth} (${metres(picked.cell)} cells)  ·  ${picked.leaf ? 'leaf' : 'not a leaf'}${picked.edge ? '  ·  edge' : ''}  ·  ${picked.layers.join(', ')}\n${picked.splits ? 'splits' : 'not split'}: ${picked.why}`
+          : ''),
+    );
   }, []);
 }
 

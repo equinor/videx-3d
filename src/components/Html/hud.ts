@@ -85,10 +85,16 @@ export function formatHudAltitude(metres: number) {
 
 /**
  * Set `element`'s text to `text`, touching the DOM only when it changes: for a readout
- * written per frame.
+ * written per frame. Its one text node is changed in place, so the page sees a change of
+ * text, not a node removed and another added: what watches for added nodes (Storybook's
+ * highlights scanned every element's style on each, 6–20 ms a frame) is not woken.
  *
  * @group Utils
  */
 export function setHudText(element: Element | null, text: string) {
-  if (element && element.textContent !== text) element.textContent = text;
+  if (!element) return;
+  const node = element.firstChild;
+  if (node && node === element.lastChild && node.nodeType === Node.TEXT_NODE) {
+    if (node.nodeValue !== text) node.nodeValue = text;
+  } else if (element.textContent !== text) element.textContent = text;
 }
