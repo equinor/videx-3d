@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.4.5](https://github.com/equinor/videx-3d/compare/v3.4.4...v3.4.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **taskless:** vulnerablilties 04-12-26 ([#321](https://github.com/equinor/videx-3d/issues/321)) ([054b67b](https://github.com/equinor/videx-3d/commit/054b67b633fc8c2896cb207385d4a7d12abbb005))
+
 ## [3.4.4](https://github.com/equinor/videx-3d/compare/v3.4.3...v3.4.4) (2026-11-13)
 
 
