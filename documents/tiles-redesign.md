@@ -138,9 +138,14 @@ where a tile's own is not in, and the coast as data, not geometry.**
    mesh at each of a few errors; a tile is drawn with the coarsest within its error at its
    distance. Vertices lie where the data has its detail, so nothing between data points is cut
    off at the data's own depth.
-4. **Borders by a rule.** Each edge has fixed points, a parent's a subset of its children's, and
-   the meshes are seeded with them. Neighbours at the same depth share them; where one is a level
-   coarser the finer lies on its edge. Neighbours stay within a level.
+4. **Borders by a rule.** Each edge has 16 fixed points at every depth, so a parent's are every
+   other one of its children's, and the meshes are seeded with them (`Delatin.lockBorder`: no
+   other point on the border, ever). Neighbours at the same depth then meet exactly, at whatever
+   error each is drawn. A border point's height is read by its position alone, the same for
+   every tile holding it, not from each tile's own reading of the data (which differs by depth).
+   Where a neighbour is a level coarser, the finer tile's points between the coarser's are
+   snapped onto its edge in the vertex shader, between their own neighbours, by a flag per edge.
+   Neighbours stay within a level.
 5. **Change only when the data changes.** A region shows finer data once all of its tiles at that
    depth are in (settled, in dependent groups). Its new vertices start at the old surface's
    height there and move to their own (a geomorph, the old heights found on the worker), or the
@@ -180,8 +185,33 @@ follow the interpolated surface within 0.6 m: a floor on the error, set by the d
 precision, would bound that. The coast was then taken out of the meshes in favour of a mask
 (design point 6): none of the engines above draws it as geometry.
 
-Not yet tried: the borders, a tile's meshes at several errors, the geomorph, drawing the meshes,
-GPU time.
+Not yet tried: the geomorph, drawing the meshes, GPU time (the borders and several meshes a tile:
+[spike 2](#spike-2-borders-and-meshes-at-several-errors-2026-12-07)).
+
+### Spike 2: borders and meshes at several errors (2026-12-07)
+
+The same tiles, each mesh's border locked to B points an edge (border pixels never picked by the
+refinement), and three meshes kept from one run, at 4, 2 and 1 times the tile's 2-px error.
+Triangles of the mesh drawn (at 2 px), and the time for all three:
+
+| View | Free border | Locked, B = 16 | Locked, B = 32 |
+| --- | --- | --- | --- |
+| 1 km over Lysefjorden | 31 058 (2.2 ms) | 32 126 (5.4 ms) | 35 326 (9.0 ms) |
+| 55 km over it | 6 589 (1.4 ms) | 9 026 (3.7 ms) | 13 606 (7.3 ms) |
+| 55 km further north | 4 289 (2.2 ms) | 4 544 (4.4 ms) | 5 902 (8.0 ms) |
+
+- No locked mesh gained a border point beyond those seeded; neighbours at the same depth met
+  exactly on all 166 shared edges (0.000 m).
+- The fixed border is a floor on a far tile's triangles: +37 % at the 55 km view at B = 16, twice
+  that at 32. B = 16.
+- Between neighbours a level apart the finer tile's points between the coarser's lay up to
+  190–280 m off its edge: snapping them is not optional. And the points both hold differed by up
+  to 22.6 m, each depth reading the data at its own level of detail: hence border heights by
+  position (design point 4).
+
+`Delatin.lockBorder(segments, heightAt?)` and `Delatin.meshes(errors)` are in
+(`sdk/geometries/delatin.ts`, `tests/delatin.test.ts`); the surfaces and the zone stack, which do
+not lock their borders, are unchanged.
 
 ## The sea, the clouds, the weather and the wind
 
@@ -201,8 +231,8 @@ one more kind in the shared tiles, chosen and cached with the rest.
 
 ## Risks and open questions
 
-- **Borders**: the build cost of seeding the meshes with the border rule, and the meshes it
-  makes along borders between depths.
+- **Borders**: settled by spike 2 within a depth; between depths, the snapping in the vertex
+  shader and border heights read by position are still to be built and seen.
 - **The geomorph** between unrelated meshes: finding the old surface's heights on the worker,
   across tile borders; the crossfade is the fallback.
 - **Meshes per tile**: how many errors to keep, the error's floor, upload and memory.
@@ -215,8 +245,8 @@ one more kind in the shared tiles, chosen and cached with the rest.
 
 ## Staged plan
 
-1. **Spike 2** (a test, not kept): the border rule and a tile's meshes at several errors, with
-   Delatin, at the same three views: build time, triangles, cracks (none), the error floor.
+1. **Spike 2** (done 2026-12-07, [above](#spike-2-borders-and-meshes-at-several-errors-2026-12-07)):
+   the border rule and a tile's meshes at several errors hold, at 4–5 ms a tile for three meshes.
 2. **A prototype** in a debug story: data tiles chosen as in design point 2, their meshes drawn,
    no swaps but the geomorph, beside today's relief at the same views: GPU and main-thread time,
    triangles, tiles held, time to settle, the coast. The contracts redefined for it.
