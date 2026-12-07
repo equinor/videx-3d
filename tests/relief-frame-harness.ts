@@ -57,11 +57,11 @@ const TILE_BYTES = (RELIEF_TILE_CELLS * DETAIL + 3) ** 2 * (4 + 4 + 1);
 const SLOTS = Math.min(1024, Math.floor((64 * 1024 * 1024) / TILE_BYTES));
 const STREAM_SHARE = 0.9;
 const MAX_TILES = 2048;
-const REACH = 50_000_000;
-const WIDTH = 1860;
-const HEIGHT = 1008;
-const FOV = 60;
-const SOURCE: ReliefLayersSource = {
+export const REACH = 50_000_000;
+export const WIDTH = 1860;
+export const HEIGHT = 1008;
+export const FOV = 60;
+export const SOURCE: ReliefLayersSource = {
   layers: [
     { id: 'etopo-2022-world' },
     { id: 'etopo-2022-nordic', feather: 20000 },
@@ -98,9 +98,8 @@ function loadReliefs(): ReliefData[] {
 // Every tile built in the test file, once: a run's are built as its streamer asks for them.
 let reader: ReliefReader | null = null;
 const built = new Map<number, ReliefTile>();
-async function buildTile(key: number): Promise<ReliefTile> {
-  const known = built.get(key);
-  if (known) return known;
+/** The demo reliefs' reader, made once per test file. */
+export function demoReader(): ReliefReader {
   if (!reader) {
     const reliefs = loadReliefs();
     reader = new ReliefReader(
@@ -112,8 +111,14 @@ async function buildTile(key: number): Promise<ReliefTile> {
       },
     );
   }
+  return reader;
+}
+
+async function buildTile(key: number): Promise<ReliefTile> {
+  const known = built.get(key);
+  if (known) return known;
   const tile = await buildGeoReliefTile(
-    reader,
+    demoReader(),
     SOURCE,
     key,
     RELIEF_TILE_CELLS * DETAIL,
@@ -143,7 +148,7 @@ export type Pose = {
 };
 
 const scratch = new Vector3();
-function place(globe: Globe, camera: PerspectiveCamera, pose: Pose) {
+export function place(globe: Globe, camera: PerspectiveCamera, pose: Pose) {
   globe.geodetic(pose.lat, pose.lon, pose.altitude, camera.position);
   if (pose.look) {
     globe.upAt(camera.position, camera.up);
@@ -185,6 +190,62 @@ export type Unsettled = {
   data: number;
   why: 'split' | 'own tile in';
 };
+
+// Screen samples whose ray meets the sea's sphere within sight, and of those the ones no drawn
+// tile's square holds.
+export function screenHoles(
+  camera: PerspectiveCamera,
+  globe: Globe,
+  drawn: { has(key: number): boolean },
+  seen: number,
+) {
+  const ray = new Ray();
+  const centre = globe.centre;
+  const radius = globe.radius;
+  const hit = new Vector3();
+  const toCentre = new Vector3();
+  let samples = 0;
+  let holes = 0;
+  for (let j = 0; j < SAMPLES_Y; j++) {
+    for (let i = 0; i < SAMPLES_X; i++) {
+      const ndc = new Vector3(
+        ((i + 0.5) / SAMPLES_X) * 2 - 1,
+        ((j + 0.5) / SAMPLES_Y) * 2 - 1,
+        0.5,
+      );
+      ray.origin.copy(camera.position);
+      ray.direction
+        .copy(ndc.unproject(camera))
+        .sub(camera.position)
+        .normalize();
+      // The nearer meeting with the sphere about `centre`.
+      toCentre.copy(centre).sub(ray.origin);
+      const along = toCentre.dot(ray.direction);
+      const d2 = toCentre.lengthSq() - along * along;
+      if (d2 > radius * radius) continue;
+      const t = along - Math.sqrt(radius * radius - d2);
+      if (t <= 0 || t > seen) continue;
+      ray.at(t, hit);
+      const { latitude, longitude } = globe.geographic(hit, {
+        latitude: 0,
+        longitude: 0,
+      });
+      samples++;
+      let key = geoTileKeyAt(RELIEF_MAX_DEPTH, longitude, latitude);
+      let covered = false;
+      for (;;) {
+        if (drawn.has(key)) {
+          covered = true;
+          break;
+        }
+        if (tileDepth(key) === 0) break;
+        key = tileParent(key);
+      }
+      if (!covered) holes++;
+    }
+  }
+  return { samples, holes };
+}
 
 export class ReliefFrameHarness {
   readonly globe = earth();
@@ -463,56 +524,13 @@ export class ReliefFrameHarness {
     };
   }
 
-  // Screen samples whose ray meets the sea's sphere within sight, and of those the ones no
-  // drawn tile's square holds.
   private holes(drawn: Map<number, number>, seen: number) {
-    const { camera, globe } = this;
-    const ray = new Ray();
-    const centre = globe.centre;
-    const radius = globe.radius;
-    const hit = new Vector3();
-    const toCentre = new Vector3();
-    let samples = 0;
-    let holes = 0;
-    for (let j = 0; j < SAMPLES_Y; j++) {
-      for (let i = 0; i < SAMPLES_X; i++) {
-        const ndc = new Vector3(
-          ((i + 0.5) / SAMPLES_X) * 2 - 1,
-          ((j + 0.5) / SAMPLES_Y) * 2 - 1,
-          0.5,
-        );
-        ray.origin.copy(camera.position);
-        ray.direction
-          .copy(ndc.unproject(camera))
-          .sub(camera.position)
-          .normalize();
-        // The nearer meeting with the sphere about `centre`.
-        toCentre.copy(centre).sub(ray.origin);
-        const along = toCentre.dot(ray.direction);
-        const d2 = toCentre.lengthSq() - along * along;
-        if (d2 > radius * radius) continue;
-        const t = along - Math.sqrt(radius * radius - d2);
-        if (t <= 0 || t > seen) continue;
-        ray.at(t, hit);
-        const { latitude, longitude } = globe.geographic(hit, {
-          latitude: 0,
-          longitude: 0,
-        });
-        samples++;
-        let key = geoTileKeyAt(RELIEF_MAX_DEPTH, longitude, latitude);
-        let covered = false;
-        for (;;) {
-          if (drawn.has(key)) {
-            covered = true;
-            break;
-          }
-          if (tileDepth(key) === 0) break;
-          key = tileParent(key);
-        }
-        if (!covered) holes++;
-      }
-    }
-    return { samples, holes };
+    return screenHoles(this.camera, this.globe, drawn, seen);
+  }
+
+  /** what it holds in: the last answer's keep */
+  held(): Iterable<number> {
+    return this.shown?.keep ?? [];
   }
 
   /**

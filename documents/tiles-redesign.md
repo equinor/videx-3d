@@ -1,6 +1,6 @@
 # Tiles redesign: data tiles, meshes per tile
 
-> **Status (2026-12-07): proposed, not built.** A redesign of the relief's tiles after the
+> **Status (2026-12-07): prototype, steps P1–P2 done ([below](#the-prototype-p1p2-2026-12-07)).** A redesign of the relief's tiles after the
 > stabilisation work of 2026-11 and 2026-12 ([tiles.md](./tiles.md) is the system as built). The
 > tiles become the data's: one quadtree, chosen once, shared by every kind of data on the globe,
 > each tile drawn with a mesh made from its data (Delatin, as the surfaces and the zone stack
@@ -12,6 +12,7 @@
 - [What others do](#what-others-do)
 - [The design](#the-design)
 - [The spike (2026-12-07)](#the-spike-2026-12-07)
+- [The prototype, P1–P2 (2026-12-07)](#the-prototype-p1p2-2026-12-07)
 - [The sea, the clouds, the weather and the wind](#the-sea-the-clouds-the-weather-and-the-wind)
 - [Risks and open questions](#risks-and-open-questions)
 - [Staged plan](#staged-plan)
@@ -132,7 +133,8 @@ where a tile's own is not in, and the coast as data, not geometry.**
    resolution: a key goes finer only for the kinds with finer data there.
 2. **The choice is light.** By screen-space error, as today, but never past the finest data
    under a tile (Cesium's rule, judged by the data's spacing). No history, no budget steps for
-   geometry, no regions: cheap enough each frame on the main thread.
+   geometry, no regions: cheap enough each frame on the main thread (measured at 1.8 ms at the
+   median, 18 ms at most: [still open](#the-prototype-p1p2-2026-12-07)).
 3. **A mesh per tile, from its data, by Delatin.** Delatin, as the surfaces and the zone stack
    use, its holes too, so subsurface grids can be drawn the same way. One refinement run keeps a
    mesh at each of a few errors; a tile is drawn with the coarsest within its error at its
@@ -148,8 +150,9 @@ where a tile's own is not in, and the coast as data, not geometry.**
    Neighbours stay within a level.
 5. **Change only when the data changes.** A region shows finer data once all of its tiles at that
    depth are in (settled, in dependent groups). Its new vertices start at the old surface's
-   height there and move to their own (a geomorph, the old heights found on the worker), or the
-   region crossfades if that fails. Moving the camera changes only which of a tile's meshes is
+   height there and move to their own (a geomorph, the old heights read exactly from its
+   triangles, dataTileMeshLocator). A tile's meshes are nested, so the switch between them is a
+   geomorph too. Moving the camera changes only which of a tile's meshes is
    drawn.
 6. **The coast is data.** A water mask (or distance field) per tile, from the finest data under
    it, read per pixel: the waterline follows the data and moves only when finer data comes, a
@@ -213,6 +216,74 @@ Triangles of the mesh drawn (at 2 px), and the time for all three:
 (`sdk/geometries/delatin.ts`, `tests/delatin.test.ts`); the surfaces and the zone stack, which do
 not lock their borders, are unchanged.
 
+## The prototype, P1–P2 (2026-12-07)
+
+Not exported yet: `buildDataTile` (`sdk/geometries/data-tile.ts`) and `DataTileFrame`
+(`sdk/tiles/data-tile-frame.ts`), measured on the session of the contracts by
+`tests/data-tile-harness.ts` (the same simulated clock and screen as today's harness, builds of
+8 ms on one worker, the demo reliefs' tiles built for real).
+
+**A data tile** (P1) reads its heights 128 cells a side, locks its border to 16 points a side
+read by position (`sampleGeoReliefLine`, at the data's finest level), and keeps a mesh at its
+size's error (its span / 64), halving to a floor of 0.5 m where it holds all the data there is
+(`final`: a mesh of 32 cells a side would be twice as dense as its finest data). Final tiles are
+never split; the choice judges others by their coarsest mesh's error. Some 8 ms a tile.
+
+**Nested meshes.** A vertex blending toward the coarser mesh as a tile is drawn farther needs
+the coarser mesh's surface under it, and Delaunay refinement is not nested: a finer mesh's
+triangles straddle the coarser's, and at the switch the surface popped by up to 1.56 times the
+coarser mesh's error (some 3 px). `Delatin.meshes(errors, true)` locks each kept mesh's edges
+(no flip, a split edge's halves locked too), so each finer mesh subdivides the coarser one and
+the blend is exact. It costs 1.7–2.3 times the triangles at the finer meshes; switching at 1 px
+instead would cost as many and still pop.
+
+**One vertex array a tile.** Delatin only adds points, so a mesh's vertices are the coarser
+one's and more: a tile holds its vertices once (16-bit grid positions, heights, the surface each
+blends toward (`coarser`), border codes), and each mesh its count and 16-bit triangles; the
+vertices a mesh adds (from the previous mesh's count on) are the ones that blend. 152 KB a tile
+at the first view (vertices 37, triangles 99, water mask 16), 63 KB at the second; it was 425 KB,
+and the budget then thrashed.
+
+**Swaps start from the surface they replace.** A swap's vertices start at the replaced tile's
+surface under them, exact: its triangles bucketed 16 × 16 (`dataTileMeshLocator`), read once a
+swap. Under 0.2 ms a frame at p95; 14.5 ms once, for a swap of 634 tiles at once.
+
+**A byte budget.** `fitTileBudget` takes a size per tile (default 1: today's stage unchanged).
+The frame has one budget, 128 MB, for what it chooses (a tile in by its bytes, one wanted by
+the mean of those in) and for the streamer. A count of tiles did not do: tiles differ five times
+in size, and with today's 921 tiles in 64 MB the stream thrashed (819 tiles built again at the
+skerries).
+
+**The contracts** (`tests/data-tile-contracts.test.ts`, heavy): C1–C5 hold, the same session as
+today's (`tests/relief-session.ts`).
+
+Each view settled alone, from a cold start (settled: until 0.5 s passed with nothing loading or
+swapping, those 0.5 s included):
+
+| View | Tiles drawn (depths) | Triangles | Held | Settled | Today: tiles (depths), settled |
+| --- | --- | --- | --- | --- | --- |
+| The skerries, 3 km up | 634 (8–13) | 54 600 | 74 MB | 8.1 s | 268 (3–12), 7.9 s |
+| 1 km over Lysefjorden | 95 (8–13) | 26 700 | 24 MB | 2.2 s | 211 (0–16), 7.1 s |
+| 55 km over it | 250 (3–12) | 22 300 | 24 MB | 3.8 s | 173 (3–12), 6.2 s |
+| 55 km further north | 19 (3–9) | 8 800 | 7 MB | 1.2 s | 82 (3–10), 5.0 s |
+
+The session, both systems: no holes on the move, nothing built again in the jumps; time from
+arriving to settled at the first view 0.3 s (today 3.2 s), the second 0.5 s (1.4 s), the third
+already in (1.2 s); at the skerries 5.8 s (5.4 s). The data tiles built 1 481 tiles against 764,
+and held up to 115 MB (today's tiles 29 MB, besides their 64 MB of texture slots).
+
+**Open, for P3:**
+
+- **Tiles at a low, oblique view.** A tile not final has one mesh, at its size's error, so at
+  2 px it splits until it spans some 128 pixels: 634 tiles at the skerries (225 at a 1.5 times
+  coarser error). Meshes finer than its size's error, down to what its own grid holds, would draw
+  fewer, larger tiles; when a tile's grid is too coarse for the error asked is the open rule.
+- **The choice on the main thread** takes 1.8 ms a frame at the median, 6.1 ms at p95 and 18 ms
+  at most (7.9 ms at the median at the skerries), every frame. Today's runs on the companion
+  only when something changed. To be gated, as today's, or moved off the main thread.
+- **Snapping** looks only at a neighbour at the same depth whose parent is drawn; merges drawn
+  from their target's mesh are not clipped to their square yet.
+
 ## The sea, the clouds, the weather and the wind
 
 The sea's surface (its waves and its own grid about the camera) stays its own; what it reads
@@ -233,9 +304,10 @@ one more kind in the shared tiles, chosen and cached with the rest.
 
 - **Borders**: settled by spike 2 within a depth; between depths, the snapping in the vertex
   shader and border heights read by position are still to be built and seen.
-- **The geomorph** between unrelated meshes: finding the old surface's heights on the worker,
-  across tile borders; the crossfade is the fallback.
-- **Meshes per tile**: how many errors to keep, the error's floor, upload and memory.
+- **The geomorph**: exact within a tile (nested meshes) and from the tile replaced (its surface
+  located); still to be seen drawn, across tile borders.
+- **Meshes per tile**: how many errors to keep, the error's floor, upload and memory; a tile not
+  final keeping finer meshes ([P2](#the-prototype-p1p2-2026-12-07)).
 - **Draw calls**: one per tile and pass (above, below, see-through), batched with
   `WEBGL_multi_draw` where the browser has it.
 - **The other layers**: every user of the relief hub (the drape, the tubes, the ground handed to
@@ -247,7 +319,8 @@ one more kind in the shared tiles, chosen and cached with the rest.
 
 1. **Spike 2** (done 2026-12-07, [above](#spike-2-borders-and-meshes-at-several-errors-2026-12-07)):
    the border rule and a tile's meshes at several errors hold, at 4–5 ms a tile for three meshes.
-2. **A prototype** in a debug story: data tiles chosen as in design point 2, their meshes drawn,
+2. **A prototype**: the tiles and the frame, measured on the contracts' session (P1–P2, done
+   2026-12-07, [above](#the-prototype-p1p2-2026-12-07)); then (P3) in a debug story: data tiles chosen as in design point 2, their meshes drawn,
    no swaps but the geomorph, beside today's relief at the same views: GPU and main-thread time,
    triangles, tiles held, time to settle, the coast. The contracts redefined for it.
 3. **Decide**, from 2, between migrating and keeping today's system.
