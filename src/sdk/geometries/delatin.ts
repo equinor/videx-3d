@@ -98,9 +98,16 @@ export class Delatin {
    * same points, and a grid half as wide along it at every other one of its own (a tile's
    * children, along their parent's side). `heightAt`, given, sets the border points' heights
    * (into a copy of the data): read by position, the same for every grid holding the point,
-   * where each grid's own data may differ there. Call once, right after the constructor.
+   * where each grid's own data may differ there. `inner`, over 1, seeds the inside too, at a
+   * lattice dividing each side into that many parts: a mesh with few points of its own then
+   * fans out from its border to them, not across the grid in slivers. Call once, right after the
+   * constructor.
    */
-  lockBorder(segments: number, heightAt?: (x: number, y: number) => number) {
+  lockBorder(
+    segments: number,
+    heightAt?: (x: number, y: number) => number,
+    inner = 0,
+  ) {
     if (this._lockedBorder || this._constraintPhase || this.coords.length !== 8)
       throw new Error('Delatin.lockBorder: call it once, before anything else');
     const w = this.width - 1;
@@ -109,10 +116,11 @@ export class Delatin {
       !Number.isInteger(segments) ||
       segments < 1 ||
       w % segments ||
-      h % segments
+      h % segments ||
+      (inner > 1 && (w % inner || h % inner))
     )
       throw new Error(
-        `Delatin.lockBorder: ${segments} segments do not divide a ${this.width} × ${this.height} grid's sides`,
+        `Delatin.lockBorder: ${segments} segments (or ${inner} parts inside) do not divide a ${this.width} × ${this.height} grid's sides`,
       );
     this._lockedBorder = true;
     const sx = w / segments;
@@ -130,6 +138,9 @@ export class Delatin {
       for (const [x, y] of points)
         this.data[this.width * y + x] = heightAt(x, y);
     }
+    for (let j = 1; j < inner; j++)
+      for (let i = 1; i < inner; i++)
+        points.push([(i * w) / inner, (j * h) / inner]);
     for (const [x, y] of points) {
       const { t, vertex } = this._locate(x, y);
       if (vertex >= 0 || t < 0) continue;

@@ -15,7 +15,6 @@
 #include ../../../../sdk/materials/shaderLib/geo-tile.glsl
 #include ../../../../sdk/materials/shaderLib/depth.glsl
 
-attribute vec2 coord;
 attribute float height;
 attribute float coarser;
 attribute float snapHeight;
@@ -39,6 +38,8 @@ varying vec2 vCoord;
 varying float vMorph;
 
 void main() {
+  // Its node on the tile's grid: three's position (wireframe needs one), x and y only.
+  vec2 coord = position.xy;
   vec2 offset = geoTileOffset(uTileLongitude, uTileChi, coord / uCells);
   float h = height;
   float morph = 0.0;

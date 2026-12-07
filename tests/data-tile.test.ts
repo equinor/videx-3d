@@ -23,6 +23,23 @@ import { ReliefReader } from '../src/sdk/geometries/relief-tiles';
 import { geoTileKeyAt, geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
 
 const DATA = join(__dirname, '..', 'public', 'relief');
+const R = 6_371_000;
+const DEG = Math.PI / 180;
+// A point at a latitude, longitude and height on the sphere the tiles are refined against.
+const onSphere = (lat: number, lon: number, h: number) => [
+  (R + h) * Math.cos(lat * DEG) * Math.cos(lon * DEG),
+  (R + h) * Math.cos(lat * DEG) * Math.sin(lon * DEG),
+  (R + h) * Math.sin(lat * DEG),
+];
+// How far point p lies from the line through a and b.
+function fromLine(p: number[], a: number[], b: number[]) {
+  const ab = b.map((v, k) => v - a[k]);
+  const ap = p.map((v, k) => v - a[k]);
+  const s =
+    ap.reduce((sum, v, k) => sum + v * ab[k], 0) /
+    ab.reduce((sum, v) => sum + v * v, 0);
+  return Math.hypot(...ap.map((v, k) => v - s * ab[k]));
+}
 const HAS_DATA = existsSync(join(DATA, 'relief-meta.json'));
 const SOURCE = {
   layers: [
@@ -148,20 +165,31 @@ describe.skipIf(!HAS_DATA)(
               shared.push(Math.abs(h - (there?.[0] ?? NaN)));
             else {
               between.push(code);
-              // its snap height: the coarser one's edge, straight between its points either side
-              const step = DATA_TILE_CELLS / 16 / 2;
-              const edge =
-                ((coarse.get(y / 2 - step)?.[0] ?? NaN) +
-                  (coarse.get(y / 2 + step)?.[0] ?? NaN)) /
-                2;
-              off.push(Math.abs(snap - edge));
+              // Snapped, it lies on the coarser one's edge as drawn: straight, in space, between
+              // its points either side (which it shares).
+              const step = DATA_TILE_CELLS / 16;
+              const [fineWest, fineNorth, fineSpan] = geoTileRegion(f);
+              const at = (row: number, height: number) =>
+                onSphere(
+                  fineNorth - (row / DATA_TILE_CELLS) * fineSpan,
+                  fineWest,
+                  height,
+                );
+              const sides = side(fine, 0, 'w');
+              off.push(
+                fromLine(
+                  at(y, snap),
+                  at(y - step, sides.get(y - step)?.[0] ?? NaN),
+                  at(y + step, sides.get(y + step)?.[0] ?? NaN),
+                ),
+              );
             }
           }
         expect(shared.length).toBeGreaterThan(0);
         expect(Math.max(...shared)).toBe(0);
         // west side (0), between the coarser's points: 1 + 2 × 0 + 1
         expect(new Set(between)).toEqual(new Set([2]));
-        expect(Math.max(...off)).toBeLessThan(1e-3);
+        expect(Math.max(...off)).toBeLessThan(0.01);
       }
     });
 
@@ -179,14 +207,71 @@ describe.skipIf(!HAS_DATA)(
       expect(coarse.meshes[2].error).toBeLessThanOrEqual(coarse.cell / 2);
     });
 
+    it('follows the globe as it follows the data: a tile of 90° within its coarsest error of its ground', async () => {
+      const key = geoTileKeyAt(1, lon, lat);
+      const tile = await buildDataTile(reader(), SOURCE, key);
+      const [tileWest, tileNorth, tileSpan] = geoTileRegion(key);
+      const { coords, heights, grid } = tile;
+      const { triangles, error } = tile.meshes[0];
+      const nodes = DATA_TILE_CELLS + 3;
+      const node = (x: number, y: number, h: number) =>
+        onSphere(
+          tileNorth - (y / DATA_TILE_CELLS) * tileSpan,
+          tileWest + (x / DATA_TILE_CELLS) * tileSpan,
+          h,
+        );
+      // Each node under a triangle: the triangle there, in space, against the ground there.
+      let worst = 0;
+      for (let t = 0; t < triangles.length; t += 3) {
+        const v = [triangles[t], triangles[t + 1], triangles[t + 2]];
+        const [a, b, c] = v.map(i => [coords[2 * i], coords[2 * i + 1]]);
+        const [pa, pb, pc] = v.map(i =>
+          node(coords[2 * i], coords[2 * i + 1], heights[i]),
+        );
+        const area =
+          (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if (area === 0) continue;
+        for (
+          let y = Math.min(a[1], b[1], c[1]);
+          y <= Math.max(a[1], b[1], c[1]);
+          y += 4
+        )
+          for (
+            let x = Math.min(a[0], b[0], c[0]);
+            x <= Math.max(a[0], b[0], c[0]);
+            x += 4
+          ) {
+            const wa =
+              ((b[0] - x) * (c[1] - y) - (b[1] - y) * (c[0] - x)) / area;
+            const wb =
+              ((c[0] - x) * (a[1] - y) - (c[1] - y) * (a[0] - x)) / area;
+            const wc = 1 - wa - wb;
+            if (Math.min(wa, wb, wc) < 0) continue;
+            const drawn = pa.map(
+              (_, k) => wa * pa[k] + wb * pb[k] + wc * pc[k],
+            );
+            const ground = DataUtils.fromHalfFloat(
+              grid[(y + 1) * nodes + x + 1],
+            );
+            worst = Math.max(
+              worst,
+              Math.abs(Math.hypot(...drawn) - (R + ground)),
+            );
+          }
+      }
+      expect(worst / error).toBeLessThan(1.5);
+    });
+
     it('knows where it lies under the sea', () => {
       const heights = [...tiles.get(T)!.grid].map(DataUtils.fromHalfFloat);
       expect(heights.some(h => h < 0) && heights.some(h => h > 0)).toBe(true);
     });
 
-    it('blends each finer mesh into the coarser one: the vertices it adds, at their blend heights, draw that surface', () => {
+    it('blends each finer mesh toward the coarser one: the vertices it adds, at their blend heights, draw within twice its error', () => {
       const tile = tiles.get(F)!;
       const { meshes, heights, coarser } = tile;
+      // What is left to pop at the switch, over the coarser mesh's error: its meshes are not
+      // nested, so the finer one's triangles straddle the coarser one's edges.
       let worst = 0;
       for (let k = 1; k < meshes.length; k++) {
         const coarse = dataTileMeshSurface(tile, meshes[k - 1].triangles);
@@ -197,13 +282,51 @@ describe.skipIf(!HAS_DATA)(
           { coords: tile.coords, heights: blend },
           meshes[k].triangles,
         );
+        let off = 0;
         for (let i = 0; i < coarse.length; i++)
-          worst = Math.max(worst, Math.abs(blended[i] - coarse[i]));
+          off = Math.max(off, Math.abs(blended[i] - coarse[i]));
+        worst = Math.max(worst, off / meshes[k - 1].error);
       }
       expect(meshes.length).toBeGreaterThan(1);
-      expect(worst).toBeLessThan(1e-3);
+      expect(worst).toBeLessThan(2);
     });
 
+    it('draws few slivers: under 5 % of any mesh’s triangles are over 20 times longer than wide', () => {
+      const thin: string[] = [];
+      for (const key of [T, F, T7]) {
+        const { coords, meshes } = tiles.get(key)!;
+        meshes.forEach(({ triangles }, k) => {
+          let count = 0;
+          for (let i = 0; i < triangles.length; i += 3) {
+            const [a, b, c] = [
+              triangles[i],
+              triangles[i + 1],
+              triangles[i + 2],
+            ];
+            const [ax, ay, bx, by, cx, cy] = [
+              coords[2 * a],
+              coords[2 * a + 1],
+              coords[2 * b],
+              coords[2 * b + 1],
+              coords[2 * c],
+              coords[2 * c + 1],
+            ];
+            const area =
+              Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) / 2;
+            const longest = Math.max(
+              (bx - ax) ** 2 + (by - ay) ** 2,
+              (cx - bx) ** 2 + (cy - by) ** 2,
+              (ax - cx) ** 2 + (ay - cy) ** 2,
+            );
+            if (longest > 20 * area) count++;
+          }
+          const share = count / (triangles.length / 3);
+          if (share >= 0.05)
+            thin.push(`${key} mesh ${k}: ${(share * 100).toFixed(0)} %`);
+        });
+      }
+      expect(thin).toEqual([]);
+    });
     it('locates its surface between the nodes, as the triangle over each point has it', () => {
       const tile = tiles.get(F)!;
       const { coords, heights } = tile;

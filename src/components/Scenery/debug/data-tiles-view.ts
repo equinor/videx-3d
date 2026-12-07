@@ -11,8 +11,10 @@ import {
   Matrix4,
   Mesh,
   RedFormat,
+  RGFormat,
   ShaderMaterial,
   Uniform,
+  UnsignedByteType,
   Vector2,
   Vector3,
   Vector4,
@@ -32,7 +34,7 @@ import type {
 } from '../../../sdk/tiles/data-tile-frame';
 import { DataTileHost } from '../../../sdk/tiles/data-tile-host';
 import { geoTileOffsets } from '../../../sdk/tiles/geo-tile-globe';
-import { geoTileKeyAt, geoTileRegion } from '../../../sdk/tiles/geo-tile-keys';
+import { geoTileKeyAt } from '../../../sdk/tiles/geo-tile-keys';
 import { tileAddress, tileDepth } from '../../../sdk/tiles/tile-keys';
 import { pixelsPerUnit } from '../../../sdk/utils/lod';
 import { ReliefChoiceGate } from '../scenery-relief-gate';
@@ -68,12 +70,24 @@ type Gpu = {
   /** the start heights last written into `start` */
   started: Float32Array | null;
   texture: DataTexture;
+  normals: DataTexture;
   longitude: Vector2;
   chi: Vector3;
   globeVersion: number;
 };
 
 type Drawn = { mesh: Mesh; material: ShaderMaterial };
+
+// A tile's grid as a texture: its nodes and their border of one, read between them.
+function gridTexture(texture: DataTexture): DataTexture {
+  texture.minFilter = LinearFilter;
+  texture.magFilter = LinearFilter;
+  texture.wrapS = ClampToEdgeWrapping;
+  texture.wrapT = ClampToEdgeWrapping;
+  texture.unpackAlignment = 2;
+  texture.needsUpdate = true;
+  return texture;
+}
 
 // Chosen again halfway through the margin: the companion's answer comes a frame later.
 const CHOOSE_AHEAD = 0.5;
@@ -125,6 +139,7 @@ export class DataTilesView {
         if (gpu) {
           for (const geometry of gpu.geometries) geometry.dispose();
           gpu.texture.dispose();
+          gpu.normals.dispose();
         }
         this.gpu.delete(key);
         this.changes++;
@@ -141,7 +156,8 @@ export class DataTilesView {
     const start = new BufferAttribute(tile.heights.slice(), 1);
     const geometries = tile.meshes.map(({ triangles }) => {
       const geometry = new BufferGeometry();
-      geometry.setAttribute('coord', coord);
+      // three draws a wireframe only of a geometry with a position.
+      geometry.setAttribute('position', coord);
       geometry.setAttribute('height', height);
       geometry.setAttribute('coarser', coarser);
       geometry.setAttribute('snapHeight', snap);
@@ -150,26 +166,20 @@ export class DataTilesView {
       geometry.setIndex(new BufferAttribute(triangles, 1));
       return geometry;
     });
-    const side = DATA_TILE_CELLS + 1;
-    const texture = new DataTexture(
-      tile.grid,
-      side,
-      side,
-      RedFormat,
-      HalfFloatType,
+    const side = DATA_TILE_CELLS + 3;
+    const texture = gridTexture(
+      new DataTexture(tile.grid, side, side, RedFormat, HalfFloatType),
     );
-    texture.minFilter = LinearFilter;
-    texture.magFilter = LinearFilter;
-    texture.wrapS = ClampToEdgeWrapping;
-    texture.wrapT = ClampToEdgeWrapping;
-    texture.unpackAlignment = 2;
-    texture.needsUpdate = true;
+    const normals = gridTexture(
+      new DataTexture(tile.normals, side, side, RGFormat, UnsignedByteType),
+    );
     return {
       tile,
       geometries,
       start,
       started: null,
       texture,
+      normals,
       longitude: new Vector2(),
       chi: new Vector3(),
       globeVersion: -1,
@@ -190,7 +200,7 @@ export class DataTilesView {
         uBlend: new Uniform(1),
         uSnap: new Uniform(0),
         uGrid: new Uniform(null),
-        uCellMetres: new Uniform(new Vector2(1, 1)),
+        uNormals: new Uniform(null),
         uClip: new Uniform(new Vector4()),
         uDebug: new Uniform(0),
         uTint: new Uniform(new Vector3(1, 1, 1)),
@@ -316,9 +326,7 @@ export class DataTilesView {
       u.uTileLongitude.value.copy(gpu.longitude);
       u.uTileChi.value.copy(gpu.chi);
       u.uGrid.value = gpu.texture;
-      const [, north, span] = geoTileRegion(draw.data);
-      const cos = Math.cos(((north - span / 2) * Math.PI) / 180);
-      u.uCellMetres.value.set(tile.cell, tile.cell * cos);
+      u.uNormals.value = gpu.normals;
       u.uMorph.value.set(
         Math.min(draw.morph[0], 1e30),
         Math.min(draw.morph[1], 1e30),
@@ -408,6 +416,7 @@ export class DataTilesView {
     for (const gpu of this.gpu.values()) {
       for (const geometry of gpu.geometries) geometry.dispose();
       gpu.texture.dispose();
+      gpu.normals.dispose();
     }
     this.gpu.clear();
     for (const entry of [...this.drawn.values(), ...this.pool])

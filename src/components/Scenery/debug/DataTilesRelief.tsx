@@ -1,5 +1,5 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useContext, useEffect, useMemo, useRef } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { PerspectiveCamera } from 'three';
 import { GeneratorsContext } from '../../../contexts/GeneratorsContext';
 import { dataTile } from '../../../generators/data-tile-generator';
@@ -15,6 +15,7 @@ import {
   type DataTileFrameInit,
 } from '../../../sdk/tiles/data-tile-frame';
 import { useWorld } from '../../World/world-context';
+import { useWorldRelief } from '../../World/world-relief';
 import {
   DataTilesView,
   type DataTilesDebug,
@@ -85,6 +86,15 @@ export const DataTilesRelief = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [world, provided, generate, layerKey, base, budget]);
   useEffect(() => () => view?.dispose(), [view]);
+
+  // The World knows a relief draws the ground, as a GeoRelief tells it: the sky draws no flat
+  // seabed of its own under it, nor a stage.
+  const addRelief = useWorldRelief()?.addRelief;
+  const drawn = !!view;
+  useLayoutEffect(
+    () => (drawn ? addRelief?.() : undefined),
+    [addRelief, drawn],
+  );
 
   const generation = useRef(0);
   const instance = useCompanionTask(dataTileFrameTask, init, () =>

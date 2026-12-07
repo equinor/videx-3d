@@ -4,6 +4,7 @@ import type { Matrix4, Vector3 } from 'three';
 import {
   DATA_TILE_CELLS,
   dataTileBytes,
+  dataTileDrop,
   dataTileMeshLocator,
   type DataTile,
 } from '../geometries/data-tile';
@@ -60,7 +61,11 @@ export class DataTileHost {
   /** per tile swapped from, its mesh located */
   private readonly locators = new Map<
     number,
-    { mesh: number; at: (x: number, y: number) => number }
+    {
+      mesh: number;
+      at: (x: number, y: number) => number;
+      drop: (x: number, y: number) => number;
+    }
   >();
   /** per tile blending, its start heights, and what they were read for */
   private readonly starts = new Map<
@@ -195,9 +200,19 @@ export class DataTileHost {
     if (known?.name === name) return known.heights;
     let locator = this.locators.get(draw.from);
     if (locator?.mesh !== fromMesh) {
+      // Its surface as drawn: flat between its vertices less the sphere's drop (`dataTileDrop`).
+      const drop = dataTileDrop(draw.from);
+      const { coords: at } = source;
+      const flat = source.heights.map(
+        (h, i) => h - drop(at[2 * i], at[2 * i + 1]),
+      );
       locator = {
         mesh: fromMesh,
-        at: dataTileMeshLocator(source, source.meshes[fromMesh].triangles),
+        at: dataTileMeshLocator(
+          { coords: at, heights: flat },
+          source.meshes[fromMesh].triangles,
+        ),
+        drop,
       };
       this.locators.set(draw.from, locator);
     }
@@ -207,11 +222,11 @@ export class DataTileHost {
     const oy = (row - fromRow * scale) * DATA_TILE_CELLS;
     const { coords } = tile;
     const heights = new Float32Array(tile.meshes[draw.mesh].count);
-    for (let i = 0; i < heights.length; i++)
-      heights[i] = locator.at(
-        (ox + coords[2 * i]) / scale,
-        (oy + coords[2 * i + 1]) / scale,
-      );
+    for (let i = 0; i < heights.length; i++) {
+      const x = (ox + coords[2 * i]) / scale;
+      const y = (oy + coords[2 * i + 1]) / scale;
+      heights[i] = locator.at(x, y) + locator.drop(x, y);
+    }
     this.starts.set(draw.key, { name, heights });
     return heights;
   }

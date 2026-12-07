@@ -230,7 +230,7 @@ size's error (its span / 64), halving to a floor of 0.5 m where it holds all the
 (`final`: a mesh of 32 cells a side would be twice as dense as its finest data). Final tiles are
 never split; the choice judges others by their coarsest mesh's error. Some 8 ms a tile.
 
-**Nested meshes.** A vertex blending toward the coarser mesh as a tile is drawn farther needs
+**Nested meshes** (dropped after P3, [below](#the-prototype-drawn-p3-2026-12-07)). A vertex blending toward the coarser mesh as a tile is drawn farther needs
 the coarser mesh's surface under it, and Delaunay refinement is not nested: a finer mesh's
 triangles straddle the coarser's, and at the switch the surface popped by up to 1.56 times the
 coarser mesh's error (some 3 px). `Delatin.meshes(errors, true)` locks each kept mesh's edges
@@ -338,6 +338,26 @@ at depth 8, 0.35 % at 9, 0.09 % at 10, 0.04 % at 11, 0.02 % at 12, none at 13; f
 to the next, 1.14 % changed at 9, 0.27 % at 10, under 0.06 % after. What moves, moves at the
 coarse depths, drawn with cells of 4 pixels at most.
 
+**Fixed after a look in the browser** (2026-12-07):
+
+- **Nesting dropped.** Locked edges keep Delatin from flipping, so each point a finer mesh added
+  split an existing triangle into thinner ones: 45–53 % of a nested mesh's triangles were over 20
+  times longer than wide (0–2 % not nested), with 40–90 % more of them. The meshes are no longer
+  nested; the vertices a finer mesh adds still blend toward the coarser one's surface, within
+  twice its error at the switch (1.6 times measured). The inside is seeded at a 4 × 4 lattice
+  (`lockBorder`'s `inner`), so a mesh with few points of its own fans out from them, not across
+  the tile from its border.
+- **The globe's curve.** A mesh refined on the heights alone drew a tile of 90° as a few flat
+  triangles, sagging up to 1 870 km below the sphere (a dented Earth from afar). They are refined
+  on the heights less the sphere's drop below the plane at the tile's middle (`dataTileDrop`),
+  so a triangle strays from the globe's surface no more than from the data; a snapped border
+  point lies on the coarser neighbour's edge as drawn, straight in space.
+- **Shading** from the data's smooth slopes (`buildGeoReliefTile`'s normals, an RG8 texture),
+  not differences of the half-float heights, which showed each data cell as a facet; both with a
+  border of one, so tiles meet.
+- **The World knows they draw the ground** (`addRelief`, as a `GeoRelief`): the sky drew its
+  flat seabed under them, and the hollow lay open.
+- **Wireframe**: three draws one only of a geometry with a `position`.
 **Open, after P3:**
 
 - **Draw calls**: some 3 ms more on the main thread than today's at a view of 150 tiles: one
