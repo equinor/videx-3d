@@ -20,7 +20,6 @@ import {
   Matrix4,
   Mesh,
   OrthographicCamera,
-  Quaternion,
   Texture,
   Vector2,
   Vector3,
@@ -59,7 +58,6 @@ import {
   tileNearestIn,
   tileParent,
 } from '../../sdk/tiles/tile-keys';
-import { TILE_STITCH, TILE_STITCH_DEPTHS } from '../../sdk/tiles/tile-edges';
 import { TileStreamer } from '../../sdk/tiles/tile-streamer';
 import { isReversedDepth } from '../../sdk/utils/depth-buffer';
 import { pixelsPerUnit } from '../../sdk/utils/lod';
@@ -80,6 +78,7 @@ import {
   RELIEF_OVERVIEW_MAX_ENTRIES,
 } from './scenery-relief-choice';
 import {
+  reliefFrameStale,
   reliefFrameTile,
   sceneryReliefFrame,
   type ReliefFrameInit,
@@ -87,6 +86,7 @@ import {
   type ReliefFrameOutput,
   type ReliefFrameTile,
 } from './scenery-relief-frame';
+import { ReliefChoiceGate } from './scenery-relief-gate';
 import { reliefLoading } from './scenery-relief-loading';
 import {
   manualReliefCoarser,
@@ -153,15 +153,6 @@ const OVERVIEW_HANDOVER_MIN = 0.8;
 const OVERVIEW_HANDOVER_MIN_DRY = 0.25;
 // A draw's hook without a sky: the plain relief reads none of the camera's globe uniforms.
 const NO_DRAW_HOOK = () => {};
-// The tiles are chosen for a view wider than the camera's by this share of its half-width and
-// half-height, and chosen again only once the camera has turned, and moved, past that margin:
-// the angle it turned, and the distance it moved over its height above the ground (how far the
-// ground nearest in view shifts, and the share its detail changes by) together. A camera on
-// the move does not choose every frame (until 2026-12-03 it did, 10–48 ms a frame orbiting at
-// 1.8 km over Lysefjorden). Tiles coming in choose again at most every CHOICE_ARRIVALS_MS;
-// their swaps are committed as they come.
-const CHOICE_FRUSTUM_MARGIN = 0.25;
-const CHOICE_ARRIVALS_MS = 100;
 
 /**
  * A relief tile clicked in a debug view (`GeoRelief`'s `debug` or `manualTiles`), in short: the
@@ -880,26 +871,13 @@ export const SceneryStageReliefTiles = ({
       picked: undefined as SceneryReliefTilePick | undefined,
       stats: null as SceneryReliefTileStats | null,
       // What the tiles were last chosen for (see the frame loop): nothing changed, nothing to do.
-      chosen: {
-        key: '',
-        pins: null as readonly [number, number, number, number][] | null,
-        streaming: null as unknown,
-        handed: null as unknown,
-        // the camera's pose then, how far it may turn before choosing again, its height over
-        // the ground then (a move over it counts as a turn), when, and the tiles in then
-        position: new Vector3(),
-        quaternion: new Quaternion(),
-        turn: 0,
-        height: 1,
-        at: -Infinity,
-        changes: -1,
-      },
+      chosen: new ReliefChoiceGate(),
       // What the hub was last told, told again as the blends move on.
       published: null as Parameters<SceneryReliefHub['publish']>[1],
       // Per instance of the see-through draw, the instance of the tiles' it copies.
       inStage: [] as number[],
-      // The view chosen for: the camera's, wider by CHOICE_FRUSTUM_MARGIN.
-      projection: new Matrix4(),
+      // The way the camera looks, told the companion.
+      direction: new Vector3(),
     };
   }, [globe]);
   const tiles = geometry.getAttribute('reliefTile') as InstancedBufferAttribute;
@@ -1087,7 +1065,7 @@ export const SceneryStageReliefTiles = ({
     // Nothing moved, nothing came in or went, nothing asked for changed: the tiles chosen,
     // their instances and the grounds handed out stand. A view held still costs nothing
     // here once the swaps' blends are done (GeoPolygons does the same). A camera that stays
-    // within the view chosen for (CHOICE_FRUSTUM_MARGIN) keeps the choice.
+    // within the view chosen for (ReliefChoiceGate) keeps the choice.
     const pinnedNow = pinnedSquares();
     // The see-through regions, where they lie now (a switch of the anchor moves them): every
     // frame, a handful of matrices, into the uniforms the materials share.
@@ -1103,19 +1081,10 @@ export const SceneryStageReliefTiles = ({
     const manualSet = manual.current.tiles;
     const chosenKey = `${camera.projectionMatrix.elements.join(',')}|${size.width}x${size.height}x${viewport.dpr}|${pixelError}|${cellPixels}|${transition}|${settleTimeout}|${under}|${globe.version}|${groundsKey}|${groundLive}|${visible}|${!!seeThroughMaterial}|${seeAll}|${regionKey}|${wet}|${!!scenery}|${opening}|${manualTiles ? manual.current.version : -1}`;
     const chosen = view.chosen;
+    const chosenWith = [pinnedNow, streaming, handed];
     const now = performance.now();
     const changes = streaming.resident.changes;
-    if (
-      chosen.key === '' ||
-      chosenKey !== chosen.key ||
-      pinnedNow !== chosen.pins ||
-      streaming !== chosen.streaming ||
-      handed !== chosen.handed ||
-      camera.quaternion.angleTo(chosen.quaternion) +
-        camera.position.distanceTo(chosen.position) / chosen.height >
-        chosen.turn ||
-      (changes !== chosen.changes && now - chosen.at >= CHOICE_ARRIVALS_MS)
-    )
+    if (chosen.due(chosenKey, chosenWith, camera, changes, now))
       view.wantChoose = true;
     const pending = streaming.pending;
     const perUnit = pixelsPerUnit(camera, size.height * viewport.dpr);
@@ -1141,31 +1110,15 @@ export const SceneryStageReliefTiles = ({
         now >= view.changesAt)
     ) {
       if (view.wantChoose) {
-        chosen.key = chosenKey;
-        chosen.pins = pinnedNow;
-        chosen.streaming = streaming;
-        chosen.handed = handed;
-        chosen.at = now;
-        chosen.changes = changes;
-        chosen.position.copy(camera.position);
-        chosen.quaternion.copy(camera.quaternion);
-        chosen.height = Math.max(Math.abs(y - (ground ?? level)), 1);
-        // Chosen for a view wider than the camera's: a perspective one by the margin, and it
-        // may turn and move until an edge of its own reaches that view's. Any other chooses
-        // as it turns or moves at all.
-        const projection = view.projection.copy(camera.projectionMatrix);
-        const p = projection.elements;
-        chosen.turn = 0;
-        if (p[15] === 0) {
-          const widen = 1 + CHOICE_FRUSTUM_MARGIN;
-          chosen.turn = Math.min(
-            Math.atan(widen / p[0]) - Math.atan(1 / p[0]),
-            Math.atan(widen / p[5]) - Math.atan(1 / p[5]),
-          );
-          p[0] /= widen;
-          p[5] /= widen;
-        }
-        view.matrix.multiplyMatrices(projection, camera.matrixWorldInverse);
+        chosen.choose(
+          chosenKey,
+          chosenWith,
+          camera,
+          Math.abs(y - (ground ?? level)),
+          changes,
+          now,
+          view.matrix,
+        );
         // How it chose, for a click's account of a tile (the tiles in here, as it was told them).
         const beyond = overviewState.beyond;
         view.choice = {
@@ -1214,6 +1167,13 @@ export const SceneryStageReliefTiles = ({
         eye: [camera.position.x, camera.position.y, camera.position.z],
         altitude,
         y,
+        direction: camera.getWorldDirection(view.direction).toArray() as [
+          number,
+          number,
+          number,
+        ],
+        height: Math.abs(y - (ground ?? level)),
+        margin: chosen.margin,
         level,
         floor,
         seen,
@@ -1301,34 +1261,9 @@ export const SceneryStageReliefTiles = ({
     // a tile it draws from went, it is dropped, and asked for again.
     const out = result.output;
     const count = out.count;
-    const { slotKeys } = streaming;
-    const owns = (slot: number, key: number) =>
-      slot < 0 || slotKeys.get(slot) === key;
-    // Its ancestors' slots, which its edges meet on (TILE_STITCH): each its own ancestor's.
-    const ownsAncestors = (i: number) => {
-      let key = out.keys[i];
-      for (let up = 1; up <= TILE_STITCH_DEPTHS && tileDepth(key) > 0; up++) {
-        key = tileParent(key);
-        const packed = out.stitch[4 * i + (up <= 2 ? 2 : 3)];
-        const slot =
-          (up & 1
-            ? packed % TILE_STITCH.slots
-            : Math.floor(packed / TILE_STITCH.slots)) - 1;
-        if (!owns(slot, key)) return false;
-      }
-      return true;
-    };
-    for (let i = 0; i < count; i++) {
-      if (
-        !owns(out.tiles[4 * i + 3], out.data[i]) ||
-        (out.sources[i] >= 0 && !owns(out.froms[4 * i + 3], out.sources[i])) ||
-        (out.edges[2 * i + 1] >= 0 &&
-          !owns(out.edges[2 * i + 1], tileParent(out.keys[i]))) ||
-        !ownsAncestors(i)
-      ) {
-        view.stale = true;
-        return;
-      }
+    if (reliefFrameStale(out, streaming.slotKeys)) {
+      view.stale = true;
+      return;
     }
     array.set(out.tiles);
     chiArray.set(out.chis);

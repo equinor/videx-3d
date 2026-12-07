@@ -457,6 +457,7 @@ export function geoTileLayout(view: GeoTileView): QuadtreeLayout {
         maxY - view.level,
         view.floor,
       ),
+    reaches: (key, minY, maxY) => distance(key, minY, maxY) <= view.seen,
     width: key => geoTileWidth(view.globe, key),
   };
 }

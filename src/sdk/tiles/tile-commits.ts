@@ -22,6 +22,12 @@ export type TileCommitChoice = {
    * none: every commit waits until its neighbours are within a level
    */
   unbalanced?: readonly number[];
+  /**
+   * squares out of view filled from their split parent (`selectQuadtreeTiles`'s `aside`),
+   * among `fills`: no region waits for them, and what is shown under one is let go, as out of
+   * view, the fill shown at once. Omitted, none
+   */
+  aside?: readonly number[];
 };
 
 /**
@@ -79,7 +85,9 @@ type Commit = { remove: number[]; add: Map<number, number | null> };
  *   it — but beside a tile the choice tells it leaves so (`unbalanced`).
  * - **New ground** (nothing shown over a square chosen: the first frames, or what turns into
  *   view) is shown at once, as chosen.
- * - **Out of view** (nothing chosen over a tile shown): let go at once.
+ * - **Out of view** (nothing chosen over a tile shown): let go at once. So too what is shown
+ *   under a square the choice fills aside (`aside`), the fill shown in its place; no region
+ *   waits for one.
  *
  * Call {@link update} each frame the choice changes, a tile comes in, and while
  * {@link active}; keep {@link keep} in.
@@ -171,7 +179,9 @@ export class TileCommits {
     };
     for (const { key, priority } of choice.want)
       if (priority >= 0) unsettle(key);
-    for (const [key, source] of target) if (source !== null) unsettle(key);
+    const aside = new Set(choice.aside);
+    for (const [key, source] of target)
+      if (source !== null && !aside.has(key)) unsettle(key);
     const anyFixed = (keys: Iterable<number>) => {
       if (!fixed) return false;
       for (const key of keys) if (fixed(key)) return true;
@@ -187,6 +197,19 @@ export class TileCommits {
       entry.held = false;
       entry.start = now - back * duration;
     });
+
+    // Out of view, filled from its split parent (`aside`): what is shown under it goes, as out
+    // of view, and the fill shows at once — as a merge, it would wait for good, kept in.
+    if (aside.size > 0)
+      shown.forEach((_, key) => {
+        for (let at = key; tileDepth(at) > 0; ) {
+          at = tileParent(at);
+          if (aside.has(at)) {
+            shown.delete(key);
+            return;
+          }
+        }
+      });
 
     const shownAbove = ancestorsOf(shown.keys());
     const nearestShown = (key: number): number | null => {
@@ -236,7 +259,8 @@ export class TileCommits {
       const pinned = anyFixed(chosen);
       if (!pinned && !settled(entry)) return;
       const complete =
-        !unsettled.has(key) && chosen.every(at => target.get(at) === null);
+        !unsettled.has(key) &&
+        chosen.every(at => target.get(at) === null || aside.has(at));
       let ready = complete || pinned;
       if (!ready && this.settleTimeout > 0) {
         const since = this.waiting.get(key) ?? now;
@@ -333,8 +357,13 @@ export class TileCommits {
             // still meanwhile (drawn from a tile over it), nor the fine side finer (waiting
             // to merge into the tile chosen over it).
             const chosen = chosenOver(next);
+            // Either side out of view (`aside`): its seam is not seen, and the choice never
+            // balances for it — an aside square two levels finer than a tile in view beside it
+            // left the region waiting for good, as did one coarser (2026-12-04).
+            if (chosen !== null && aside.has(chosen)) continue;
             const mine = owner.get(key);
             const mineChosen = chosenOver(key);
+            if (mineChosen !== null && aside.has(mineChosen)) continue;
             if (
               chosen !== null &&
               unbalanced.has(chosen) &&

@@ -33,6 +33,76 @@ const byKey = (draw: TileTransitionDraw[]) =>
   new Map(draw.map(entry => [entry.key, entry]));
 
 describe('TileCommits', () => {
+  it('refines beside squares filled aside without waiting, and lets go of what is shown under one', () => {
+    const all = tilesIn(ROOT, C0, C1, C2, C3, ...G0);
+    const fillsOf = (squares: number[]) =>
+      squares.map(key => ({ key, source: ROOT }));
+    // C2 and C3 out of view, filled from ROOT: as plain fills the region waits for them.
+    const outOf = (aside: boolean) => {
+      const commits = new TileCommits(300);
+      commits.update(choose([ROOT]), 0, all);
+      const choice = choose([C0, C1], [], fillsOf([C2, C3]));
+      return commits.update(
+        aside ? { ...choice, aside: [C2, C3] } : choice,
+        10,
+        all,
+      );
+    };
+    expect(keys(outOf(false))).toEqual([ROOT]);
+    expect(keys(outOf(true))).toEqual(sorted([C0, C1, C2, C3]));
+    // C0's children shown, then C0 out of view: as a plain fill it would merge, and wait for
+    // good; aside, they go and the fill shows at once.
+    const intoView = (aside: boolean) => {
+      const commits = new TileCommits(300);
+      commits.update(choose([C1, C2, C3, ...G0]), 0, all);
+      const choice = choose([C1, C2, C3], [], fillsOf([C0]));
+      return commits.update(
+        aside ? { ...choice, aside: [C0] } : choice,
+        10,
+        all,
+      );
+    };
+    expect(keys(intoView(false))).toEqual(sorted([C1, C2, C3, ...G0]));
+    expect(keys(intoView(true))).toEqual(sorted([C0, C1, C2, C3]));
+    // Neighbours a level apart: beside aside fills drawn from the root, two levels over the
+    // region refined, the commit does not wait (it waited for good).
+    const commits = new TileCommits(300);
+    const near = { ...all, neighbours: geoTileNeighbours };
+    commits.update(choose([ROOT]), 0, near);
+    const draw = commits.update(
+      { ...choose(G0, [], fillsOf([C1, C2, C3])), aside: [C1, C2, C3] },
+      10,
+      near,
+    );
+    expect(keys(draw)).toEqual(sorted([...G0, C1, C2, C3]));
+    // And an aside square two levels finer than a tile in view beside it (C1): drawn from its
+    // depth-3 parent, at depth 4. The choice never balances for it; it waited for good.
+    const H = tileChildren(G0[0]);
+    const S = tileChildren(H[0]);
+    const across = tileChildren(tileChildren(tileChildren(C1)[0])[0])[0];
+    const deep = tilesIn(ROOT, C0, C1, C2, C3, ...G0, ...H);
+    const touching = {
+      ...deep,
+      neighbours: (key: number) => (key === S[0] ? [across] : []),
+    };
+    const finer = new TileCommits(300);
+    finer.update(choose([ROOT]), 0, touching);
+    const chosen = [C1, C2, C3, G0[1], G0[2], G0[3], H[1], H[2], H[3]];
+    const refined = finer.update(
+      {
+        ...choose(
+          chosen,
+          [],
+          S.map(key => ({ key, source: H[0] })),
+        ),
+        aside: S,
+      },
+      10,
+      touching,
+    );
+    expect(keys(refined)).toEqual(sorted([...chosen, ...S]));
+  });
+
   it('shows new ground at once, then refines a region only once it has settled', () => {
     const commits = new TileCommits(300);
     let draw = commits.update(

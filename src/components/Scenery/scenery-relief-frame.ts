@@ -18,8 +18,10 @@ import type {
   QuadtreeSelection,
 } from '../../sdk/tiles/quadtree';
 import { TileCommits } from '../../sdk/tiles/tile-commits';
-import { tileDepth } from '../../sdk/tiles/tile-keys';
+import { TILE_STITCH, TILE_STITCH_DEPTHS } from '../../sdk/tiles/tile-edges';
+import { tileDepth, tileParent } from '../../sdk/tiles/tile-keys';
 import type { TileWant } from '../../sdk/tiles/tile-streamer';
+import type { TileTransitionDraw } from '../../sdk/tiles/tile-transitions';
 import { sceneryHollowHoldsTile } from './scenery-hollow-shape';
 import {
   chooseReliefTiles,
@@ -82,6 +84,15 @@ export type ReliefFrameInput = {
   eye: [number, number, number];
   altitude: number;
   y: number;
+  /**
+   * the way the camera looks (a unit vector), and its height over the ground under it: how
+   * far a choice was made from the camera now is the angle it turned and the distance it moved
+   * over this height (as `ReliefChoiceGate` measures it)
+   */
+  direction: [number, number, number];
+  height: number;
+  /** how far the camera may turn from where it chooses (`ReliefChoiceGate.margin`): what the view chosen for covers */
+  margin: number;
   /** the sea's level in the tiles' Y; the lowest ground that hides what lies past it */
   level: number;
   floor: number;
@@ -142,8 +153,10 @@ export type ReliefFrameOutput = {
   sources: Float64Array;
   /** per instance blending from a tile: its index, when its blend started and 1 if it blends back (a merge's) */
   blending: Float64Array;
-  /** when the swaps next change other than by their blends; Infinity: nothing due */
+  /** when the swaps next change other than by their blends, or a choice held is to be weighed (at once); Infinity: nothing due */
   changesAt: number;
+  /** whether this run chose (one asked for in a run that took up a held one is made in the next) */
+  chose: boolean;
   /** a blend under way, or a region waiting on its timeout */
   active: boolean;
   deepest: number;
@@ -171,6 +184,66 @@ export type ReliefFrameOutput = {
 // A frustum plane every point lies in front of: the overview's frustum has no far plane.
 const NO_PLANE_NORMAL = new Vector3();
 
+/** Where a choice was made from: the camera's position, the way it looked, and how far it may turn from there and stay in the view chosen for. */
+type ChoicePose = { eye: Vector3; direction: Vector3; margin: number };
+
+/** A choice made ({@link ReliefFrame}'s `choose`): what it draws, and how to take it up. */
+type Chosen = {
+  last: LastChoice;
+  pose: ChoicePose;
+  /** take up its history (what it split, the overview's state) */
+  apply: () => void;
+};
+
+/** What a choice draws and asks for. */
+type LastChoice = {
+  selection: QuadtreeSelection;
+  overview: QuadtreeSelection | null;
+  prefetching: boolean;
+  wanted: TileWant[];
+  pinned: number[];
+  lowest: number;
+  budget: ReliefFrameOutput['budget'];
+};
+
+/**
+ * Whether a frame's output was made before a tile it draws from went: a slot it reads (each
+ * instance's own data, what it blends or is filled from, its parent's and its ancestors', which
+ * its edges meet on) holds another tile now, or none (`slotKeys`: each slot's tile). Such an
+ * output is dropped, and another asked for.
+ */
+export function reliefFrameStale(
+  out: ReliefFrameOutput,
+  slotKeys: ReadonlyMap<number, number>,
+): boolean {
+  const owns = (slot: number, key: number) =>
+    slot < 0 || slotKeys.get(slot) === key;
+  const ownsAncestors = (i: number) => {
+    let key = out.keys[i];
+    for (let up = 1; up <= TILE_STITCH_DEPTHS && tileDepth(key) > 0; up++) {
+      key = tileParent(key);
+      const packed = out.stitch[4 * i + (up <= 2 ? 2 : 3)];
+      const slot =
+        (up & 1
+          ? packed % TILE_STITCH.slots
+          : Math.floor(packed / TILE_STITCH.slots)) - 1;
+      if (!owns(slot, key)) return false;
+    }
+    return true;
+  };
+  for (let i = 0; i < out.count; i++) {
+    if (
+      !owns(out.tiles[4 * i + 3], out.data[i]) ||
+      (out.sources[i] >= 0 && !owns(out.froms[4 * i + 3], out.sources[i])) ||
+      (out.edges[2 * i + 1] >= 0 &&
+        !owns(out.edges[2 * i + 1], tileParent(out.keys[i]))) ||
+      !ownsAncestors(i)
+    )
+      return true;
+  }
+  return false;
+}
+
 /**
  * The relief's choice, swaps and instances, frame to frame (`chooseReliefTiles`,
  * `TileCommits`, `reliefTileDisplay`): what the stage drew in its frame loop until it went to
@@ -197,15 +270,17 @@ export class ReliefFrame {
   private readonly display = createReliefDisplay();
   private split: ReadonlySet<number> = new Set();
   private overviewSplit: ReadonlySet<number> = new Set();
-  private last: {
-    selection: QuadtreeSelection;
-    overview: QuadtreeSelection | null;
-    prefetching: boolean;
-    wanted: TileWant[];
-    pinned: number[];
-    lowest: number;
-    budget: ReliefFrameOutput['budget'];
-  } | null = null;
+  private last: LastChoice | null = null;
+  // Where what is shown was chosen from, and a choice made since, held until the next run: taken
+  // up only if made nearer the camera then than what is shown. Its answer comes some 150 ms
+  // after it was asked for; shown as it came, a choice for a view the camera had jumped away
+  // from was shown there, and the tiles it let go came back with the next (2026-12-04).
+  private lastPose: ChoicePose | null = null;
+  private held: Chosen | null = null;
+  // A choice asked for in a run that took one up: made in the next.
+  private deferred = false;
+  // What the swaps showed last (TileCommits.update).
+  private lastShown: TileTransitionDraw[] | null = null;
   private readonly hollowHolds = new Map<number, boolean>();
   private hollowKey = '';
   private readonly arrays: {
@@ -323,15 +398,50 @@ export class ReliefFrame {
       ? (distance: number) => input.perUnit.scale / Math.max(distance, 1e-6)
       : () => input.perUnit.scale;
 
-    if (input.choose || !this.last)
-      this.choose(input, tileOf, inOpening, perUnit);
+    // A choice held from the last run: taken up while the camera is within the view it was
+    // chosen for, or nearer it than what is shown; else dropped. Taken up, it is answered at
+    // once, and a choice asked for with it made in the next run: made in the same run (some
+    // 150 ms), what it took up was shown after the camera had jumped elsewhere, and undone by
+    // the next answer. A new one is held in turn; the first, one by hand and one captured to
+    // be drawn by hand are taken up at once.
+    const pending = this.held;
+    this.held = null;
+    let choose = input.choose || this.deferred || !this.last;
+    this.deferred = false;
+    if (pending) {
+      const away = this.awayFrom(pending.pose, input);
+      // Past the view it was chosen for, it is no better than what is shown where a newer
+      // choice is asked for: taken up, it was shown, then undone by that one.
+      if (
+        away <= pending.pose.margin ||
+        (!choose &&
+          (!this.lastPose || away < this.awayFrom(this.lastPose, input)))
+      ) {
+        this.adopt(pending);
+        if (choose && !input.manual && !input.capture) {
+          this.deferred = true;
+          choose = false;
+        }
+      }
+    }
+    if (choose) {
+      const chosen = this.choose(input, tileOf, inOpening, perUnit);
+      if (!this.last || input.manual || input.capture) this.adopt(chosen);
+      else this.held = chosen;
+    }
     const last = this.last!;
+    // What the choice drew in view: the squares out of view (`aside`) are not chosen by hand.
+    const capturedOf = (selection: QuadtreeSelection) => {
+      const aside = new Set(selection.aside);
+      return new Float64Array(
+        [...selection.draw, ...selection.fills.map(({ key }) => key)].filter(
+          key => !aside.has(key),
+        ),
+      );
+    };
     const captured =
       input.capture && input.choose && !input.manual
-        ? new Float64Array([
-            ...last.selection.draw,
-            ...last.selection.fills.map(({ key }) => key),
-          ])
+        ? capturedOf(last.selection)
         : null;
 
     // What is shown changes a region at a time, once the choice there has settled: the
@@ -341,11 +451,19 @@ export class ReliefFrame {
     const commits = this.commits;
     commits.duration = input.transition;
     commits.settleTimeout = input.settleTimeout;
-    const shown = commits.update(last.selection, input.now, {
-      isIn,
-      neighbours: geoTileNeighbours,
-      fixed: onHanded,
-    });
+    // Holding a choice just made, the swaps stand still until the next run weighs it (a frame
+    // later): going on toward what is shown, a merge ended there and let its tiles go, and the
+    // choice taken up next brought them back (2026-12-04). Not where tiles went, which what is
+    // shown may draw from.
+    const shown =
+      this.held && this.lastShown && input.tilesOut.length === 0
+        ? this.lastShown
+        : commits.update(last.selection, input.now, {
+            isIn,
+            neighbours: geoTileNeighbours,
+            fixed: onHanded,
+          });
+    this.lastShown = shown;
     const arrays = this.arrays;
     const display = reliefTileDisplay(
       {
@@ -395,6 +513,16 @@ export class ReliefFrame {
       blending[3 * at + 2] = held ? 1 : 0;
     });
     const selection = last.selection;
+    // The drawn instances' parents and ancestors, which their edges are drawn from (`edges`,
+    // TILE_STITCH): let go while still drawn, their slots would be handed to the next tile
+    // in, and the instances read its heights until the next frame is drawn.
+    const ancestors = new Set<number>();
+    for (let key of keys) {
+      for (let up = 1; up <= TILE_STITCH_DEPTHS && tileDepth(key) > 0; up++) {
+        key = tileParent(key);
+        ancestors.add(key);
+      }
+    }
     return {
       count,
       drawn: display.drawn,
@@ -410,7 +538,8 @@ export class ReliefFrame {
       data,
       sources,
       blending,
-      changesAt: commits.changesAt,
+      changesAt: this.held || this.deferred ? input.now : commits.changesAt,
+      chose: choose,
       active: commits.active,
       deepest: display.deepest,
       leaves: display.leaves,
@@ -426,6 +555,7 @@ export class ReliefFrame {
         ...(last.prefetching ? selection.prefetched : []),
         ...last.pinned,
         ...commits.keep,
+        ...ancestors,
         ...(last.overview
           ? [...last.overview.draw, ...last.overview.split]
           : []),
@@ -444,8 +574,13 @@ export class ReliefFrame {
     tileOf: (key: number) => ReliefFrameTile | undefined,
     inOpening: (key: number) => boolean,
     perUnit: (distance: number) => number,
-  ) {
+  ): Chosen {
     const { tiles, overview } = this;
+    const pose: ChoicePose = {
+      eye: new Vector3().fromArray(input.eye),
+      direction: new Vector3().fromArray(input.direction),
+      margin: input.margin,
+    };
     this.matrix.fromArray(input.view);
     this.frustum.setFromProjectionMatrix(
       this.matrix,
@@ -527,42 +662,70 @@ export class ReliefFrame {
         lowest = Math.min(lowest, tiles.get(key)?.min ?? 0);
       for (const fill of selection.fills)
         lowest = Math.min(lowest, tiles.get(fill.source)?.min ?? 0);
-      if (!overviewSelection) {
-        overview.lowest = 0;
-        overview.last = null;
-      }
-      this.last = {
-        selection,
-        overview: overviewSelection,
-        prefetching: true,
-        wanted: pinning ? [...pinning.want] : [],
-        pinned: pinning ? [...pinning.keep] : [],
-        lowest,
-        budget: { step: 0, held: 0, used: 0, over: false },
+      return {
+        last: {
+          selection,
+          overview: overviewSelection,
+          prefetching: true,
+          wanted: pinning ? [...pinning.want] : [],
+          pinned: pinning ? [...pinning.keep] : [],
+          lowest,
+          budget: { step: 0, held: 0, used: 0, over: false },
+        },
+        pose,
+        apply: () => {
+          if (overviewSelection) return;
+          overview.lowest = 0;
+          overview.last = null;
+        },
       };
-      return;
     }
     const choice = chooseReliefTiles(choiceInput);
     const selection = choice.near;
-    this.split = selection.split;
-    if (choice.overview) {
-      this.overviewSplit = choice.overview.split;
-      overview.pixels = choice.overviewPixels;
-      overview.lowest = choice.overviewLowest;
-      overview.last = choice.overview;
-    } else {
-      overview.lowest = 0;
-      overview.last = null;
-    }
-    this.last = {
-      selection,
-      overview: choice.overview,
-      prefetching: choice.prefetching,
-      wanted: choice.want,
-      pinned: choice.pinning ? [...choice.pinning.keep] : [],
-      lowest: choice.lowest,
-      budget: choice.budget,
+    return {
+      last: {
+        selection,
+        overview: choice.overview,
+        prefetching: choice.prefetching,
+        wanted: choice.want,
+        pinned: choice.pinning ? [...choice.pinning.keep] : [],
+        lowest: choice.lowest,
+        budget: choice.budget,
+      },
+      pose,
+      apply: () => {
+        this.split = selection.split;
+        if (choice.overview) {
+          this.overviewSplit = choice.overview.split;
+          overview.pixels = choice.overviewPixels;
+          overview.lowest = choice.overviewLowest;
+          overview.last = choice.overview;
+        } else {
+          overview.lowest = 0;
+          overview.last = null;
+        }
+      },
     };
+  }
+
+  private adopt(chosen: Chosen) {
+    chosen.apply();
+    this.last = chosen.last;
+    this.lastPose = chosen.pose;
+  }
+
+  // How far the camera now is from where a choice was made: the angle it turned, and the
+  // distance it moved over its height above the ground (ReliefChoiceGate's measure).
+  private awayFrom(pose: ChoicePose, input: ReliefFrameInput): number {
+    const [dx, dy, dz] = input.direction;
+    const cos =
+      pose.direction.x * dx + pose.direction.y * dy + pose.direction.z * dz;
+    const [ex, ey, ez] = input.eye;
+    const moved = Math.hypot(pose.eye.x - ex, pose.eye.y - ey, pose.eye.z - ez);
+    return (
+      Math.acos(Math.min(Math.max(cos, -1), 1)) +
+      moved / Math.max(input.height, 1)
+    );
   }
 }
 

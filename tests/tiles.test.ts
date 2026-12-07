@@ -324,6 +324,39 @@ describe('selectQuadtreeTiles', () => {
     expect(balanced.unbalanced).toEqual([]);
   });
 
+  it('aside, fills the squares out of view from their split parent: the ground within reach covered once', () => {
+    // The view's edge at X 400: the root over the eye is split, its eastern children out.
+    const base = {
+      eye: [10, 200, 10] as [number, number, number],
+      reach: 900,
+      pixelsPerUnit: ppu,
+      pixelError: 8,
+      rootSize: ROOT,
+      info: everyTile(),
+      fill: true,
+      inView: (minX: number) => minX < 400,
+    };
+    const covered = (s: ReturnType<typeof selectQuadtreeTiles>) =>
+      coverage([...s.draw, ...s.fills.map(f => f.key)], [10, 10], 900);
+    const plain = selectQuadtreeTiles(base);
+    expect(covered(plain).some(n => n === 0)).toBe(true);
+    const kept = selectQuadtreeTiles({ ...base, aside: true });
+    expect(covered(kept).every(n => n === 1)).toBe(true);
+    // In view chosen as before; out of view nothing wanted, each filled from a split tile.
+    const inView = (keys: number[]) =>
+      keys.filter(key => tileSquare(key, ROOT)[0] < 400).sort((a, b) => a - b);
+    expect(inView(kept.draw)).toEqual(inView(plain.draw));
+    expect(kept.want).toEqual(plain.want);
+    expect(kept.aside.length).toBeGreaterThan(0);
+    const aside = new Set(kept.aside);
+    for (const key of kept.aside)
+      expect(tileSquare(key, ROOT)[0]).toBeGreaterThanOrEqual(400);
+    const unsplit = kept.fills.filter(
+      ({ key, source }) => aside.has(key) && !kept.split.has(source),
+    );
+    expect(unsplit).toEqual([]);
+  });
+
   it('balanced, tells a tile it can never split: none of its children in view', () => {
     // East of the finer square, a depth-5 tile the balance would split, whose children are
     // all out of view (squares under 32 wide inside it), as at the view's edge.

@@ -311,6 +311,9 @@ export function chooseReliefTiles(input: ReliefChoiceInput): ReliefChoice {
       // ahead, last: drawn in the meantime over what turns into view.
       fill: true,
       prefetch: true,
+      // What turns into view faster than the view is chosen again shows, coarse: the squares
+      // out of view are filled from their split parent, not left bare.
+      aside: true,
       // No tile more than a level coarser than one touching it: each blends its edges
       // toward its parent where a coarser one touches it (reliefTileEdges), and so meets it.
       balance: input.neighbours,
@@ -322,13 +325,17 @@ export function chooseReliefTiles(input: ReliefChoiceInput): ReliefChoice {
   // The deepest ground in view, metres over the sea (0 or below): of the tiles drawn (a fill
   // by its source) and the overview's as it last chose them, where a view past the reach
   // can meet ground. Not of every tile in: a coarse one holds an ocean's deepest (135 more
-  // tiles at 2 km over the North Sea, for nothing seen; 2026-11-19).
+  // tiles at 2 km over the North Sea, for nothing seen; 2026-11-19) — nor of the squares out
+  // of view (`aside`), drawn from coarse tiles for the same reason.
   const lowestOf = (near: QuadtreeSelection) => {
     let lowest = beyond ? history.overviewLowest : 0;
+    const aside = near.aside.length > 0 ? new Set(near.aside) : null;
     for (const key of near.draw)
-      lowest = Math.min(lowest, input.resident(key)?.min ?? 0);
+      if (!aside?.has(key))
+        lowest = Math.min(lowest, input.resident(key)?.min ?? 0);
     for (const fill of near.fills)
-      lowest = Math.min(lowest, input.resident(fill.source)?.min ?? 0);
+      if (!aside?.has(fill.key))
+        lowest = Math.min(lowest, input.resident(fill.source)?.min ?? 0);
     return lowest;
   };
 

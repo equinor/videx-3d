@@ -60,6 +60,9 @@ function inputFor(over: Partial<ReliefFrameInput> = {}): ReliefFrameInput {
     eye: eye.toArray(),
     altitude: 5000,
     y: 5000,
+    direction: camera.getWorldDirection(new Vector3()).toArray(),
+    height: 5000,
+    margin: 0.1,
     level: 0,
     floor: 0,
     seen: 2e6,
@@ -113,11 +116,13 @@ describe('sceneryReliefFrame', () => {
     };
     const first = await run(next);
     expect(frame.error).toBeNull();
-    // Over the North Sea: the eastern root, drawn as it is, in slot 1.
-    expect(Array.from(first.keys)).toEqual([roots[1]]);
-    expect(Array.from(first.data)).toEqual([roots[1]]);
+    // Over the North Sea: the eastern root, drawn as it is, in slot 1 (the western, out of
+    // view within reach, drawn too: `aside`).
+    const at = Array.from(first.keys).indexOf(roots[1]);
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(first.data[at]).toBe(roots[1]);
     expect(first.tiles.length).toBe(4 * first.count);
-    expect(first.tiles[3]).toBe(1);
+    expect(first.tiles[4 * at + 3]).toBe(1);
     expect(Array.from(first.keep)).toContain(roots[1]);
     // Told gone, a tile drawn is drawn no more; the globe kept from before.
     const second = await run(inputFor({ now: 1000, tilesOut: [roots[1]] }));
