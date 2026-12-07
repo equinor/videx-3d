@@ -24,6 +24,9 @@ export class Delatin {
   private _rmsSum: number = 0;
   // The border locked (`lockBorder`): its points fixed, no pixel on it ever picked.
   private _lockedBorder = false;
+  // The edges of the meshes `meshes` kept nested: never flipped, so each finer mesh only
+  // subdivides the coarser's triangles.
+  private _nested = new Set<number>();
 
   // --- Constrained Delaunay (CDT) state ---
   // Once the greedy refinement is done (see run) we enter a "constraint phase":
@@ -147,10 +150,14 @@ export class Delatin {
   /**
    * Refine to each of `errors` in turn (none larger than the one before) and keep the mesh at
    * each: its vertices' grid coordinates and its triangles, copied, and its largest error.
-   * One grid's meshes for drawing it coarser the farther it is.
+   * One grid's meshes for drawing it coarser the farther it is. `nested`: each mesh kept has its
+   * edges locked, so the next only subdivides its triangles — a finer mesh with its vertices at
+   * the coarser surface's heights draws that surface exactly, and one can turn into the other
+   * with no step (at some more triangles for the same error).
    */
   meshes(
     errors: readonly number[],
+    nested = false,
   ): { coords: Float64Array; triangles: Uint32Array; error: number }[] {
     const kept: {
       coords: Float64Array;
@@ -168,6 +175,14 @@ export class Delatin {
         triangles: Uint32Array.from(this.triangles),
         error: this.getMaxError() ?? 0,
       });
+      if (nested) {
+        const t = this.triangles;
+        for (let i = 0; i < t.length; i += 3) {
+          this._nested.add(this._edgeKey(t[i], t[i + 1]));
+          this._nested.add(this._edgeKey(t[i + 1], t[i + 2]));
+          this._nested.add(this._edgeKey(t[i + 2], t[i]));
+        }
+      }
     }
     return kept;
   }
@@ -531,8 +546,11 @@ export class Delatin {
     const p1 = this.triangles[bl];
     const coords = this.coords;
 
-    // never flip a locked constraint edge
-    if (this._isConstrained(pr, pl)) {
+    // never flip a locked constraint edge, nor an edge of a mesh kept nested
+    if (
+      this._isConstrained(pr, pl) ||
+      (this._nested.size > 0 && this._nested.has(this._edgeKey(pr, pl)))
+    ) {
       return;
     }
 
@@ -575,6 +593,11 @@ export class Delatin {
     const pl = this.triangles[al];
     const hal = this._halfedges[al];
     const har = this._halfedges[ar];
+    // An edge of a mesh kept nested (`meshes`): its halves stay kept.
+    if (this._nested.size > 0 && this._nested.has(this._edgeKey(pr, pl))) {
+      this._nested.add(this._edgeKey(pr, pn));
+      this._nested.add(this._edgeKey(pn, pl));
+    }
 
     const b = this._halfedges[a];
 

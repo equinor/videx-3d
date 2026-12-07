@@ -107,4 +107,54 @@ describe('Delatin.meshes', () => {
     expect(meshes[0].coords.length).toBeLessThan(meshes[3].coords.length);
     expect(() => d.meshes([2, 4])).toThrow('no larger than the last');
   });
+
+  it('nested, keeps each finer mesh inside the coarser one: every triangle within one of its', () => {
+    // How many triangles of each finer mesh straddle the coarser mesh's edges.
+    const straddling = (nested: boolean) => {
+      const d = new Delatin(grid(0, 0, 33), 33);
+      d.lockBorder(8);
+      const meshes = d.meshes([8, 2], nested);
+      const inside = (
+        m: { coords: Float64Array; triangles: Uint32Array },
+        t: number,
+        x: number,
+        y: number,
+      ) => {
+        const [a, b, c] = [0, 1, 2].map(k => m.triangles[t + k]);
+        const [ax, ay, bx, by, cx, cy] = [a, b, c].flatMap(v => [
+          m.coords[2 * v],
+          m.coords[2 * v + 1],
+        ]);
+        const s = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+        const w = [
+          ((bx - x) * (cy - y) - (by - y) * (cx - x)) / s,
+          ((cx - x) * (ay - y) - (cy - y) * (ax - x)) / s,
+        ];
+        return w[0] >= -1e-9 && w[1] >= -1e-9 && 1 - w[0] - w[1] >= -1e-9;
+      };
+      let count = 0;
+      for (let k = 1; k < meshes.length; k++) {
+        const fine = meshes[k];
+        const coarse = meshes[k - 1];
+        for (let t = 0; t < fine.triangles.length; t += 3) {
+          const v = [0, 1, 2].map(j => fine.triangles[t + j]);
+          const x = v.map(i => fine.coords[2 * i]);
+          const y = v.map(i => fine.coords[2 * i + 1]);
+          const mx = (x[0] + x[1] + x[2]) / 3;
+          const my = (y[0] + y[1] + y[2]) / 3;
+          let holder = -1;
+          for (let u = 0; u < coarse.triangles.length && holder < 0; u += 3)
+            if (inside(coarse, u, mx, my)) holder = u;
+          if (
+            holder < 0 ||
+            !v.every((_, j) => inside(coarse, holder, x[j], y[j]))
+          )
+            count++;
+        }
+      }
+      return count;
+    };
+    expect(straddling(false)).toBeGreaterThan(0);
+    expect(straddling(true)).toBe(0);
+  });
 });
