@@ -1,6 +1,6 @@
 # Tiles redesign: data tiles, meshes per tile
 
-> **Status (2026-12-07): prototype, steps P1–P2 done ([below](#the-prototype-p1p2-2026-12-07)).** A redesign of the relief's tiles after the
+> **Status (2026-12-07): prototype, steps P1–P3 done ([P1–P2](#the-prototype-p1p2-2026-12-07), [P3](#the-prototype-drawn-p3-2026-12-07)).** A redesign of the relief's tiles after the
 > stabilisation work of 2026-11 and 2026-12 ([tiles.md](./tiles.md) is the system as built). The
 > tiles become the data's: one quadtree, chosen once, shared by every kind of data on the globe,
 > each tile drawn with a mesh made from its data (Delatin, as the surfaces and the zone stack
@@ -13,6 +13,7 @@
 - [The design](#the-design)
 - [The spike (2026-12-07)](#the-spike-2026-12-07)
 - [The prototype, P1–P2 (2026-12-07)](#the-prototype-p1p2-2026-12-07)
+- [The prototype drawn, P3 (2026-12-07)](#the-prototype-drawn-p3-2026-12-07)
 - [The sea, the clouds, the weather and the wind](#the-sea-the-clouds-the-weather-and-the-wind)
 - [Risks and open questions](#risks-and-open-questions)
 - [Staged plan](#staged-plan)
@@ -272,7 +273,7 @@ arriving to settled at the first view 0.3 s (today 3.2 s), the second 0.5 s (1.4
 already in (1.2 s); at the skerries 5.8 s (5.4 s). The data tiles built 1 481 tiles against 764,
 and held up to 115 MB (today's tiles 29 MB, besides their 64 MB of texture slots).
 
-**Open, for P3:**
+**Open, for P3** (taken up [below](#the-prototype-drawn-p3-2026-12-07)):
 
 - **Tiles at a low, oblique view.** A tile not final has one mesh, at its size's error, so at
   2 px it splits until it spans some 128 pixels: 634 tiles at the skerries (225 at a 1.5 times
@@ -283,6 +284,72 @@ and held up to 115 MB (today's tiles 29 MB, besides their 64 MB of texture slots
   only when something changed. To be gated, as today's, or moved off the main thread.
 - **Snapping** looks only at a neighbour at the same depth whose parent is drawn; merges drawn
   from their target's mesh are not clipped to their square yet.
+
+## The prototype drawn, P3 (2026-12-07)
+
+**Split by cell size.** A tile not final keeps nested meshes too, from two of its cells' error
+down to half a cell (3 meshes), and splits once its cells span more than `cellPixels` (4) at its
+nearest point, judged as an error at `pixelError` (its cell × `pixelError` / `cellPixels`); by
+then a mesh within `pixelError` needs half a cell. At the skerries 185 tiles instead of 634.
+
+**The frame on the companion** (`dataTileFrameTask`), told the tiles' metadata alone
+(`DataTileInfo`: final, cell, heights, bytes, meshes' errors); the main thread's
+`DataTileHost` keeps the streamer, drops an answer drawing a tile gone meanwhile (stale), and
+reads the swaps' start heights. Chosen for a view wider than the camera's (`ReliefChoiceGate`),
+again halfway through its margin (`ahead`), the answer coming a frame later. A split tile's
+child in view not in yet is drawn from it meanwhile (`fill`): without, the horizon reaching
+further as higher tiles came in drew the parent whole and merged its other children, refined
+again a few frames later (C4 failed). The session's moves turn the camera over the move (a pose
+looking straight down started one with a turn in its first frame, which C3 counted as a hole).
+
+On the session (`tests/data-tile-harness.ts`): C1–C5 hold, on four seeds. The main thread
+0.01 ms a frame at the median, 0.82 at p95, 9.5 at most (the start heights of a large swap);
+the companion runs on 995 of 2 229 frames, 2.2 ms at the median, 11 at most; no answer stale,
+no tile built again; 1 051 builds, 61 MB at most. Each view settled alone:
+
+| View | Tiles drawn (depths) | Triangles | Held | Settled |
+| --- | --- | --- | --- | --- |
+| The skerries, 3 km up | 185 (7–13) | 55 900 | 19 MB | 3.2 s |
+| 1 km over Lysefjorden | 90 (8–13) | 29 900 | 17 MB | 2.2 s |
+| 55 km over it | 56 (9–10) | 28 500 | 8 MB | 1.7 s |
+| 55 km further north | 30 (9–10) | 10 600 | 9 MB | 1.6 s |
+
+**Drawn** (`DataTilesRelief`, `Debug/Scenery/Relief tiles` with `tiles` DATA): one mesh per tile
+from a pool, a geometry per mesh over the tile's shared vertices; in the vertex shader the
+distance morph, the swap's geomorph and the snapping (each border point between a coarser
+neighbour's lies on its edge, `DataTile.snap`); shaded per pixel from the tile's grid (half
+floats, an R16F texture), the coast where it crosses 0. In the browser (1860 × 1265 at 1, the sea
+off), against today's at the same pose, each settled from where the camera was:
+
+| View | Data tiles (deepest) | Triangles | Settled | Today (deepest) | Triangles | Settled |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3 km from Lysefjorden | 151 (13) | 70 000 | 3.4 s | 531 (16) | 730 000 | 2.5 s |
+| 55 km over it | 58 (10) | 30 000 | 0.8 s | 198 (12) | 320 000 | 3.2 s |
+| 5 km from the coast west | 145 (13) | 40 000 | 3.7 s | 329 (13) | 490 000 | 3.0 s |
+
+No seams were seen between tiles, a level apart included; the coastlines match today's. The
+frame's GPU time (interleaved, each held 20 s) was 3.7–9.6 ms against 5.6–5.9 ms, too noisy to
+rank. The main thread took 4.9–5.2 ms a frame against 1.6–1.9 ms: the view's own update 0.6 ms,
+the rest three.js's per draw, some 150 of them where today's relief is one instanced draw.
+
+**The coast converges.** Over the skerries (160 × 160 points, some 60 m apart), land or water
+from each depth's grid against the finest data read by position: 1.41 % of the points unlike it
+at depth 8, 0.35 % at 9, 0.09 % at 10, 0.04 % at 11, 0.02 % at 12, none at 13; from one depth
+to the next, 1.14 % changed at 9, 0.27 % at 10, under 0.06 % after. What moves, moves at the
+coarse depths, drawn with cells of 4 pixels at most.
+
+**Open, after P3:**
+
+- **Draw calls**: some 3 ms more on the main thread than today's at a view of 150 tiles: one
+  multi-draw (`WEBGL_multi_draw`, three's `BatchedMesh`) with the tiles' uniforms in a texture.
+- **Start heights** on the main thread: up to 27 ms once, for a swap of many tiles at once; to
+  the companion or the tiles' worker, or spread over frames.
+- **A jump** shows a frame of nothing where new ground turns into view (the companion's answer
+  a frame later; today's squares out of view hid it): an always-held coarse layer would cover
+  it, the overview folded in.
+- **The look**: the ramps, layers and contours, the sea reading the depth and the mask (step 4).
+- **Building cold**: 3.4 s to settle at 3 km from Lysefjorden against 2.5 s, its tiles built on
+  the generators' workers as today's are.
 
 ## The sea, the clouds, the weather and the wind
 
@@ -302,14 +369,15 @@ one more kind in the shared tiles, chosen and cached with the rest.
 
 ## Risks and open questions
 
-- **Borders**: settled by spike 2 within a depth; between depths, the snapping in the vertex
-  shader and border heights read by position are still to be built and seen.
+- **Borders**: settled by spike 2 within a depth; between depths, snapped in the vertex shader
+  and read by position, no seam seen at P3's views.
 - **The geomorph**: exact within a tile (nested meshes) and from the tile replaced (its surface
   located); still to be seen drawn, across tile borders.
 - **Meshes per tile**: how many errors to keep, the error's floor, upload and memory; a tile not
   final keeping finer meshes ([P2](#the-prototype-p1p2-2026-12-07)).
 - **Draw calls**: one per tile and pass (above, below, see-through), batched with
-  `WEBGL_multi_draw` where the browser has it.
+  `WEBGL_multi_draw` where the browser has it: unbatched, 150 tiles cost the main thread some
+  3 ms more than today's one instanced draw ([P3](#the-prototype-drawn-p3-2026-12-07)).
 - **The other layers**: every user of the relief hub (the drape, the tubes, the ground handed to
   the zone stack, the sea, the contour labels) moves to the new interface.
 - **The overview** past the near tiles' reach becomes the coarse depths of the same tiles.
@@ -320,7 +388,8 @@ one more kind in the shared tiles, chosen and cached with the rest.
 1. **Spike 2** (done 2026-12-07, [above](#spike-2-borders-and-meshes-at-several-errors-2026-12-07)):
    the border rule and a tile's meshes at several errors hold, at 4–5 ms a tile for three meshes.
 2. **A prototype**: the tiles and the frame, measured on the contracts' session (P1–P2, done
-   2026-12-07, [above](#the-prototype-p1p2-2026-12-07)); then (P3) in a debug story: data tiles chosen as in design point 2, their meshes drawn,
+   2026-12-07, [above](#the-prototype-p1p2-2026-12-07)); then (P3, done 2026-12-07,
+   [above](#the-prototype-drawn-p3-2026-12-07)) in a debug story: data tiles chosen as in design point 2, their meshes drawn,
    no swaps but the geomorph, beside today's relief at the same views: GPU and main-thread time,
    triangles, tiles held, time to settle, the coast. The contracts redefined for it.
 3. **Decide**, from 2, between migrating and keeping today's system.

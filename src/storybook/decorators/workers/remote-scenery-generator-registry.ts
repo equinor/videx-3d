@@ -10,6 +10,10 @@ import {
   generateOverlayTile,
   generateSceneryReliefTile,
 } from '../../../generators';
+import {
+  dataTile,
+  generateDataTile,
+} from '../../../generators/data-tile-generator';
 import { GeneratorRegistry } from '../../../sdk';
 
 // The sky's generators on workers of their own, a pool of them (see `SceneryGenerators`): a
@@ -21,5 +25,7 @@ const registry = new GeneratorRegistry({ concurrentStoreCalls: 50 });
 registry.add(sceneryReliefTile, generateSceneryReliefTile);
 registry.add(overlayTile, generateOverlayTile);
 registry.add(geoTubeNodes, generateGeoTubeNodes);
+// The data tiles prototype (documents/tiles-redesign.md).
+registry.add(dataTile, generateDataTile);
 
 expose(registry);

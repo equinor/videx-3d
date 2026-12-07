@@ -4,6 +4,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DataUtils } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { reliefWindow } from '../src/sdk/data/relief/relief-window';
 import type {
@@ -60,10 +61,10 @@ function reader() {
   );
 }
 
-// A mesh's vertices on one side ('w', 'e', 'n', 's'), by grid position along it: height and border code.
+// A mesh's vertices on one side ('w', 'e', 'n', 's'), by grid position along it: height, border code and snap height.
 function side(tile: DataTile, mesh: number, which: 'w' | 'e' | 'n' | 's') {
   const last = DATA_TILE_CELLS;
-  const found = new Map<number, [number, number]>();
+  const found = new Map<number, [number, number, number]>();
   for (let i = 0; i < tile.meshes[mesh].count; i++) {
     const x = tile.coords[2 * i];
     const y = tile.coords[2 * i + 1];
@@ -79,6 +80,7 @@ function side(tile: DataTile, mesh: number, which: 'w' | 'e' | 'n' | 's') {
       found.set(which === 'w' || which === 'e' ? y : x, [
         tile.heights[i],
         tile.border[i],
+        tile.snap[i],
       ]);
   }
   return found;
@@ -127,7 +129,7 @@ describe.skipIf(!HAS_DATA)(
       expect(apart).toEqual([]);
     });
 
-    it('meets a tile a level finer at every other one of its points, the rest marked to snap', () => {
+    it('meets a tile a level finer at every other one of its points, the rest snapped onto its edge', () => {
       for (const [c, f] of [
         [T, F],
         [T7, F8],
@@ -136,19 +138,30 @@ describe.skipIf(!HAS_DATA)(
         const coarse = side(tiles.get(c)!, 0, 'e');
         const shared: number[] = [];
         const between: number[] = [];
+        const off: number[] = [];
         const fine = tiles.get(f)!;
         for (let mesh = 0; mesh < fine.meshes.length; mesh++)
-          for (const [y, [h, code]] of side(fine, mesh, 'w')) {
+          for (const [y, [h, code, snap]] of side(fine, mesh, 'w')) {
             // its row y lies at the coarser one's y / 2 (it is half as wide, its north the same)
             const there = coarse.get(y / 2);
             if (y % (2 * (DATA_TILE_CELLS / 16)) === 0)
               shared.push(Math.abs(h - (there?.[0] ?? NaN)));
-            else between.push(code);
+            else {
+              between.push(code);
+              // its snap height: the coarser one's edge, straight between its points either side
+              const step = DATA_TILE_CELLS / 16 / 2;
+              const edge =
+                ((coarse.get(y / 2 - step)?.[0] ?? NaN) +
+                  (coarse.get(y / 2 + step)?.[0] ?? NaN)) /
+                2;
+              off.push(Math.abs(snap - edge));
+            }
           }
         expect(shared.length).toBeGreaterThan(0);
         expect(Math.max(...shared)).toBe(0);
         // west side (0), between the coarser's points: 1 + 2 × 0 + 1
         expect(new Set(between)).toEqual(new Set([2]));
+        expect(Math.max(...off)).toBeLessThan(1e-3);
       }
     });
 
@@ -167,8 +180,8 @@ describe.skipIf(!HAS_DATA)(
     });
 
     it('knows where it lies under the sea', () => {
-      const water = tiles.get(T)!.water;
-      expect(water.includes(255) && water.includes(0)).toBe(true);
+      const heights = [...tiles.get(T)!.grid].map(DataUtils.fromHalfFloat);
+      expect(heights.some(h => h < 0) && heights.some(h => h > 0)).toBe(true);
     });
 
     it('blends each finer mesh into the coarser one: the vertices it adds, at their blend heights, draw that surface', () => {

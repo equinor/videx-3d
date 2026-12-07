@@ -45,6 +45,8 @@ export type DataTileFrameInit = {
    * in): the host's streamer holds as much. Default `DATA_TILE_BUDGET`
    */
   budget?: number;
+  /** what the host's tiles are made from: another starts the frame over */
+  source?: string;
 };
 
 /** One run: the camera, and the tiles come in and gone since the last. */

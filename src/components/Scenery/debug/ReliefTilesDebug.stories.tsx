@@ -33,6 +33,8 @@ import {
 } from '../../../storybook/decorators/progress-decorator';
 import { SceneryGenerators } from '../../../storybook/decorators/scenery-generators';
 import { setHudText } from '../../Html/hud';
+import { DataTilesRelief } from './DataTilesRelief';
+import type { DataTilesDebug, DataTilesStats } from './data-tiles-view';
 import { GeoRelief } from '../../Layers/GeoRelief';
 import { World } from '../../World/World';
 import { Scenery } from '../Scenery';
@@ -57,10 +59,9 @@ const POSITIONS: Record<string, [number, number]> = {
   Lysefjord: [256000, -62000],
 };
 
-// What the tiles draw and hold, as text over the canvas, bottom left, and the tile last clicked:
-// told every few frames (`onStats`), so written straight into the element rather than through
-// React.
-function useTileStats(shown: boolean) {
+// Text over the canvas, bottom left, while `shown`: written straight into the element rather than
+// through React, as it is told every few frames.
+function useHud(shown: boolean) {
   const gl = useThree(state => state.gl);
   const element = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -87,25 +88,52 @@ function useTileStats(shown: boolean) {
       host.remove();
     };
   }, [gl, shown]);
-  return useCallback((stats: SceneryReliefTileStats) => {
-    if (!element.current) return;
-    const metres = (value: number) =>
-      value >= 1000
-        ? `${(value / 1000).toFixed(1)} km`
-        : `${value.toFixed(0)} m`;
-    const picked = stats.picked;
-    setHudText(
-      element.current,
-      `tiles ${stats.drawn} (${stats.leaves} leaves, ${stats.coarse} coarse, ${stats.unbalanced} unbalanced)  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.depth} (${metres(stats.cell)} cells)\n` +
-        `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  budget ${stats.budgetUsed} of ${stats.budgetCapacity}${stats.budgetStep > 0 ? ` (step ${stats.budgetStep})` : ''}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}${stats.missing > 0 ? `  ·  ${stats.missing} missing` : ''}  ·  loading ${stats.loading}  ·  waiting ${stats.queued}` +
-        (picked
-          ? `\npicked ${picked.key}: depth ${picked.depth} (${metres(picked.cell)} cells)  ·  ${picked.leaf ? 'leaf' : 'not a leaf'}${picked.edge ? '  ·  edge' : ''}  ·  ${picked.layers.join(', ')}\n${picked.splits ? 'splits' : 'not split'}: ${picked.why}`
-          : ''),
-    );
-  }, []);
+  return element;
+}
+
+const metres = (value: number) =>
+  value >= 1000 ? `${(value / 1000).toFixed(1)} km` : `${value.toFixed(0)} m`;
+
+// What the tiles draw and hold, and the tile last clicked (`onStats`).
+function useTileStats(shown: boolean) {
+  const element = useHud(shown);
+  return useCallback(
+    (stats: SceneryReliefTileStats) => {
+      if (!element.current) return;
+      const picked = stats.picked;
+      setHudText(
+        element.current,
+        `tiles ${stats.drawn} (${stats.leaves} leaves, ${stats.coarse} coarse, ${stats.unbalanced} unbalanced)  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.depth} (${metres(stats.cell)} cells)\n` +
+          `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  budget ${stats.budgetUsed} of ${stats.budgetCapacity}${stats.budgetStep > 0 ? ` (step ${stats.budgetStep})` : ''}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}${stats.missing > 0 ? `  ·  ${stats.missing} missing` : ''}  ·  loading ${stats.loading}  ·  waiting ${stats.queued}` +
+          (picked
+            ? `\npicked ${picked.key}: depth ${picked.depth} (${metres(picked.cell)} cells)  ·  ${picked.leaf ? 'leaf' : 'not a leaf'}${picked.edge ? '  ·  edge' : ''}  ·  ${picked.layers.join(', ')}\n${picked.splits ? 'splits' : 'not split'}: ${picked.why}`
+            : ''),
+      );
+    },
+    [element],
+  );
+}
+
+// What the data tiles (the redesign's prototype) draw and hold (`DataTilesRelief`'s `onStats`).
+function useDataTileStats(shown: boolean) {
+  const element = useHud(shown);
+  return useCallback(
+    (stats: DataTilesStats) => {
+      if (!element.current) return;
+      setHudText(
+        element.current,
+        `data tiles ${stats.drawn} (${stats.fills} fills)  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.deepest}  ·  swapping ${stats.blending}\n` +
+          `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  loading ${stats.loading}  ·  companion ${stats.companionMs.toFixed(1)} ms  ·  update ${stats.updateMs.toFixed(2)} ms${stats.step > 0 ? `  ·  budget step ${stats.step}` : ''}`,
+      );
+    },
+    [element],
+  );
 }
 
 type ReliefTilesArgs = {
+  tiles: 'today' | 'data';
+  dataCellPixels: number;
+  dataDebug: DataTilesDebug;
   pixelError: number;
   cellPixels: number;
   detail: 1 | 2 | 4;
@@ -128,7 +156,9 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
   const hide = sceneryHideFromArgs(args.hide);
   const half = args.stageWidth * 500;
   const bounds: SceneryStageBounds = [-half, -half, half, half];
-  const onStats = useTileStats(args.tileStats);
+  const data = args.tiles === 'data';
+  const onStats = useTileStats(args.tileStats && !data);
+  const onDataStats = useDataTileStats(args.tileStats && data);
   const relief = sceneryReliefFromArgs(args);
 
   return (
@@ -159,7 +189,19 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           />
           <SceneryStage boundary={bounds} debug={{ hide: hide.stage }} />
         </Scenery>
-        {relief && (
+        {relief && data && (
+          <DataTilesRelief
+            layers={relief.layers ?? []}
+            base={-args.baseDepth}
+            pixelError={args.pixelError}
+            cellPixels={args.dataCellPixels}
+            transition={args.transition}
+            debug={args.dataDebug}
+            wireframe={args.tileWireframe}
+            onStats={args.tileStats ? onDataStats : undefined}
+          />
+        )}
+        {relief && !data && (
           <GeoRelief
             {...relief}
             depth={args.baseDepth}
@@ -188,7 +230,8 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
  * for its account in the browser's console; draw the tiles by hand with `tileManual`. Set the
  * levels of detail (`pixelError`, `cellPixels`), how much finer than the triangles the heights
  * are shaded from (`detail`), how a swap between them blends (`transition`),
- * and fly from the field over the Norwegian Trench to the fjords with the debug `panel`.
+ * and fly from the field over the Norwegian Trench to the fjords with the debug `panel`. Switch to
+ * the tiles redesign's prototype with `tiles` DATA (documents/tiles-redesign.md).
  */
 const meta = {
   title: 'Debug/Scenery/Relief tiles',
@@ -219,6 +262,9 @@ const meta = {
         ...sceneryProgressArgs,
         reliefLayers: SCENERY_DEMO_RELIEF_LAYERS.map(layer => layer.id),
         reliefColor: 'ramp',
+        tiles: 'today',
+        dataCellPixels: 4,
+        dataDebug: 'none',
         pixelError: 2,
         cellPixels: 8,
         detail: 2,
@@ -241,6 +287,26 @@ const meta = {
         // Always drawn here; and there are no fields over it.
         relief: { table: { disable: true } },
         reliefFieldOpacity: { table: { disable: true } },
+        tiles: {
+          control: { type: 'inline-radio' },
+          options: ['today', 'data'],
+          description:
+            'Which tiles draw the relief: TODAY\u2019s (`GeoRelief`), or DATA, the tiles redesign\u2019s prototype (`DataTilesRelief`, documents/tiles-redesign.md): one Delatin mesh per tile of its data, chosen on the companion, shaded per pixel from its grid, the coast where it crosses 0. Its look is plain (no ramps, layers or contours), and the sea still meets it where its triangles cross the water: turn the sea off to see its coast. `pixelError`, `transition` and `tileWireframe` apply to both.',
+          table: { category: 'Relief' },
+        },
+        dataCellPixels: {
+          control: { type: 'range', min: 1, max: 16, step: 0.5 },
+          description:
+            'DATA tiles: the most pixels a cell of a tile not holding all the data may span before it splits (`cellPixels`). Up to twice `pixelError` its meshes stay within `pixelError`; larger draws fewer, coarser tiles.',
+          table: { category: 'Relief' },
+        },
+        dataDebug: {
+          control: { type: 'inline-radio' },
+          options: ['none', 'depth', 'mesh', 'morph'],
+          description:
+            'DATA tiles: a debug view. DEPTH tints each tile by its depth and outlines it; MESH by which of its meshes is drawn; MORPH by depth, and red where its vertices blend toward the coarser mesh or from the tile a swap replaced.',
+          table: { category: 'Debug' },
+        },
         pixelError: {
           control: { type: 'range', min: 0.5, max: 16, step: 0.5 },
           description:

@@ -1,3 +1,4 @@
+import { DataUtils } from 'three';
 import { Delatin } from './delatin';
 import {
   buildGeoReliefTile,
@@ -69,10 +70,19 @@ export type DataTile = {
    * which a neighbour drawn so snaps it onto
    */
   border: Uint8Array;
+  /**
+   * per vertex, its height drawn beside a tile a level coarser across its side (order's
+   * second bit): between that tile's points, on its edge (the two points' mean, its edge straight
+   * between them); its own elsewhere
+   */
+  snap: Float32Array;
   /** coarsest first; a final tile's down to `DATA_TILE_ERROR_FLOOR` */
   meshes: DataTileMesh[];
-  /** per node of its grid, 255 under the sea's level (0 m), else 0 */
-  water: Uint8Array;
+  /**
+   * its grid's heights, as half floats (DATA_TILE_CELLS + 1 a side, rows from the north): what
+   * it is shaded from per pixel, its normals, and where it lies under the sea (below 0)
+   */
+  grid: Uint16Array;
 };
 
 /** The bytes a {@link DataTile} holds. */
@@ -82,7 +92,8 @@ export function dataTileBytes(tile: DataTile): number {
     tile.heights.byteLength +
     tile.coarser.byteLength +
     tile.border.byteLength +
-    tile.water.byteLength;
+    tile.snap.byteLength +
+    tile.grid.byteLength;
   for (const mesh of tile.meshes) bytes += mesh.triangles.byteLength;
   return bytes;
 }
@@ -95,7 +106,7 @@ const DEG = Math.PI / 180;
  * (`DATA_TILE_CELLS` a side), its border locked (`DATA_TILE_BORDER_SEGMENTS` points a side, each
  * point's height read by its position alone, so tiles of any depth meet), meshes refined from
  * two of its cells' error, halving down to half a cell (`DATA_TILE_ERROR_FLOOR` where it is
- * `final`), and where it lies under the sea.
+ * `final`), and its grid's heights to shade it from.
  */
 export async function buildDataTile(
   reader: ReliefReader,
@@ -206,12 +217,28 @@ export async function buildDataTile(
       triangles: Uint16Array.from(triangles),
     });
   }
-  const water = new Uint8Array(n * n);
+  // A border point between a coarser tile's: on that tile's straight edge between its two.
+  const snap = heights.slice();
+  const atBorder = new Map<number, number>();
+  for (let i = 0; i < count; i++)
+    if (border[i] > 0) atBorder.set(coords[2 * i + 1] * n + coords[2 * i], i);
+  for (let i = 0; i < count; i++) {
+    if (border[i] === 0 || (border[i] - 1) % 2 === 0) continue;
+    const x = coords[2 * i];
+    const y = coords[2 * i + 1];
+    const [dx, dy] = x === 0 || x === cells ? [0, every] : [every, 0];
+    const before = atBorder.get((y - dy) * n + x - dx);
+    const after = atBorder.get((y + dy) * n + x + dx);
+    if (before !== undefined && after !== undefined)
+      snap[i] = (heights[before] + heights[after]) / 2;
+  }
+
+  const half = new Uint16Array(n * n);
   let min = Infinity;
   let max = -Infinity;
   for (let i = 0; i < grid.length; i++) {
     const h = grid[i];
-    if (h < 0) water[i] = 255;
+    half[i] = DataUtils.toHalfFloat(h);
     if (h < min) min = h;
     if (h > max) max = h;
   }
@@ -228,8 +255,9 @@ export async function buildDataTile(
     heights,
     coarser,
     border,
+    snap,
     meshes,
-    water,
+    grid: half,
   };
 }
 
