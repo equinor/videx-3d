@@ -84,9 +84,10 @@ float reliefTileVertexHeight(highp sampler2DArray heights, int slot, vec2 at, ve
     code = reliefStitchCode(stitch.x, north ? 2 : 3);
   if(code != 0) {
     int up = (code & 7) - 1;
+    bool pinned = (code & 32) != 0;
     if(up >= 0)
       height = reliefTileAncestorAt(heights, slot, at, edges.x, stitch, up, float(1 << ((code >> 3) & 3)), cells, detail);
-    else if((code & 32) != 0 && blending)
+    else if(pinned && blending)
       height = own;
   }
   return height;

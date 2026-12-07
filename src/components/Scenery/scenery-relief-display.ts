@@ -316,7 +316,10 @@ export function reliefTileDisplay(
   // What a tile's edge or corner meets: of the tiles drawn `across` it, the coarsest whose data
   // is no deeper than its own (`ds`; a finer one meets it instead), its ancestor at that depth
   // (`dk` its own), at that tile's step — the larger of theirs at the same depth. While it
-  // blends, held as it settles unless every tile across blends with it in the same swap.
+  // blends, held as it settles unless every tile across blends with it in the same swap and is
+  // drawn as it is (its depth, its step): only then do both sides blend alike. Where they
+  // differ, one side stitched to the other's settled surface while the other blended opened a
+  // slit for the blend's length (2026-12-03); held, both lie on their settled surfaces.
   const stitchTo = (
     key: number,
     dk: number,
@@ -346,7 +349,15 @@ export function reliefTileDisplay(
         up = null;
       } else if (up === 0 && meet === step) up = null;
     }
-    const pin = swapping && !across.every(x => x !== null && sameSwap(key, x));
+    const pin =
+      swapping &&
+      !across.every(
+        x =>
+          x !== null &&
+          sameSwap(key, x) &&
+          drawnDepth.get(x) === ds &&
+          edgeStep(x) === step,
+      );
     if (up === null && !pin) return null;
     return { up, step: up === null ? 0 : meet, pin };
   };

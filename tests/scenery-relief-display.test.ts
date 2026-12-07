@@ -402,8 +402,15 @@ describe('reliefTileDisplay stitches', () => {
             other.proxy === undefined &&
             other.from === entry.from &&
             other.blend === entry.blend;
-          if (blending && !sameSwap && !stitch?.pin)
-            wrong.push(`${key} side ${side}: not held`);
+          // Blended alike only beside a tile of the same swap drawn as it is; held elsewhere.
+          const alike =
+            sameSwap &&
+            dataDepth(across) === dataDepth(key) &&
+            stepOf(across) === stepOf(key);
+          if (blending && alike === !!stitch?.pin)
+            wrong.push(
+              `${key} side ${side}: ${alike ? 'held beside its like' : 'not held'}`,
+            );
         });
       }
     }
