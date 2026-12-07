@@ -1,5 +1,8 @@
 # Tiles: streamed relief, and the bridge between the relief and the zone stack
 
+> **Redesign proposed (2026-12-07):** tiles made the data's, shared by every kind of data, each
+> drawn with a mesh from its data: [tiles-redesign.md](./tiles-redesign.md).
+
 > **Status (2026-10-26): built, steps 1–7; [world.md step 2](./world.md#9-step-2-in-detail-the-sky-on-a-fixed-globe)
 > (the sky on a fixed globe), then [overlays](#8-overlays-shapes-on-the-relief-the-sea-and-the-seabed),
 > are next.** What a user needs is in [relief.md](./relief.md), [data.md](./data.md),
@@ -1195,7 +1198,8 @@ place of `TileTransitions` for the relief (`GeoTileLayer` keeps it):
   the balance alone. Merging back a side split by the margin alone, rather than load tiles
   to balance it, changed nothing (tried and left out, 2026-12-02).
 - **New ground** — nothing shown over a square chosen, at the start or turning into view —
-  is shown at once from what is in; **out of view**, a tile shown goes at once.
+  is shown at once from what is in; **out of view**, a tile shown goes at once, as does what is
+  shown under a square the choice fills out of view (`aside`, [Over time](#over-time-2026-12-04)).
 - Over the ground handed to a column, a region commits as chosen at once, unblended.
 - `settleTimeout` (`GeoRelief`, default 0, off): a region that has waited that long shows the
   tiles in so far, the rest drawn from their ancestors, and swaps again as more come in.
@@ -1281,9 +1285,10 @@ text node was replaced (6–21 ms a frame, Storybook only): readouts write throu
 which changes the text node in place.
 
 - **Chosen for a wider view**: the tiles are chosen for a view wider than the camera's by
-  `CHOICE_FRUSTUM_MARGIN` (a quarter of its half-width and half-height), and again only once the
+  `RELIEF_CHOICE_MARGIN` (a quarter of its half-width and half-height; `ReliefChoiceGate`,
+  scenery-relief-gate.ts), and again only once the
   angle the camera turned and the distance it moved over its height above the ground together
-  pass that margin, or for tiles coming in at most every `CHOICE_ARRIVALS_MS` (100). Some 13 %
+  pass that margin, or for tiles coming in at most every `RELIEF_CHOICE_ARRIVALS_MS` (100). Some 13 %
   more tiles chosen (291 for 257).
 - **Blends alone**: between the commits' changes (`TileCommits.changesAt`: a blend ends, a wait
   times out), with nothing chosen or come in anew, only the blending instances' `blends` are
@@ -1313,6 +1318,55 @@ which changes the text node in place.
   33 ms in 5 s 27 → 19, 21 → 0, 19 → 4 (the first round's renders slower throughout). The
   latency opens no holes: with only the tiles and the overview drawn, the pixels nothing drew
   matched the stage before within 0.3 %, either way, through the orbit.
+
+### Over time (2026-12-04)
+
+Jumping between saved views, or zooming in and out fast, showed what no frame alone did: tiles
+flickering in front of loading ground, holes in the near ground on a fast zoom out, tiles
+let go and drawn again while the camera held still, and, after one fix, a view that never
+refined. Each is now a contract over a whole session, on the stage's frame loop
+(`tests/relief-frame-harness.ts`: the real `ReliefFrame`, `TileStreamer`, gate and stale check,
+a slot pool as the stage's, the demo reliefs' tiles each built in 15 ms of simulated time, a
+choosing run answered in 150 ms as in the browser, any other the frame after;
+`tests/relief-frame-contracts.test.ts`, heavy; `RELIEF_SESSION_SEED` another order of jumps).
+The session: in from space to the skerries off Stavanger, to 1 km over Lysefjorden, 55 km out
+over it, 55 km further north, 30 jumps between the three with waits from a frame to settled, a
+fast zoom out, view 1 once more.
+
+| Contract | What it holds | Caught |
+|--|--|--|
+| C1 | held still, every tile in view is drawn as chosen | the view that never refined |
+| C2 | the same tiles whatever the way there | (follows C1) |
+| C3 | on the move, the ground within sight is covered | the holes, 94 frames of the session |
+| C4 | held still, no tile drawn, let go and drawn again | 170 tiles; 8–202 over the seeds as the fixes went in |
+| C5 | the saved views fit in together, and jumping builds no tile again | nothing yet |
+
+Each fails with its fix taken out. What they led to:
+
+- **The drawn tiles' ancestors stay in.** A tile is drawn from its parent's slot along edges a
+  coarser tile touches, and from its ancestors' (`TILE_STITCH`); since the frame went to the
+  companion its output could name a slot the streamer had since given another tile, drawn so
+  until the next result. The frame's `keep` holds the drawn tiles' ancestors, up to
+  `TILE_STITCH_DEPTHS`. In the browser, 15 frames of 11 754 drew such a slot, 0 of 22 020 after.
+- **Squares out of view are filled, not left out** (`selectQuadtreeTiles`' `aside`). A split
+  tile's children out of view but within reach are filled from it (never split, never wanted),
+  and a root out of view within reach is drawn: the ground turning into view faster than the
+  choice comes again shows, coarse. The swaps wait for none of them, let what is shown under one
+  go, and the neighbour rule skips a pair with either side one (`TileCommits`); the deepest
+  ground in view and a capture by hand leave them out. **Open:** they are drawn with the full
+  patch (a fill from a source never drawn falls back to it): about half the triangles at the
+  three views ([tiles-redesign.md](./tiles-redesign.md#what-the-current-design-costs)).
+- **A choice is shown only while the camera is within it.** A choosing run takes some 150 ms;
+  shown as it came, a choice for a view the camera had jumped from was shown at the next one,
+  and that one's own brought back what it let go. The frame (`ReliefFrame`) holds a new choice a
+  run and takes it up while the camera is within the view it was chosen for
+  (`ReliefChoiceGate.margin`; the input's `direction`, `height`, `margin`), or, with no newer
+  choice asked for, if made nearer the camera than what is shown; else drops it. A run that
+  takes one up answers at once and makes a choice asked for with it in the next (`deferred`,
+  the output's `chose`), and while a choice is held the swaps stand still (but where tiles went).
+- **The gate and the stale check left the stage** (`ReliefChoiceGate`, `reliefFrameStale`), so
+  the harness runs the stage's own. Choosing again at half the margin (`CHOICE_ASK_AT`, tried
+  2026-12-03) was taken out: the contracts pass on eight seeds without it.
 
 ### Predicted descent (2026-12-01, removed 2026-12-02)
 

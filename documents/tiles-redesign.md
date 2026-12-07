@@ -1,0 +1,230 @@
+# Tiles redesign: data tiles, meshes per tile
+
+> **Status (2026-12-07): proposed, not built.** A redesign of the relief's tiles after the
+> stabilisation work of 2026-11 and 2026-12 ([tiles.md](./tiles.md) is the system as built). The
+> tiles become the data's: one quadtree, chosen once, shared by every kind of data on the globe,
+> each tile drawn with a mesh made from its data (Delatin, as the surfaces and the zone stack
+> are). Measurements, research and a spike below; the [staged plan](#staged-plan) decides by
+> measurement at each step.
+
+- [Why](#why)
+- [What the current design costs](#what-the-current-design-costs)
+- [What others do](#what-others-do)
+- [The design](#the-design)
+- [The spike (2026-12-07)](#the-spike-2026-12-07)
+- [The sea, the clouds, the weather and the wind](#the-sea-the-clouds-the-weather-and-the-wind)
+- [Risks and open questions](#risks-and-open-questions)
+- [Staged plan](#staged-plan)
+
+## Why
+
+The relief is slow to settle (1–2 s a view change), its coast moves as levels change, its tiles
+flicker in and out after quick moves, it once stopped refining altogether, and it draws some
+710 000 triangles at 15–17 ms of GPU time where far less shows. Each of these was fixed in turn;
+each fix brought the next. The cause is one structure doing four jobs. A quadtree tile is:
+
+1. **the unit of data**: a build merging up to five layers, a texture slot, a share of the budget;
+2. **the unit of geometry**: more triangles near the camera means deeper tiles;
+3. **the unit of visual change**: swaps commit regions of tiles, blended, waiting on each other
+   (`TileCommits`), stitched across up to four ancestors (`TILE_STITCH`);
+4. **the coast**: the water meets the triangles, so the waterline moves with every level of
+   geometry, whether the data under it changed or not.
+
+So detail near the camera costs tiles; tiles cost builds, slots and budget; every level of
+geometry is a visible swap needing regions, neighbour rules, merges and stitching; and the
+companion's latency turns that state into ordering bugs.
+
+## What the current design costs
+
+Measured on the demo reliefs, at three views saved over Lysefjorden (1 km up, looking up the
+fjord), 55 km over it, and 55 km over a place further north.
+
+**It splits past the data.** Near Lysefjorden the finest data is EMODnet DTM 2020 averaged to
+7.5″ under the fjord (232 × 119 m) and ETOPO 2022 15″ on land (463 × 238 m); the finest in the
+demo is EMODnet 3.75″ about Volve (116 × 60 m). Tiles hold all the data there is (`leaf`) from
+depth 12, where their triangles are some 80 m apart. Since 2026-12-02 a leaf is split by its
+error as any tile, and that error is the gap between its triangles and the surface interpolated
+between data points, which never runs out:
+
+| Depth | 12 | 13 | 14 | 15 | 16 | 17 | 18 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Error, a tile under the camera (m) | 31.7 | 9.4 | 3.5 | 1.5 | 0.46 | 0.46 | 0.02 |
+
+From 600 m up the choice drew to depth 18 (19 seen in the browser): on land 6–7 levels past what
+the data holds, 4 000–16 000 times the tiles over the same ground.
+
+**Its triangles go where nothing shows.** The squares out of view kept for quick moves
+(`aside`) were drawn with the full patch: 133 000 of 280 000 triangles at the first view,
+135 000 of 292 000 at the second.
+
+**Its budget leaves little cache.** What the near tiles hold for those depths is held instead of
+tiles the camera may come back to: moving about one place builds again what it let go.
+
+**Its builds are slow when cold.** A tile takes 17 ms to build with its data's windows read, and
+averaged 77 ms over a session, reads included.
+
+**Its rules keep growing.** The tile system is some 8 450 lines over 13 files, touched by 42
+commits since 2026-11-15; its comments record 18 dated changes of rule. On 2026-12-04 alone six
+special cases were added, each for the last: the drawn tiles' ancestors kept in (their slots
+were handed to other tiles), the squares out of view and their exceptions in the swaps, choices
+held a run and weighed against what is shown, a choice deferred a run, and the swaps held still
+while a choice is held. The contracts below caught them; they would catch the next.
+
+**It chooses tiles four ways.** The near tiles, the overview past their reach, the ground maps
+the sea and the clouds read (`scenery-ground.ts`), and each raster layer (`GeoTileLayer`) choose
+their own tiles, and the layers that lie on the ground (`GeoTileLayer`, `geo-tubes.ts`, the
+contour labels) replay the relief's edges and stitching to meet it.
+
+**The contracts** (`tests/relief-frame-contracts.test.ts`, on the stage's frame loop in
+`tests/relief-frame-harness.ts`; heavy) replay a session as a user has it (in from space to the
+skerries off Stavanger, over to Lysefjorden, three views saved and jumped between at random, a
+fast zoom out) and hold: C1, held still, every tile in view is drawn as chosen; C2, the same
+tiles whatever the way there; C3, no holes on the move; C4, no tile drawn, let go and drawn
+again while held still; C5, the saved views fit in together and jumping between them builds no
+tile again. They carry over to the new design, defined on what is seen (coverage, the data
+drawn per region, nothing undone).
+
+## What others do
+
+From the sources (links per claim); MSFS 2024, Google Earth's terrain and the Cesium tiler's
+simplification have no public technical account.
+
+- **Microsoft Flight Simulator** (2020; Lionel Fuentes, [GDC 2022](https://www.asobostudio.com/files/inline-images/Designing_Terrain_System_Fuentes_Lionel.pdf)):
+  a Bing-style quadtree; a tile is a bundle of separately streamed data (elevation, aerial
+  imagery, water mask, vector data, …), each with its own state, and drawn with the best data in
+  so far, a parent's where its own is not (slides 20, 27). Elevation tiles are regular grids
+  (15 shared index buffers, slide 23); cracks are hidden by skirts (slide 25). Water and coasts
+  come from vector data, made into a distance field per tile and decided in the pixel shader
+  (slide 61); flattening the water against the elevation "pops" as levels change (slide 63).
+  Nothing is said of blending between levels.
+- **Cesium** ([quantized-mesh](https://github.com/CesiumGS/quantized-mesh), [CesiumJS](https://github.com/CesiumGS/cesium)):
+  irregular meshes per tile; tiles chosen by screen-space error (2 px by default); a tile is not
+  refined where its children would only be upsampled from it (`upsampledFromParent`,
+  `QuadtreePrimitive.js`), the rule against splitting past the data; imagery follows the
+  terrain's choice (one selection, `ImageryLayer.js`); the water mask is a 256 × 256 raster per
+  tile, read in the fragment shader; skirts; levels swap without a blend.
+- **OGC 3D Tiles and Google Photorealistic 3D Tiles** ([spec](https://github.com/CesiumGS/3d-tiles/blob/main/specification/README.adoc),
+  [Google](https://developers.google.com/maps/documentation/tile/3d-tiles)): a geometric error
+  per tile, refined by screen-space error; terrain, imagery and the seabed baked into one mesh;
+  no transition in the spec (3DTilesRendererJS crossfades).
+- **MapLibre** ([terrain.ts](https://github.com/maplibre/maplibre-gl-js/blob/main/src/render/terrain.ts)):
+  a regular 128 × 128 grid per elevation tile, skirts, and every other layer drawn into textures
+  per terrain tile: one selection.
+- **Meshes from grids**: [Delatin](https://github.com/mapbox/delatin) (Garland–Heckbert greedy
+  insertion; ours is a modified copy, `sdk/geometries/delatin.ts`, with constrained edges and
+  holes) and [Martini](https://github.com/mapbox/martini) (RTIN: an error hierarchy per tile, a
+  mesh for any error); neither matches its neighbours' borders by itself.
+- **Borders and transitions**: locked shared borders, so tiles made apart meet ([Nanite,
+  SIGGRAPH 2021](https://advances.realtimerendering.com/s2021/Karis_Nanite_SIGGRAPH_Advances_2021_final.pdf),
+  slide 31); geomorphs, each vertex moved from the coarser surface to its own ([Hoppe 1998](https://hhoppe.com/svdlod.pdf),
+  [CDLOD](https://github.com/fstrugar/CDLOD/blob/master/cdlod_paper_latest.pdf)). No published
+  engine geomorphs between two unrelated irregular meshes.
+
+What all of them share: **one tile selection with the data bundled per tile, a parent's data
+where a tile's own is not in, and the coast as data, not geometry.**
+
+## The design
+
+1. **The tiles are the data's.** One geographic quadtree (the keys and layout of today), chosen
+   once and shared by every kind of data on the globe: elevation, raster layers, the water mask,
+   subsurface grids. A tile is a bundle: each kind is streamed into it on its own, and drawn
+   from the tile's nearest ancestor holding it until it comes. Each kind stops at its own
+   resolution: a key goes finer only for the kinds with finer data there.
+2. **The choice is light.** By screen-space error, as today, but never past the finest data
+   under a tile (Cesium's rule, judged by the data's spacing). No history, no budget steps for
+   geometry, no regions: cheap enough each frame on the main thread.
+3. **A mesh per tile, from its data, by Delatin.** Delatin, as the surfaces and the zone stack
+   use, its holes too, so subsurface grids can be drawn the same way. One refinement run keeps a
+   mesh at each of a few errors; a tile is drawn with the coarsest within its error at its
+   distance. Vertices lie where the data has its detail, so nothing between data points is cut
+   off at the data's own depth.
+4. **Borders by a rule.** Each edge has fixed points, a parent's a subset of its children's, and
+   the meshes are seeded with them. Neighbours at the same depth share them; where one is a level
+   coarser the finer lies on its edge. Neighbours stay within a level.
+5. **Change only when the data changes.** A region shows finer data once all of its tiles at that
+   depth are in (settled, in dependent groups). Its new vertices start at the old surface's
+   height there and move to their own (a geomorph, the old heights found on the worker), or the
+   region crossfades if that fails. Moving the camera changes only which of a tile's meshes is
+   drawn.
+6. **The coast is data.** A water mask (or distance field) per tile, from the finest data under
+   it, read per pixel: the waterline follows the data and moves only when finer data comes, a
+   few times on the way in, not at every level of geometry.
+7. **Layers by position.** A raster layer is read in the relief's fragment shader by geographic
+   position, each its own tiles through the shared keys and a parent's while its own load.
+   What lies on the ground (tubes, tracks, polygons, symbols, labels) asks the drawn ground's
+   height: of the meshes, or of a map of the ground drawn on the GPU, as the ground handed to the
+   zone stack is today.
+
+Gone: the swaps of geometry (`TileCommits` for it), the squares out of view and their fills,
+the stitching across ancestors, the held and deferred choices, the budget steps. Kept: the
+streamer, the texture slots, the globe and its layout, the companion for builds, the shading per
+pixel, the harness and the contracts.
+
+## The spike (2026-12-07)
+
+A test (not kept) took each view's drawn tiles in view, replaced each with its ancestor at one
+level past its finest data (depth 12 on land there, 13 under the fjord), covered the ground with
+those, built each one's merged heights 128 cells a side, made a Delatin mesh within 2 px at its
+nearest point, and added the coast as constrained edges.
+
+| View | Tiles in view today (depths) | Triangles today | Data tiles (depths) | Triangles at 2 px | at 1 px |
+| --- | --- | --- | --- | --- | --- |
+| 1 km over Lysefjorden | 130 (5–15) | 133 000 | 48 (5–13) | 37 500 | 55 000 |
+| 55 km over it | 71 (3–12) | 112 000 | 72 (3–12) | 44 000 | 55 000 |
+| 55 km further north | 18 (3–9) | 35 000 | 21 (3–9) | 22 000 | 28 000 |
+
+Per tile: the merged heights 3–4 ms warm, 6–13 ms cold; the mesh 1–4 ms; the coast's edges
+2–4 ms with no failures (18 800 coast points over 46 tiles at the second view). Some 10 ms a
+tile, against today's 17–77 ms. The nearest tile at the first view took 18 000 triangles to
+follow the interpolated surface within 0.6 m: a floor on the error, set by the data's own
+precision, would bound that. The coast was then taken out of the meshes in favour of a mask
+(design point 6): none of the engines above draws it as geometry.
+
+Not yet tried: the borders, a tile's meshes at several errors, the geomorph, drawing the meshes,
+GPU time.
+
+## The sea, the clouds, the weather and the wind
+
+The sea's surface (its waves and its own grid about the camera) stays its own; what it reads
+moves to the tiles: the depth under the water and the water mask, from the elevation tiles,
+instead of the relief tiles it is told and the ground maps `scenery-ground.ts` builds for it.
+
+The clouds read the ground from those same ground maps (an Earth cube map, and maps of some
+400 m and 60 m a texel about the camera, built from relief tiles); they would read the shared
+elevation tiles instead, one source of heights instead of two. The weather itself is not data:
+the global systems are made from a seed (`WeatherSystems`) and drawn into maps about the camera
+(`scenery-cloud-*.ts`), and the wind and the swell are numbers. Little is gained by putting
+those in tiles: they cost nothing to make anywhere, and a volume marched about the camera is
+best fed from maps about the camera, nested by distance (as they are). What would gain is weather
+as data, a forecast's grids of wind, cover or rain, should they ever be loaded: they would be
+one more kind in the shared tiles, chosen and cached with the rest.
+
+## Risks and open questions
+
+- **Borders**: the build cost of seeding the meshes with the border rule, and the meshes it
+  makes along borders between depths.
+- **The geomorph** between unrelated meshes: finding the old surface's heights on the worker,
+  across tile borders; the crossfade is the fallback.
+- **Meshes per tile**: how many errors to keep, the error's floor, upload and memory.
+- **Draw calls**: one per tile and pass (above, below, see-through), batched with
+  `WEBGL_multi_draw` where the browser has it.
+- **The other layers**: every user of the relief hub (the drape, the tubes, the ground handed to
+  the zone stack, the sea, the contour labels) moves to the new interface.
+- **The overview** past the near tiles' reach becomes the coarse depths of the same tiles.
+- **Precision** on the globe: each mesh about its tile's own origin, as tiles are placed today.
+
+## Staged plan
+
+1. **Spike 2** (a test, not kept): the border rule and a tile's meshes at several errors, with
+   Delatin, at the same three views: build time, triangles, cracks (none), the error floor.
+2. **A prototype** in a debug story: data tiles chosen as in design point 2, their meshes drawn,
+   no swaps but the geomorph, beside today's relief at the same views: GPU and main-thread time,
+   triangles, tiles held, time to settle, the coast. The contracts redefined for it.
+3. **Decide**, from 2, between migrating and keeping today's system.
+4. **Migrate** behind the relief hub: the relief, then the sea and the ground maps, then the
+   raster layers, then what lies on the ground; the overview folded in. The current tiles stay
+   until each user has moved.
+
+Before step 1, the fixes of 2026-12-04 (the ancestors kept in, the squares out of view and their
+rules in the swaps, the held choices, the gate taken out of the stage) are committed as the
+baseline the prototype is measured against.
