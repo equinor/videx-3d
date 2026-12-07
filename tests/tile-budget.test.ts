@@ -96,4 +96,25 @@ describe('fitTileBudget', () => {
     });
     expect(fit).toMatchObject({ step: 0, held: 3, used: 4, over: false });
   });
+
+  it('weighs each tile by its size, asking in its list order up to the first that does not fit', () => {
+    // Tiles 0–3 are 10 each; 4 is 50.
+    const size = (key: number) => (key === 4 ? 50 : 10);
+    const choose = () => ({
+      held: [0, 1],
+      want: [4, 2, 3].map((key, n) => ({ key, priority: 3 - n })),
+    });
+    expect(
+      fitTileBudget({ capacity: 100, keep: [], steps: 0, choose, size }),
+    ).toMatchObject({ step: 0, held: 20, used: 90, over: false });
+    const fit = fitTileBudget({
+      capacity: 60,
+      keep: [],
+      steps: 0,
+      choose,
+      size,
+    });
+    expect(fit.want.map(({ key }) => key)).toEqual([]);
+    expect(fit).toMatchObject({ held: 20, used: 20, over: false });
+  });
 });
