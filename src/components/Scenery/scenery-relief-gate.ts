@@ -29,6 +29,13 @@ export class ReliefChoiceGate {
   private changes = -1;
   private readonly projection = new Matrix4();
 
+  /**
+   * @param ahead the share of the margin the camera may turn and move through before it chooses
+   * again: under 1, the choice is made before the camera leaves the view it was made for, so an
+   * answer that comes a frame or more later still covers it. Default 1
+   */
+  constructor(private readonly ahead = 1) {}
+
   /** How far the camera may turn (radians, its moves over its height counted in) from where it last chose: what the view chosen for covers. 0 for a camera other than perspective. */
   get margin(): number {
     return this.turn;
@@ -49,7 +56,7 @@ export class ReliefChoiceGate {
       deps.some((dep, i) => dep !== this.deps[i]) ||
       camera.quaternion.angleTo(this.quaternion) +
         camera.position.distanceTo(this.position) / this.height >
-        this.turn ||
+        this.turn * this.ahead ||
       (changes !== this.changes && now - this.at >= RELIEF_CHOICE_ARRIVALS_MS)
     );
   }

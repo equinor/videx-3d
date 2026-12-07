@@ -152,7 +152,7 @@ describe.skipIf(!HAS_DATA)(
       }
     });
 
-    it('refines a tile holding all the data finer than its own error, down to the floor; no other', () => {
+    it('refines a tile holding all the data down to the floor; another to half its cell', () => {
       const fine = tiles.get(F)!;
       const coarse = tiles.get(C)!;
       expect(fine.final).toBe(true);
@@ -161,7 +161,9 @@ describe.skipIf(!HAS_DATA)(
       const triangles = fine.meshes.map(m => m.triangles.length);
       expect([...triangles].sort((a, b) => a - b)).toEqual(triangles);
       expect(coarse.final).toBe(false);
-      expect(coarse.meshes.length).toBe(1);
+      // From two cells' error to half a cell: three meshes.
+      expect(coarse.meshes.length).toBe(3);
+      expect(coarse.meshes[2].error).toBeLessThanOrEqual(coarse.cell / 2);
     });
 
     it('knows where it lies under the sea', () => {

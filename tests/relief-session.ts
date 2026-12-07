@@ -66,15 +66,16 @@ export type SessionDriver<R extends SessionRecord> = {
 export type Tagged<R> = R & { phase: string; kind: 'move' | 'hold' };
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-// Between two poses: evenly in the log of the altitude, as a wheel zooms.
+// Between two poses: evenly in the log of the altitude, as a wheel zooms. A pose looking straight
+// down (no `look`) looks, as it starts or ends a move, at the point just north of under it: the
+// camera turns over the move, not at once in its first frame.
 function between(a: Pose, b: Pose, s: number): Pose {
+  const from = a.look ?? ([a.lat + 0.001, a.lon] as [number, number]);
+  const to = b.look ?? ([b.lat + 0.001, b.lon] as [number, number]);
   const look =
-    a.look && b.look
-      ? ([lerp(a.look[0], b.look[0], s), lerp(a.look[1], b.look[1], s)] as [
-          number,
-          number,
-        ])
-      : (b.look ?? a.look);
+    a.look || b.look
+      ? ([lerp(from[0], to[0], s), lerp(from[1], to[1], s)] as [number, number])
+      : undefined;
   return {
     lat: lerp(a.lat, b.lat, s),
     lon: lerp(a.lon, b.lon, s),

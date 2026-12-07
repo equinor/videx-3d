@@ -1,54 +1,71 @@
+// ⚠️ Free of React and the DOM: it runs on the companion worker (documents/companion.md).
+// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md): not exported yet.
+
 import { Frustum, Matrix4, Vector3, WebGLCoordinateSystem } from 'three';
-import {
-  DATA_TILE_CELLS,
-  dataTileBytes,
-  dataTileMeshLocator,
-  type DataTile,
-} from '../geometries/data-tile';
-import type { Globe } from '../projection/globe';
+import type { CompanionTask } from '../companion/companion-task';
+import { Globe, type GlobeState } from '../projection/globe';
 import { geoTileLayout, type GeoTileView } from './geo-tile-globe';
 import { geoTileNeighbour, geoTileNeighbours } from './geo-tile-keys';
 import { selectQuadtreeTiles, type QuadtreeSelection } from './quadtree';
 import { fitTileBudget } from './tile-budget';
 import { TileCommits } from './tile-commits';
-import { tileAddress, tileDepth, tileParent } from './tile-keys';
-import { TileStreamer, type TileWant } from './tile-streamer';
+import { tileDepth, tileParent } from './tile-keys';
+import type { TileWant } from './tile-streamer';
 
-// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md): not exported yet.
+/** What the frame knows of a data tile in (`dataTileInfo`): enough to choose, not to draw. */
+export type DataTileInfo = {
+  key: number;
+  final: boolean;
+  /** metres between its grid's nodes along a meridian */
+  cell: number;
+  min: number;
+  max: number;
+  /** what it holds, for the budget */
+  bytes: number;
+  /** its meshes' errors, coarsest first */
+  errors: number[];
+};
 
-/** How a {@link DataTileFrame} chooses, swaps and loads. */
-export type DataTileFrameOptions = {
-  /** loads a tile (`buildDataTile`, on a worker): null where there is none */
-  load: (key: number) => Promise<DataTile | null>;
-  /**
-   * bytes the tiles held and asked for may take together (a tile not in yet: the mean of those
-   * in), and the streamer holds, the least recently used let go past it. Default 128 MB
-   */
-  budget?: number;
+/** How a {@link DataTileFrame} chooses and swaps. */
+export type DataTileFrameInit = {
   /** the most a mesh's error may show at its nearest point, pixels. Default 2 */
   pixelError?: number;
+  /**
+   * the most pixels a cell of a tile not final may span at its nearest point before it splits:
+   * no more than twice `pixelError`, for its finest mesh (half a cell) to be within it there.
+   * Default 4
+   */
+  cellPixels?: number;
   /** ms a swap blends over. Default 300 */
   transition?: number;
   /** the deepest tile. Default 20 */
   maxDepth?: number;
+  /**
+   * bytes the tiles held and asked for may take together (a tile not in yet: the mean of those
+   * in): the host's streamer holds as much. Default `DATA_TILE_BUDGET`
+   */
+  budget?: number;
 };
 
-/** The camera, for one frame. */
-export type DataTileFrameView = {
+/** One run: the camera, and the tiles come in and gone since the last. */
+export type DataTileFrameInput = {
   /** ms, as `performance.now()`: the swaps' clock */
   now: number;
-  globe: Globe;
+  /** the globe, when it is new to the frame (the first run, or it changed) */
+  globe?: GlobeState;
   /** the camera's position, in the world */
-  eye: Vector3;
-  /** its projection times its inverse world matrix */
-  view: Matrix4;
+  eye: [number, number, number];
+  /** its projection times its inverse world matrix, column-major */
+  view: number[];
   /** pixels a unit spans at distance 1 (`pixelsPerUnit(camera, height)(1)`) */
   perUnit: number;
   /** tiles wholly farther than this are left out */
   seen: number;
+  tilesIn: DataTileInfo[];
+  tilesOut: number[];
 };
 
-/** A tile drawn this frame ({@link DataTileFrame.frame}). */
+/** A tile drawn ({@link DataTileFrame.frame}). */
 export type DataTileDraw = {
   key: number;
   /** the tile whose mesh is drawn over `key`'s square: its own, or (a merge's) the one it merges into */
@@ -57,57 +74,75 @@ export type DataTileDraw = {
   mesh: number;
   /** distances over which the vertices its mesh adds blend toward the mesh before's surface (the tile's `coarser`); none: [Infinity, Infinity] */
   morph: [number, number];
-  /** what its vertices start from (`startHeights`), and how far they have come: 1 its own */
+  /** what its vertices start from (`DataTileHost.startHeights`), and how far they have come: 1 its own */
   from: number | null;
   blend: number;
   /** per side (bit 0 west, 1 east, 2 north, 3 south) a tile a level coarser drawn across: its points between that tile's snap onto its edge */
   snap: number;
 };
 
+/** What a run answers. */
+export type DataTileFrameOutput = {
+  /** its `now` */
+  now: number;
+  draws: DataTileDraw[];
+  /** the tiles to keep in: chosen (drawn and split) and those the swaps keep */
+  held: number[];
+  /** the tiles to load, the most wanted first */
+  want: TileWant[];
+  /** the tiles the choice split */
+  split: number[];
+  /** a swap under way, or a region waiting: run again next frame */
+  active: boolean;
+  /** the budget's step: 0 as asked, each further one a coarser error (itTileBudget) */
+  step: number;
+};
+
+/** What the tiles in and asked for may take together by default, bytes. */
+export const DATA_TILE_BUDGET = 128 * 1024 * 1024;
 const ERROR_STEPS = [1, 1.5, 2.25, 3.375];
-const DATA_TILE_BUDGET = 128 * 1024 * 1024;
 // Bytes a tile is taken to hold before any is in.
 const DATA_TILE_GUESS = 64 * 1024;
+const SIDES: [number, number][] = [
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+];
 
 /**
- * The prototype's frame (documents/tiles-redesign.md, "The design"), on the main thread: the
- * data tiles chosen by their error, a tile holding all the data never split, neighbours within
- * a level; swapped a region at a time once settled (`TileCommits`), each vertex of a swap starting
- * from the surface it replaces; each tile drawn with the coarsest of its meshes within
- * `pixelError` at its nearest point. Free of React; the loading is the caller's.
+ * The prototype's frame (documents/tiles-redesign.md, "The design"), on the companion: the data
+ * tiles chosen, a tile holding all the data never split and another split once its cells span
+ * more than `cellPixels`, neighbours within a level, all within the budget, a child of a split
+ * tile not in yet drawn from it meanwhile (a fill, clipped to its square); swapped a region at
+ * a time once settled (`TileCommits`); each tile drawn with the coarsest of its meshes within
+ * `pixelError` at its nearest point, its sides snapped where a tile a level coarser is drawn
+ * across. It knows the tiles by their {@link DataTileInfo} alone: the host loads and draws them
+ * (`DataTileHost`).
  */
 export class DataTileFrame {
-  readonly streamer: TileStreamer<DataTile>;
   private readonly commits: TileCommits;
   private readonly pixelError: number;
+  private readonly cellPixels: number;
   private readonly maxDepth: number;
   private readonly budget: number;
+  private readonly known = new Map<number, DataTileInfo>();
+  private knownBytes = 0;
   private split: ReadonlySet<number> = new Set();
   private readonly geoView: GeoTileView;
   private readonly layout: ReturnType<typeof geoTileLayout>;
-  private readonly meshOf = new Map<number, number>();
-  /** per tile swapped from, the mesh it was last drawn with, located */
-  private readonly locators = new Map<
-    number,
-    { mesh: number; at: (x: number, y: number) => number }
-  >();
-  /** per tile blending, its start heights, and what they were read for */
-  private readonly starts = new Map<
-    number,
-    { name: string; heights: Float32Array }
-  >();
+  private readonly matrix = new Matrix4();
   /** the last choice */
   chosen: QuadtreeSelection | null = null;
-  /** what it holds in: the tiles chosen (drawn and split) and those its swaps keep */
-  held: number[] = [];
 
-  constructor(globe: Globe, options: DataTileFrameOptions) {
-    this.pixelError = options.pixelError ?? 2;
-    this.maxDepth = options.maxDepth ?? 20;
-    this.budget = options.budget ?? DATA_TILE_BUDGET;
-    this.commits = new TileCommits(options.transition ?? 300);
+  constructor(init: DataTileFrameInit = {}) {
+    this.pixelError = init.pixelError ?? 2;
+    this.cellPixels = init.cellPixels ?? 4;
+    this.maxDepth = init.maxDepth ?? 20;
+    this.budget = init.budget ?? DATA_TILE_BUDGET;
+    this.commits = new TileCommits(init.transition ?? 300);
     this.geoView = {
-      globe,
+      globe: new Globe(),
       eye: new Vector3(),
       eyeAt: { latitude: 0, longitude: 0 },
       altitude: 0,
@@ -117,40 +152,39 @@ export class DataTileFrame {
       floor: 0,
     };
     this.layout = geoTileLayout(this.geoView);
-    this.streamer = new TileStreamer<DataTile>(
-      {
-        load: options.load,
-        bytes: dataTileBytes,
-      },
-      {
-        budget: this.budget,
-        onEvict: key => {
-          this.meshOf.delete(key);
-          this.locators.delete(key);
-          this.starts.delete(key);
-        },
-      },
-    );
   }
 
-  /** The tiles chosen, swapped and drawn this frame. */
-  frame(view: DataTileFrameView): DataTileDraw[] {
-    const { geoView, layout, streamer } = this;
-    geoView.globe = view.globe;
-    geoView.eye.copy(view.eye);
-    view.globe.geographic(view.eye, geoView.eyeAt);
-    geoView.altitude = view.globe.altitude(view.eye);
-    geoView.seen = view.seen;
-    geoView.frustum.setFromProjectionMatrix(view.view, WebGLCoordinateSystem);
+  /** The tiles chosen, swapped and drawn for `input`'s camera. */
+  frame(input: DataTileFrameInput): DataTileFrameOutput {
+    const { geoView, layout, known } = this;
+    if (input.globe) geoView.globe = Globe.fromState(input.globe);
+    for (const key of input.tilesOut) {
+      const info = known.get(key);
+      if (!info) continue;
+      this.knownBytes -= info.bytes;
+      known.delete(key);
+    }
+    for (const info of input.tilesIn) {
+      this.knownBytes += info.bytes - (known.get(info.key)?.bytes ?? 0);
+      known.set(info.key, info);
+    }
+    const globe = geoView.globe;
+    geoView.eye.fromArray(input.eye);
+    globe.geographic(geoView.eye, geoView.eyeAt);
+    geoView.altitude = globe.altitude(geoView.eye);
+    geoView.seen = input.seen;
+    this.matrix.fromArray(input.view);
+    geoView.frustum.setFromProjectionMatrix(this.matrix, WebGLCoordinateSystem);
     const perUnit = (distance: number) =>
-      view.perUnit / Math.max(distance, 1e-6);
+      input.perUnit / Math.max(distance, 1e-6);
 
-    // A tile holding all the data there is never splits: its error is drawn by its meshes.
+    // A tile holding all the data there is never splits: its error is drawn by its meshes. Another
+    // splits once its cells span more than cellPixels, judged as an error at pixelError.
     const info = (key: number) => {
-      const tile = streamer.get(key);
+      const tile = known.get(key);
       if (!tile) return undefined;
       return {
-        error: tile.final ? 0 : tile.error,
+        error: tile.final ? 0 : (tile.cell * this.pixelError) / this.cellPixels,
         minY: tile.min,
         maxY: tile.max,
         leaf: tile.final,
@@ -159,7 +193,7 @@ export class DataTileFrame {
     const choose = (pixelError: number) =>
       selectQuadtreeTiles({
         eye: [0, geoView.altitude, 0],
-        reach: view.seen,
+        reach: input.seen,
         pixelsPerUnit: perUnit,
         pixelError,
         maxDepth: this.maxDepth,
@@ -167,16 +201,16 @@ export class DataTileFrame {
         split: this.split,
         layout,
         balance: geoTileNeighbours,
+        // A split tile's children in view not in yet: their squares drawn from it, not it whole,
+        // so the rest stay drawn (ground coming within reach as higher tiles come in, say).
+        fill: true,
       });
     // A tile not in yet: as large as those in are, on average.
-    const { resident, bytes } = streamer.stats;
-    const typical = resident > 0 ? bytes / resident : DATA_TILE_GUESS;
+    const typical =
+      known.size > 0 ? this.knownBytes / known.size : DATA_TILE_GUESS;
     const fit = fitTileBudget({
       capacity: this.budget,
-      size: key => {
-        const tile = streamer.get(key);
-        return tile ? dataTileBytes(tile) : typical;
-      },
+      size: key => known.get(key)?.bytes ?? typical,
       keep: this.commits.keep,
       steps: ERROR_STEPS.length - 1,
       choose: step => {
@@ -195,14 +229,10 @@ export class DataTileFrame {
     this.split = selection.split;
     this.chosen = selection;
 
-    const shown = this.commits.update(selection, view.now, {
-      isIn: key => streamer.get(key) !== undefined,
+    const shown = this.commits.update(selection, input.now, {
+      isIn: key => known.has(key),
       neighbours: geoTileNeighbours,
     });
-    this.held = [
-      ...new Set([...selection.draw, ...selection.split, ...this.commits.keep]),
-    ];
-    streamer.update(this.held, fit.want);
 
     // Each drawn: its mesh by its distance, its sides snapped where a tile a level coarser is drawn.
     const drawn = new Set<number>();
@@ -210,31 +240,24 @@ export class DataTileFrame {
     const draws: DataTileDraw[] = [];
     for (const { key, proxy, from, blend } of shown) {
       const data = proxy ?? key;
-      const tile = streamer.get(data);
+      const tile = known.get(data);
       if (!tile) continue;
       const distance = layout.distance(key, tile.min, tile.max);
       const allowed = this.pixelError / perUnit(distance);
-      let mesh = tile.meshes.findIndex(m => m.error <= allowed);
-      if (mesh < 0) mesh = tile.meshes.length - 1;
-      this.meshOf.set(data, mesh);
+      let mesh = tile.errors.findIndex(error => error <= allowed);
+      if (mesh < 0) mesh = tile.errors.length - 1;
       // Where the next coarser mesh is allowed, and a little nearer: the blend toward it.
+      const coarser = mesh > 0 ? tile.errors[mesh - 1] : 0;
       const morph: [number, number] =
         mesh > 0
           ? [
-              (0.7 * tile.meshes[mesh - 1].error * view.perUnit) /
-                this.pixelError,
-              (tile.meshes[mesh - 1].error * view.perUnit) / this.pixelError,
+              (0.7 * coarser * input.perUnit) / this.pixelError,
+              (coarser * input.perUnit) / this.pixelError,
             ]
           : [Infinity, Infinity];
       let snap = 0;
-      if (proxy === undefined && tileDepth(key) > 0) {
-        const sides: [number, number][] = [
-          [-1, 0],
-          [1, 0],
-          [0, -1],
-          [0, 1],
-        ];
-        sides.forEach(([columns, rows], bit) => {
+      if (proxy === undefined && tileDepth(key) > 0)
+        SIDES.forEach(([columns, rows], bit) => {
           const across = geoTileNeighbour(key, columns, rows);
           if (
             across !== null &&
@@ -243,7 +266,6 @@ export class DataTileFrame {
           )
             snap |= 1 << bit;
         });
-      }
       draws.push({
         key,
         data,
@@ -254,68 +276,35 @@ export class DataTileFrame {
         snap,
       });
     }
-    // What the swaps under way start from: the rest let go.
-    const sources = new Set<number>();
-    const blending = new Set<number>();
-    for (const draw of draws)
-      if (draw.from !== null && draw.blend < 1) {
-        sources.add(draw.from);
-        blending.add(draw.key);
-      }
-    for (const key of this.locators.keys())
-      if (!sources.has(key)) this.locators.delete(key);
-    for (const key of this.starts.keys())
-      if (!blending.has(key)) this.starts.delete(key);
-    return draws;
-  }
-
-  /**
-   * Where a draw's vertices start (`from`'s surface under each, as it was last drawn): what a
-   * swap blends from, a merge toward. Read once a swap, exact (`dataTileMeshLocator`). Null
-   * where it has no `from`, or that tile is gone.
-   */
-  startHeights(draw: DataTileDraw): Float32Array | null {
-    if (draw.from === null) return null;
-    const tile = this.streamer.get(draw.data);
-    const source = this.streamer.get(draw.from);
-    if (!tile || !source) return null;
-    const [depth, column, row] = tileAddress(draw.key);
-    const [fromDepth, fromColumn, fromRow] = tileAddress(draw.from);
-    const levels = depth - fromDepth;
-    // A swap's source covers it (an ancestor) or lies under it (a merge's target is its own key's ancestor too).
-    if (levels < 0) return null;
-    const fromMesh = Math.min(
-      this.meshOf.get(draw.from) ?? 0,
-      source.meshes.length - 1,
-    );
-    const name = `${draw.data}:${draw.mesh}:${draw.from}:${fromMesh}`;
-    const known = this.starts.get(draw.key);
-    if (known?.name === name) return known.heights;
-    let locator = this.locators.get(draw.from);
-    if (locator?.mesh !== fromMesh) {
-      locator = {
-        mesh: fromMesh,
-        at: dataTileMeshLocator(source, source.meshes[fromMesh].triangles),
-      };
-      this.locators.set(draw.from, locator);
-    }
-    // Its grid in the source's: `scale` of its cells to one of the source's.
-    const scale = 2 ** levels;
-    const ox = (column - fromColumn * scale) * DATA_TILE_CELLS;
-    const oy = (row - fromRow * scale) * DATA_TILE_CELLS;
-    const { coords } = tile;
-    const heights = new Float32Array(tile.meshes[draw.mesh].count);
-    for (let i = 0; i < heights.length; i++)
-      heights[i] = locator.at(
-        (ox + coords[2 * i]) / scale,
-        (oy + coords[2 * i + 1]) / scale,
-      );
-    this.starts.set(draw.key, { name, heights });
-    return heights;
-  }
-
-  /** a swap under way, or a region waiting: call {@link frame} every frame while it is */
-  get active(): boolean {
-    return this.commits.active;
+    return {
+      now: input.now,
+      draws,
+      held: [
+        ...new Set([
+          ...selection.draw,
+          ...selection.split,
+          ...this.commits.keep,
+        ]),
+      ],
+      want: fit.want,
+      split: [...selection.split],
+      active: this.commits.active,
+      step: fit.step,
+    };
   }
 }
+
+/**
+ * The data tiles' frame as a companion task: the host (`DataTileHost`) sends the camera and the
+ * tiles come in and gone, and draws what comes back.
+ */
+export const dataTileFrameTask: CompanionTask<
+  DataTileFrameInit,
+  DataTileFrameInput,
+  DataTileFrameOutput,
+  DataTileFrame
+> = {
+  name: 'dataTileFrame',
+  create: init => new DataTileFrame(init),
+  run: (frame, input) => frame.frame(input),
+};

@@ -1,11 +1,13 @@
-// The data tiles prototype's frame (`DataTileFrame`, documents/tiles-redesign.md) on a simulated
-// clock, as relief-frame-harness has the stage's: the same session (relief-session), screen and
-// globe. Its tiles are the demo reliefs' (`npm run generate-relief`), built for real by
-// `buildDataTile` once per test file, each taking BUILD_MS of simulated time on one worker. On
-// the main thread, unlike the stage's choice: each frame's own time is measured, and its swaps'
-// start heights (`startHeights`) with it, as a renderer would ask for them.
+// The data tiles prototype (documents/tiles-redesign.md) on a simulated clock, as
+// relief-frame-harness has the stage's: the same session (relief-session), screen and globe.
+// The frame (`DataTileFrame`) runs as on the companion, its answer taken the frame after it was
+// sent, one run out at a time; the host (`DataTileHost`) on the main thread, its time measured,
+// the swaps' start heights with it. The tiles are the demo reliefs' (`npm run generate-relief`),
+// built for real by `buildDataTile` once per test file, each taking BUILD_MS of simulated time on
+// one worker.
 
-import { Frustum, Matrix4, PerspectiveCamera } from 'three';
+import { Frustum, Matrix4, PerspectiveCamera, Vector3 } from 'three';
+import { ReliefChoiceGate } from '../src/components/Scenery/scenery-relief-gate';
 import {
   buildDataTile,
   dataTileBytes,
@@ -13,8 +15,10 @@ import {
 } from '../src/sdk/geometries/data-tile';
 import {
   DataTileFrame,
-  type DataTileDraw,
+  type DataTileFrameOutput,
 } from '../src/sdk/tiles/data-tile-frame';
+import { DataTileHost } from '../src/sdk/tiles/data-tile-host';
+import { geoTileKeyAt } from '../src/sdk/tiles/geo-tile-keys';
 import {
   geoTileLayout,
   type GeoTileView,
@@ -40,6 +44,8 @@ import type { SessionDriver, SessionRecord } from './relief-session';
 const BUILD_MS = 8;
 const PIXEL_ERROR = 2;
 const TRANSITION = 300;
+// Chosen again halfway through the margin: the companion's answer comes a frame later.
+const CHOOSE_AHEAD = Number(process.env.AHEAD ?? 0.5);
 // Bytes the tiles held and asked for may take, and the streamer holds: the frame's default.
 const BUDGET = 128 * 1024 * 1024;
 
@@ -59,10 +65,14 @@ export type DataFrameRecord = SessionRecord & {
   arrived: number;
   /** triangles drawn */
   triangles: number;
-  /** ms the frame took on the main thread (the choice, swaps, start heights) */
+  /** ms the frame took on the main thread (the input, the answer taken, start heights) */
   ms: number;
-  /** of which the swaps' start heights */
-  startMs: number;
+  /** ms the frame's run took (on the companion), 0 where none was sent */
+  companionMs: number;
+  /** a run sent, an answer taken, one dropped as stale */
+  sent: boolean;
+  applied: boolean;
+  stale: boolean;
   /** draws blending from another tile */
   blending: number;
 };
@@ -77,6 +87,8 @@ export type DataTileUnsettled = {
 export class DataTileHarness implements SessionDriver<DataFrameRecord> {
   readonly globe = earth();
   readonly camera = new PerspectiveCamera(FOV, WIDTH / HEIGHT, 1, REACH);
+  readonly host: DataTileHost;
+  /** the companion's frame, run here */
   readonly frame: DataTileFrame;
   readonly budget: number;
   /** each tile ever in, its bytes */
@@ -92,35 +104,48 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
   private arrivedNow = 0;
   private rebuiltNow = 0;
   private readonly everIn = new Set<number>();
-  /** the last frame's draws */
-  draws: DataTileDraw[] = [];
+  private inFlight: { at: number; output: DataTileFrameOutput } | null = null;
+  private due = true;
+  // The view chosen for (ReliefChoiceGate: wider than the camera's, chosen again once it
+  // leaves it, or tiles came or went), and the eye then.
+  private readonly gate = new ReliefChoiceGate(CHOOSE_AHEAD);
+  private readonly chosenView = new Matrix4();
+  private readonly chosenEye = new Vector3();
+  private changes = 0;
   now = 0;
   frames = 0;
 
   constructor(budget = BUDGET, transition = TRANSITION) {
     this.budget = budget;
     this.camera.updateProjectionMatrix();
-    this.frame = new DataTileFrame(this.globe, {
-      load: key =>
-        new Promise<DataTile>(done => {
-          this.jobs.push({ key, queued: this.now, done });
-        }).then(tile => {
-          this.highest = Math.max(this.highest, tile.max);
-          this.arrivedNow++;
-          if (this.everIn.has(key)) this.rebuiltNow++;
-          this.everIn.add(key);
-          this.bytesOf.set(key, dataTileBytes(tile));
-          return tile;
-        }),
+    this.frame = new DataTileFrame({
       budget,
       pixelError: PIXEL_ERROR,
       transition,
+    });
+    this.host = new DataTileHost({
+      load: key =>
+        new Promise<DataTile>(done => {
+          this.jobs.push({ key, queued: this.now, done });
+        }),
+      budget,
+      onLoad: (key, tile) => {
+        this.highest = Math.max(this.highest, tile.max);
+        this.arrivedNow++;
+        if (this.everIn.has(key)) this.rebuiltNow++;
+        this.everIn.add(key);
+        this.bytesOf.set(key, dataTileBytes(tile));
+        this.changes++;
+      },
+      onEvict: () => {
+        this.changes++;
+      },
     });
   }
 
   /** Tiles loading or waiting to. */
   get loading() {
-    const { loading, queued } = this.frame.streamer.stats;
+    const { loading, queued } = this.host.streamer.stats;
     return loading + queued + this.jobs.length + this.deliveries.length;
   }
 
@@ -142,7 +167,7 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
   async step(pose: Pose): Promise<DataFrameRecord> {
     this.frames++;
     this.now += FRAME_MS;
-    const { globe, camera, now } = this;
+    const { globe, camera, now, host } = this;
     place(globe, camera, pose);
     this.arrivedNow = 0;
     this.rebuiltNow = 0;
@@ -162,37 +187,68 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
       Math.sqrt(2 * R * Math.max(altitude, 0) + altitude * altitude) +
       Math.sqrt(2 * R * Math.max(this.highest, 0));
     const seen = Math.min(REACH, horizon);
-    const view = new Matrix4().multiplyMatrices(
-      camera.projectionMatrix,
-      camera.matrixWorldInverse,
-    );
     const start = performance.now();
-    const draws = this.frame.frame({
-      now,
-      globe,
-      eye: camera.position,
-      view,
-      perUnit: pixelsPerUnit(camera, HEIGHT)(1),
-      seen,
-    });
-    const chosenAt = performance.now();
+    let companionMs = 0;
+
+    // The companion's answer, taken unless a tile it draws went meanwhile.
+    let applied = false;
+    let stale = false;
+    if (this.inFlight && this.inFlight.at <= now) {
+      const { output } = this.inFlight;
+      this.inFlight = null;
+      if (host.take(output)) applied = true;
+      else {
+        stale = true;
+        this.due = true;
+      }
+    }
+    // Chosen again once the camera left the view chosen for, or tiles came or went; a run then,
+    // or with tiles to tell or a swap under way, for the view chosen for.
+    if (this.gate.due('data', [], camera, this.changes, now)) {
+      this.gate.choose(
+        'data',
+        [],
+        camera,
+        Math.max(altitude - this.groundUnder(), 1),
+        this.changes,
+        now,
+        this.chosenView,
+      );
+      this.chosenEye.copy(camera.position);
+      this.due = true;
+    }
+    let sent = false;
+    if (!this.inFlight && (this.due || host.pending || host.active)) {
+      const input = host.input({
+        now,
+        globe,
+        eye: this.chosenEye,
+        view: this.chosenView,
+        perUnit: pixelsPerUnit(camera, HEIGHT)(1),
+        seen,
+      });
+      this.due = false;
+      sent = true;
+      const ran = performance.now();
+      const output = this.frame.frame(input);
+      companionMs = performance.now() - ran;
+      this.inFlight = { at: now + FRAME_MS - 1e-6, output };
+    }
+    const draws = host.shown?.draws ?? [];
     let blending = 0;
     for (const draw of draws)
       if (draw.from !== null && draw.blend < 1) {
         blending++;
-        this.frame.startHeights(draw);
+        host.startHeights(draw);
       }
-    const end = performance.now();
-    const ms = end - start;
-    const startMs = end - chosenAt;
-    this.draws = draws;
+    const ms = performance.now() - start - companionMs;
     await this.build();
 
     const drawn = new Map<number, number>();
     let triangles = 0;
     for (const draw of draws) {
       drawn.set(draw.key, draw.data);
-      const tile = this.frame.streamer.get(draw.data);
+      const tile = host.streamer.get(draw.data);
       if (tile) triangles += tile.meshes[draw.mesh].triangles.length / 3;
     }
     const { samples, holes } = screenHoles(camera, globe, drawn, seen);
@@ -206,19 +262,37 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
       rebuilt: this.rebuiltNow,
       triangles,
       ms,
-      startMs,
+      companionMs,
+      sent,
+      applied,
+      stale,
       blending,
     };
   }
 
-  /** what it holds in: the tiles chosen, and those its swaps keep */
+  // The highest the ground may be under the camera: the deepest tile in there's highest.
+  private groundUnder(): number {
+    const at = this.globe.geographic(this.camera.position, {
+      latitude: 0,
+      longitude: 0,
+    });
+    for (let depth = 20; depth >= 0; depth--) {
+      const tile = this.host.streamer.get(
+        geoTileKeyAt(depth, at.longitude, at.latitude),
+      );
+      if (tile) return Math.max(tile.max, 0);
+    }
+    return 0;
+  }
+
+  /** what it holds in: the last answer's */
   held(): Iterable<number> {
-    return this.frame.held;
+    return this.host.shown?.held ?? [];
   }
 
   /**
-   * Holds `pose` until nothing is loading or swapping for `quietFrames` frames running, or
-   * `maxMs` passed. Returns the frames held.
+   * Holds `pose` until nothing is loading, sent or swapping for `quietFrames` frames running,
+   * or `maxMs` passed. Returns the frames held.
    */
   async settle(pose: Pose, maxMs = 30_000, quietFrames = 30) {
     const records: DataFrameRecord[] = [];
@@ -228,30 +302,34 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
       const record = await this.step(pose);
       records.push(record);
       quiet =
-        this.loading === 0 && !this.frame.active && record.arrived === 0
+        this.loading === 0 &&
+        !record.sent &&
+        !this.inFlight &&
+        !this.host.active &&
+        !this.host.pending &&
+        record.arrived === 0
           ? quiet + 1
           : 0;
       if (quiet >= quietFrames) return { settled: true, records };
     }
     return { settled: false, records };
   }
-
   /**
    * Of the tiles drawn in the camera's view, those not drawn as the choice has it: one the
    * choice splits, or one drawn from an ancestor's data while its own tile is in.
    */
   unsettled(): DataTileUnsettled[] {
-    const chosen = this.frame.chosen;
-    if (!chosen) return [];
+    const shown = this.host.shown;
+    if (!shown) return [];
+    const split = new Set(shown.split);
     const view = this.inView();
     const found: DataTileUnsettled[] = [];
-    for (const { key, data } of this.draws) {
-      const tile =
-        this.frame.streamer.get(key) ?? this.frame.streamer.get(data);
+    for (const { key, data } of shown.draws) {
+      const tile = this.host.streamer.get(key) ?? this.host.streamer.get(data);
       if (!tile || !view(key, tile.min, tile.max)) continue;
-      if (chosen.split.has(key))
+      if (split.has(key))
         found.push({ key, depth: tileDepth(key), data, why: 'split' });
-      else if (data !== key && this.frame.streamer.get(key))
+      else if (data !== key && this.host.streamer.get(key))
         found.push({ key, depth: tileDepth(key), data, why: 'own tile in' });
     }
     return found;
@@ -261,9 +339,8 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
   drawnInView(): Map<number, number> {
     const view = this.inView();
     const found = new Map<number, number>();
-    for (const { key, data } of this.draws) {
-      const tile =
-        this.frame.streamer.get(key) ?? this.frame.streamer.get(data);
+    for (const { key, data } of this.host.shown?.draws ?? []) {
+      const tile = this.host.streamer.get(key) ?? this.host.streamer.get(data);
       if (tile && view(key, tile.min, tile.max)) found.set(key, data);
     }
     return found;

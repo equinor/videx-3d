@@ -44,8 +44,13 @@ export type DataTile = {
   spacing: number;
   min: number;
   max: number;
-  /** its coarsest mesh's error, metres: what the choice judges it by */
+  /** its coarsest mesh's error, metres */
   error: number;
+  /**
+   * metres between its grid's nodes along a meridian: what the choice judges a tile not final
+   * by (split once its cells span more than so many pixels), its meshes refined to half of it
+   */
+  cell: number;
   /**
    * its meshes' vertices on its grid (`DATA_TILE_CELLS` cells a side, x east, y south from its
    * north-west corner), x and y: a mesh's first, then the ones each finer mesh adds
@@ -89,8 +94,8 @@ const DEG = Math.PI / 180;
  * A geographic tile of `source`, made into meshes: its heights read densely
  * (`DATA_TILE_CELLS` a side), its border locked (`DATA_TILE_BORDER_SEGMENTS` points a side, each
  * point's height read by its position alone, so tiles of any depth meet), meshes refined from
- * an error set by its size, halving down to `DATA_TILE_ERROR_FLOOR` where it is `final`, and
- * where it lies under the sea.
+ * two of its cells' error, halving down to half a cell (`DATA_TILE_ERROR_FLOOR` where it is
+ * `final`), and where it lies under the sea.
  */
 export async function buildDataTile(
   reader: ReliefReader,
@@ -155,11 +160,15 @@ export async function buildDataTile(
 
   const delatin = new Delatin(grid, n, NaN);
   delatin.lockBorder(segments, borderHeight);
-  const coarsest = (span * DEG * EARTH_RADIUS) / 64;
-  const errors = [coarsest];
-  if (final)
-    while (errors[errors.length - 1] / 2 >= DATA_TILE_ERROR_FLOOR)
-      errors.push(errors[errors.length - 1] / 2);
+  // Metres between its grid's nodes along a meridian. Its meshes from two of them, halving: a
+  // final tile's to the floor, another's to half a cell, as fine as it is drawn before it splits.
+  const cell = (span * DEG * EARTH_RADIUS) / cells;
+  const least = final
+    ? DATA_TILE_ERROR_FLOOR
+    : Math.max(cell / 2, DATA_TILE_ERROR_FLOOR);
+  const errors = [2 * cell];
+  while (errors[errors.length - 1] / 2 >= least)
+    errors.push(errors[errors.length - 1] / 2);
   const built = delatin.meshes(errors, true);
   const finest = built[built.length - 1];
   const count = finest.coords.length / 2;
@@ -214,6 +223,7 @@ export async function buildDataTile(
     min,
     max,
     error: meshes[0].error,
+    cell,
     coords,
     heights,
     coarser,
