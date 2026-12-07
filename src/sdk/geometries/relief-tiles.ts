@@ -1334,6 +1334,9 @@ async function readReliefLayers(
   cellV: number,
   halves: boolean,
   bound = halves,
+  // Every layer at its finest level, however far apart the grid's points: what a point reads
+  // then depends on it alone (`sampleGeoReliefLine`).
+  finest = false,
 ): Promise<LayerRead[]> {
   const cell = Math.min(cellU, cellV);
   const placed = await Promise.all(
@@ -1372,10 +1375,12 @@ async function readReliefLayers(
         Math.hypot(dcx, drx) * cellU,
         Math.hypot(dcz, drz) * cellV,
       );
-      const level = Math.min(
-        Math.max(Math.floor(Math.log2(cell / spacing)), 0),
-        layer.maxLevel,
-      );
+      const level = finest
+        ? 0
+        : Math.min(
+            Math.max(Math.floor(Math.log2(cell / spacing)), 0),
+            layer.maxLevel,
+          );
       const halfLevel = halves ? Math.max(level - 1, 0) : level;
       return {
         spec,
@@ -1620,6 +1625,44 @@ export async function sampleReliefSource(
     false,
   );
   for (const read of reads) mergeReliefLayer(read, heights, nodesU, nodesV);
+  return heights;
+}
+
+/**
+ * A relief's heights at `count` points evenly along a line of longitude and latitude, from
+ * `from` (longitude, latitude) a `step` at a time, each merged from the layers read at their
+ * finest levels: one height for a point, whatever asks for it — as a geographic tile's border
+ * points must have, so tiles of any depth meet there (documents/tiles-redesign.md).
+ *
+ * @group Geometries
+ */
+export async function sampleGeoReliefLine(
+  reader: ReliefReader,
+  source: ReliefLayersSource,
+  from: Vec2,
+  step: Vec2,
+  count: number,
+): Promise<Float32Array> {
+  const point: GridPoint = a => [
+    from[0] + a * step[0],
+    Math.min(Math.max(from[1] + a * step[1], -90), 90),
+  ];
+  const heights = new Float32Array(count).fill(source.base);
+  // Each layer at its finest level, the spacing given aside.
+  const reads = await readReliefLayers(
+    reader,
+    source,
+    null,
+    point,
+    count,
+    1,
+    1e-3,
+    1e-3,
+    false,
+    false,
+    true,
+  );
+  for (const read of reads) mergeReliefLayer(read, heights, count, 1);
   return heights;
 }
 
