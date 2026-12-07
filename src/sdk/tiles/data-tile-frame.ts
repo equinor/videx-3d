@@ -5,11 +5,10 @@ import { Frustum, Matrix4, Vector3, WebGLCoordinateSystem } from 'three';
 import type { CompanionTask } from '../companion/companion-task';
 import { Globe, type GlobeState } from '../projection/globe';
 import { geoTileLayout, type GeoTileView } from './geo-tile-globe';
-import { geoTileNeighbour, geoTileNeighbours } from './geo-tile-keys';
+import { geoTileNeighbours } from './geo-tile-keys';
 import { selectQuadtreeTiles, type QuadtreeSelection } from './quadtree';
 import { fitTileBudget } from './tile-budget';
 import { TileCommits } from './tile-commits';
-import { tileDepth, tileParent } from './tile-keys';
 import type { TileWant } from './tile-streamer';
 
 /** What the frame knows of a data tile in (`dataTileInfo`): enough to choose, not to draw. */
@@ -47,6 +46,15 @@ export type DataTileFrameInit = {
   budget?: number;
   /** what the host's tiles are made from: another starts the frame over */
   source?: string;
+  /** what a region waits for before it refines (`TileCommits.wait`). Default `'none'` */
+  wait?: 'subtree' | 'none';
+  /** ms swaps that come ready are gathered over (`TileCommits.cadence`). Default 100 */
+  cadence?: number;
+  /**
+   * neighbours drawn within a level (the choice's `balance`, the swaps' `neighbours`), as
+   * before skirts: to compare. Default false
+   */
+  neighbours?: boolean;
 };
 
 /** One run: the camera, and the tiles come in and gone since the last. */
@@ -79,8 +87,6 @@ export type DataTileDraw = {
   /** what its vertices start from (`DataTileHost.startHeights`), and how far they have come: 1 its own */
   from: number | null;
   blend: number;
-  /** per side (bit 0 west, 1 east, 2 north, 3 south) a tile a level coarser drawn across: its points between that tile's snap onto its edge */
-  snap: number;
 };
 
 /** What a run answers. */
@@ -96,30 +102,26 @@ export type DataTileFrameOutput = {
   split: number[];
   /** a swap under way, or a region waiting: run again next frame */
   active: boolean;
-  /** the budget's step: 0 as asked, each further one a coarser error (itTileBudget) */
+  /** the budget's step: 0 as asked, each further one a coarser error (`fitTileBudget`) */
   step: number;
 };
 
 /** What the tiles in and asked for may take together by default, bytes. */
-export const DATA_TILE_BUDGET = 128 * 1024 * 1024;
+export const DATA_TILE_BUDGET = 256 * 1024 * 1024;
 const ERROR_STEPS = [1, 1.5, 2.25, 3.375];
+// ms swaps that come ready are gathered over (`TileCommits.cadence`).
+const COMMIT_CADENCE = 100;
 // Bytes a tile is taken to hold before any is in.
 const DATA_TILE_GUESS = 64 * 1024;
-const SIDES: [number, number][] = [
-  [-1, 0],
-  [1, 0],
-  [0, -1],
-  [0, 1],
-];
 
 /**
  * The prototype's frame (documents/tiles-redesign.md, "The design"), on the companion: the data
  * tiles chosen, a tile holding all the data never split and another split once its cells span
- * more than `cellPixels`, neighbours within a level, all within the budget, a child of a split
- * tile not in yet drawn from it meanwhile (a fill, clipped to its square); swapped a region at
- * a time once settled (`TileCommits`); each tile drawn with the coarsest of its meshes within
- * `pixelError` at its nearest point, its sides snapped where a tile a level coarser is drawn
- * across. It knows the tiles by their {@link DataTileInfo} alone: the host loads and draws them
+ * more than `cellPixels`, all within the budget, a child of a split tile not in yet drawn from it
+ * meanwhile (a fill, clipped to its square); neighbours at any depths, their cracks closed by
+ * skirts (`DataTile.skirt`). Swapped a level at a time as its tiles come in, what came ready
+ * within `COMMIT_CADENCE` together (`TileCommits`); each tile drawn with the coarsest of its
+ * meshes within `pixelError` at its nearest point. It knows the tiles by their {@link DataTileInfo} alone: the host loads and draws them
  * (`DataTileHost`).
  */
 export class DataTileFrame {
@@ -128,6 +130,7 @@ export class DataTileFrame {
   private readonly cellPixels: number;
   private readonly maxDepth: number;
   private readonly budget: number;
+  private readonly neighbours: boolean;
   private readonly known = new Map<number, DataTileInfo>();
   private knownBytes = 0;
   private split: ReadonlySet<number> = new Set();
@@ -143,6 +146,10 @@ export class DataTileFrame {
     this.maxDepth = init.maxDepth ?? 20;
     this.budget = init.budget ?? DATA_TILE_BUDGET;
     this.commits = new TileCommits(init.transition ?? 300);
+    // A level as soon as its tiles are in, what came ready within COMMIT_CADENCE swapped together.
+    this.commits.wait = init.wait ?? 'none';
+    this.commits.cadence = init.cadence ?? COMMIT_CADENCE;
+    this.neighbours = init.neighbours ?? false;
     this.geoView = {
       globe: new Globe(),
       eye: new Vector3(),
@@ -202,7 +209,7 @@ export class DataTileFrame {
         info,
         split: this.split,
         layout,
-        balance: geoTileNeighbours,
+        balance: this.neighbours ? geoTileNeighbours : undefined,
         // A split tile's children in view not in yet: their squares drawn from it, not it whole,
         // so the rest stay drawn (ground coming within reach as higher tiles come in, say).
         fill: true,
@@ -233,12 +240,10 @@ export class DataTileFrame {
 
     const shown = this.commits.update(selection, input.now, {
       isIn: key => known.has(key),
-      neighbours: geoTileNeighbours,
+      neighbours: this.neighbours ? geoTileNeighbours : undefined,
     });
 
-    // Each drawn: its mesh by its distance, its sides snapped where a tile a level coarser is drawn.
-    const drawn = new Set<number>();
-    for (const { key } of shown) drawn.add(key);
+    // Each drawn with its mesh by its distance.
     const draws: DataTileDraw[] = [];
     for (const { key, proxy, from, blend } of shown) {
       const data = proxy ?? key;
@@ -257,17 +262,6 @@ export class DataTileFrame {
               (coarser * input.perUnit) / this.pixelError,
             ]
           : [Infinity, Infinity];
-      let snap = 0;
-      if (proxy === undefined && tileDepth(key) > 0)
-        SIDES.forEach(([columns, rows], bit) => {
-          const across = geoTileNeighbour(key, columns, rows);
-          if (
-            across !== null &&
-            !drawn.has(across) &&
-            drawn.has(tileParent(across))
-          )
-            snap |= 1 << bit;
-        });
       draws.push({
         key,
         data,
@@ -275,7 +269,6 @@ export class DataTileFrame {
         morph,
         from: proxy === undefined ? from : null,
         blend: proxy === undefined ? blend : 1,
-        snap,
       });
     }
     return {

@@ -33,6 +33,59 @@ const byKey = (draw: TileTransitionDraw[]) =>
   new Map(draw.map(entry => [entry.key, entry]));
 
 describe('TileCommits', () => {
+  it("waiting for nothing ('none'), refines a level as soon as it is drawable, its squares not in drawn from fills", () => {
+    // ROOT shown; its children chosen, C2 and C3 not in yet (filled from ROOT), and the tiles
+    // under C0 still wanted.
+    const some = tilesIn(ROOT, C0, C1);
+    const choice = choose(
+      [C0, C1],
+      G0,
+      [C2, C3].map(key => ({ key, source: ROOT })),
+    );
+    const subtree = new TileCommits(300);
+    subtree.update(choose([ROOT]), 0, some);
+    expect(keys(subtree.update(choice, 10, some))).toEqual([ROOT]);
+    const none = new TileCommits(300);
+    none.wait = 'none';
+    none.update(choose([ROOT]), 0, some);
+    const draw = byKey(none.update(choice, 10, some));
+    expect(sorted([...draw.keys()])).toEqual(sorted([C0, C1, C2, C3]));
+    expect(draw.get(C0)).toMatchObject({ from: ROOT });
+    expect(draw.get(C2)).toMatchObject({ proxy: ROOT });
+    // Nothing but fills from the tile shown: nothing to swap.
+    const only = new TileCommits(300);
+    only.wait = 'none';
+    only.update(choose([ROOT]), 0, tilesIn(ROOT));
+    const fills = [C0, C1, C2, C3].map(key => ({ key, source: ROOT }));
+    expect(keys(only.update(choose([], [], fills), 10, tilesIn(ROOT)))).toEqual(
+      [ROOT],
+    );
+  });
+
+  it('gathers what comes ready over its cadence, and commits it together', () => {
+    const commits = new TileCommits(0);
+    commits.wait = 'none';
+    commits.cadence = 100;
+    commits.update(choose([C0, C1, C2, C3]), 0, tilesIn(C0, C1, C2, C3));
+    // Two regions come ready 40 ms apart (C0's, then C1's): both commit at the window's end.
+    const two = tilesIn(ROOT, ...G0, ...tileChildren(C1), C0, C1, C2, C3);
+    commits.update(choose([...G0, C1, C2, C3]), 10, two);
+    expect(commits.active).toBe(true);
+    const at50 = commits.update(
+      choose([...G0, ...tileChildren(C1), C2, C3]),
+      50,
+      two,
+    );
+    expect(keys(at50)).toEqual(sorted([C0, C1, C2, C3]));
+    const at110 = commits.update(
+      choose([...G0, ...tileChildren(C1), C2, C3]),
+      110,
+      two,
+    );
+    expect(keys(at110)).toEqual(sorted([...G0, ...tileChildren(C1), C2, C3]));
+    expect(commits.active).toBe(false);
+  });
+
   it('refines beside squares filled aside without waiting, and lets go of what is shown under one', () => {
     const all = tilesIn(ROOT, C0, C1, C2, C3, ...G0);
     const fillsOf = (squares: number[]) =>

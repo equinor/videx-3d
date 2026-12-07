@@ -65,7 +65,10 @@ export type { ReliefSampler } from './scenery-relief-sampler';
 export * from './scenery-relief-source';
 export type { ReliefContourLabels } from './scenery-relief-look';
 export type { ReliefProgressLabels } from './scenery-progress';
-export type { SceneryReliefTileDebug } from './scenery-relief-tiles';
+export type {
+  ReliefWaterline,
+  SceneryReliefTileDebug,
+} from './scenery-relief-tiles';
 export type {
   SceneryReliefTilePick,
   SceneryReliefTileStats,

@@ -99,6 +99,20 @@ export class TileCommits {
   duration: number;
   /** ms a region may wait for its tiles before it refines to what is in so far; 0 never */
   settleTimeout: number;
+  /**
+   * what a region waits for before it refines: `'subtree'`, every tile wanted under it, every
+   * square chosen there in (one swap however deep, held by its slowest tile); `'none'`, nothing:
+   * it refines to what is chosen as soon as it is drawable, squares not in drawn from fills, so
+   * the levels come one by one, as their tiles do. Default `'subtree'`
+   */
+  wait: 'subtree' | 'none' = 'subtree';
+  /**
+   * ms refines and merges ready are gathered over before they commit together (new ground and
+   * fixed tiles at once): swaps grouped in time, not by region. 0, each as it is ready
+   */
+  cadence = 0;
+  /** when the swaps gathered commit, Infinity while none is */
+  private gatherUntil = Infinity;
   private readonly shown = new Map<number, Shown>();
   /** since when each region shown has waited to refine */
   private readonly waiting = new Map<number, number>();
@@ -128,6 +142,7 @@ export class TileCommits {
     this.kept = [];
     this.busy = false;
     this.until = Infinity;
+    this.gatherUntil = Infinity;
   }
 
   private progress(entry: Shown, now: number): number {
@@ -177,11 +192,13 @@ export class TileCommits {
         if (tileDepth(at) === 0) break;
       }
     };
-    for (const { key, priority } of choice.want)
-      if (priority >= 0) unsettle(key);
     const aside = new Set(choice.aside);
-    for (const [key, source] of target)
-      if (source !== null && !aside.has(key)) unsettle(key);
+    if (this.wait === 'subtree') {
+      for (const { key, priority } of choice.want)
+        if (priority >= 0) unsettle(key);
+      for (const [key, source] of target)
+        if (source !== null && !aside.has(key)) unsettle(key);
+    }
     const anyFixed = (keys: Iterable<number>) => {
       if (!fixed) return false;
       for (const key of keys) if (fixed(key)) return true;
@@ -258,9 +275,14 @@ export class TileCommits {
       const entry = shown.get(key)!;
       const pinned = anyFixed(chosen);
       if (!pinned && !settled(entry)) return;
+      // Waiting for nothing, drawable is complete: squares not in are drawn from fills, but a refine
+      // into nothing but its own tile again (fills from it alone) changes nothing.
+      const own = entry.proxy ?? key;
       const complete =
         !unsettled.has(key) &&
-        chosen.every(at => target.get(at) === null || aside.has(at));
+        (this.wait === 'none'
+          ? chosen.some(at => target.get(at) !== own)
+          : chosen.every(at => target.get(at) === null || aside.has(at)));
       let ready = complete || pinned;
       if (!ready && this.settleTimeout > 0) {
         const since = this.waiting.get(key) ?? now;
@@ -388,6 +410,18 @@ export class TileCommits {
       }
     }
 
+    // Gathered (`cadence`): what is ready waits for the window the first opened, then commits
+    // with all that came ready in it; what must show at once (fixed) does not wait.
+    let gathering = false;
+    if (this.cadence > 0 && commits.length > 0) {
+      if (this.gatherUntil === Infinity) this.gatherUntil = now + this.cadence;
+      if (now < this.gatherUntil) {
+        for (let i = commits.length - 1; i >= 0; i--)
+          if (!anyFixed(commits[i].add.keys())) commits.splice(i, 1);
+        gathering = true;
+      } else this.gatherUntil = Infinity;
+    } else if (commits.length === 0) this.gatherUntil = Infinity;
+
     // Commit: a refine at once, each new tile blending from the one it replaces; a merge
     // holds what is shown, blending back toward it.
     for (const commit of commits) {
@@ -445,8 +479,8 @@ export class TileCommits {
     // What to draw, and what to keep in.
     const draw: TileTransitionDraw[] = [];
     const keep = new Set<number>();
-    let busy = this.settleTimeout > 0 && this.waiting.size > 0;
-    let until = Infinity;
+    let busy = gathering || (this.settleTimeout > 0 && this.waiting.size > 0);
+    let until = gathering ? this.gatherUntil : Infinity;
     if (this.settleTimeout > 0)
       for (const since of this.waiting.values())
         until = Math.min(until, since + this.settleTimeout);

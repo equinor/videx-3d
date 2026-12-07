@@ -55,11 +55,15 @@ void main() {
   int look = reliefTileLayer();
   look = look < textureSize(uReliefLook, 0).x ? look : 0;
   float gHeight = contourGradient(height);
+  float waterline = reliefWaterline(height);
 
   vec3 position = (viewMatrix * vec4(world, 1.0)).xyz;
   vec3 albedo = reliefLookAlbedo(height, look, uReliefBedColor, uReliefBedDepth, 0.5 * gHeight);
   vec3 color = sceneBlinnPhong(albedo, under ? uReliefBedSpecular : RELIEF_LAND_SPECULAR, under ? uReliefBedShininess : RELIEF_LAND_SHININESS, uReliefBedAmbient, position, normalize(mat3(viewMatrix) * normal));
   color = reliefContours(color, height, gHeight, look);
+  #ifdef RELIEF_WATERLINE
+  color = mix(color, uReliefWaterline.rgb, waterline);
+  #endif
   #if defined(RELIEF_DEBUG_TILES) || defined(RELIEF_DEBUG_LAYERS)
   color = reliefTileDebug(color);
   #endif
@@ -70,7 +74,7 @@ void main() {
   #include <dithering_fragment>
 
   // Once the derivatives above are taken: past the far plane, the other draw's, or cut away.
-  bool left = length(world - cameraPosition) > uReliefReach || reliefTileLeftToOther(world) || reliefCutAway();
+  bool left = length(world - cameraPosition) > uReliefReach || reliefTileLeftToOther(world) || reliefCutAway() || reliefDataClipped();
   if(left)
     discard;
   #if defined(RELIEF_SEE_THROUGH_ALL)

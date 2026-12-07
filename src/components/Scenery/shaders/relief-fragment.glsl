@@ -169,7 +169,7 @@ void main() {
   // a cut at the camera's height left a seam along it as wide as the globe's drop there.
   bool lidCurves = sceneryVoidLidCurves();
   bool curvedAway = lidCurves && dot(dir, globeCameraUp()) <= 0.0 && height > scenerySeaCameraAltitude();
-  if(seabed < 1e-3 || curvedAway || reliefTileLeftToOther(vReliefWorld) || reliefCutAway())
+  if(seabed < 1e-3 || curvedAway || reliefTileLeftToOther(vReliefWorld) || reliefCutAway() || reliefDataClipped())
     discard;
   vec3 color = reliefVoidPlain(world, dist, lidFootprint, surface, up);
   if(!lidCurves) {
@@ -291,8 +291,10 @@ void main() {
   float height = ground.x;
   bool water = uScenerySeaWater > 0.5;
   #ifndef RELIEF_FAR
-  // The height's footprint for the contours, from the data's height, before anything branches.
+  // The height's footprint for the contours, from the data's height, before anything branches;
+  // the waterline's cover likewise (RELIEF_WATERLINE).
   float gHeight = contourGradient(height);
+  float waterline = reliefWaterline(height);
   // Seabed by the data, but its triangle stands in the air, clear of the waves, or the view
   // meets no sea before it: dry ground at the water's edge. The patch has a node every
   // uReliefTileDetail of the heights, and on steep ground its triangles lie tens of metres off
@@ -342,6 +344,10 @@ void main() {
   // Lines over the lit ground, under the air and the water it is seen through.
   color = reliefContours(color, height, gHeight, look);
   lit = fromSpace ? reliefContours(lit, height, gHeight, look) : color;
+  #if defined(RELIEF_WATERLINE) && !defined(RELIEF_FAR)
+  color = mix(color, uReliefWaterline.rgb, waterline);
+  lit = mix(lit, uReliefWaterline.rgb, waterline);
+  #endif
   // The sky's own scale is applied to everything it draws, last; a lit surface keeps the scene's.
   color /= max(uSceneryIntensity, 1e-4);
   lit /= max(uSceneryIntensity, 1e-4);
@@ -453,7 +459,7 @@ void main() {
   // covers it: past it the background's sea lies behind. Inside the hollow's open opening
   // the ground is peeled away, the void's walls and floor seen through it.
   bool past = under && water && altitude > 0.0 ? !staged : dist > uReliefReach;
-  if(seabed < 1e-3 || past || beyond || reliefTileLeftToOther(world) || reliefCutAway() || hollowIn > 0.0)
+  if(seabed < 1e-3 || past || beyond || reliefTileLeftToOther(world) || reliefCutAway() || hollowIn > 0.0 || reliefDataClipped())
     discard;
   #endif
 

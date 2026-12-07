@@ -1,10 +1,19 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import type { PerspectiveCamera } from 'three';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from 'react';
+import { Group, type PerspectiveCamera, type ShaderMaterial } from 'three';
 import { GeneratorsContext } from '../../../contexts/GeneratorsContext';
 import { dataTile } from '../../../generators/data-tile-generator';
+import { useCameraProbe } from '../../../hooks/useCameraSite';
 import { useCompanionTask } from '../../../hooks/useCompanionTask';
 import { useGenerator } from '../../../hooks/useGenerator';
+import { releaseMaterial } from '../../../rendering/precompile';
 import type { DataTile } from '../../../sdk/geometries/data-tile';
 import {
   plainReliefLayer,
@@ -14,19 +23,37 @@ import {
   dataTileFrameTask,
   type DataTileFrameInit,
 } from '../../../sdk/tiles/data-tile-frame';
-import { useWorld } from '../../World/world-context';
-import { useWorldRelief } from '../../World/world-relief';
 import {
-  DataTilesView,
-  type DataTilesDebug,
-  type DataTilesStats,
-} from './data-tiles-view';
+  CAMERA_PROBE_ORDER,
+  type CameraProbe,
+} from '../../../sdk/utils/camera-site';
+import type { GeoReliefProps } from '../../Layers/GeoRelief';
+import { useWorld } from '../../World/world-context';
+import {
+  useWorldRelief,
+  type WorldReliefGround,
+} from '../../World/world-relief';
+import {
+  createReliefTilePlainMaterial,
+  createReliefTileWireframeMaterial,
+  createSceneryReliefTileFromBelowMaterial,
+  createSceneryReliefTileMaterial,
+  setReliefPlainSeabed,
+  type ReliefWaterline,
+  type SceneryReliefTileDebug,
+} from '../scenery-relief-tiles';
+import { useReliefLooks } from '../useReliefLooks';
+import { DataTilesView, type DataTilesStats } from './data-tiles-view';
+import vertexShader from './shaders/data-tile-mesh-vertex.glsl';
 
 // ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md): a debug component, not
 // exported. Its tiles come from the `dataTile` generator and its frame runs on the companion
 // (`dataTileFrameTask`): the stories' workers register both.
 
-export type DataTilesReliefProps = {
+export type DataTilesReliefProps = Pick<
+  GeoReliefProps,
+  'color' | 'contours' | 'layerLooks' | 'seabed' | 'fieldOpacity' | 'visible'
+> & {
   /** the relief's layers, as a `GeoRelief`'s */
   layers: readonly ReliefLayer[];
   /** the height where no layer has data, metres above mean sea level */
@@ -39,17 +66,30 @@ export type DataTilesReliefProps = {
   transition?: number;
   /** bytes the tiles may hold. Default `DATA_TILE_BUDGET` */
   budget?: number;
-  debug?: DataTilesDebug;
+  /** the relief's own debug views (`GeoRelief`'s `debug`) */
+  debug?: SceneryReliefTileDebug;
   wireframe?: boolean;
+  waterline?: ReliefWaterline | boolean;
   /** what it drew and holds, every few frames */
   onStats?: (stats: DataTilesStats) => void;
 };
 
+// Today's relief material for the data tiles: its vertex shader the data meshes'.
+function dataMaterial(material: ShaderMaterial): ShaderMaterial {
+  material.vertexShader = vertexShader;
+  material.defines.RELIEF_DATA_TILES = '';
+  material.uniforms.uDataDraws = { value: null };
+  return material;
+}
+
 /**
  * The relief drawn from data tiles (the tiles redesign's prototype, documents/tiles-redesign.md),
  * in place of a `GeoRelief`, in a `World`, under a `GeneratorsProvider` and a `CompanionProvider`
- * whose workers register the `dataTile` generator and `dataTileFrameTask`: each tile a Delatin
- * mesh of its data, chosen and swapped on the companion, shaded per pixel from its grid.
+ * whose workers register the `dataTile` generator and `dataTileFrameTask`. Drawn as `GeoRelief`
+ * draws its tiles — its materials, looks, the sky's air and water, the hollow and the lid — but
+ * each tile a Delatin mesh of its data, chosen and swapped on the companion, all in one batched
+ * draw. Not drawn: the overview past the far plane, see-through fields, the ground handed to a
+ * zone stack.
  */
 export const DataTilesRelief = ({
   layers,
@@ -58,16 +98,53 @@ export const DataTilesRelief = ({
   cellPixels = 4,
   transition = 300,
   budget,
-  debug = 'none',
+  debug,
   wireframe = false,
+  waterline,
+  color,
+  contours,
+  layerLooks,
+  seabed,
+  fieldOpacity = 1,
+  visible = true,
   onStats,
 }: DataTilesReliefProps) => {
   const world = useWorld();
+  const relief = useWorldRelief();
   const provided = useContext(GeneratorsContext) !== null;
   const generate = useGenerator<DataTile>(dataTile);
+  const gl = useThree(state => state.gl);
   const camera = useThree(state => state.camera) as PerspectiveCamera;
   const layerKey = JSON.stringify(layers.map(plainReliefLayer));
   const sourceKey = `${layerKey}:${base}`;
+  const globe = world?.globe ?? null;
+
+  // Its looks, as a GeoRelief's.
+  const idsKey = JSON.stringify(layers.map(layer => layer.id));
+  const layerIds = useMemo(() => JSON.parse(idsKey) as string[], [idsKey]);
+  const { looks } = useReliefLooks({ color, contours, layerLooks }, layerIds);
+
+  // The World knows a relief draws the ground, and its seabed, as a GeoRelief tells it.
+  const scenery = relief?.scenery ?? null;
+  const mounted = !!world && !!relief && layers.length > 0 && provided;
+  const addRelief = relief?.addRelief;
+  useLayoutEffect(
+    () => (mounted ? addRelief?.() : undefined),
+    [addRelief, mounted],
+  );
+  const groundKey = JSON.stringify([seabed ?? null, fieldOpacity]);
+  const ground = useMemo<WorldReliefGround>(() => {
+    const [look, opacityOver] = JSON.parse(groundKey) as [
+      WorldReliefGround['seabed'] | null,
+      number,
+    ];
+    return { seabed: look ?? {}, fieldOpacity: opacityOver };
+  }, [groundKey]);
+  const provideGround = relief?.provideGround;
+  useLayoutEffect(
+    () => (mounted && visible ? provideGround?.(ground) : undefined),
+    [mounted, visible, provideGround, ground],
+  );
 
   // Started over when anything it chooses by, or loads from, changes.
   const init = useMemo<DataTileFrameInit>(
@@ -75,26 +152,136 @@ export const DataTilesRelief = ({
     [pixelError, cellPixels, transition, budget, sourceKey],
   );
   const view = useMemo(() => {
-    if (!world || !provided) return null;
+    if (!globe || !mounted) return null;
     const source = { layers: JSON.parse(layerKey) as ReliefLayer[], base };
     return new DataTilesView(
-      world.globe,
+      globe,
       key => generate(source, key) as Promise<DataTile | null>,
       init,
     );
     // A new view for new tiles; `init`'s other changes start the frame over, on the same tiles.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [world, provided, generate, layerKey, base, budget]);
+  }, [globe, mounted, generate, layerKey, base, budget]);
   useEffect(() => () => view?.dispose(), [view]);
 
-  // The World knows a relief draws the ground, as a GeoRelief tells it: the sky draws no flat
-  // seabed of its own under it, nor a stage.
-  const addRelief = useWorldRelief()?.addRelief;
-  const drawn = !!view;
-  useLayoutEffect(
-    () => (drawn ? addRelief?.() : undefined),
-    [addRelief, drawn],
+  // Today's materials, their vertex shader the data meshes': with a sky, its own (and from below,
+  // the lid); without, the plain one.
+  const sceneryMaterial = scenery?.material ?? null;
+  const waterlineKey = JSON.stringify(waterline ?? false);
+  const material = useMemo(() => {
+    if (!view || !globe) return null;
+    const line = JSON.parse(waterlineKey) as ReliefWaterline | boolean;
+    return dataMaterial(
+      sceneryMaterial
+        ? createSceneryReliefTileMaterial(
+            sceneryMaterial,
+            view.textures,
+            looks.texture,
+            undefined,
+            debug,
+            undefined,
+            line,
+          )
+        : createReliefTilePlainMaterial(globe, view.textures, looks.texture, {
+            debug,
+            waterline: line,
+          }),
+    );
+    // The sky's defines are compiled in: new ones need a new material.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    view,
+    globe,
+    sceneryMaterial,
+    scenery?.definesKey,
+    looks,
+    debug,
+    waterlineKey,
+  ]);
+  useEffect(
+    () => () => {
+      if (material) releaseMaterial(gl, material);
+    },
+    [gl, material],
   );
+  const below = useMemo(
+    () =>
+      material && sceneryMaterial
+        ? createSceneryReliefTileFromBelowMaterial(material)
+        : null,
+    [material, sceneryMaterial],
+  );
+  useEffect(
+    () => () => {
+      if (below) releaseMaterial(gl, below);
+    },
+    [gl, below],
+  );
+  const wire = useMemo(
+    () =>
+      material && wireframe
+        ? createReliefTileWireframeMaterial(material)
+        : null,
+    [material, wireframe],
+  );
+  useEffect(
+    () => () => {
+      if (wire) releaseMaterial(gl, wire);
+    },
+    [gl, wire],
+  );
+  const reach = camera.far;
+  useEffect(() => {
+    if (!material) return;
+    material.uniforms.uReliefReach.value = reach;
+    setReliefPlainSeabed(material, seabed);
+    if (material.uniforms.uReliefBedDepth)
+      material.uniforms.uReliefBedDepth.value = Math.max(-base, 0);
+  }, [material, reach, seabed, base]);
+  useLayoutEffect(() => {
+    if (view && material)
+      view.setMaterials(
+        { above: material, below, wire },
+        sceneryMaterial?.onBeforeDraw,
+      );
+  }, [view, material, below, wire, sceneryMaterial]);
+  // Where the tiles draw the seabed, the sea hides what lies below it (scenerySeaCover).
+  useEffect(() => {
+    if (!sceneryMaterial || !material) return;
+    sceneryMaterial.seaReliefReach = visible ? reach : 0;
+    sceneryMaterial.seaReliefLooks = looks.texture;
+    return () => {
+      sceneryMaterial.seaReliefReach = 0;
+      sceneryMaterial.seaReliefLooks = null;
+    };
+  }, [sceneryMaterial, material, reach, visible, looks]);
+
+  // The ground under the camera, for the camera site and the sky (`underground`).
+  const level = scenery?.level ?? globe?.level ?? 0;
+  const groundAt = useMemo(() => ({ latitude: 0, longitude: 0 }), []);
+  const groundProbe = useCallback<CameraProbe>(
+    site => {
+      if (!view || !globe?.frame) return;
+      const at = globe.geographic(site.position, groundAt);
+      const height = view.heightAt(at.longitude, at.latitude);
+      if (height === null) return;
+      site.ground = level + height;
+      site.underground = globe.altitude(site.position) < height;
+    },
+    [view, globe, level, groundAt],
+  );
+  const cameraSite = useCameraProbe(
+    mounted && visible ? groundProbe : null,
+    CAMERA_PROBE_ORDER.ground,
+  );
+
+  // Compiled with the sky's own; again when its parts may have changed.
+  const root = useRef<Group>(null);
+  const register = scenery?.stage;
+  useLayoutEffect(() => {
+    if (!register || !root.current || !material) return;
+    return register(root.current);
+  }, [register, material, below, wire, scenery?.definesKey]);
 
   const generation = useRef(0);
   const instance = useCompanionTask(dataTileFrameTask, init, () =>
@@ -103,20 +290,30 @@ export const DataTilesRelief = ({
   generation.current = instance?.generation ?? 0;
 
   const frames = useRef(0);
+  const shown = scenery ? scenery.seabed || scenery.hollow : true;
   useFrame(state => {
     if (!view) return;
-    view.debug = debug;
-    view.wireframe = wireframe;
+    camera.updateMatrixWorld();
+    const under = cameraSite.get(camera).underground;
     view.update(
       camera,
       state.size.height * state.viewport.dpr,
       camera.far,
+      under,
+      visible && shown,
       instance,
     );
     if (onStats && view.stats && frames.current++ % 10 === 0)
       onStats(view.stats);
   });
 
-  if (!view) return null;
-  return <primitive object={view.group} />;
+  if (!view || !material) return null;
+  return (
+    <group
+      ref={root}
+      visible={scenery ? scenery.visible && scenery.ready : true}
+    >
+      <primitive object={view.group} />
+    </group>
+  );
 };

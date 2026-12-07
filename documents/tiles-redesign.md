@@ -1,6 +1,6 @@
 # Tiles redesign: data tiles, meshes per tile
 
-> **Status (2026-12-07): prototype, steps P1–P3 done ([P1–P2](#the-prototype-p1p2-2026-12-07), [P3](#the-prototype-drawn-p3-2026-12-07)).** A redesign of the relief's tiles after the
+> **Status (2026-12-07): prototype, steps P1–P3 done ([P1–P2](#the-prototype-p1p2-2026-12-07), [P3](#the-prototype-drawn-p3-2026-12-07), [skirts and parity](#skirts-swaps-and-parity-2026-12-07)).** A redesign of the relief's tiles after the
 > stabilisation work of 2026-11 and 2026-12 ([tiles.md](./tiles.md) is the system as built). The
 > tiles become the data's: one quadtree, chosen once, shared by every kind of data on the globe,
 > each tile drawn with a mesh made from its data (Delatin, as the surfaces and the zone stack
@@ -14,6 +14,7 @@
 - [The spike (2026-12-07)](#the-spike-2026-12-07)
 - [The prototype, P1–P2 (2026-12-07)](#the-prototype-p1p2-2026-12-07)
 - [The prototype drawn, P3 (2026-12-07)](#the-prototype-drawn-p3-2026-12-07)
+- [Skirts, swaps and parity (2026-12-07)](#skirts-swaps-and-parity-2026-12-07)
 - [The sea, the clouds, the weather and the wind](#the-sea-the-clouds-the-weather-and-the-wind)
 - [Risks and open questions](#risks-and-open-questions)
 - [Staged plan](#staged-plan)
@@ -146,11 +147,12 @@ where a tile's own is not in, and the coast as data, not geometry.**
    other point on the border, ever). Neighbours at the same depth then meet exactly, at whatever
    error each is drawn. A border point's height is read by its position alone, the same for
    every tile holding it, not from each tile's own reading of the data (which differs by depth).
-   Where a neighbour is a level coarser, the finer tile's points between the coarser's are
-   snapped onto its edge in the vertex shader, between their own neighbours, by a flag per edge.
-   Neighbours stay within a level.
-5. **Change only when the data changes.** A region shows finer data once all of its tiles at that
-   depth are in (settled, in dependent groups). Its new vertices start at the old surface's
+   Between depths, cracks are closed by skirts: each tile hangs a wall below its edges, deep
+   enough to reach a coarser neighbour's chord and a finer one's points (`dataTileSkirtDepth`).
+   Neighbours may be any number of levels apart (no neighbour rule; [below](#skirts-swaps-and-parity-2026-12-07)).
+5. **Change only when the data changes.** Finer data is shown level by level, as each tile's
+   children are in, the commits gathered over 100 ms so the tiles coming together swap together
+   ([below](#skirts-swaps-and-parity-2026-12-07)). Its new vertices start at the old surface's
    height there and move to their own (a geomorph, the old heights read exactly from its
    triangles, dataTileMeshLocator). A tile's meshes are nested, so the switch between them is a
    geomorph too. Moving the camera changes only which of a tile's meshes is
@@ -360,16 +362,64 @@ coarse depths, drawn with cells of 4 pixels at most.
 - **Wireframe**: three draws one only of a geometry with a `position`.
 **Open, after P3:**
 
-- **Draw calls**: some 3 ms more on the main thread than today's at a view of 150 tiles: one
-  multi-draw (`WEBGL_multi_draw`, three's `BatchedMesh`) with the tiles' uniforms in a texture.
+- **Draw calls**: one multi-draw per pass since ([below](#skirts-swaps-and-parity-2026-12-07));
+  the frame's GPU and main-thread time against today's still to be measured.
 - **Start heights** on the main thread: up to 27 ms once, for a swap of many tiles at once; to
   the companion or the tiles' worker, or spread over frames.
 - **A jump** shows a frame of nothing where new ground turns into view (the companion's answer
   a frame later; today's squares out of view hid it): an always-held coarse layer would cover
   it, the overview folded in.
-- **The look**: the ramps, layers and contours, the sea reading the depth and the mask (step 4).
+- **The look**: today's, since ([below](#skirts-swaps-and-parity-2026-12-07)); the sea reading
+  the depth and the mask (step 4).
 - **Building cold**: 3.4 s to settle at 3 km from Lysefjorden against 2.5 s, its tiles built on
   the generators' workers as today's are.
+
+## Skirts, swaps and parity (2026-12-07)
+
+**The neighbour rule dropped.** Keeping neighbours within a level (snapping, `balance`, the
+commits waiting on neighbours) split tiles the data did not ask for and held back swaps that were
+ready. Cracks between depths are closed by skirts instead (`DataTile.skirt`, a depth per side):
+deep enough to reach below a coarser neighbour's chord (read at 4 levels coarser) and a finer
+neighbour's points (3 finer, read by position at 8 times the border's points), plus a metre.
+Drawn from below the ground (`RELIEF_FROM_BELOW`) a skirt stands up instead, so no fin hangs into
+the void. The tile test closes a gap of more than 5 m to a neighbour 1–3 levels finer. The frame
+can still balance for comparison (`neighbours: true`).
+
+**Swaps level by level, gathered.** `TileCommits.wait` `'none'` commits a tile once its own
+children are in, rather than once the region's subtree has settled; `cadence` (100 ms) gathers
+the commits coming in that window into one swap. On the harness, cold views:
+
+| Policy | Near-final detail (skerries / V2) | Swaps per tile |
+| --- | --- | --- |
+| The subtree settled, neighbours within a level | 2.4 s / 1.0 s | 1.72 |
+| Level by level, at once | 1.4 s / 0.6 s | 1.39 |
+| Level by level, gathered over 100 ms | 1.4 s / 0.6 s | 1.29 |
+
+The widest gap between neighbours seen was 3 levels; no move drew a hole.
+
+**Budget.** A data tile carries today's relief payload (`buildGeoReliefTile`: heights, normals,
+layers; some 154 KB at 128 cells) so it fits today's texture slots and fragment shaders. With it
+the session peaked at the 128 MB budget and evicted a view's tiles on the flights between views
+(318 evictions, one tile built again). The budget is 256 MB (`DATA_TILE_BUDGET`), and C5 allows
+rebuilds of up to 2 % of the views' tiles; the CPU copy of the payload is redundant (three keeps
+the slots' data) and could be slimmed with slots pinned to resident tiles.
+
+**Parity.** The data tiles are drawn with today's relief materials, look and Scenery
+registration (`addRelief`, the ground, the sea's reach, the stage), only the vertex shader
+swapped (`data-tile-mesh-vertex.glsl`, `RELIEF_DATA_TILES`), as one `BatchedMesh` multi-draw per
+pass with each draw's placement, slot, depth and morph in a texture. A tile's ancestor drawn over
+a child square not in yet (a fill) is clipped in the fragment. In the browser (1860 × 1265 at 1),
+each settled from the last view, the images match today's (ramps, contours, the waterline, the
+hollow, from below):
+
+| View | Data tiles (deepest) | Triangles | Today (deepest) | Triangles |
+| --- | --- | --- | --- | --- |
+| 3 km from Lysefjorden | 137 (13) | 40 000 | 432 (17) | 560 000 |
+| 3 km over the coast | 135 (13) | 20 000 | 317 (12) | 480 000 |
+| Under Lysefjorden, looking up | 143 (13) | 30 000 | 327 (14) | 460 000 |
+
+**The waterline** is an option of both reliefs (`waterline` on `GeoRelief`, a colour and a width
+in pixels), drawn where the data's height crosses 0, antialiased by its screen-space gradient.
 
 ## The sea, the clouds, the weather and the wind
 
@@ -389,15 +439,16 @@ one more kind in the shared tiles, chosen and cached with the rest.
 
 ## Risks and open questions
 
-- **Borders**: settled by spike 2 within a depth; between depths, snapped in the vertex shader
-  and read by position, no seam seen at P3's views.
+- **Borders**: settled by spike 2 within a depth; between depths, closed by skirts
+  ([above](#skirts-swaps-and-parity-2026-12-07)). A skirt at the far edge of what is drawn may
+  show as a curtain; not seen yet.
 - **The geomorph**: exact within a tile (nested meshes) and from the tile replaced (its surface
   located); still to be seen drawn, across tile borders.
 - **Meshes per tile**: how many errors to keep, the error's floor, upload and memory; a tile not
   final keeping finer meshes ([P2](#the-prototype-p1p2-2026-12-07)).
-- **Draw calls**: one per tile and pass (above, below, see-through), batched with
-  `WEBGL_multi_draw` where the browser has it: unbatched, 150 tiles cost the main thread some
-  3 ms more than today's one instanced draw ([P3](#the-prototype-drawn-p3-2026-12-07)).
+- **Draw calls**: batched, one `BatchedMesh` multi-draw per pass (above, below, see-through);
+  unbatched, 150 tiles cost the main thread some 3 ms more than today's one instanced draw
+  ([P3](#the-prototype-drawn-p3-2026-12-07)).
 - **The other layers**: every user of the relief hub (the drape, the tubes, the ground handed to
   the zone stack, the sea, the contour labels) moves to the new interface.
 - **The overview** past the near tiles' reach becomes the coarse depths of the same tiles.

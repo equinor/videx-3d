@@ -79,6 +79,11 @@ export class DataTileHost {
     load: (key: number) => Promise<DataTile | null>;
     /** bytes the tiles in may hold; the frame's `budget`. Default `DATA_TILE_BUDGET` */
     budget?: number;
+    /**
+     * the depth down to which tiles in are never let go: an ancestor of any square is always in,
+     * to draw it from until its own comes. Default 3 (some 170 tiles)
+     */
+    keepDepth?: number;
     onLoad?: (key: number, tile: DataTile) => void;
     onEvict?: (key: number) => void;
   }) {
@@ -86,6 +91,7 @@ export class DataTileHost {
       { load: options.load, bytes: dataTileBytes },
       {
         budget: options.budget ?? DATA_TILE_BUDGET,
+        keepDepth: options.keepDepth ?? 3,
         onLoad: (key, tile) => {
           this.tilesOut.delete(key);
           this.tilesIn.set(key, dataTileInfo(tile));

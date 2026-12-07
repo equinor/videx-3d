@@ -4,7 +4,6 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DataUtils } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { reliefWindow } from '../src/sdk/data/relief/relief-window';
 import type {
@@ -31,15 +30,6 @@ const onSphere = (lat: number, lon: number, h: number) => [
   (R + h) * Math.cos(lat * DEG) * Math.sin(lon * DEG),
   (R + h) * Math.sin(lat * DEG),
 ];
-// How far point p lies from the line through a and b.
-function fromLine(p: number[], a: number[], b: number[]) {
-  const ab = b.map((v, k) => v - a[k]);
-  const ap = p.map((v, k) => v - a[k]);
-  const s =
-    ap.reduce((sum, v, k) => sum + v * ab[k], 0) /
-    ab.reduce((sum, v) => sum + v * v, 0);
-  return Math.hypot(...ap.map((v, k) => v - s * ab[k]));
-}
 const HAS_DATA = existsSync(join(DATA, 'relief-meta.json'));
 const SOURCE = {
   layers: [
@@ -78,10 +68,10 @@ function reader() {
   );
 }
 
-// A mesh's vertices on one side ('w', 'e', 'n', 's'), by grid position along it: height, border code and snap height.
+// A mesh's vertices on one side ('w', 'e', 'n', 's'), by grid position along it: height and border code.
 function side(tile: DataTile, mesh: number, which: 'w' | 'e' | 'n' | 's') {
   const last = DATA_TILE_CELLS;
-  const found = new Map<number, [number, number, number]>();
+  const found = new Map<number, [number, number]>();
   for (let i = 0; i < tile.meshes[mesh].count; i++) {
     const x = tile.coords[2 * i];
     const y = tile.coords[2 * i + 1];
@@ -97,7 +87,6 @@ function side(tile: DataTile, mesh: number, which: 'w' | 'e' | 'n' | 's') {
       found.set(which === 'w' || which === 'e' ? y : x, [
         tile.heights[i],
         tile.border[i],
-        tile.snap[i],
       ]);
   }
   return found;
@@ -146,7 +135,7 @@ describe.skipIf(!HAS_DATA)(
       expect(apart).toEqual([]);
     });
 
-    it('meets a tile a level finer at every other one of its points, the rest snapped onto its edge', () => {
+    it('meets a tile a level finer at every other one of its points', () => {
       for (const [c, f] of [
         [T, F],
         [T7, F8],
@@ -154,45 +143,67 @@ describe.skipIf(!HAS_DATA)(
       ]) {
         const coarse = side(tiles.get(c)!, 0, 'e');
         const shared: number[] = [];
-        const between: number[] = [];
-        const off: number[] = [];
         const fine = tiles.get(f)!;
         for (let mesh = 0; mesh < fine.meshes.length; mesh++)
-          for (const [y, [h, code, snap]] of side(fine, mesh, 'w')) {
+          for (const [y, [h, code]] of side(fine, mesh, 'w')) {
             // its row y lies at the coarser one's y / 2 (it is half as wide, its north the same)
-            const there = coarse.get(y / 2);
             if (y % (2 * (DATA_TILE_CELLS / 16)) === 0)
-              shared.push(Math.abs(h - (there?.[0] ?? NaN)));
-            else {
-              between.push(code);
-              // Snapped, it lies on the coarser one's edge as drawn: straight, in space, between
-              // its points either side (which it shares).
-              const step = DATA_TILE_CELLS / 16;
-              const [fineWest, fineNorth, fineSpan] = geoTileRegion(f);
-              const at = (row: number, height: number) =>
-                onSphere(
-                  fineNorth - (row / DATA_TILE_CELLS) * fineSpan,
-                  fineWest,
-                  height,
-                );
-              const sides = side(fine, 0, 'w');
-              off.push(
-                fromLine(
-                  at(y, snap),
-                  at(y - step, sides.get(y - step)?.[0] ?? NaN),
-                  at(y + step, sides.get(y + step)?.[0] ?? NaN),
-                ),
-              );
-            }
+              shared.push(Math.abs(h - (coarse.get(y / 2)?.[0] ?? NaN)));
+            // west: side 0
+            expect(code).toBe(1);
           }
         expect(shared.length).toBeGreaterThan(0);
         expect(Math.max(...shared)).toBe(0);
-        // west side (0), between the coarser's points: 1 + 2 × 0 + 1
-        expect(new Set(between)).toEqual(new Set([2]));
-        expect(Math.max(...off)).toBeLessThan(0.01);
       }
     });
 
+    it('closes the cracks to a tile 1 to 3 levels finer with their skirts', async () => {
+      const coarse = tiles.get(T)!;
+      const [coarseWest, coarseNorth, coarseSpan] = geoTileRegion(T);
+      const edgeOf = side(coarse, 0, 'e');
+      const every = DATA_TILE_CELLS / 16;
+      // The straight edge between two points in space, its height over the sphere at a row.
+      const at = (row: number, h: number) =>
+        onSphere(
+          coarseNorth - (row / DATA_TILE_CELLS) * coarseSpan,
+          coarseWest + coarseSpan,
+          h,
+        );
+      const coarseEdge = (row: number) => {
+        const a = Math.floor(row / every) * every;
+        const b = Math.min(a + every, DATA_TILE_CELLS);
+        const s = b === a ? 0 : (row - a) / (b - a);
+        const pa = at(a, edgeOf.get(a)![0]);
+        const pb = at(b, edgeOf.get(b)![0]);
+        return Math.hypot(...pa.map((v, k) => v + (pb[k] - v) * s)) - R;
+      };
+      const uncovered: string[] = [];
+      let widest = 0;
+      for (let k = 1; k <= 3; k++) {
+        const scale = 2 ** k;
+        const key = geoTileKeyAt(
+          12 + k,
+          coarseWest + coarseSpan + (0.5 * coarseSpan) / scale,
+          coarseNorth - (0.5 * coarseSpan) / scale,
+        );
+        const fine =
+          tiles.get(key) ?? (await buildDataTile(reader(), SOURCE, key));
+        // Its west side lies along the coarse one's east side, from its north end.
+        for (const [y, [h]] of side(fine, 0, 'w')) {
+          const gap = coarseEdge(y / scale) - h;
+          widest = Math.max(widest, Math.abs(gap));
+          // Below the coarse edge: the coarse one's east skirt; above it, its own west skirt.
+          const skirt = gap > 0 ? coarse.skirt[1] : fine.skirt[0];
+          if (Math.abs(gap) > skirt)
+            uncovered.push(
+              `k ${k} row ${y}: gap ${gap.toFixed(1)} m, skirt ${skirt.toFixed(1)} m`,
+            );
+        }
+      }
+      // Cracks there are, metres wide: the skirts close them.
+      expect(widest).toBeGreaterThan(5);
+      expect(uncovered).toEqual([]);
+    });
     it('refines a tile holding all the data down to the floor; another to half its cell', () => {
       const fine = tiles.get(F)!;
       const coarse = tiles.get(C)!;
@@ -211,7 +222,8 @@ describe.skipIf(!HAS_DATA)(
       const key = geoTileKeyAt(1, lon, lat);
       const tile = await buildDataTile(reader(), SOURCE, key);
       const [tileWest, tileNorth, tileSpan] = geoTileRegion(key);
-      const { coords, heights, grid } = tile;
+      const { coords, heights } = tile;
+      const grid = tile.relief.heights;
       const { triangles, error } = tile.meshes[0];
       const nodes = DATA_TILE_CELLS + 3;
       const node = (x: number, y: number, h: number) =>
@@ -250,9 +262,7 @@ describe.skipIf(!HAS_DATA)(
             const drawn = pa.map(
               (_, k) => wa * pa[k] + wb * pb[k] + wc * pc[k],
             );
-            const ground = DataUtils.fromHalfFloat(
-              grid[(y + 1) * nodes + x + 1],
-            );
+            const ground = grid[(y + 1) * nodes + x + 1];
             worst = Math.max(
               worst,
               Math.abs(Math.hypot(...drawn) - (R + ground)),
@@ -263,7 +273,7 @@ describe.skipIf(!HAS_DATA)(
     });
 
     it('knows where it lies under the sea', () => {
-      const heights = [...tiles.get(T)!.grid].map(DataUtils.fromHalfFloat);
+      const heights = tiles.get(T)!.relief.heights;
       expect(heights.some(h => h < 0) && heights.some(h => h > 0)).toBe(true);
     });
 

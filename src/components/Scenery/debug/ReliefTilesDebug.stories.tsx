@@ -34,7 +34,7 @@ import {
 import { SceneryGenerators } from '../../../storybook/decorators/scenery-generators';
 import { setHudText } from '../../Html/hud';
 import { DataTilesRelief } from './DataTilesRelief';
-import type { DataTilesDebug, DataTilesStats } from './data-tiles-view';
+import type { DataTilesStats } from './data-tiles-view';
 import { GeoRelief } from '../../Layers/GeoRelief';
 import { World } from '../../World/World';
 import { Scenery } from '../Scenery';
@@ -122,7 +122,7 @@ function useDataTileStats(shown: boolean) {
       if (!element.current) return;
       setHudText(
         element.current,
-        `data tiles ${stats.drawn} (${stats.fills} fills)  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.deepest}  ·  swapping ${stats.blending}\n` +
+        `data tiles ${stats.drawn} (${stats.fills} fills)  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.deepest}  ·  swapping ${stats.blending}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}\n` +
           `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  loading ${stats.loading}  ·  companion ${stats.companionMs.toFixed(1)} ms  ·  update ${stats.updateMs.toFixed(2)} ms${stats.step > 0 ? `  ·  budget step ${stats.step}` : ''}`,
       );
     },
@@ -133,7 +133,7 @@ function useDataTileStats(shown: boolean) {
 type ReliefTilesArgs = {
   tiles: 'today' | 'data';
   dataCellPixels: number;
-  dataDebug: DataTilesDebug;
+  waterline: boolean;
   pixelError: number;
   cellPixels: number;
   detail: 1 | 2 | 4;
@@ -196,8 +196,13 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
             pixelError={args.pixelError}
             cellPixels={args.dataCellPixels}
             transition={args.transition}
-            debug={args.dataDebug}
+            color={relief.color}
+            contours={relief.contours}
+            layerLooks={relief.layerLooks}
+            seabed={relief.seabed}
+            debug={args.tileDebug === 'none' ? undefined : args.tileDebug}
             wireframe={args.tileWireframe}
+            waterline={args.waterline}
             onStats={args.tileStats ? onDataStats : undefined}
           />
         )}
@@ -213,6 +218,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
             debug={args.tileDebug === 'none' ? undefined : args.tileDebug}
             manualTiles={args.tileManual}
             wireframe={args.tileWireframe}
+            waterline={args.waterline}
             onStats={args.tileStats ? onStats : undefined}
           />
         )}
@@ -264,7 +270,7 @@ const meta = {
         reliefColor: 'ramp',
         tiles: 'today',
         dataCellPixels: 4,
-        dataDebug: 'none',
+        waterline: false,
         pixelError: 2,
         cellPixels: 8,
         detail: 2,
@@ -291,7 +297,7 @@ const meta = {
           control: { type: 'inline-radio' },
           options: ['today', 'data'],
           description:
-            'Which tiles draw the relief: TODAY\u2019s (`GeoRelief`), or DATA, the tiles redesign\u2019s prototype (`DataTilesRelief`, documents/tiles-redesign.md): one Delatin mesh per tile of its data, chosen on the companion, shaded per pixel from its grid, the coast where it crosses 0. Its look is plain (no ramps, layers or contours), and the sea still meets it where its triangles cross the water: turn the sea off to see its coast. `pixelError`, `transition` and `tileWireframe` apply to both.',
+            'Which tiles draw the relief: TODAY\u2019s (`GeoRelief`), or DATA, the tiles redesign\u2019s prototype (`DataTilesRelief`, documents/tiles-redesign.md): one Delatin mesh per tile of its data, chosen on the companion and drawn in one batched draw with today\u2019s materials, so it looks as today\u2019s tiles do: only the triangles and the choice differ. Not drawn: the overview past the far plane, see-through fields. `pixelError`, `transition`, `tileDebug`, `tileWireframe` and `waterline` apply to both.',
           table: { category: 'Relief' },
         },
         dataCellPixels: {
@@ -300,12 +306,10 @@ const meta = {
             'DATA tiles: the most pixels a cell of a tile not holding all the data may span before it splits (`cellPixels`). Up to twice `pixelError` its meshes stay within `pixelError`; larger draws fewer, coarser tiles.',
           table: { category: 'Relief' },
         },
-        dataDebug: {
-          control: { type: 'inline-radio' },
-          options: ['none', 'depth', 'mesh', 'morph'],
+        waterline: {
           description:
-            'DATA tiles: a debug view. DEPTH tints each tile by its depth and outlines it; MESH by which of its meshes is drawn; MORPH by depth, and red where its vertices blend toward the coarser mesh or from the tile a swap replaced.',
-          table: { category: 'Debug' },
+            'A line where the ground crosses the sea\u2019s level, from the data\u2019s heights per pixel, antialiased (waterline), on either tiles. Recompiles the relief\u2019s materials.',
+          table: { category: 'Relief' },
         },
         pixelError: {
           control: { type: 'range', min: 0.5, max: 16, step: 0.5 },

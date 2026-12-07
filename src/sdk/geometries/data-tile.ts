@@ -1,10 +1,10 @@
-import { DataUtils } from 'three';
 import { Delatin } from './delatin';
 import {
   buildGeoReliefTile,
   sampleGeoReliefLine,
   type ReliefLayersSource,
   type ReliefReader,
+  type ReliefTile,
 } from './relief-tiles';
 import { geoTileRegion } from '../tiles/geo-tile-keys';
 import { tileDepth } from '../tiles/tile-keys';
@@ -13,6 +13,8 @@ import { tileDepth } from '../tiles/tile-keys';
 
 /** Cells along a data tile's side its heights are read at, densely: its meshes' grid. */
 export const DATA_TILE_CELLS = 128;
+/** Its nodes per cell of a relief tile's patch (`ReliefTile.detail`): as the relief's tiles are read. */
+export const DATA_TILE_DETAIL = 2;
 /** Points along each side its border is locked to, at every depth (a parent's every other one of its children's). */
 export const DATA_TILE_BORDER_SEGMENTS = 16;
 /** The least error a mesh is refined to, metres: past it, a tile only follows the data's interpolation. */
@@ -66,30 +68,23 @@ export type DataTile = {
    * nearly that mesh before the swap (the two not nested: within twice its error)
    */
   coarser: Float32Array;
-  /**
-   * per vertex, where it lies on the border: 0 inside; else 1 + 2 × side (west, east, north,
-   * south) + 1 where it lies between the points a tile a level coarser holds along that side,
-   * which a neighbour drawn so snaps it onto
-   */
+  /** per vertex, where it lies on the border: 0 inside; else 1 + its side (west, east, north, south) */
   border: Uint8Array;
   /**
-   * per vertex, its height drawn beside a tile a level coarser across its side (`border`'s
-   * last bit): between that tile's points, on its edge (straight between them); its own
-   * elsewhere
+   * per side (west, east, north, south), metres its skirt hangs below its edge: enough to close
+   * the crack to a neighbour drawn up to `SKIRT_COARSER` levels coarser or `SKIRT_FINER` finer
+   * (`dataTileSkirtDepth`). Its meshes all share its border, so one skirt serves them all
    */
-  snap: Float32Array;
+  skirt: Float32Array;
   /** coarsest first; a final tile's down to `DATA_TILE_ERROR_FLOOR` */
   meshes: DataTileMesh[];
   /**
-   * its grid's heights as half floats, `DATA_TILE_CELLS + 3` a side (its nodes and a border of
-   * one, rows from the north): its colour, and where it lies under the sea (below 0), the coast
+   * the tile as the relief's tiles hold it (`buildGeoReliefTile`, `DATA_TILE_CELLS` cells at
+   * `DATA_TILE_DETAIL`): its heights, normals (the data's slopes, smooth across its cells) and the
+   * layer each node came from, a border of one about its nodes. Shaded per pixel from them as
+   * today's tiles are, whatever mesh is drawn; its meshes are made from its heights
    */
-  grid: Uint16Array;
-  /**
-   * per node of `grid`, its normal's east and south parts, each as `(n + 1) / 2 × 255`: the
-   * data's slopes, smooth across its cells (`buildGeoReliefTile`'s normals), shaded per pixel
-   */
-  normals: Uint8Array;
+  relief: ReliefTile;
 };
 
 /** The bytes a {@link DataTile} holds. */
@@ -99,9 +94,10 @@ export function dataTileBytes(tile: DataTile): number {
     tile.heights.byteLength +
     tile.coarser.byteLength +
     tile.border.byteLength +
-    tile.snap.byteLength +
-    tile.grid.byteLength +
-    tile.normals.byteLength;
+    tile.skirt.byteLength +
+    tile.relief.heights.byteLength +
+    tile.relief.normals.byteLength +
+    tile.relief.layers.byteLength;
   for (const mesh of tile.meshes) bytes += mesh.triangles.byteLength;
   return bytes;
 }
@@ -133,13 +129,68 @@ export function dataTileDrop(key: number): (x: number, y: number) => number {
     return 2 * EARTH_RADIUS * a;
   };
 }
+/** Levels coarser a neighbour may be drawn and a skirt still close the crack to it. */
+export const SKIRT_COARSER = 4;
+/** Levels finer a neighbour may be drawn and a skirt still close the crack to it. */
+export const SKIRT_FINER = 3;
+// Metres a skirt hangs below the deepest crack it closes.
+const SKIRT_MARGIN = 1;
+
+/**
+ * How deep a side's skirt must hang, metres: from `heights`, read by position at
+ * `DATA_TILE_BORDER_SEGMENTS × fine + 1` points evenly along the side (`line`: its first point's
+ * longitude and latitude and the side's change in each, degrees), every `fine`-th of them the
+ * tile's own. A neighbour drawn coarser has every 2^k-th of the tile's points, its edge straight
+ * between them: where the tile's points lie above that edge, the crack is under the tile's own;
+ * a neighbour drawn finer has the points between them: where they lie below the tile's edge, so
+ * is it. Each tile's skirt closes the cracks on its own side; its neighbour's, the rest.
+ */
+export function dataTileSkirtDepth(
+  heights: ArrayLike<number>,
+  line: [number, number, number, number],
+  fine: number,
+): number {
+  const last = heights.length - 1;
+  const [lon0, lat0, dLon, dLat] = line;
+  const at = (j: number) => {
+    const lat = (lat0 + (dLat * j) / last) * DEG;
+    const lon = (lon0 + (dLon * j) / last) * DEG;
+    const r = EARTH_RADIUS + heights[j];
+    return [
+      r * Math.cos(lat) * Math.cos(lon),
+      r * Math.cos(lat) * Math.sin(lon),
+      r * Math.sin(lat),
+    ];
+  };
+  // The height over the sphere of the straight edge between points a and b, at point j.
+  const edge = (a: number, b: number, j: number) => {
+    const s = (j - a) / (b - a);
+    const pa = at(a);
+    const pb = at(b);
+    return Math.hypot(...pa.map((v, k) => v + (pb[k] - v) * s)) - EARTH_RADIUS;
+  };
+  let deepest = 0;
+  // Finer neighbours: their points under the tile's edge.
+  for (let a = 0; a < last; a += fine)
+    for (let j = a + 1; j < a + fine; j++)
+      deepest = Math.max(deepest, edge(a, a + fine, j) - heights[j]);
+  // Coarser neighbours: the tile's points over their edges.
+  for (let k = 1; k <= SKIRT_COARSER; k++) {
+    const length = fine * 2 ** k;
+    if (length > last) break;
+    for (let a = 0; a < last; a += length)
+      for (let j = a + fine; j < a + length; j += fine)
+        deepest = Math.max(deepest, heights[j] - edge(a, a + length, j));
+  }
+  return deepest + SKIRT_MARGIN;
+}
 /**
  * A geographic tile of `source`, made into meshes: its heights read densely
  * (`DATA_TILE_CELLS` a side), its border locked (`DATA_TILE_BORDER_SEGMENTS` points a side, each
  * point's height read by its position alone, so tiles of any depth meet), meshes refined from
  * two of its cells' error, halving down to half a cell (`DATA_TILE_ERROR_FLOOR` where it is
- * `final`), on its heights less the sphere's drop, its inside seeded; and its grid's heights and
- * normals to shade it from.
+ * `final`), on its heights less the sphere's drop, its inside seeded; and the tile as the relief's
+ * tiles hold it, to shade it from.
  */
 export async function buildDataTile(
   reader: ReliefReader,
@@ -149,8 +200,16 @@ export async function buildDataTile(
   const cells = DATA_TILE_CELLS;
   const n = cells + 1;
   const nodes = cells + 3;
-  // Its heights, a border of one around them, and their normals: smooth across the data's cells.
-  const dense = await buildGeoReliefTile(reader, source, key, cells, false, 1);
+  // As the relief's tiles hold it: its heights, a border of one around them, their normals (smooth
+  // across the data's cells) and the layer each came from.
+  const dense = await buildGeoReliefTile(
+    reader,
+    source,
+    key,
+    cells,
+    false,
+    DATA_TILE_DETAIL,
+  );
   const grid = new Float32Array(n * n);
   for (let y = 0; y < n; y++)
     for (let x = 0; x < n; x++)
@@ -165,43 +224,35 @@ export async function buildDataTile(
   }
   const final = across * (cells / FINAL_CELLS) <= 0.5;
 
-  // The border by position: each side's points read alone, at the data's finest levels.
+  // The border by position: each side's points read alone, at the data's finest levels, and as
+  // many as a neighbour SKIRT_FINER levels finer holds (every fine-th of them its own).
   const segments = DATA_TILE_BORDER_SEGMENTS;
   const [west, north, span] = geoTileRegion(key);
-  const step = span / segments;
-  const [northSide, southSide, westSide, eastSide] = await Promise.all([
-    sampleGeoReliefLine(reader, source, [west, north], [step, 0], segments + 1),
-    sampleGeoReliefLine(
-      reader,
-      source,
-      [west, north - span],
-      [step, 0],
-      segments + 1,
-    ),
-    sampleGeoReliefLine(
-      reader,
-      source,
-      [west, north],
-      [0, -step],
-      segments + 1,
-    ),
+  const fine = 2 ** SKIRT_FINER;
+  const step = span / (segments * fine);
+  const along = segments * fine + 1;
+  // West, east, north, south: each from its north or west end.
+  const sides = await Promise.all([
+    sampleGeoReliefLine(reader, source, [west, north], [0, -step], along),
     sampleGeoReliefLine(
       reader,
       source,
       [west + span, north],
       [0, -step],
-      segments + 1,
+      along,
     ),
+    sampleGeoReliefLine(reader, source, [west, north], [step, 0], along),
+    sampleGeoReliefLine(reader, source, [west, north - span], [step, 0], along),
   ]);
   const every = cells / segments;
   const borderHeight = (x: number, y: number) =>
     y === 0
-      ? northSide[x / every]
+      ? sides[2][(x / every) * fine]
       : y === cells
-        ? southSide[x / every]
+        ? sides[3][(x / every) * fine]
         : x === 0
-          ? westSide[y / every]
-          : eastSide[y / every];
+          ? sides[0][(y / every) * fine]
+          : sides[1][(y / every) * fine];
 
   // Refined on its heights less the sphere's drop (`dataTileDrop`): a flat triangle then strays
   // from the globe's surface no more than from the data's.
@@ -242,9 +293,7 @@ export async function buildDataTile(
     if (side < 0) continue;
     // On the border, the height read by its position, exactly: the same in every tile holding it.
     heights[i] = borderHeight(x, y);
-    const along = side < 2 ? y : x;
-    const between = (along / every) % 2 === 1 ? 1 : 0;
-    border[i] = 1 + 2 * side + between;
+    border[i] = 1 + side;
   }
   // Under each vertex a mesh adds, the mesh before's surface as drawn (flat between its
   // vertices, less the drop): its own vertices, and the new ones on it.
@@ -270,51 +319,17 @@ export async function buildDataTile(
       triangles: Uint16Array.from(triangles),
     });
   }
-  // A border point between a coarser tile's: on that tile's edge, straight in space between its two.
-  const snap = heights.slice();
-  const atBorder = new Map<number, number>();
-  for (let i = 0; i < count; i++)
-    if (border[i] > 0) atBorder.set(coords[2 * i + 1] * n + coords[2 * i], i);
-  for (let i = 0; i < count; i++) {
-    if (border[i] === 0 || (border[i] - 1) % 2 === 0) continue;
-    const x = coords[2 * i];
-    const y = coords[2 * i + 1];
-    const [dx, dy] = x === 0 || x === cells ? [0, every] : [every, 0];
-    const before = atBorder.get((y - dy) * n + x - dx);
-    const after = atBorder.get((y + dy) * n + x + dx);
-    if (before === undefined || after === undefined) continue;
-    // Where the straight edge between them passes over its middle: θ apart on the sphere, at
-    // radii ra and rb, it is 2 ra rb cos(θ / 2) / (ra + rb) from the centre.
-    const [latA, lonA] = [
-      north - ((y - dy) / cells) * span,
-      west + ((x - dx) / cells) * span,
-    ];
-    const [latB, lonB] = [
-      north - ((y + dy) / cells) * span,
-      west + ((x + dx) / cells) * span,
-    ];
-    const a =
-      Math.sin(((latB - latA) * DEG) / 2) ** 2 +
-      Math.cos(latA * DEG) *
-        Math.cos(latB * DEG) *
-        Math.sin(((lonB - lonA) * DEG) / 2) ** 2;
-    const halfAngle = Math.asin(Math.min(Math.sqrt(a), 1));
-    const ra = EARTH_RADIUS + heights[before];
-    const rb = EARTH_RADIUS + heights[after];
-    snap[i] = (2 * ra * rb * Math.cos(halfAngle)) / (ra + rb) - EARTH_RADIUS;
-  }
+  // Each side's skirt, from its points and its finer neighbours'.
+  const skirt = Float32Array.from(sides, (heightsAlong, side) =>
+    dataTileSkirtDepth(
+      heightsAlong,
+      side < 2
+        ? [west + (side === 1 ? span : 0), north, 0, -span]
+        : [west, north - (side === 3 ? span : 0), span, 0],
+      fine,
+    ),
+  );
 
-  // Its heights and normals to shade it from, its border of one kept: whole differences at its
-  // edges, as its neighbours have them.
-  const half = new Uint16Array(nodes * nodes);
-  const normals = new Uint8Array(nodes * nodes * 2);
-  for (let i = 0; i < nodes * nodes; i++) {
-    half[i] = DataUtils.toHalfFloat(dense.heights[i]);
-    for (let k = 0; k < 2; k++)
-      normals[2 * i + k] = Math.round(
-        ((DataUtils.fromHalfFloat(dense.normals[2 * i + k]) + 1) / 2) * 255,
-      );
-  }
   let min = Infinity;
   let max = -Infinity;
   for (const h of grid) {
@@ -334,10 +349,9 @@ export async function buildDataTile(
     heights,
     coarser,
     border,
-    snap,
+    skirt,
     meshes,
-    grid: half,
-    normals,
+    relief: dense,
   };
 }
 type DataTileVertices = {

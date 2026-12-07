@@ -91,6 +91,41 @@ float reliefTileCell() {
   return vReliefTileDepthCell.y;
 }
 
+#ifdef RELIEF_DATA_TILES
+// The square a data tile's mesh is drawn over, in its grid's cells (a fill: an ancestor's mesh
+// drawn over a descendant's square until that one's tile is in; DataTilesRelief).
+flat varying vec4 vReliefDataClip;
+#endif
+
+// Whether this pixel lies outside the square its data tile's mesh is drawn over.
+bool reliefDataClipped() {
+  #ifdef RELIEF_DATA_TILES
+  vec2 cell = vReliefTileNode - 1.5;
+  return any(lessThan(cell, vReliefDataClip.xy)) || any(greaterThan(cell, vReliefDataClip.zw));
+  #else
+  return false;
+  #endif
+}
+
+#ifdef RELIEF_WATERLINE
+// The waterline's colour (rgb) and width in pixels (w).
+uniform vec4 uReliefWaterline;
+#endif
+
+// How much of this pixel the waterline covers, where `height` crosses the sea's level: its
+// distance from there in pixels, by the height's own change across the pixel, antialiased over
+// one. 0 without RELIEF_WATERLINE.
+float reliefWaterline(float height) {
+  #ifdef RELIEF_WATERLINE
+  float slope = length(vec2(dFdx(height), dFdy(height)));
+  float pixels = abs(height) / max(slope, 1e-6);
+  float halfWidth = 0.5 * uReliefWaterline.w;
+  return 1.0 - smoothstep(halfWidth - 0.5, halfWidth + 0.5, pixels);
+  #else
+  return 0.0;
+  #endif
+}
+
 // Per node, 1 + the layer that gave most of it, or 0 for the base (sky-relief-tiles.ts).
 uniform highp sampler2DArray uReliefTileLayers;
 

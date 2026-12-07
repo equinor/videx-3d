@@ -14,7 +14,9 @@ import {
   type DataTile,
 } from '../src/sdk/geometries/data-tile';
 import {
+  DATA_TILE_BUDGET,
   DataTileFrame,
+  type DataTileFrameInit,
   type DataTileFrameOutput,
 } from '../src/sdk/tiles/data-tile-frame';
 import { DataTileHost } from '../src/sdk/tiles/data-tile-host';
@@ -47,7 +49,7 @@ const TRANSITION = 300;
 // Chosen again halfway through the margin: the companion's answer comes a frame later.
 const CHOOSE_AHEAD = Number(process.env.AHEAD ?? 0.5);
 // Bytes the tiles held and asked for may take, and the streamer holds: the frame's default.
-const BUDGET = 128 * 1024 * 1024;
+const BUDGET = DATA_TILE_BUDGET;
 
 const built = new Map<number, DataTile>();
 async function buildTile(key: number): Promise<DataTile> {
@@ -115,13 +117,18 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
   now = 0;
   frames = 0;
 
-  constructor(budget = BUDGET, transition = TRANSITION) {
+  constructor(
+    budget = BUDGET,
+    transition = TRANSITION,
+    policy: Pick<DataTileFrameInit, 'wait' | 'cadence' | 'neighbours'> = {},
+  ) {
     this.budget = budget;
     this.camera.updateProjectionMatrix();
     this.frame = new DataTileFrame({
       budget,
       pixelError: PIXEL_ERROR,
       transition,
+      ...policy,
     });
     this.host = new DataTileHost({
       load: key =>

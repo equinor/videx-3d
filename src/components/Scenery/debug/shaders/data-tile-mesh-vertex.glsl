@@ -1,0 +1,107 @@
+// The relief drawn from data tiles (the tiles redesign's prototype, documents/tiles-redesign.md;
+// DataTilesRelief), in place of relief-tiles-vertex.glsl under the same fragment shaders: every
+// varying they read is written as that shader writes it, so the look, the sky's air and water,
+// the hollow and the lid are the same; only the triangles differ. One batched draw (three's
+// BatchedMesh): per draw, its parameters in `uDataDraws` (DataTileBatch), a row of 5 texels:
+//   0: the tile's west and east longitude, north and middle latitude on the conformal sphere
+//   1: its south latitude, its slot, its depth (+ 0.5 holding all the data), its cell in metres
+//   2: the distances the vertices its mesh adds blend toward the coarser mesh over, the first
+//      of them (its vertex index), and the swap's blend (0 from `start`, 1 its own)
+//   3: where it lies in the tile a swap blends from (x, y, size) and that tile's slot (-1: none)
+//   4: the square it is drawn over, in its grid's cells (a fill), else beyond its edges
+// A vertex's height: the vertices the mesh adds blend toward the coarser mesh's surface by
+// distance, then from where a swap started. Skirts are vertices of their own, hung below the
+// border (DataTile.skirt); from below the ground (RELIEF_FROM_BELOW), raised above it.
+// ⚠️ Assumes the default `up` (+Y), as the stage does.
+
+#include <common>
+#include <batching_pars_vertex>
+#include <logdepthbuf_pars_vertex>
+#include ../../../../sdk/materials/shaderLib/globe.glsl
+#include ../../../../sdk/materials/shaderLib/geo-tile.glsl
+#include ../../../../sdk/materials/shaderLib/depth.glsl
+
+attribute float height;
+attribute float coarser;
+attribute float start;
+// How far a skirt vertex hangs below its twin on the border: 0 for the mesh's own.
+attribute float skirt;
+
+uniform highp sampler2D uDataDraws;
+uniform float uReliefTileCells;
+
+varying vec3 vReliefWorld;
+varying vec2 vReliefPlane;
+varying vec3 vReliefUp;
+varying vec3 vReliefEast;
+varying vec2 vReliefTileNode;
+flat varying float vReliefTileSlot;
+flat varying vec2 vReliefTileLongitude;
+flat varying vec3 vReliefTileLatitude;
+flat varying vec2 vReliefTileDepthCell;
+flat varying vec4 vReliefTileFrom;
+flat varying float vReliefTileBlend;
+flat varying vec2 vReliefTileEdges;
+flat varying vec4 vReliefDataClip;
+varying float vReliefHeight;
+#ifdef RELIEF_CUT_OCCUPANT
+varying vec3 vReliefFlat;
+#endif
+#ifdef USE_OIT
+varying vec3 vViewPosition;
+#endif
+
+void main() {
+  #ifdef USE_BATCHING
+  int row = int(getIndirectIndex(gl_DrawID) + 0.5);
+  #else
+  int row = 0;
+  #endif
+  vec4 place = texelFetch(uDataDraws, ivec2(0, row), 0);
+  vec4 tile = texelFetch(uDataDraws, ivec2(1, row), 0);
+  vec4 blend = texelFetch(uDataDraws, ivec2(2, row), 0);
+  vec4 from = texelFetch(uDataDraws, ivec2(3, row), 0);
+  vec4 clip = texelFetch(uDataDraws, ivec2(4, row), 0);
+  vec3 chi = vec3(place.zw, tile.x);
+
+  vec2 coord = position.xy;
+  vec2 offset = geoTileOffset(place.xy, chi, coord / uReliefTileCells);
+  float h = height;
+  if(float(gl_VertexID) >= blend.z)
+    h = mix(h, coarser, smoothstep(blend.x, blend.y, distance(globeGeodetic(offset, h), cameraPosition)));
+  h = mix(start, h, blend.w);
+  #ifdef RELIEF_FROM_BELOW
+  // From under the ground, the skirt stands up behind the lid instead: no fin hangs under it,
+  // and through a crack, seen from below, it closes it as it does from above.
+  h += 2.0 * skirt;
+  #endif
+
+  vec3 world = globeGeodetic(offset, h);
+  vReliefWorld = world;
+  vReliefPlane = world.xz;
+  vec3 up = globeUpAt(world);
+  vReliefUp = up;
+  vec3 east = globeGeodeticEast(offset);
+  vReliefEast = normalize(east - up * dot(east, up));
+  vReliefTileNode = coord + 1.5;
+  vReliefTileSlot = tile.y;
+  vReliefTileLongitude = place.xy;
+  vReliefTileLatitude = chi;
+  vReliefTileDepthCell = tile.zw;
+  vReliefTileFrom = from;
+  vReliefTileBlend = blend.w;
+  // No edge blended toward a parent: a crack to a coarser tile is closed by its skirts.
+  vReliefTileEdges = vec2(0.0, -1.0);
+  vReliefDataClip = clip;
+  vReliefHeight = h;
+  #ifdef RELIEF_CUT_OCCUPANT
+  vReliefFlat = vec3(world.x, globeLevel() + h, world.z);
+  #endif
+  vec4 view = viewMatrix * vec4(world, 1.0);
+  #ifdef USE_OIT
+  vViewPosition = -view.xyz;
+  #endif
+  gl_Position = projectionMatrix * view;
+  gl_Position = depthInsideFarClip(gl_Position, 1e-7);
+  #include <logdepthbuf_vertex>
+}

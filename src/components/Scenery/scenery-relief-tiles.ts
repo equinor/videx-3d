@@ -1,5 +1,6 @@
 import {
   BackSide,
+  type ColorRepresentation,
   BufferAttribute,
   Color,
   DataArrayTexture,
@@ -427,6 +428,7 @@ export function createSceneryReliefTileMaterial(
   stage?: 'around',
   debug?: SceneryReliefTileDebug,
   occupants?: SceneryReliefTileOccupants,
+  waterline?: ReliefWaterline | boolean,
 ) {
   const defines = scenerySeaDefines(scenery);
   reliefTileDefines(defines, stage, debug);
@@ -434,6 +436,7 @@ export function createSceneryReliefTileMaterial(
     Object.create(scenery.uniforms) as Record<string, IUniform>,
     reliefTileUniforms(textures, looks),
   );
+  reliefWaterline(defines, uniforms, waterline);
   if (occupants && occupants.fields.count > 0) {
     defines.RELIEF_OCCUPANTS = occupants.fields.count;
     uniforms.uReliefOccupantFields = new Uniform(occupants.fields.texture);
@@ -482,9 +485,11 @@ export function createReliefTilePlainMaterial(
   {
     stage,
     debug,
+    waterline,
   }: {
     stage?: 'around';
     debug?: SceneryReliefTileDebug;
+    waterline?: ReliefWaterline | boolean;
   } = {},
 ) {
   const defines: Record<string, unknown> = {};
@@ -502,6 +507,7 @@ export function createReliefTilePlainMaterial(
     // Everywhere, and over the see-through area.
     uReliefOpacity: new Uniform(new Vector2(1, 1)),
   };
+  reliefWaterline(defines, uniforms, waterline);
   return drawsSharedTextures(
     new ShaderMaterial({
       vertexShader,
@@ -531,6 +537,31 @@ export function setReliefPlainSeabed(
   const ambient = seabed.ambient ?? bed.ambient;
   const [up, down] = ambient || [1, 1];
   (u.uReliefBedAmbient.value as Vector2).set(up, down);
+}
+
+/**
+ * The line a relief tile material draws where the ground crosses the sea's level (its
+ * `waterline`): its colour, and its width in pixels, antialiased. `true`, the defaults.
+ */
+export type ReliefWaterline = {
+  /** Default `'#14161c'` */
+  color?: ColorRepresentation;
+  /** Default 1.5 */
+  width?: number;
+};
+
+// The waterline compiled in (RELIEF_WATERLINE) and its look, where one is asked for.
+function reliefWaterline(
+  defines: Record<string, unknown>,
+  uniforms: Record<string, IUniform>,
+  waterline?: ReliefWaterline | boolean,
+) {
+  if (!waterline) return;
+  const { color = '#14161c', width = 1.5 } =
+    waterline === true ? {} : waterline;
+  const c = new Color(color);
+  defines.RELIEF_WATERLINE = '';
+  uniforms.uReliefWaterline = new Uniform(new Vector4(c.r, c.g, c.b, width));
 }
 
 // What every relief tile material compiles with: its tiles, the area it leaves to a

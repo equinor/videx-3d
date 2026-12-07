@@ -116,6 +116,7 @@ import {
   SceneryReliefTileOccupants,
   SceneryReliefTileTextures,
   setReliefPlainSeabed,
+  type ReliefWaterline,
   setReliefRegions,
 } from './scenery-relief-tiles';
 import type { ReliefSeabed } from './scenery-relief-look';
@@ -283,6 +284,8 @@ type SceneryStageReliefTilesProps = {
   debug?: SceneryReliefTileDebug;
   /** a debug view: the triangles drawn, as lines over them (from above the ground) */
   wireframe?: boolean;
+  /** a line where the ground crosses the sea's level (`ReliefWaterline`); `true`, the defaults */
+  waterline?: ReliefWaterline | boolean;
   /**
    * Tiles drawn by hand, a debugging aid: from when it is set, the tiles drawn stay as they
    * are whatever the view, none chosen; Ctrl+click one to draw its four children instead (a
@@ -351,6 +354,7 @@ export const SceneryStageReliefTiles = ({
   seabed,
   debug,
   wireframe = false,
+  waterline,
   manualTiles = false,
   grounds,
   groundLive = false,
@@ -410,9 +414,12 @@ export const SceneryStageReliefTiles = ({
   // Without a sky, see-through everywhere below an opacity of 1: one draw of every tile,
   // instead of the opaque one.
   const seeAll = !scenery && opacity < 1;
+  // Compared by value: a look written inline is new each render.
+  const waterlineKey = JSON.stringify(waterline ?? false);
   const material = useMemo(
-    () =>
-      scenery
+    () => {
+      const line = JSON.parse(waterlineKey) as ReliefWaterline | boolean;
+      return scenery
         ? createSceneryReliefTileMaterial(
             scenery,
             textures,
@@ -420,11 +427,14 @@ export const SceneryStageReliefTiles = ({
             seeThrough ? 'around' : undefined,
             debug,
             occupants,
+            line,
           )
         : createReliefTilePlainMaterial(globe, textures, looks, {
             stage: seeThrough && !seeAll ? 'around' : undefined,
             debug,
-          }),
+            waterline: line,
+          });
+    },
     // The sky's defines are compiled in (the seabed's detail): new ones need a new material.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
@@ -437,6 +447,7 @@ export const SceneryStageReliefTiles = ({
       seeAll,
       debug,
       occupants,
+      waterlineKey,
     ],
   );
   useEffect(() => () => releaseMaterial(gl, material), [gl, material]);

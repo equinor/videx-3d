@@ -14,7 +14,10 @@ import {
 } from '../Scenery/scenery-relief-look';
 import { useReliefLooks } from '../Scenery/useReliefLooks';
 import type { ReliefSampler } from '../Scenery/scenery-relief-sampler';
-import type { SceneryReliefTileDebug } from '../Scenery/scenery-relief-tiles';
+import type {
+  ReliefWaterline,
+  SceneryReliefTileDebug,
+} from '../Scenery/scenery-relief-tiles';
 import {
   createReliefProgress,
   RELIEF_PROGRESS_LABELS,
@@ -157,6 +160,11 @@ export type GeoReliefProps = {
    */
   wireframe?: boolean;
   /**
+   * A line where the ground crosses the sea's level, from the data's heights per pixel, a few
+   * pixels wide and antialiased: its colour and width, or `true` for the defaults. Default none
+   */
+  waterline?: ReliefWaterline | boolean;
+  /**
    * Draw the tiles by hand, a debugging aid: from when it is set, the tiles drawn stay as they
    * are whatever the view, none chosen. Ctrl+click one to draw its four children instead (a
    * leaf's too, to compare), Ctrl+right-click to draw its parent in place of it and its
@@ -240,6 +248,7 @@ export const GeoRelief = ({
   fieldOpacity = 1,
   debug,
   wireframe = false,
+  waterline,
   manualTiles = false,
   onStats,
   onSampler,
@@ -426,6 +435,7 @@ export const GeoRelief = ({
         seabed={ground.seabed}
         debug={debug}
         wireframe={wireframe}
+        waterline={waterline}
         manualTiles={manualTiles}
         grounds={stage?.grounds}
         groundLive={stage?.groundLive ?? false}
