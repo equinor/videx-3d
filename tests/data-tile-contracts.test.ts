@@ -8,24 +8,43 @@
 // - C4, no ping-pong: held still, no tile drawn, let go and drawn again.
 // - C5, the saved views fit in together: what each holds once settled fits the byte budget, and
 //   jumping between them builds few tiles again (at most 2 % of those they hold).
+// - C6, the base level first and for good: every tile of it is asked for before any other, and
+//   none is ever let go.
+// - C7, the finest in: no square is ever drawn from an ancestor while a tile between the two is
+//   in.
 //
 // Heavy (the demo reliefs' tiles are built for real): `npm run test:heavy`. Needs the demo
-// reliefs (`npm run generate-relief`).
+// reliefs (`npm run generate-relief`). Logs what choosing what to draw costs the main thread.
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { tileDepth } from '../src/sdk/tiles/tile-keys';
-import { DataTileHarness } from './data-tile-harness';
+import { DataTileHarness, type DataFrameRecord } from './data-tile-harness';
 import { HAS_RELIEF_DATA } from './relief-frame-harness';
 import { pingPongs, runSession, V1 } from './relief-session';
+
+// The p-th share of `values`, sorted.
+const percentile = (values: number[], p: number) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+};
 
 describe.skipIf(!HAS_RELIEF_DATA)(
   'data tiles over a session (contracts)',
   { tags: ['heavy'] },
   () => {
     const h = new DataTileHarness();
-    let run: Awaited<ReturnType<typeof runSession>> & { h: DataTileHarness };
+    let run: Awaited<ReturnType<typeof runSession<DataFrameRecord>>> & {
+      h: DataTileHarness;
+    };
     beforeAll(async () => {
       run = { h, ...(await runSession(h)) };
+      const chosen = run.records.filter(r => r.baseReady).map(r => r.chooseMs);
+      const main = run.records.map(r => r.ms);
+      const ms = (v: number) => v.toFixed(2);
+      console.info(
+        `what to draw, chosen on the main thread over ${chosen.length} frames: median ${ms(percentile(chosen, 0.5))} ms, p95 ${ms(percentile(chosen, 0.95))}, most ${ms(Math.max(...chosen))}; ` +
+          `the main thread's tile work: median ${ms(percentile(main, 0.5))}, p95 ${ms(percentile(main, 0.95))}, most ${ms(Math.max(...main))}`,
+      );
     }, 900_000);
 
     it('C1: held still, settles to the choice: every tile drawn in view is drawn as chosen', () => {
@@ -93,6 +112,34 @@ describe.skipIf(!HAS_RELIEF_DATA)(
         { fits: bytes <= run.h.budget, few },
         `the views hold ${run.held.size} tiles, ${mb(bytes)} MB of ${mb(run.h.budget)}; ${rebuilt} built again in the jumps`,
       ).toEqual({ fits: true, few: true });
+    });
+
+    it('C6: the base level is asked for before any other tile, and never let go', () => {
+      const { asked, baseEvicted, host } = run.h;
+      const isBase = (key: number) => tileDepth(key) <= host.baseDepth;
+      const firstOther = asked.findIndex(key => !isBase(key));
+      const base = new Set(host.baseKeys);
+      const askedFirst = new Set(
+        asked.slice(0, firstOther < 0 ? asked.length : firstOther),
+      );
+      const late = [...base].filter(key => !askedFirst.has(key));
+      expect(
+        { late: late.length, evicted: baseEvicted.length },
+        `${late.length} of the base level's ${base.size} tiles asked for after the first other (at ${firstOther}); ${baseEvicted.length} let go`,
+      ).toEqual({ late: 0, evicted: 0 });
+    });
+
+    it('C7: no square is drawn from an ancestor while a tile between the two is in', () => {
+      const coarser = run.records
+        .filter(r => r.coarser.length > 0)
+        .map(
+          r =>
+            `${r.phase} frame ${r.frame}: ${r.coarser.slice(0, 3).join('; ')}`,
+        );
+      expect(
+        coarser.slice(0, 12),
+        `${coarser.length} frames drew a square coarser than the tiles in`,
+      ).toEqual([]);
     });
   },
 );

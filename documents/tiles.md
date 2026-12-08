@@ -385,7 +385,10 @@ type TileSource<T> = {
 - Wanted tiles load in order of their excess, at most `concurrency` at a time (default 4).
   A queued tile no longer wanted is dropped: the queue is replaced every frame.
 - Resident tiles are kept least recently drawn first out, under a `budget` in bytes. A
-  tile drawn this frame, or the parent of one, is never evicted.
+  tile drawn this frame, or the parent of one, is never evicted. Of tiles as recently drawn the
+  deepest go first, and a tile with one under it still in is never let go (2026-12-08): a region
+  left at once went in the order it loaded, its ancestors first, and what was left under them no
+  choice could reach.
 - **Measured, and left out (2026-10-25):** aborting a tile in flight, and a budget of
   uploads per frame. At most 4 tiles are in flight, and a tile builds in 2–7 ms in the
   worker (100 ms for a layer's first, which reads its edge distance); an abort would

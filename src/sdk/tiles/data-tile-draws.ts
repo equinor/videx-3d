@@ -1,0 +1,238 @@
+// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md): not exported yet.
+
+import { Frustum, Matrix4, Vector3, WebGLCoordinateSystem } from 'three';
+import { Globe } from '../projection/globe';
+import {
+  dataTileChoiceRules,
+  dataTileQuadtreeInfo,
+  type DataTileChoiceRules,
+  type DataTileInfo,
+} from './data-tile-frame';
+import { geoTileLayout, type GeoTileView } from './geo-tile-globe';
+import { selectQuadtreeTiles } from './quadtree';
+import { tileDepth, tileParent } from './tile-keys';
+
+/** A square drawn ({@link DataTileDrawing}). */
+export type DataTileDraw = {
+  key: number;
+  /** the tile whose mesh is drawn over `key`'s square: its own, or (a fill) the deepest ancestor in */
+  data: number;
+  /** which of its meshes */
+  mesh: number;
+  /** distances over which the vertices its mesh adds blend toward the mesh before's surface (the tile's `coarser`); none: [Infinity, Infinity] */
+  morph: [number, number];
+  /**
+   * what its vertices start from (`DataTileHost.startHeights`): the coarser tile drawn over its
+   * square before it came in, and the mesh it was drawn with there; and how far they have come,
+   * 1 its own. Its shading is its own at once
+   */
+  from: number | null;
+  fromMesh: number;
+  blend: number;
+};
+
+/** The camera, for {@link DataTileDrawing.choose}: its own view, which what is drawn covers. */
+export type DataTileDrawView = {
+  /** ms, as `performance.now()`: the swaps' clock */
+  now: number;
+  globe: Globe;
+  /** the camera's position, in the world */
+  eye: Vector3;
+  /** its projection times its inverse world matrix, and whether its depth is reversed */
+  view: Matrix4;
+  reversedDepth: boolean;
+  /** pixels a unit spans at distance 1 (`pixelsPerUnit(camera, height)(1)`) */
+  perUnit: number;
+  /** tiles wholly farther than this are left out */
+  seen: number;
+};
+
+/** How a {@link DataTileDrawing} chooses and swaps. */
+export type DataTileDrawOptions = DataTileChoiceRules & {
+  /** ms a swap's vertices move over, from the coarser surface to their own. Default 300 */
+  transition?: number;
+};
+
+// A square drawn: from which tile and mesh, and the swap it began with (`since`, `from`).
+type Shown = {
+  data: number;
+  mesh: number;
+  since: number;
+  from: number | null;
+  fromMesh: number;
+};
+
+/**
+ * What the data tiles draw (documents/tiles-redesign.md, "The design"), on the main thread, from
+ * the tiles in: each square the view chooses (as `DataTileFrame` chooses what to load, by the
+ * same rules) drawn from the finest tile in over it — its own, or the deepest ancestor in (a
+ * fill) — so nothing is drawn coarser than the tiles in allow, and nothing waits on a worker. A
+ * tile is drawn as soon as it is in: its square's vertices move from the coarser surface drawn
+ * there before to their own over `transition` (a geomorph); its shading is its own at once, so
+ * its coast never sweeps between two tiles' (2026-12-08). A merge, a fill and new ground are
+ * drawn as they are at once.
+ */
+export class DataTileDrawing {
+  private rules: Required<DataTileChoiceRules>;
+  private transition: number;
+  private split: ReadonlySet<number> = new Set();
+  private shown = new Map<number, Shown>();
+  private readonly geoView: GeoTileView;
+  private readonly layout: ReturnType<typeof geoTileLayout>;
+  /** what was last drawn */
+  draws: DataTileDraw[] = [];
+
+  constructor(options: DataTileDrawOptions = {}) {
+    this.rules = dataTileChoiceRules(options);
+    this.transition = options.transition ?? 300;
+    this.geoView = {
+      globe: new Globe(),
+      eye: new Vector3(),
+      eyeAt: { latitude: 0, longitude: 0 },
+      altitude: 0,
+      frustum: new Frustum(),
+      seen: 0,
+      level: 0,
+      floor: 0,
+    };
+    this.layout = geoTileLayout(this.geoView);
+  }
+
+  /** The rules and the swaps' time from now on: choose again for them to show. */
+  configure(options: DataTileDrawOptions) {
+    this.rules = dataTileChoiceRules(options);
+    this.transition = options.transition ?? 300;
+  }
+
+  /** whether a swap is under way: {@link advance} each frame */
+  get active(): boolean {
+    return this.draws.some(draw => draw.from !== null);
+  }
+
+  /**
+   * What to draw for `view`, from the tiles in (`tile`): the squares chosen, each from the
+   * finest tile in over it, with its mesh by its distance, and the swaps begun or under way.
+   */
+  choose(
+    view: DataTileDrawView,
+    tile: (key: number) => DataTileInfo | undefined,
+  ): DataTileDraw[] {
+    const { geoView, layout, rules } = this;
+    geoView.globe = view.globe;
+    geoView.eye.copy(view.eye);
+    view.globe.geographic(geoView.eye, geoView.eyeAt);
+    geoView.altitude = view.globe.altitude(geoView.eye);
+    geoView.seen = view.seen;
+    geoView.frustum.setFromProjectionMatrix(
+      view.view,
+      WebGLCoordinateSystem,
+      view.reversedDepth,
+    );
+    const perUnit = (distance: number) =>
+      view.perUnit / Math.max(distance, 1e-6);
+    const selection = selectQuadtreeTiles({
+      eye: [0, geoView.altitude, 0],
+      reach: view.seen,
+      pixelsPerUnit: perUnit,
+      pixelError: rules.pixelError,
+      maxDepth: rules.maxDepth,
+      info: key => {
+        const known = tile(key);
+        return known ? dataTileQuadtreeInfo(known, rules) : undefined;
+      },
+      split: this.split,
+      layout,
+      // A split tile's children in view not in yet: their squares drawn from it.
+      fill: true,
+    });
+    this.split = selection.split;
+
+    const before = this.shown;
+    const shown = new Map<number, Shown>();
+    const now = view.now;
+    // What a square was drawn from before: its own entry, else the square drawn over it.
+    const drawnOver = (key: number): Shown | null => {
+      for (let at = key; ; at = tileParent(at)) {
+        const entry = before.get(at);
+        if (entry) return entry;
+        if (tileDepth(at) === 0) return null;
+      }
+    };
+    const draws: DataTileDraw[] = [];
+    const place = (key: number, data: number) => {
+      const known = tile(data);
+      if (!known) return;
+      const was = before.get(key);
+      const over = was ?? drawnOver(key);
+      // Its mesh by its distance: the coarsest within `pixelError`.
+      const distance = layout.distance(key, known.min, known.max);
+      const allowed = rules.pixelError / perUnit(distance);
+      let mesh = known.errors.findIndex(error => error <= allowed);
+      if (mesh < 0) mesh = known.errors.length - 1;
+      let entry: Shown;
+      if (was && was.data === data) entry = was;
+      else if (
+        data === key &&
+        over !== null &&
+        over.data !== data &&
+        tileDepth(over.data) < tileDepth(data) &&
+        tile(over.data)
+      )
+        // Its own tile in, over coarser ground: its vertices start from that ground, as drawn.
+        entry = {
+          data,
+          mesh,
+          since: now,
+          from: over.data,
+          fromMesh: over.mesh,
+        };
+      else entry = { data, mesh, since: -Infinity, from: null, fromMesh: 0 };
+      entry.mesh = mesh;
+      shown.set(key, entry);
+      // Where the next coarser mesh is allowed, and a little nearer: the blend toward it.
+      const coarser = mesh > 0 ? known.errors[mesh - 1] : 0;
+      const morph: [number, number] =
+        mesh > 0
+          ? [
+              (0.7 * coarser * view.perUnit) / rules.pixelError,
+              (coarser * view.perUnit) / rules.pixelError,
+            ]
+          : [Infinity, Infinity];
+      draws.push({
+        key,
+        data,
+        mesh,
+        morph,
+        from: entry.from,
+        fromMesh: entry.fromMesh,
+        blend: 1,
+      });
+    };
+    for (const key of selection.draw) place(key, key);
+    for (const { key, source } of selection.fills) place(key, source);
+    this.shown = shown;
+    this.draws = draws;
+    this.advance(now);
+    return draws;
+  }
+
+  /** The swaps' blends at `now`, without choosing again: whether any moved. */
+  advance(now: number): boolean {
+    let moved = false;
+    for (const draw of this.draws) {
+      if (draw.from === null) continue;
+      const entry = this.shown.get(draw.key)!;
+      const t =
+        this.transition > 0
+          ? Math.min(Math.max((now - entry.since) / this.transition, 0), 1)
+          : 1;
+      draw.blend = t;
+      if (t >= 1) {
+        draw.from = null;
+        entry.from = null;
+      }
+      moved = true;
+    }
+    return moved;
+  }
+}

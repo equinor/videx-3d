@@ -10,31 +10,6 @@ import { Matrix4, Quaternion, Vector3, type Camera } from 'three';
 export const RELIEF_CHOICE_MARGIN = 0.25;
 export const RELIEF_CHOICE_ARRIVALS_MS = 100;
 
-/** Where tiles were chosen ({@link ReliefChoiceGate.pose}): what the view chosen for covers. */
-export type ReliefChoicePose = {
-  position: Vector3;
-  quaternion: Quaternion;
-  /** the camera's height over the ground then */
-  height: number;
-  /** how far the camera may turn (radians, its moves over `height` counted in) */
-  turn: number;
-};
-
-/**
- * Whether the view chosen at `pose` still covers `camera`: it has turned and moved through no
- * more than the whole margin (the gate chooses again at its `ahead` share of it).
- */
-export function reliefChoiceCovers(
-  pose: ReliefChoicePose,
-  camera: Camera,
-): boolean {
-  return (
-    camera.quaternion.angleTo(pose.quaternion) +
-      camera.position.distanceTo(pose.position) / pose.height <=
-    pose.turn
-  );
-}
-
 /**
  * When the relief's tiles are chosen again (`SceneryStageReliefTiles`'s frame loop): what they
  * were last chosen for — the settings (`key`), the objects they were chosen with (`deps`, by
@@ -64,16 +39,6 @@ export class ReliefChoiceGate {
   /** How far the camera may turn (radians, its moves over its height counted in) from where it last chose: what the view chosen for covers. 0 for a camera other than perspective. */
   get margin(): number {
     return this.turn;
-  }
-
-  /** Where it last chose, as a copy: to tell later whether that view still covers the camera ({@link reliefChoiceCovers}). */
-  pose(): ReliefChoicePose {
-    return {
-      position: this.position.clone(),
-      quaternion: this.quaternion.clone(),
-      height: this.height,
-      turn: this.turn,
-    };
   }
 
   /** Whether to choose again: the settings or objects changed, the camera left the view chosen for, or tiles came in or went. */

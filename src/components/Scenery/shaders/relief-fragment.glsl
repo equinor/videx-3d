@@ -143,6 +143,8 @@ vec3 reliefVoidPlain(vec3 world, float dist, float footprint, vec3 surface, vec3
 // there.
 void main() {
   #include <logdepthbuf_fragment>
+  if(reliefDataClippedWell())
+    discard;
   vec3 world = vReliefWorld;
   vec3 toPoint = world - cameraPosition;
   float dist = length(toPoint);
@@ -212,6 +214,8 @@ void main() {
   #ifndef USE_LOGARITHMIC_DEPTH_BUFFER
   gl_FragDepth = gl_FragCoord.z;
   #endif
+  if(reliefDataClippedWell())
+    discard;
 
   vec3 world = vReliefWorld;
   float dist = length(world - cameraPosition);

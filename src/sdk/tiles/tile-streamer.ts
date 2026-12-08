@@ -1,4 +1,4 @@
-import { tileAddress, tileDepth } from './tile-keys';
+import { tileAddress, tileChildren, tileDepth } from './tile-keys';
 
 /**
  * Where a {@link TileStreamer}'s tiles come from.
@@ -45,8 +45,9 @@ export type TileWant = { key: number; priority: number; lane?: number };
 
 /**
  * Loads the tiles wanted, the most wanted first and a few at a time, and keeps those in
- * under a budget, letting go of the least recently used first. Not tied to what a tile
- * holds.
+ * under a budget, letting go of the least recently used first — of tiles as recently used,
+ * the deepest first, and never one with a tile under it still in (a choice reaches a tile
+ * only through its ancestors). Not tied to what a tile holds.
  *
  * Call {@link TileStreamer.update} once per frame with the tiles used and the tiles
  * wanted (see `selectQuadtreeTiles`).
@@ -208,9 +209,16 @@ export class TileStreamer<T> {
       if (tileDepth(item[0]) <= this.keepDepth) continue;
       candidates.push(item);
     }
-    candidates.sort((a, b) => a[1].used - b[1].used);
+    // The least recently used first; of those as recent, the deepest. A tile with a child still
+    // in stays: let go before its children, they were held but out of reach of any choice,
+    // which goes down through ancestors in (2026-12-08: a region left all at once went in the
+    // order it loaded, its coarsest first).
+    candidates.sort(
+      (a, b) => a[1].used - b[1].used || tileDepth(b[0]) - tileDepth(a[0]),
+    );
     for (const [key, entry] of candidates) {
       if (this.held <= this.budget) break;
+      if (tileChildren(key).some(child => this.resident.has(child))) continue;
       this.resident.delete(key);
       this.held -= entry.bytes;
       this.onEvict?.(key, entry.tile);

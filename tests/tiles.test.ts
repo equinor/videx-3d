@@ -15,7 +15,6 @@ import {
   tileParent,
   tileSquare,
 } from '../src/sdk/tiles/tile-keys';
-import { TileCoverage } from '../src/sdk/tiles/tile-coverage';
 import { TileStreamer } from '../src/sdk/tiles/tile-streamer';
 
 const ROOT = 1024;
@@ -852,30 +851,6 @@ describe('selectPinnedTiles', () => {
   });
 });
 
-describe('TileCoverage', () => {
-  const root = tileKey(1, 0, 0);
-  const [a, b, c, d] = tileChildren(root);
-
-  it('leaves bare only the squares beside the tiles drawn in a square', () => {
-    const [a0] = tileChildren(a);
-    const drawn = new TileCoverage([a0, b, tileKey(1, 1, 0)]);
-    expect(drawn.uncovered(root).sort()).toEqual(
-      [...tileChildren(a).slice(1), c, d].sort(),
-    );
-    expect(drawn.uncovered(tileKey(1, 1, 0))).toEqual([]);
-  });
-
-  it('counts a square covered under a coarser tile, and bare whole with none in it', () => {
-    const coarse = new TileCoverage([tileKey(0, 0, 0)]);
-    expect(coarse.uncovered(tileChildren(c)[2])).toEqual([]);
-    expect(new TileCoverage([]).uncovered(root)).toEqual([root]);
-  });
-
-  it('leaves nothing bare where the children cover the square together', () => {
-    expect(new TileCoverage([a, b, c, d]).uncovered(root)).toEqual([]);
-  });
-});
-
 describe('TileStreamer', () => {
   const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -936,6 +911,30 @@ describe('TileStreamer', () => {
     await settle();
     streamer.update([], []);
     expect(evicted).toEqual([]);
+  });
+
+  it('lets go of a region left at once from its deepest tiles up, never a tile with one under it in', async () => {
+    const evicted: number[] = [];
+    const parent = tileKey(5, 0, 0);
+    const [child, other] = tileChildren(parent);
+    const grandchild = tileChildren(child)[0];
+    const streamer = new TileStreamer(
+      { load: async key => key, bytes: () => 10 },
+      { budget: 30, keepDepth: 0, onEvict: key => evicted.push(key) },
+    );
+    // Loaded coarsest first, as a choice goes down; then all left at once.
+    for (const key of [parent, child, grandchild]) {
+      streamer.update([], [{ key, priority: 1 }]);
+      await settle();
+    }
+    streamer.update([], [{ key: other, priority: 1 }]);
+    await settle();
+    streamer.update([other], []);
+    expect(evicted).toEqual([grandchild]);
+    // Over the budget with the parent's child still in and newer: the parent stays.
+    streamer.setBudget(10);
+    streamer.update([child, other], []);
+    expect(evicted).toEqual([grandchild]);
   });
 
   it('asks again for a tile that came back empty only after a while', async () => {

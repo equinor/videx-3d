@@ -62,7 +62,9 @@ export type DataTilesReliefProps = Pick<
   pixelError?: number;
   /** the most pixels a cell of a tile not final may span before it splits. Default 4 */
   cellPixels?: number;
-  /** ms a swap blends over. Default 300 */
+  /** the deepest tile chosen. Default 20 */
+  maxDepth?: number;
+  /** ms a swap's vertices move over, from the coarser ground to their own; its shading is its own at once. Default 300 */
   transition?: number;
   /** bytes the tiles may hold. Default `DATA_TILE_BUDGET` */
   budget?: number;
@@ -87,15 +89,17 @@ function dataMaterial(material: ShaderMaterial): ShaderMaterial {
  * in place of a `GeoRelief`, in a `World`, under a `GeneratorsProvider` and a `CompanionProvider`
  * whose workers register the `dataTile` generator and `dataTileFrameTask`. Drawn as `GeoRelief`
  * draws its tiles — its materials, looks, the sky's air and water, the hollow and the lid — but
- * each tile a Delatin mesh of its data, chosen and swapped on the companion, all in one batched
- * draw. Not drawn: the overview past the far plane, see-through fields, the ground handed to a
- * zone stack.
+ * each tile a Delatin mesh of its data, what to load chosen on the companion and what to draw
+ * here from the tiles in, the base level first, all in one batched draw. Not drawn: the overview
+ * past the far plane, see-through fields, the ground handed to a zone stack; nor handed to the
+ * `World`: its tiles' loader (the sky's ground maps), the hub (what lies on the ground).
  */
 export const DataTilesRelief = ({
   layers,
   base,
   pixelError = 2,
   cellPixels = 4,
+  maxDepth = 20,
   transition = 300,
   budget,
   debug,
@@ -146,10 +150,17 @@ export const DataTilesRelief = ({
     [mounted, visible, provideGround, ground],
   );
 
-  // Started over when anything it chooses by, or loads from, changes.
+  // What is loaded is chosen by these on the companion: started over when any changes, or what
+  // it loads from.
   const init = useMemo<DataTileFrameInit>(
-    () => ({ pixelError, cellPixels, transition, budget, source: sourceKey }),
-    [pixelError, cellPixels, transition, budget, sourceKey],
+    () => ({
+      pixelError,
+      cellPixels,
+      maxDepth,
+      budget,
+      source: sourceKey,
+    }),
+    [pixelError, cellPixels, maxDepth, budget, sourceKey],
   );
   const view = useMemo(() => {
     if (!globe || !mounted) return null;
@@ -163,6 +174,11 @@ export const DataTilesRelief = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [globe, mounted, generate, layerKey, base, budget]);
   useEffect(() => () => view?.dispose(), [view]);
+  // What is drawn is chosen by the same, here: the next frame draws by them.
+  useEffect(
+    () => view?.configure({ pixelError, cellPixels, maxDepth, transition }),
+    [view, pixelError, cellPixels, maxDepth, transition],
+  );
 
   // Today's materials, their vertex shader the data meshes': with a sky, its own (and from below,
   // the lid); without, the plain one.

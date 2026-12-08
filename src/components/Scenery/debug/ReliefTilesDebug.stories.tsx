@@ -122,8 +122,8 @@ function useDataTileStats(shown: boolean) {
       if (!element.current) return;
       setHudText(
         element.current,
-        `data tiles ${stats.drawn} (${stats.fills} fills, ${stats.cover} cover)  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.deepest}  ·  swapping ${stats.blending}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}\n` +
-          `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  loading ${stats.loading}  ·  companion ${stats.companionMs.toFixed(1)} ms  ·  update ${stats.updateMs.toFixed(2)} ms${stats.skipped > 0 ? `  ·  ${stats.skipped} answers skipped` : ''}${stats.step > 0 ? `  ·  budget step ${stats.step}` : ''}`,
+        `data tiles ${stats.drawn} (${stats.fills} fills)  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.deepest}  ·  swapping ${stats.blending}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}${stats.base < stats.baseOf ? `  ·  base ${stats.base} of ${stats.baseOf}` : ''}\n` +
+          `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  loading ${stats.loading}  ·  companion ${stats.companionMs.toFixed(1)} ms  ·  choice ${stats.chooseMs.toFixed(2)} ms  ·  update ${stats.updateMs.toFixed(2)} ms${stats.step > 0 ? `  ·  budget step ${stats.step}` : ''}`,
       );
     },
     [element],
@@ -133,6 +133,7 @@ function useDataTileStats(shown: boolean) {
 type ReliefTilesArgs = {
   tiles: 'today' | 'data';
   dataCellPixels: number;
+  dataMaxDepth: number;
   waterline: boolean;
   pixelError: number;
   cellPixels: number;
@@ -195,6 +196,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
             base={-args.baseDepth}
             pixelError={args.pixelError}
             cellPixels={args.dataCellPixels}
+            maxDepth={args.dataMaxDepth}
             transition={args.transition}
             color={relief.color}
             contours={relief.contours}
@@ -270,6 +272,7 @@ const meta = {
         reliefColor: 'ramp',
         tiles: 'today',
         dataCellPixels: 4,
+        dataMaxDepth: 20,
         waterline: false,
         pixelError: 2,
         cellPixels: 8,
@@ -304,6 +307,12 @@ const meta = {
           control: { type: 'range', min: 1, max: 16, step: 0.5 },
           description:
             'DATA tiles: the most pixels a cell of a tile not holding all the data may span before it splits (`cellPixels`). Up to twice `pixelError` its meshes stay within `pixelError`; larger draws fewer, coarser tiles.',
+          table: { category: 'Relief' },
+        },
+        dataMaxDepth: {
+          control: { type: 'range', min: 0, max: 20, step: 1 },
+          description:
+            'DATA tiles: the deepest tile chosen (`maxDepth`). 3 is the base level alone (tiles 22.5\u00b0 across, some 20 km between data nodes), every tile always in; step up to see where each coast resolves.',
           table: { category: 'Relief' },
         },
         waterline: {

@@ -7,7 +7,8 @@
 //   1: its south latitude, its slot, its depth (+ 0.5 holding all the data), its cell in metres
 //   2: the distances the vertices its mesh adds blend toward the coarser mesh over, the first
 //      of them (its vertex index), and the swap's blend (0 from `start`, 1 its own)
-//   3: where it lies in the tile a swap blends from (x, y, size) and that tile's slot (-1: none)
+//   3: none (-1 for its slot): today's tile a swap's shading blends from; the data tiles' is
+//      their own at once (reliefTileBlending), only their vertices move
 //   4: the square it is drawn over, in its grid's cells (a fill), else beyond its edges
 //   5: x, the most its triangles may lie off the data, metres: its mesh's error, the coarser
 //      mesh's it morphs toward, and the surface a swap starts from (DataTilesView)

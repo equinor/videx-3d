@@ -46,9 +46,16 @@ float reliefTileHeightIn(int slot, vec2 node) {
   return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
 }
 
-// Whether the tile is blending from another (see vReliefTileFrom).
+// Whether the tile is blending from another (see vReliefTileFrom). Never the data tiles: their
+// shading — the coast with it — is their own at once, only their vertices moving from the
+// ground they replace (DataTileDrawing): blended, the coast swept between the two tiles' over
+// kilometres, a far ancestor's to the new tile's (2026-12-08).
 bool reliefTileBlending() {
+  #ifdef RELIEF_DATA_TILES
+  return false;
+  #else
   return vReliefTileBlend < 1.0 && vReliefTileFrom.w >= 0.0;
+  #endif
 }
 
 // The node of the tile it blends from at `node` of its own grid.
@@ -113,6 +120,21 @@ bool reliefDataClipped() {
   #ifdef RELIEF_DATA_TILES
   vec2 cell = vReliefTileNode - 1.5;
   return any(lessThan(cell, vReliefDataClip.xy)) || any(greaterThan(cell, vReliefDataClip.zw));
+  #else
+  return false;
+  #endif
+}
+
+// Whether this pixel lies outside that square by more than two pixels: discarded before any
+// shading, so a fill drawn from a far larger tile costs its own square, not the whole tile's
+// (whose mesh covers the screen). Its quad's neighbours are outside by more than one pixel too,
+// so none left takes a derivative across the edge; the edge itself is cut by
+// reliefDataClipped, at the end. Taken in uniform control flow, at the top of main.
+bool reliefDataClippedWell() {
+  #ifdef RELIEF_DATA_TILES
+  vec2 cell = vReliefTileNode - 1.5;
+  vec2 margin = 2.0 * fwidth(vReliefTileNode);
+  return any(lessThan(cell, vReliefDataClip.xy - margin)) || any(greaterThan(cell, vReliefDataClip.zw + margin));
   #else
   return false;
   #endif

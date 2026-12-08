@@ -42,6 +42,8 @@ varying vec3 vReliefUp;
 
 void main() {
   #include <logdepthbuf_fragment>
+  if(reliefDataClippedWell())
+    discard;
   vec3 world = vReliefWorld;
   // The tile's normal, along true east, up and true south where it lies on the globe.
   vec3 tileNormal = reliefTileNormal();

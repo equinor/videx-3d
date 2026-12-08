@@ -1,6 +1,6 @@
 # Tiles redesign: data tiles, meshes per tile
 
-> **Status (2026-12-07): prototype, steps P1–P3 done ([P1–P2](#the-prototype-p1p2-2026-12-07), [P3](#the-prototype-drawn-p3-2026-12-07), [skirts and parity](#skirts-swaps-and-parity-2026-12-07)).** A redesign of the relief's tiles after the
+> **Status (2026-12-08): prototype, steps P1–P3 done ([P1–P2](#the-prototype-p1p2-2026-12-07), [P3](#the-prototype-drawn-p3-2026-12-07), [skirts and parity](#skirts-swaps-and-parity-2026-12-07)), reviewed and drawn from the tiles in ([2026-12-08](#drawn-from-the-tiles-in-2026-12-08)).** A redesign of the relief's tiles after the
 > stabilisation work of 2026-11 and 2026-12 ([tiles.md](./tiles.md) is the system as built). The
 > tiles become the data's: one quadtree, chosen once, shared by every kind of data on the globe,
 > each tile drawn with a mesh made from its data (Delatin, as the surfaces and the zone stack
@@ -15,6 +15,7 @@
 - [The prototype, P1–P2 (2026-12-07)](#the-prototype-p1p2-2026-12-07)
 - [The prototype drawn, P3 (2026-12-07)](#the-prototype-drawn-p3-2026-12-07)
 - [Skirts, swaps and parity (2026-12-07)](#skirts-swaps-and-parity-2026-12-07)
+- [Drawn from the tiles in (2026-12-08)](#drawn-from-the-tiles-in-2026-12-08)
 - [The sea, the clouds, the weather and the wind](#the-sea-the-clouds-the-weather-and-the-wind)
 - [Risks and open questions](#risks-and-open-questions)
 - [Staged plan](#staged-plan)
@@ -150,13 +151,14 @@ where a tile's own is not in, and the coast as data, not geometry.**
    Between depths, cracks are closed by skirts: each tile hangs a wall below its edges, deep
    enough to reach a coarser neighbour's chord and a finer one's points (`dataTileSkirtDepth`).
    Neighbours may be any number of levels apart (no neighbour rule; [below](#skirts-swaps-and-parity-2026-12-07)).
-5. **Change only when the data changes.** Finer data is shown level by level, as each tile's
-   children are in, the commits gathered over 100 ms so the tiles coming together swap together
-   ([below](#skirts-swaps-and-parity-2026-12-07)). Its new vertices start at the old surface's
-   height there and move to their own (a geomorph, the old heights read exactly from its
-   triangles, dataTileMeshLocator). A tile's meshes are nested, so the switch between them is a
-   geomorph too. Moving the camera changes only which of a tile's meshes is
-   drawn.
+5. **Change only when the data changes.** Each square is drawn from the finest tile in over it,
+   a finer one shown as soon as it is in, the base level always in under everything
+   ([below](#drawn-from-the-tiles-in-2026-12-08); until 2026-12-08 the commits were gathered over
+   100 ms, [below](#skirts-swaps-and-parity-2026-12-07)). Its new vertices start at the old
+   surface's height there and move to their own (a geomorph, the old heights read exactly from
+   its triangles, dataTileMeshLocator); its shading, the coast with it, is its own at once. The
+   switch between a tile's meshes blends by distance (the vertices a finer mesh adds toward the
+   coarser one's surface). Moving the camera changes only which of a tile's meshes is drawn.
 6. **The coast is data.** A water mask (or distance field) per tile, from the finest data under
    it, read per pixel: the waterline follows the data and moves only when finer data comes, a
    few times on the way in, not at every level of geometry.
@@ -421,12 +423,13 @@ hollow, from below):
 **The waterline** is an option of both reliefs (`waterline` on `GeoRelief`, a colour and a width
 in pixels), drawn where the data's height crosses 0, antialiased by its screen-space gradient.
 
-**Jumps** (2026-12-08). An answer chosen for a view the camera has since left is not taken while
-the one drawn still covers the camera (`reliefChoiceCovers`, the gate's own test): jumping
-between saved views drew, for a frame, a set chosen for the other view (1 tile of 128 at
-2 200 km). And the base level (`DataTileHost.baseDepth`, 3: every tile down to it loaded last and
-never let go, some 26 MB) is drawn wherever nothing chosen is in view (`TileCoverage`), clipped to
-the squares left bare: a jump shows coarse ground for a frame or two, not the void.
+**Jumps** (2026-12-08; gone the same day, [below](#drawn-from-the-tiles-in-2026-12-08)). An
+answer chosen for a view the camera has since left was not taken while the one drawn still
+covered the camera (`reliefChoiceCovers`, the gate's own test): jumping between saved views drew,
+for a frame, a set chosen for the other view (1 tile of 128 at 2 200 km). And the base level
+(`DataTileHost.baseDepth`, 3: every tile down to it loaded last and never let go, some 26 MB) was
+drawn wherever nothing chosen was in view (`TileCoverage`), clipped to the squares left bare: a
+jump showed coarse ground for a frame or two, not the void.
 
 **Land or sea by the data** (2026-12-08). Today's relief fragment takes the triangle's height in
 two places: seabed whose triangle stands over the sea by more than a metre is drawn as dry land
@@ -443,6 +446,87 @@ both tests are today's. Settled, against today's at the same poses (1860 × 1265
 pixels land in one and sea in the other, along coasts where the two read different depths of
 the data: 1.2 % from 5 000 km, 1.1 % over the Baltic and 0.7 % over the Adriatic from 4 000 km,
 0.1 % 3 km over the coast; none flip with the camera still, in either.
+
+## Drawn from the tiles in (2026-12-08)
+
+**A review.** A look at the whole (today's stage, its companion frame and commits, the
+overview and its atlas, the ground maps, the sea, the void and the hollow, the layers on the hub)
+and at the prototype found:
+
+- **Today's swaps were back**, and more on top. The frame chose and swapped with today's
+  `TileCommits` (regions, merges held and blended back, a gather cadence); to hide the
+  companion's latency, answers were skipped where the camera had left their view, dropped as
+  stale, and a cover was drawn from the base level on jumps: each fix for the last, as in today's
+  system ([Why](#why)).
+- **The base level loaded last**, below the frame's prefetches, and only the cover drew from it:
+  never from finer tiles in.
+- **Every swap blended the shading's heights** (`vReliefTileFrom`) from what it replaced. The
+  coast, where they cross 0, swept between the two tiles' coasts over the blend; from a far
+  ancestor (a fill, the cover, the first tiles after a jump: some 20 km cells at depth 3) over
+  kilometres, and again at each level that came in, each waiting for the last blend to end.
+- **The streamer let a region go in the order it loaded**: its ancestors first, leaving tiles under
+  them that no choice could reach (it goes down through tiles in).
+- **Nothing out of the chosen view was drawn** (no `aside`): turning or zooming out, the edges
+  were the cover's until the next answer.
+
+**The coast held still is the data's down to some 2 px.** Over inner Lysefjorden (some 1.3 km
+wide; 681 × 1021 points about 28 m apart, read by position), the share of its water each depth's
+grid draws as water, and with a water mask (each texel the share of the data under it below 0,
+bilinear, over a half) of 256 texels a side:
+
+| Depth | Cells (north–south) | Chosen with the fjord | Water drawn | With a mask of 256 |
+| --- | --- | --- | --- | --- |
+| 5 | 4.9 km | under 1 px | 0 % | 24 % |
+| 6 | 2.4 km | 1–2 px | 5 % | 87 % |
+| 7 | 1.2 km | 2–4 px | 82 % | 97 % |
+| 8 | 611 m | 4–8 px | 96 % | 99 % |
+| 9 | 306 m | 8–17 px | 98.5 % | 99.4 % |
+
+So the fjord went to land on the fallbacks (the cover, a fill from a far ancestor) and swept back
+in on the swaps, not because its tiles are too coarse.
+
+**What changed:**
+
+- **What is drawn is chosen on the main thread from the tiles in** (`DataTileDrawing`,
+  `sdk/tiles/data-tile-draws.ts`), by the same rules as what is loaded, whenever the camera, the
+  tiles in or the rules change: each square from the finest tile in over it (`fill`). The frame on
+  the companion chooses only what to load (`held`, `want`, within the budget), the level a zoom-out
+  or a turn draws from next fetched ahead (`prefetch`); its latency delays loading, never what is
+  drawn. Gone: the commits, the cover, the skipped and stale answers.
+- **The base level first and for good.** Every tile to depth 3 (170 tiles, 25 MB, cells of some
+  20 km) is asked for ahead of all else, the coarsest first and at each depth the nearest the
+  camera first, never let go, and nothing is drawn until all of it has come back
+  (`DataTileHost.baseReady`). Built in Node on one thread: 1.6 s, and 0.3 s before the first tile
+  preparing the layers; depth 4 would add 512 tiles, 4.9 s and 77 MB.
+- **A tile is drawn as soon as it is in.** Its square's vertices move from the coarser ground drawn
+  there before (that tile and the mesh drawn there, `fromMesh`) to their own over `transition`; its
+  shading, the coast with it, is its own at once (`reliefTileBlending` is false under
+  `RELIEF_DATA_TILES`). A merge, a fill and new ground are drawn as they are at once.
+- **The streamer** (all its users): of tiles as recently used the deepest go first, and a tile with
+  one under it still in is never let go.
+
+**Measured** on the session (`tests/data-tile-harness.ts`), on three seeds: C1–C5 hold, and two
+more: C6, the base level asked for before any other tile and never let go; C7, no square drawn
+from an ancestor while a tile between the two is in. Choosing what to draw took the main thread
+0.2 ms at the median, 0.7–0.8 at p95 and 5–6.5 at most (some 2 100 frames a seed, chosen every
+frame there; the view chooses only when something changed); its tile work in all 0.2, 1.3–1.4
+and 10–12 (the most, a large swap's start heights). Each view settled alone from a cold start
+(one simulated worker, 8 ms a tile):
+
+| View | Base level in | Settled (P3) | Drawn (P3) | Triangles (P3) | Held |
+| --- | --- | --- | --- | --- | --- |
+| The skerries, 3 km up | 1.4 s | 4.4 s (3.2) | 162 (185) | 25 800 (55 900) | 51 MB |
+| 1 km over Lysefjorden | 1.5 s | 3.1 s (2.2) | 64 (90) | 13 800 (29 900) | 26 MB |
+| 55 km over it | 1.4 s | 2.9 s (1.7) | 32 (56) | 10 800 (28 500) | 20 MB |
+| 55 km further north | 1.4 s | 2.6 s (1.6) | 20 (30) | 3 200 (10 600) | 17 MB |
+
+The cold start pays for the base level first, some 1.4 s on one worker (the stories pool three).
+Fewer tiles are drawn: they are chosen for the camera's own view, not the companion's wider one.
+Not yet seen in the browser.
+
+**Left:** a water mask per tile from the finest data (design point 6) would keep fjords as water
+a level further out (above: 87 % at depth 6 with 256 texels, 5 % now), at 64 KB a tile, and needs
+a share of water in the relief contract's levels (they are means of heights).
 
 ## The sea, the clouds, the weather and the wind
 
