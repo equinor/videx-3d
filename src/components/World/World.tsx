@@ -1,4 +1,4 @@
-import { context as fiberContext } from '@react-three/fiber';
+import { context as fiberContext, type RootState } from '@react-three/fiber';
 import {
   ReactNode,
   useCallback,
@@ -20,6 +20,7 @@ import {
   globeCarry,
 } from '../../sdk/projection/place-frame';
 import type { Vec2 } from '../../sdk/types/common';
+import { TileRegistry } from '../../sdk/tiles/tile-registry';
 import type { ReliefTileLoader } from '../Layers/relief-tile-loader';
 import type { ScenerySeaState } from '../Scenery/scenery-context';
 import { SceneryReliefHub } from '../Scenery/scenery-relief-hub';
@@ -36,6 +37,17 @@ import {
   WorldReliefState,
 } from './world-relief';
 import { registerSceneWorld } from './world-scene';
+import { useWorldTilesFrame, WorldTilesContext } from './world-tiles';
+
+// The World's tiles' frame, run each frame: inside a canvas only.
+const WorldTilesFrame = ({
+  registry,
+}: {
+  registry: TileRegistry<RootState>;
+}) => {
+  useWorldTilesFrame(registry);
+  return null;
+};
 
 /**
  * What a {@link World} tells its host when its `frame` changes: how to carry the camera, and
@@ -236,6 +248,9 @@ export const World = ({
 
   // The relief's: what it shares (the tiles it draws), and the sky and the stage that join it.
   const [tiles] = useState(() => new SceneryReliefHub());
+  // The tiles' stores and selections, shared by all in it (documents/tiles-redesign.md, "Tiles as
+  // a service"): the data tiles' only, for now.
+  const [tileRegistry] = useState(() => new TileRegistry<RootState>());
 
   // The scene it is drawn in hears of it (`sceneWorld`), for what lies outside it there. None
   // outside a canvas.
@@ -323,7 +338,10 @@ export const World = ({
     <WorldContext.Provider value={state}>
       <WorldFieldsContext.Provider value={fields}>
         <WorldReliefContext.Provider value={relief}>
-          {children}
+          <WorldTilesContext.Provider value={tileRegistry}>
+            {fiber && <WorldTilesFrame registry={tileRegistry} />}
+            {children}
+          </WorldTilesContext.Provider>
         </WorldReliefContext.Provider>
       </WorldFieldsContext.Provider>
     </WorldContext.Provider>

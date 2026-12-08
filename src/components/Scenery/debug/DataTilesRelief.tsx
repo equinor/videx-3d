@@ -1,4 +1,4 @@
-import { useFrame, useThree } from '@react-three/fiber';
+import { useThree } from '@react-three/fiber';
 import {
   useCallback,
   useContext,
@@ -14,8 +14,14 @@ import { useCameraProbe } from '../../../hooks/useCameraSite';
 import { useCompanionTask } from '../../../hooks/useCompanionTask';
 import { useGenerator } from '../../../hooks/useGenerator';
 import { releaseMaterial } from '../../../rendering/precompile';
-import type { DataTile } from '../../../sdk/geometries/data-tile';
 import {
+  DATA_TILE_CELLS,
+  DATA_TILE_DETAIL,
+  dataTileBytes,
+  type DataTile,
+} from '../../../sdk/geometries/data-tile';
+import {
+  geoReliefTileHeightAt,
   plainReliefLayer,
   type ReliefLayer,
 } from '../../../sdk/geometries/relief-tiles';
@@ -24,6 +30,11 @@ import {
   dataTileFrameTask,
   type DataTileFrameInit,
 } from '../../../sdk/tiles/data-tile-frame';
+import {
+  DATA_TILE_BASE_DEPTH,
+  DataTileSelection,
+} from '../../../sdk/tiles/data-tile-selection';
+import { TileStore } from '../../../sdk/tiles/tile-store';
 import {
   CAMERA_PROBE_ORDER,
   type CameraProbe,
@@ -35,10 +46,17 @@ import {
   type WorldReliefGround,
 } from '../../World/world-relief';
 import {
+  RELIEF_TILES,
+  RELIEF_TILES_MAIN,
+  useTilesPhase,
+  useWorldTiles,
+} from '../../World/world-tiles';
+import {
   createReliefTilePlainMaterial,
   createReliefTileWireframeMaterial,
   createSceneryReliefTileFromBelowMaterial,
   createSceneryReliefTileMaterial,
+  SceneryReliefTileTextures,
   setReliefPlainSeabed,
   type ReliefWaterline,
   type SceneryReliefTileDebug,
@@ -50,6 +68,10 @@ import vertexShader from './shaders/data-tile-mesh-vertex.glsl';
 // ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md): a debug component, not
 // exported. Its tiles come from the `dataTile` generator and its frame runs on the companion
 // (`dataTileFrameTask`): the stories' workers register both.
+
+// Texture slots in the renderer: a tile's heights, normals and layers each, today's relief's
+// format. As many as a view draws, with room: the least recently used let go first.
+const SLOTS = 512;
 
 export type DataTilesReliefProps = Pick<
   GeoReliefProps,
@@ -67,8 +89,6 @@ export type DataTilesReliefProps = Pick<
   maxDepth?: number;
   /** ms a swap's vertices move over, from the coarser ground to their own; its shading is its own at once. Default `DATA_TILE_TRANSITION` (150) */
   transition?: number;
-  /** bytes the tiles may hold. Default `DATA_TILE_BUDGET` */
-  budget?: number;
   /** the relief's own debug views (`GeoRelief`'s `debug`) */
   debug?: SceneryReliefTileDebug;
   wireframe?: boolean;
@@ -90,10 +110,13 @@ function dataMaterial(material: ShaderMaterial): ShaderMaterial {
  * in place of a `GeoRelief`, in a `World`, under a `GeneratorsProvider` and a `CompanionProvider`
  * whose workers register the `dataTile` generator and `dataTileFrameTask`. Drawn as `GeoRelief`
  * draws its tiles — its materials, looks, the sky's air and water, the hollow and the lid — but
- * each tile a Delatin mesh of its data, what to load chosen on the companion and what to draw
- * here from the tiles in, the base level first, all in one batched draw. Not drawn: the overview
- * past the far plane, see-through fields, the ground handed to a zone stack; nor handed to the
- * `World`: its tiles' loader (the sky's ground maps), the hub (what lies on the ground).
+ * each tile a Delatin mesh of its data, all in one batched draw. Its tiles are the `World`'s
+ * (documents/tiles-redesign.md, "Tiles as a service"): a store (`RELIEF_TILES`) with the base
+ * level first, within the `World`'s budget, and the camera's selection of it
+ * (`RELIEF_TILES_MAIN`), what to load chosen on the companion and what to draw here from the
+ * tiles in, in the `World`'s tiles' `select` phase; drawn in its `read` phase. Not drawn: the
+ * overview past the far plane, see-through fields, the ground handed to a zone stack; nor handed
+ * to the `World`: its tiles' loader (the sky's ground maps), the hub (what lies on the ground).
  */
 export const DataTilesRelief = ({
   layers,
@@ -102,7 +125,6 @@ export const DataTilesRelief = ({
   cellPixels = 4,
   maxDepth = 20,
   transition = DATA_TILE_TRANSITION,
-  budget,
   debug,
   wireframe = false,
   waterline,
@@ -116,6 +138,7 @@ export const DataTilesRelief = ({
 }: DataTilesReliefProps) => {
   const world = useWorld();
   const relief = useWorldRelief();
+  const registry = useWorldTiles();
   const provided = useContext(GeneratorsContext) !== null;
   const generate = useGenerator<DataTile>(dataTile);
   const gl = useThree(state => state.gl);
@@ -131,7 +154,8 @@ export const DataTilesRelief = ({
 
   // The World knows a relief draws the ground, and its seabed, as a GeoRelief tells it.
   const scenery = relief?.scenery ?? null;
-  const mounted = !!world && !!relief && layers.length > 0 && provided;
+  const mounted =
+    !!world && !!relief && !!registry && layers.length > 0 && provided;
   const addRelief = relief?.addRelief;
   useLayoutEffect(
     () => (mounted ? addRelief?.() : undefined),
@@ -152,29 +176,59 @@ export const DataTilesRelief = ({
   );
 
   // What is loaded is chosen by these on the companion: started over when any changes, or what
-  // it loads from.
+  // it loads from. The room it has comes with each run (the store's, within the World's budget).
   const init = useMemo<DataTileFrameInit>(
     () => ({
       pixelError,
       cellPixels,
       maxDepth,
-      budget,
       source: sourceKey,
     }),
-    [pixelError, cellPixels, maxDepth, budget, sourceKey],
+    [pixelError, cellPixels, maxDepth, sourceKey],
   );
-  const view = useMemo(() => {
-    if (!globe || !mounted) return null;
+  // The World's relief store, the camera's selection of it, and their drawing: anew for new tiles.
+  const tiles = useMemo(() => {
+    if (!globe || !mounted || !registry) return null;
     const source = { layers: JSON.parse(layerKey) as ReliefLayer[], base };
-    return new DataTilesView(
-      globe,
-      key => generate(source, key) as Promise<DataTile | null>,
-      init,
+    const store = new TileStore<DataTile>(
+      {
+        key: sourceKey,
+        load: key => generate(source, key) as Promise<DataTile | null>,
+        bytes: dataTileBytes,
+        baseDepth: DATA_TILE_BASE_DEPTH,
+        heightAt: (tile, longitude, latitude) =>
+          geoReliefTileHeightAt(tile.relief, longitude, latitude, true),
+      },
+      { room: registry.budgetBytes },
     );
-    // A new view for new tiles; `init`'s other changes start the frame over, on the same tiles.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [globe, mounted, generate, layerKey, base, budget]);
-  useEffect(() => () => view?.dispose(), [view]);
+    const selection = new DataTileSelection(store);
+    const slots = store.slots(
+      gl,
+      'relief',
+      () =>
+        new SceneryReliefTileTextures(DATA_TILE_CELLS, SLOTS, DATA_TILE_DETAIL),
+      tile => tile.relief,
+    );
+    return {
+      store,
+      selection,
+      view: new DataTilesView(globe, store, selection, slots),
+    };
+  }, [globe, mounted, registry, generate, layerKey, base, sourceKey, gl]);
+  useEffect(() => {
+    if (!tiles || !registry) return;
+    const releases = [
+      registry.addStore(RELIEF_TILES, tiles.store),
+      registry.addSelection(RELIEF_TILES_MAIN, tiles.selection),
+    ];
+    return () => {
+      for (const release of releases) release();
+      tiles.view.dispose();
+      tiles.selection.dispose();
+      tiles.store.dispose();
+    };
+  }, [tiles, registry]);
+  const view = tiles?.view ?? null;
   // What is drawn is chosen by the same, here: the next frame draws by them.
   useEffect(
     () => view?.configure({ pixelError, cellPixels, maxDepth, transition }),
@@ -308,21 +362,31 @@ export const DataTilesRelief = ({
 
   const frames = useRef(0);
   const shown = scenery ? scenery.seabed || scenery.hollow : true;
-  useFrame(state => {
-    if (!view) return;
-    camera.updateMatrixWorld();
-    const under = cameraSite.get(camera).underground;
-    view.update(
-      camera,
-      state.size.height * state.viewport.dpr,
-      camera.far,
-      under,
-      visible && shown,
-      instance,
-    );
-    if (onStats && view.stats && frames.current++ % 10 === 0)
-      onStats(view.stats);
-  });
+  // In the World's tiles' frame: what to load and draw chosen in `select`, drawn in `read`.
+  useTilesPhase(
+    'select',
+    view
+      ? state => {
+          camera.updateMatrixWorld();
+          view.select(
+            camera,
+            state.size.height * state.viewport.dpr,
+            camera.far,
+            instance,
+          );
+        }
+      : null,
+  );
+  useTilesPhase(
+    'read',
+    view
+      ? () => {
+          view.read(cameraSite.get(camera).underground, visible && shown);
+          if (onStats && view.stats && frames.current++ % 10 === 0)
+            onStats(view.stats);
+        }
+      : null,
+  );
 
   if (!view || !material) return null;
   return (

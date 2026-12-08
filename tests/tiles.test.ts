@@ -15,6 +15,9 @@ import {
   tileParent,
   tileSquare,
 } from '../src/sdk/tiles/tile-keys';
+import { geoTileKeyAt } from '../src/sdk/tiles/geo-tile-keys';
+import { TileRegistry } from '../src/sdk/tiles/tile-registry';
+import { TileStore, type TileStoreLike } from '../src/sdk/tiles/tile-store';
 import { TileStreamer } from '../src/sdk/tiles/tile-streamer';
 
 const ROOT = 1024;
@@ -964,5 +967,150 @@ describe('TileStreamer', () => {
     await settle();
     expect(loaded).not.toHaveBeenCalled();
     expect(streamer.get(1)).toBeUndefined();
+  });
+});
+
+describe('TileStore', () => {
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  // Its users: a selection, a reader.
+  const [view, one, two] = [{}, {}, {}];
+  // A regional surface: lon 0–10, lat 50–60, a hole west of lon 2; each tile's height its depth
+  // times 100, so the answer tells which tile gave it.
+  const regional = (asked: number[] = []) =>
+    new TileStore<{ depth: number }>(
+      {
+        key: 'regional',
+        extent: [0, 50, 10, 60],
+        baseDepth: 2,
+        load: async key => {
+          asked.push(key);
+          return { depth: tileAddress(key)[0] };
+        },
+        bytes: () => 10,
+        heightAt: (tile, longitude) =>
+          longitude < 2 ? null : tile.depth * 100,
+      },
+      { room: 1000 },
+    );
+
+  it('loads its base level over its extent first and keeps it outside its room; answers none outside it, in a hole, or before', async () => {
+    const asked: number[] = [];
+    const store = regional(asked);
+    const base = [0, 1, 2].map(depth => geoTileKeyAt(depth, 5, 55));
+    expect(store.baseKeys).toEqual(base);
+    expect(store.heightAt(5, 55)).toBeNull();
+    const deep = geoTileKeyAt(4, 5, 55);
+    store.use(view, [], [{ key: deep, priority: 1 }]);
+    store.flush();
+    await settle();
+    store.flush();
+    await settle();
+    expect(asked).toEqual([...base, deep]);
+    expect(store.baseReady).toBe(true);
+    expect(store.heightAt(5, 55)).toBe(400);
+    expect(store.baseHeightAt(5, 55)).toBe(200);
+    expect(store.heightAt(1, 55)).toBeNull();
+    expect(store.heightAt(20, 55)).toBeNull();
+    // No room: what no user holds goes, the base level stays.
+    store.use(view, [], []);
+    store.setRoom(0);
+    store.flush();
+    expect(store.get(deep)).toBeUndefined();
+    expect(base.every(key => store.get(key))).toBe(true);
+    expect(store.heldBytes).toBe(0);
+  });
+
+  it('merges what its users hold and want at each flush', async () => {
+    const store = regional();
+    const [a, b] = [geoTileKeyAt(6, 5, 55), geoTileKeyAt(6, 8, 52)];
+    store.flush();
+    await settle();
+    store.use(one, [], [{ key: a, priority: 1 }]);
+    store.use(two, [], [{ key: b, priority: 1 }]);
+    store.flush();
+    await settle();
+    expect(store.get(a) && store.get(b)).toBeTruthy();
+    // Room for one: the tile a user still holds stays.
+    store.use(one, [a], []);
+    store.release(two);
+    store.setRoom(10);
+    store.flush();
+    expect(store.get(a)).toBeTruthy();
+    expect(store.get(b)).toBeUndefined();
+  });
+
+  it('shares a renderer’s slots among its users, keeps those touched, and frees a tile’s as it goes', async () => {
+    const store = regional();
+    const free = [1, 0];
+    const released: number[] = [];
+    const textures = () => ({
+      put: () => free.pop() ?? -1,
+      release: (slot: number) => {
+        released.push(slot);
+        free.push(slot);
+      },
+      dispose: () => {},
+    });
+    const owner = {};
+    const slots = store.slots(owner, 'heights', textures, tile => tile);
+    expect(store.slots(owner, 'heights', textures, tile => tile)).toBe(slots);
+    const [a, b, c] = [
+      [5, 55],
+      [8, 52],
+      [3, 58],
+    ].map(([lon, lat]) => geoTileKeyAt(6, lon, lat));
+    store.use(
+      view,
+      [],
+      [a, b, c].map(key => ({ key, priority: 1 })),
+    );
+    store.flush();
+    await settle();
+    expect([a, b].map(key => slots.slotOf(key, store.get(key)!))).toEqual([
+      0, 1,
+    ]);
+    // Next frame: `a` still used by its reader, `b` not, so `c` takes `b`'s slot.
+    store.flush();
+    slots.touch([a]);
+    expect(slots.slotOf(c, store.get(c)!)).toBe(1);
+    expect(slots.slotOf(a, store.get(a)!)).toBe(0);
+    // `a` let go by the store: its slot freed.
+    store.use(view, [c], []);
+    store.setRoom(10);
+    store.flush();
+    expect(store.get(a)).toBeUndefined();
+    expect(released).toEqual([1, 0]);
+  });
+});
+
+describe('TileRegistry', () => {
+  it('runs every select, then every read, then flushes its stores in the room the others leave', () => {
+    const order: string[] = [];
+    const store = (key: string, held: number) => {
+      const fake: TileStoreLike & { room: number } = {
+        key,
+        heldBytes: held,
+        room: -1,
+        setRoom: bytes => {
+          fake.room = bytes;
+        },
+        flush: () => order.push(`flush ${key}`),
+      };
+      return fake;
+    };
+    const registry = new TileRegistry<number>(100);
+    const [a, b] = [store('a', 30), store('b', 50)];
+    registry.addStore('a', a);
+    registry.addStore('b', b);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    registry.addStore('a', store('other', 0));
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+    expect(registry.store('a')).toBe(a);
+    registry.on('read', frame => order.push(`read ${frame}`));
+    registry.on('select', frame => order.push(`select ${frame}`));
+    registry.frame(7);
+    expect(order).toEqual(['select 7', 'read 7', 'flush a', 'flush b']);
+    expect([a.room, b.room]).toEqual([50, 70]);
   });
 });

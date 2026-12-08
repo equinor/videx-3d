@@ -1,10 +1,12 @@
 // The data tiles prototype (documents/tiles-redesign.md) on a simulated clock, as
 // relief-frame-harness has the stage's: the same session (relief-session), screen and globe.
 // The frame (`DataTileFrame`, what to load) runs as on the companion, its answer taken the frame
-// after it was sent, one run out at a time; the host (`DataTileHost`) and what is drawn
-// (`DataTileDrawing`, chosen from the tiles in) on the main thread, as DataTilesView runs them,
-// their time measured. The tiles are the demo reliefs' (`npm run generate-relief`), built for real
-// by `buildDataTile` once per test file, each taking BUILD_MS of simulated time on one worker.
+// after it was sent, one run out at a time; the store (`TileStore`) and the camera's selection
+// of it (`DataTileSelection`: what to load as the frame answers, and what is drawn, chosen from
+// the tiles in) on the main thread, as DataTilesView runs them in the World's tiles' frame (the
+// selection, then the store flushed), their time measured. The tiles are the demo reliefs' (`npm
+// run generate-relief`), built for real by `buildDataTile` once per test file, each taking
+// BUILD_MS of simulated time on one worker.
 
 import { Frustum, Matrix4, PerspectiveCamera, Vector3 } from 'three';
 import { ReliefChoiceGate } from '../src/components/Scenery/scenery-relief-gate';
@@ -13,22 +15,23 @@ import {
   dataTileBytes,
   type DataTile,
 } from '../src/sdk/geometries/data-tile';
+import { geoReliefTileHeightAt } from '../src/sdk/geometries/relief-tiles';
+import { DATA_TILE_TRANSITION } from '../src/sdk/tiles/data-tile-draws';
 import {
-  DATA_TILE_TRANSITION,
-  DataTileDrawing,
-} from '../src/sdk/tiles/data-tile-draws';
-import {
-  DATA_TILE_BUDGET,
   DataTileFrame,
   type DataTileFrameOutput,
 } from '../src/sdk/tiles/data-tile-frame';
-import { DataTileHost } from '../src/sdk/tiles/data-tile-host';
+import {
+  DATA_TILE_BASE_DEPTH,
+  DataTileSelection,
+} from '../src/sdk/tiles/data-tile-selection';
 import { geoTileKeyAt } from '../src/sdk/tiles/geo-tile-keys';
 import {
   geoTileLayout,
   type GeoTileView,
 } from '../src/sdk/tiles/geo-tile-globe';
 import { tileDepth, tileParent } from '../src/sdk/tiles/tile-keys';
+import { TILE_BUDGET, TileStore } from '../src/sdk/tiles/tile-store';
 import { pixelsPerUnit } from '../src/sdk/utils/lod';
 import {
   demoReader,
@@ -51,8 +54,9 @@ const PIXEL_ERROR = 2;
 const TRANSITION = DATA_TILE_TRANSITION;
 // Chosen again halfway through the margin: the companion's answer comes a frame later.
 const CHOOSE_AHEAD = Number(process.env.AHEAD ?? 0.5);
-// Bytes the tiles held and asked for may take, and the streamer holds: the frame's default.
-const BUDGET = DATA_TILE_BUDGET;
+// Bytes the tiles held and asked for may take, their base level not counted: the World's
+// budget, all of it the relief's.
+const BUDGET = TILE_BUDGET;
 
 const built = new Map<number, DataTile>();
 async function buildTile(key: number): Promise<DataTile> {
@@ -70,9 +74,9 @@ export type DataFrameRecord = SessionRecord & {
   arrived: number;
   /** triangles drawn */
   triangles: number;
-  /** ms the frame took on the main thread (the answer taken, the input, what to draw, start heights) */
+  /** ms the frame took on the main thread (the answer taken, the input, what to draw, start heights, the store flushed) */
   ms: number;
-  /** ms what to draw took to choose (`DataTileDrawing.choose`), on the main thread */
+  /** ms what to draw took to choose (`DataTileSelection.choose`), on the main thread */
   chooseMs: number;
   /** ms the frame's run took (on the companion), 0 where none was sent */
   companionMs: number;
@@ -97,11 +101,12 @@ export type DataTileUnsettled = {
 export class DataTileHarness implements SessionDriver<DataFrameRecord> {
   readonly globe = earth();
   readonly camera = new PerspectiveCamera(FOV, WIDTH / HEIGHT, 1, REACH);
-  readonly host: DataTileHost;
+  readonly store: TileStore<DataTile>;
   /** the companion's frame, run here */
   readonly frame: DataTileFrame;
-  /** what is drawn, on the main thread */
-  readonly drawing: DataTileDrawing;
+  /** the camera's selection: what is loaded and drawn, on the main thread */
+  readonly selection: DataTileSelection;
+  /** bytes the tiles may hold, their base level not counted */
   readonly budget: number;
   /** each tile ever in, its bytes */
   readonly bytesOf = new Map<number, number>();
@@ -136,33 +141,43 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
     this.budget = budget;
     this.camera.updateProjectionMatrix();
     this.frame = new DataTileFrame({ budget, pixelError: PIXEL_ERROR });
-    this.drawing = new DataTileDrawing({ pixelError: PIXEL_ERROR, transition });
-    this.host = new DataTileHost({
-      load: key => {
-        this.asked.push(key);
-        return new Promise<DataTile>(done => {
-          this.jobs.push({ key, queued: this.now, done });
-        });
+    this.store = new TileStore<DataTile>(
+      {
+        key: 'demo',
+        load: key => {
+          this.asked.push(key);
+          return new Promise<DataTile>(done => {
+            this.jobs.push({ key, queued: this.now, done });
+          });
+        },
+        bytes: dataTileBytes,
+        baseDepth: DATA_TILE_BASE_DEPTH,
+        heightAt: (tile, longitude, latitude) =>
+          geoReliefTileHeightAt(tile.relief, longitude, latitude, true),
       },
-      budget,
-      onLoad: (key, tile) => {
-        this.highest = Math.max(this.highest, tile.max);
-        this.arrivedNow++;
-        if (this.everIn.has(key)) this.rebuiltNow++;
-        this.everIn.add(key);
-        this.bytesOf.set(key, dataTileBytes(tile));
-        this.changes++;
-      },
-      onEvict: key => {
-        if (tileDepth(key) <= this.host.baseDepth) this.baseEvicted.push(key);
-        this.changes++;
-      },
+      { room: budget },
+    );
+    this.store.onChange((key, tile) => {
+      this.changes++;
+      if (!tile) {
+        if (tileDepth(key) <= this.store.baseDepth) this.baseEvicted.push(key);
+        return;
+      }
+      this.highest = Math.max(this.highest, tile.max);
+      this.arrivedNow++;
+      if (this.everIn.has(key)) this.rebuiltNow++;
+      this.everIn.add(key);
+      this.bytesOf.set(key, dataTileBytes(tile));
+    });
+    this.selection = new DataTileSelection(this.store, {
+      pixelError: PIXEL_ERROR,
+      transition,
     });
   }
 
   /** Tiles loading or waiting to. */
   get loading() {
-    const { loading, queued } = this.host.streamer.stats;
+    const { loading, queued } = this.store.streamer.stats;
     return loading + queued + this.jobs.length + this.deliveries.length;
   }
 
@@ -184,7 +199,7 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
   async step(pose: Pose): Promise<DataFrameRecord> {
     this.frames++;
     this.now += FRAME_MS;
-    const { globe, camera, now, host } = this;
+    const { globe, camera, now, store, selection } = this;
     place(globe, camera, pose);
     this.arrivedNow = 0;
     this.rebuiltNow = 0;
@@ -211,7 +226,7 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
     // The companion's answer: what to load.
     let applied = false;
     if (this.inFlight && this.inFlight.at <= now) {
-      host.take(this.inFlight.output);
+      selection.take(this.inFlight.output);
       this.inFlight = null;
       applied = true;
     }
@@ -231,8 +246,8 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
       this.due = true;
     }
     let sent = false;
-    if (!this.inFlight && (this.due || host.pending)) {
-      const input = host.input({
+    if (!this.inFlight && (this.due || selection.pending)) {
+      const input = selection.input({
         now,
         globe,
         eye: this.chosenEye,
@@ -249,8 +264,9 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
       this.inFlight = { at: now + FRAME_MS - 1e-6, output };
     }
 
-    // What is drawn, from the tiles in, once the base level is: as DataTilesView draws it.
-    const baseReady = host.baseReady;
+    // What is drawn, from the tiles in, once the base level is: as DataTilesView selects and
+    // draws it.
+    const baseReady = store.baseReady;
     let chooseMs = 0;
     let blending = 0;
     if (baseReady) {
@@ -259,39 +275,37 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
         camera.matrixWorldInverse,
       );
       const chose = performance.now();
-      const draws = this.drawing.choose(
-        {
-          now,
-          globe,
-          eye: camera.position,
-          view: this.cameraView,
-          reversedDepth: false,
-          perUnit,
-          seen,
-        },
-        key => host.info(key),
-      );
+      const draws = selection.choose({
+        now,
+        globe,
+        eye: camera.position,
+        view: this.cameraView,
+        reversedDepth: false,
+        perUnit,
+        seen,
+      });
       chooseMs = performance.now() - chose;
       for (const draw of draws)
         if (draw.from !== null && draw.blend < 1) {
           blending++;
-          host.startHeights(draw);
+          selection.startHeights(draw);
         }
-      host.drawn(draws);
     }
+    // The World's tiles' frame ends with the stores flushed: what is held and wanted, merged.
+    store.flush();
     const ms = performance.now() - start - companionMs;
     await this.build();
 
     const drawn = new Map<number, number>();
     let triangles = 0;
     const coarser: string[] = [];
-    for (const draw of baseReady ? this.drawing.draws : []) {
+    for (const draw of baseReady ? selection.draws : []) {
       drawn.set(draw.key, draw.data);
-      const tile = host.streamer.get(draw.data);
+      const tile = store.get(draw.data);
       if (tile) triangles += tile.meshes[draw.mesh].triangles.length / 3;
       // A fill: no tile between its source and its square in.
       for (let at = draw.key; at !== draw.data; at = tileParent(at))
-        if (host.streamer.get(at)) {
+        if (store.get(at)) {
           coarser.push(
             `${draw.key}@${tileDepth(draw.key)} from ${tileDepth(draw.data)}, ${tileDepth(at)} in`,
           );
@@ -326,7 +340,7 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
       longitude: 0,
     });
     for (let depth = 20; depth >= 0; depth--) {
-      const tile = this.host.streamer.get(
+      const tile = this.store.get(
         geoTileKeyAt(depth, at.longitude, at.latitude),
       );
       if (tile) return Math.max(tile.max, 0);
@@ -336,8 +350,8 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
 
   /** what it holds in: what the last answer holds, and what is drawn */
   held(): Iterable<number> {
-    const held = new Set(this.host.loading?.held ?? []);
-    for (const draw of this.drawing.draws) held.add(draw.data);
+    const held = new Set(this.selection.loading?.held ?? []);
+    for (const draw of this.selection.draws) held.add(draw.data);
     return held;
   }
 
@@ -356,8 +370,8 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
         this.loading === 0 &&
         !record.sent &&
         !this.inFlight &&
-        !this.drawing.active &&
-        !this.host.pending &&
+        !this.selection.active &&
+        !this.selection.pending &&
         record.arrived === 0
           ? quiet + 1
           : 0;
@@ -371,15 +385,15 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
    * that choice splits, or one drawn from an ancestor's data while its own tile is in.
    */
   unsettled(): DataTileUnsettled[] {
-    const split = new Set(this.host.loading?.split ?? []);
+    const split = new Set(this.selection.loading?.split ?? []);
     const view = this.inView();
     const found: DataTileUnsettled[] = [];
-    for (const { key, data } of this.drawing.draws) {
-      const tile = this.host.streamer.get(key) ?? this.host.streamer.get(data);
+    for (const { key, data } of this.selection.draws) {
+      const tile = this.store.get(key) ?? this.store.get(data);
       if (!tile || !view(key, tile.min, tile.max)) continue;
       if (split.has(key))
         found.push({ key, depth: tileDepth(key), data, why: 'split' });
-      else if (data !== key && this.host.streamer.get(key))
+      else if (data !== key && this.store.get(key))
         found.push({ key, depth: tileDepth(key), data, why: 'own tile in' });
     }
     return found;
@@ -389,8 +403,8 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
   drawnInView(): Map<number, number> {
     const view = this.inView();
     const found = new Map<number, number>();
-    for (const { key, data } of this.drawing.draws) {
-      const tile = this.host.streamer.get(key) ?? this.host.streamer.get(data);
+    for (const { key, data } of this.selection.draws) {
+      const tile = this.store.get(key) ?? this.store.get(data);
       if (tile && view(key, tile.min, tile.max)) found.set(key, data);
     }
     return found;

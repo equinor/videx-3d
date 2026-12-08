@@ -6,8 +6,9 @@
 // - C2, whatever the way there: what it settles to equals a fresh start at the same view.
 // - C3, no holes on the move: through a zoom or a flight, the ground within sight is covered.
 // - C4, no ping-pong: held still, no tile drawn, let go and drawn again.
-// - C5, the saved views fit in together: what each holds once settled fits the byte budget, and
-//   jumping between them builds few tiles again (at most 2 % of those they hold).
+// - C5, the saved views fit in together: what each holds once settled fits the byte budget (the
+//   base level outside it), and jumping between them builds few tiles again (at most 2 % of
+//   those they hold).
 // - C6, the base level first and for good: every tile of it is asked for before any other, and
 //   none is ever let go.
 // - C7, the finest in: no square is ever drawn from an ancestor while a tile between the two is
@@ -99,8 +100,11 @@ describe.skipIf(!HAS_RELIEF_DATA)(
     });
 
     it('C5: the three views fit in together, and jumping between them builds few tiles again', () => {
+      // The base level is held outside the budget (TileStore).
       let bytes = 0;
-      for (const key of run.held) bytes += run.h.bytesOf.get(key) ?? 0;
+      for (const key of run.held)
+        if (tileDepth(key) > run.h.store.baseDepth)
+          bytes += run.h.bytesOf.get(key) ?? 0;
       const mb = (b: number) => Math.round(b / 2 ** 20);
       const rebuilt = run.records
         .filter(r => r.phase.startsWith('jump') && r.rebuilt > 0)
@@ -115,10 +119,10 @@ describe.skipIf(!HAS_RELIEF_DATA)(
     });
 
     it('C6: the base level is asked for before any other tile, and never let go', () => {
-      const { asked, baseEvicted, host } = run.h;
-      const isBase = (key: number) => tileDepth(key) <= host.baseDepth;
+      const { asked, baseEvicted, store } = run.h;
+      const isBase = (key: number) => tileDepth(key) <= store.baseDepth;
       const firstOther = asked.findIndex(key => !isBase(key));
-      const base = new Set(host.baseKeys);
+      const base = new Set(store.baseKeys);
       const askedFirst = new Set(
         asked.slice(0, firstOther < 0 ? asked.length : firstOther),
       );

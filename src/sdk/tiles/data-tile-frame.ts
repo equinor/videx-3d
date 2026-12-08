@@ -12,6 +12,7 @@ import {
 } from './quadtree';
 import { fitTileBudget } from './tile-budget';
 import { tileDepth } from './tile-keys';
+import { TILE_BUDGET } from './tile-store';
 import type { TileWant } from './tile-streamer';
 
 /** What the frame knows of a data tile in (`dataTileInfo`): enough to choose, not to draw. */
@@ -45,8 +46,9 @@ export type DataTileChoiceRules = {
 /** How a {@link DataTileFrame} chooses what to load. */
 export type DataTileFrameInit = DataTileChoiceRules & {
   /**
-   * bytes the tiles held and asked for may take together (a tile not in yet: the mean of those
-   * in): the host's streamer holds as much. Default `DATA_TILE_BUDGET`
+   * bytes the tiles held and asked for may take together, those never let go (the base level)
+   * not counted (a tile not in yet: the mean of those in), where an input gives no `budget`.
+   * Default `TILE_BUDGET`
    */
   budget?: number;
   /** what the host's tiles are made from: another starts the frame over */
@@ -68,8 +70,10 @@ export type DataTileFrameInput = {
   perUnit: number;
   /** tiles wholly farther than this are left out */
   seen: number;
-  /** tiles this deep or shallower are never let go (the streamer's `keptDepth`): they count against the budget whatever is chosen */
+  /** tiles this deep or shallower are never let go (the streamer's `keptDepth`): held whatever is chosen, outside the budget */
   keptDepth: number;
+  /** bytes the tiles held and asked for may take now, those kept not counted: the store's room (`TileStore.roomBytes`) */
+  budget?: number;
   tilesIn: DataTileInfo[];
   tilesOut: number[];
 };
@@ -88,8 +92,6 @@ export type DataTileFrameOutput = {
   step: number;
 };
 
-/** What the tiles in and asked for may take together by default, bytes. */
-export const DATA_TILE_BUDGET = 256 * 1024 * 1024;
 const ERROR_STEPS = [1, 1.5, 2.25, 3.375];
 // Bytes a tile is taken to hold before any is in.
 const DATA_TILE_GUESS = 64 * 1024;
@@ -144,7 +146,7 @@ export class DataTileFrame {
 
   constructor(init: DataTileFrameInit = {}) {
     this.rules = dataTileChoiceRules(init);
-    this.budget = init.budget ?? DATA_TILE_BUDGET;
+    this.budget = init.budget ?? TILE_BUDGET;
     this.geoView = {
       globe: new Globe(),
       eye: new Vector3(),
@@ -209,12 +211,16 @@ export class DataTileFrame {
     // A tile not in yet: as large as those in are, on average.
     const typical =
       known.size > 0 ? this.knownBytes / known.size : DATA_TILE_GUESS;
-    // Never let go, so held whatever is chosen: the base level.
+    // Never let go, so held whatever is chosen, and outside the budget: the base level.
     const kept: number[] = [];
-    for (const key of known.keys())
-      if (tileDepth(key) <= input.keptDepth) kept.push(key);
+    let keptBytes = 0;
+    for (const [key, tile] of known)
+      if (tileDepth(key) <= input.keptDepth) {
+        kept.push(key);
+        keptBytes += tile.bytes;
+      }
     const fit = fitTileBudget({
-      capacity: this.budget,
+      capacity: (input.budget ?? this.budget) + keptBytes,
       size: key => known.get(key)?.bytes ?? typical,
       keep: kept,
       steps: ERROR_STEPS.length - 1,
@@ -250,8 +256,8 @@ export class DataTileFrame {
 }
 
 /**
- * The data tiles' frame as a companion task: the host (`DataTileHost`) sends the camera and the
- * tiles come in and gone, and loads what comes back.
+ * The data tiles' frame as a companion task: the selection (`DataTileSelection`) sends the camera
+ * and the tiles come in and gone, and takes what comes back.
  */
 export const dataTileFrameTask: CompanionTask<
   DataTileFrameInit,

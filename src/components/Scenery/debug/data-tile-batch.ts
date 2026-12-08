@@ -30,7 +30,7 @@ export type DataTileBatchDraw = {
    * the first vertex its mesh adds: the batch's, which knows where the mesh lies
    */
   row: Float32Array;
-  /** where its vertices start a swap from (`DataTileHost.startHeights`), or null */
+  /** where its vertices start a swap from (`DataTileSelection.startHeights`), or null */
   start: Float32Array | null;
 };
 

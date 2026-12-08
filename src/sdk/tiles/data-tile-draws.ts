@@ -22,7 +22,7 @@ export type DataTileDraw = {
   /** distances over which the vertices its mesh adds blend toward the mesh before's surface (the tile's `coarser`); none: [Infinity, Infinity] */
   morph: [number, number];
   /**
-   * what its vertices start from (`DataTileHost.startHeights`): the coarser tile drawn over its
+   * what its vertices start from (`DataTileSelection.startHeights`): the coarser tile drawn over its
    * square before it came in, and the mesh it was drawn with there; and how far they have come,
    * 1 its own. Its shading is its own at once
    */

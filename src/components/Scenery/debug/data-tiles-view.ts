@@ -10,29 +10,27 @@ import {
 import type { CompanionInstance } from '../../../sdk/companion/companion';
 import {
   DATA_TILE_CELLS,
-  DATA_TILE_DETAIL,
   type DataTile,
 } from '../../../sdk/geometries/data-tile';
-import { geoReliefTileHeightAt } from '../../../sdk/geometries/relief-tiles';
+import type { ReliefTile } from '../../../sdk/geometries/relief-tiles';
 import type { Globe } from '../../../sdk/projection/globe';
-import {
-  DataTileDrawing,
-  type DataTileDraw,
-  type DataTileDrawOptions,
+import type {
+  DataTileDraw,
+  DataTileDrawOptions,
 } from '../../../sdk/tiles/data-tile-draws';
 import type {
   DataTileFrameInit,
   DataTileFrameInput,
   DataTileFrameOutput,
 } from '../../../sdk/tiles/data-tile-frame';
-import { DataTileHost } from '../../../sdk/tiles/data-tile-host';
+import type { DataTileSelection } from '../../../sdk/tiles/data-tile-selection';
 import { geoTileOffsets } from '../../../sdk/tiles/geo-tile-globe';
-import { geoTileKeyAt } from '../../../sdk/tiles/geo-tile-keys';
 import { tileAddress, tileDepth } from '../../../sdk/tiles/tile-keys';
+import type { TileSlots, TileStore } from '../../../sdk/tiles/tile-store';
 import { isReversedDepth } from '../../../sdk/utils/depth-buffer';
 import { pixelsPerUnit } from '../../../sdk/utils/lod';
 import { ReliefChoiceGate } from '../scenery-relief-gate';
-import { SceneryReliefTileTextures } from '../scenery-relief-tiles';
+import type { SceneryReliefTileTextures } from '../scenery-relief-tiles';
 import {
   DATA_DRAW_TEXELS,
   DataTileBatch,
@@ -58,9 +56,9 @@ export type DataTilesStats = {
   blending: number;
   /** draws left out for want of a texture slot */
   slotless: number;
-  /** ms the last choice of what to draw took on the main thread (`DataTileDrawing.choose`) */
+  /** ms the last choice of what to draw took on the main thread (`DataTileSelection.choose`) */
   chooseMs: number;
-  /** ms the last frame's update took on the main thread (its draws not counted) */
+  /** ms the last frame's two phases took on the main thread (its draws not counted) */
   updateMs: number;
 };
 
@@ -73,14 +71,15 @@ export type DataTilesMaterials = {
   wire: ShaderMaterial | null;
 };
 
-/** How the data tiles are loaded (`DataTileFrameInit`) and drawn (`DataTileDrawOptions`). */
-export type DataTilesViewOptions = DataTileFrameInit & DataTileDrawOptions;
+/** The data tiles' heights, normals and layers in a renderer: today's relief's texture slots. */
+export type DataTilesSlots = TileSlots<
+  DataTile,
+  ReliefTile,
+  SceneryReliefTileTextures
+>;
 
 // Chosen again halfway through the margin: the companion's answer comes a frame later.
 const CHOOSE_AHEAD = 0.5;
-// Texture slots: a tile's heights, normals and layers each, today's relief's format. As many
-// as a view draws, with room: the least recently drawn let go first.
-const SLOTS = 512;
 // No tile a draw's shading blends from (texel 3): the data tiles' is their own at once.
 const NO_SOURCE = [0, 0, 1, -1];
 // What a choice of what to draw was made for (see `update`): the camera's view (16), the
@@ -90,25 +89,21 @@ const scratchLon = new Float32Array(2);
 const scratchChi = new Float32Array(3);
 
 /**
- * The data tiles prototype drawn (DataTilesRelief). What to load is chosen on the companion
- * (`dataTileFrameTask`), for a view wider than the camera's and again once the camera leaves it
- * (`ReliefChoiceGate`); the tiles are loaded and kept by a `DataTileHost`, the base level first.
- * What to draw is chosen here, from the tiles in (`DataTileDrawing`), whenever the camera, the
- * tiles in or the rules change: each square from the finest tile in over it, nothing drawn until
- * the base level is in. Drawn as one batched draw (`DataTileBatch`) with today's relief materials,
+ * The data tiles prototype drawn (DataTilesRelief), through the `World`'s tiles
+ * (documents/tiles-redesign.md, "Tiles as a service"): the relief's store and its main
+ * selection, driven here, and the drawing of what it selects. Two phases a frame:
+ * {@link select} takes the companion's answer (what to load, chosen there for a view wider than
+ * the camera's and again once the camera leaves it, `ReliefChoiceGate`) and chooses what to
+ * draw from the tiles in whenever the camera, the tiles in or the rules change (each square from
+ * the finest tile in over it, nothing before the base level is in), else moves its swaps on;
+ * {@link read} draws it, as one batched draw (`DataTileBatch`) with today's relief materials,
  * their vertex shader the data meshes' (data-tile-mesh-vertex.glsl), each tile's heights,
- * normals and layers in today's texture slots (`SceneryReliefTileTextures`), so it is shaded
- * exactly as today's tiles are.
+ * normals and layers in the store's texture slots for this renderer (`DataTilesSlots`), so it is
+ * shaded exactly as today's tiles are.
  */
 export class DataTilesView {
   readonly group = new Group();
-  readonly host: DataTileHost;
-  readonly drawing: DataTileDrawing;
-  readonly textures = new SceneryReliefTileTextures(
-    DATA_TILE_CELLS,
-    SLOTS,
-    DATA_TILE_DETAIL,
-  );
+  readonly textures: SceneryReliefTileTextures;
   // What is loaded is chosen for: a view wider than the camera's, and the eye then.
   private readonly gate = new ReliefChoiceGate(CHOOSE_AHEAD);
   private readonly chosenView = new Matrix4();
@@ -119,14 +114,15 @@ export class DataTilesView {
   // What is drawn was last chosen for (DRAWN_FOR): chosen again once any of it changes.
   private readonly drawnFor = new Float64Array(DRAWN_FOR).fill(NaN);
   private readonly cameraView = new Matrix4();
-  private changes = 0;
   private rules = 0;
   private due = true;
   private highest = 0;
   private companionMs = 0;
   private chooseMs = 0;
-  private frames = 0;
-  // What the last draws drew, for the stats.
+  private selectMs = 0;
+  // The selection's version last drawn: drawn again once it changes.
+  private readVersion = -1;
+  // What the last draws drew, for the stats; and the tiles they drew from.
   private drew = {
     drawn: 0,
     fills: 0,
@@ -135,8 +131,7 @@ export class DataTilesView {
     blending: 0,
     slotless: 0,
   };
-  /** per tile, its texture slot and when it was last drawn */
-  private readonly slots = new Map<number, { slot: number; used: number }>();
+  private drewFrom: number[] = [];
   /** per tile, where it lies on the sphere, and for which globe */
   private readonly placed = new Map<
     number,
@@ -148,37 +143,31 @@ export class DataTilesView {
   // The undersides' material on a batch of nothing: compiled with the rest, never drawn.
   private belowStandIn: DataTileBatch | null = null;
   private under = false;
+  private readonly unsubscribe: () => void;
   stats: DataTilesStats | null = null;
 
   constructor(
     private readonly globe: Globe,
-    load: (key: number) => Promise<DataTile | null>,
-    options: DataTilesViewOptions,
+    readonly store: TileStore<DataTile>,
+    readonly selection: DataTileSelection,
+    private readonly slots: DataTilesSlots,
   ) {
     this.group.name = 'data-tiles';
-    this.drawing = new DataTileDrawing(options);
-    this.host = new DataTileHost({
-      load,
-      budget: options.budget,
-      onLoad: (_key, tile) => {
+    this.textures = slots.textures;
+    this.unsubscribe = store.onChange((key, tile) => {
+      if (tile) {
         this.highest = Math.max(this.highest, tile.max);
-        this.changes++;
-      },
-      onEvict: key => {
-        const held = this.slots.get(key);
-        if (held) this.textures.release(held.slot);
-        this.slots.delete(key);
-        this.placed.delete(key);
-        this.faces?.forget(key);
-        this.wire?.forget(key);
-        this.changes++;
-      },
+        return;
+      }
+      this.placed.delete(key);
+      this.faces?.forget(key);
+      this.wire?.forget(key);
     });
   }
 
   /** How it draws from now on: chosen again with them at the next frame. */
   configure(options: DataTileDrawOptions) {
-    this.drawing.configure(options);
+    this.selection.configure(options);
     this.rules++;
   }
 
@@ -224,11 +213,12 @@ export class DataTilesView {
       this.under && materials.below ? materials.below : materials.above;
     // A new batch draws nothing until drawn again.
     this.drawnFor.fill(NaN);
+    this.readVersion = -1;
   }
 
   /** The frame's next input: the view chosen for, and the tiles come and gone. */
   input(generation: number): DataTileFrameInput {
-    return this.host.input(
+    return this.selection.input(
       {
         now: performance.now(),
         globe: this.globe,
@@ -242,42 +232,33 @@ export class DataTilesView {
     );
   }
 
-  /** The ground's height under a point, from the deepest tile in there; null where none is. */
+  /** The ground's height under a point, from the finest tile in there; null where none is. */
   heightAt(longitude: number, latitude: number): number | null {
-    for (let depth = 20; depth >= 0; depth--) {
-      const tile = this.host.streamer.get(
-        geoTileKeyAt(depth, longitude, latitude),
-      );
-      if (tile)
-        return geoReliefTileHeightAt(tile.relief, longitude, latitude, true);
-    }
-    return null;
+    return this.store.heightAt(longitude, latitude);
   }
 
   /**
-   * One frame: the frame's answer taken (what to load), it run again where the camera left the
-   * view it chose for, and what is drawn chosen again where anything it is chosen by changed,
-   * else its swaps moved on; from below the ground (`under`) the undersides.
+   * The `select` phase: the frame's answer taken (what to load), it run again where the camera
+   * left the view it chose for, and what is drawn chosen again where anything it is chosen by
+   * changed, else its swaps moved on.
    */
-  update(
+  select(
     camera: PerspectiveCamera,
     heightPixels: number,
     reach: number,
-    under: boolean,
-    visible: boolean,
     instance: CompanionInstance<
       DataTileFrameInit,
       DataTileFrameInput,
       DataTileFrameOutput
     > | null,
   ) {
-    const { host, globe } = this;
+    const { selection, store, globe } = this;
     const began = performance.now();
     const now = began;
     const result = instance?.take();
     if (result) {
       this.companionMs = result.ms;
-      host.take(result.output);
+      selection.take(result.output);
     }
 
     const altitude = globe.altitude(camera.position);
@@ -290,13 +271,13 @@ export class DataTilesView {
     const perUnit = pixelsPerUnit(camera, heightPixels)(1);
     const at = globe.geographic(camera.position, { latitude: 0, longitude: 0 });
     const ground = Math.max(this.heightAt(at.longitude, at.latitude) ?? 0, 0);
-    if (this.gate.due('data', [], camera, this.changes, now)) {
+    if (this.gate.due('data', [], camera, store.version, now)) {
       this.gate.choose(
         'data',
         [],
         camera,
         Math.max(Math.abs(altitude - ground), 1),
-        this.changes,
+        store.version,
         now,
         this.chosenView,
       );
@@ -306,13 +287,44 @@ export class DataTilesView {
       this.chosenReversed = isReversedDepth(camera);
       this.due = true;
     }
-    if (instance && (this.due || host.pending)) {
+    if (instance && (this.due || selection.pending)) {
       this.due = false;
       instance.due();
     }
 
+    // What is drawn: chosen again where the camera, the screen, the tiles in, the rules or the
+    // globe changed; else only its swaps move on. Nothing before the base level is in.
+    if (store.baseReady) {
+      this.cameraView.multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      );
+      if (this.changed(heightPixels, seen)) {
+        const start = performance.now();
+        selection.choose({
+          now,
+          globe,
+          eye: camera.position,
+          view: this.cameraView,
+          reversedDepth: isReversedDepth(camera),
+          perUnit,
+          seen,
+        });
+        this.chooseMs = performance.now() - start;
+      } else if (selection.active) selection.advance(now);
+    }
+    this.selectMs = performance.now() - began;
+  }
+
+  /**
+   * The `read` phase: what the selection draws, drawn again where it changed, its tiles' slots
+   * kept; from below the ground (`under`) the undersides.
+   */
+  read(under: boolean, visible: boolean) {
+    const { selection, store } = this;
+    const began = performance.now();
     this.under = under;
-    const ready = host.baseReady;
+    const ready = store.baseReady;
     const materials = this.materials;
     if (this.faces && materials) {
       this.faces.mesh.material =
@@ -321,48 +333,23 @@ export class DataTilesView {
         visible && ready && (!under || !!materials.below);
     }
     if (this.wire) this.wire.mesh.visible = visible && ready && !under;
+    if (ready && this.faces && selection.version !== this.readVersion) {
+      this.readVersion = selection.version;
+      this.draw(selection.draws);
+    } else this.slots.touch(this.drewFrom);
 
-    // What is drawn: chosen again where the camera, the screen, the tiles in, the rules or the
-    // globe changed; else only its swaps move on. Nothing before the base level is in.
-    if (ready && this.faces) {
-      this.cameraView.multiplyMatrices(
-        camera.projectionMatrix,
-        camera.matrixWorldInverse,
-      );
-      if (this.changed(heightPixels, seen)) {
-        const start = performance.now();
-        const draws = this.drawing.choose(
-          {
-            now,
-            globe,
-            eye: camera.position,
-            view: this.cameraView,
-            reversedDepth: isReversedDepth(camera),
-            perUnit,
-            seen,
-          },
-          key => host.info(key),
-        );
-        this.chooseMs = performance.now() - start;
-        this.draw(draws);
-      } else if (this.drawing.active) {
-        this.drawing.advance(now);
-        this.draw(this.drawing.draws);
-      }
-    }
-
-    const { resident, bytes, loading, queued } = host.streamer.stats;
+    const { resident, bytes, loading, queued } = store.streamer.stats;
     this.stats = {
       ...this.drew,
       resident,
       bytes,
       loading: loading + queued,
-      base: host.baseSettledCount,
-      baseOf: host.baseKeys.length,
+      base: store.baseSettledCount,
+      baseOf: store.baseKeys.length,
       companionMs: this.companionMs,
-      step: host.loading?.step ?? 0,
+      step: selection.loading?.step ?? 0,
       chooseMs: this.chooseMs,
-      updateMs: performance.now() - began,
+      updateMs: this.selectMs + performance.now() - began,
     };
   }
 
@@ -379,35 +366,10 @@ export class DataTilesView {
     for (let i = 0; i < 16; i++) note(i, view[i]);
     note(16, heightPixels);
     note(17, seen);
-    note(18, this.changes);
+    note(18, this.store.version);
     note(19, this.rules);
     note(20, this.globe.version);
     return changed;
-  }
-
-  // The tile's slot, put in if it has none: the least recently used let go when all are taken.
-  private slotOf(tile: DataTile): number {
-    const held = this.slots.get(tile.key);
-    if (held) {
-      held.used = this.frames;
-      return held.slot;
-    }
-    let slot = this.textures.put(tile.relief);
-    if (slot < 0) {
-      let oldest: [number, { slot: number; used: number }] | null = null;
-      for (const entry of this.slots)
-        if (
-          entry[1].used < this.frames &&
-          (!oldest || entry[1].used < oldest[1].used)
-        )
-          oldest = entry;
-      if (!oldest) return -1;
-      this.textures.release(oldest[1].slot);
-      this.slots.delete(oldest[0]);
-      slot = this.textures.put(tile.relief);
-    }
-    if (slot >= 0) this.slots.set(tile.key, { slot, used: this.frames });
-    return slot;
   }
 
   // Where a tile lies on the sphere, for the globe as it is.
@@ -425,24 +387,25 @@ export class DataTilesView {
     return placed;
   }
 
-  // The draws into the batches' rows, and what is drawn told the host (kept in).
+  // The draws into the batches' rows.
   private draw(draws: readonly DataTileDraw[]) {
-    this.frames++;
-    const { host } = this;
+    const { store, selection } = this;
     const batchDraws: DataTileBatchDraw[] = [];
+    const drewFrom: number[] = [];
     let triangles = 0;
     let fills = 0;
     let deepest = 0;
     let blending = 0;
     let slotless = 0;
     for (const draw of draws) {
-      const tile = host.streamer.get(draw.data);
+      const tile = store.get(draw.data);
       if (!tile) continue;
-      const slot = this.slotOf(tile);
+      const slot = this.slots.slotOf(tile.key, tile);
       if (slot < 0) {
         slotless++;
         continue;
       }
+      drewFrom.push(tile.key);
       const row = new Float32Array(DATA_DRAW_TEXELS * 4);
       const { lon, chi } = this.place(draw.data);
       row.set([
@@ -459,7 +422,9 @@ export class DataTilesView {
       row[9] = Math.min(draw.morph[1], 1e30);
       // A swap's vertices from where they start (texel 2's w); its shading its own at once.
       const start =
-        draw.from !== null && draw.blend < 1 ? host.startHeights(draw) : null;
+        draw.from !== null && draw.blend < 1
+          ? selection.startHeights(draw)
+          : null;
       row[11] = start ? draw.blend : 1;
       row.set(NO_SOURCE, 12);
       if (start) blending++;
@@ -470,7 +435,7 @@ export class DataTilesView {
       let error = meshes[draw.mesh].error;
       if (draw.mesh > 0 && Number.isFinite(draw.morph[0]))
         error = Math.max(error, meshes[draw.mesh - 1].error);
-      const source = start ? host.streamer.get(draw.from!) : null;
+      const source = start ? store.get(draw.from!) : null;
       if (source)
         error = Math.max(
           error,
@@ -483,7 +448,7 @@ export class DataTilesView {
       triangles += tile.meshes[draw.mesh].triangles.length / 3;
       deepest = Math.max(deepest, tileDepth(draw.key));
     }
-    host.drawn(draws);
+    this.drewFrom = drewFrom;
     this.faces?.sync(batchDraws);
     this.wire?.sync(batchDraws);
     this.drew = {
@@ -511,12 +476,12 @@ export class DataTilesView {
     row.set([x, y, x + size, y + size], 16);
   }
 
+  /** Its batches let go; the store, the selection and the slots are their owner's. */
   dispose() {
+    this.unsubscribe();
     for (const batch of [this.faces, this.wire, this.belowStandIn])
       batch?.dispose();
     this.group.clear();
-    this.textures.dispose();
-    this.host.streamer.dispose();
   }
 }
 
