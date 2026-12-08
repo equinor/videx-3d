@@ -1,6 +1,6 @@
 # Tiles redesign: data tiles, meshes per tile
 
-> **Status (2026-12-08): prototype, steps P1–P3 done ([P1–P2](#the-prototype-p1p2-2026-12-07), [P3](#the-prototype-drawn-p3-2026-12-07), [skirts and parity](#skirts-swaps-and-parity-2026-12-07)), reviewed and drawn from the tiles in ([2026-12-08](#drawn-from-the-tiles-in-2026-12-08)).** A redesign of the relief's tiles after the
+> **Status (2026-12-08): prototype, steps P1–P3 done ([P1–P2](#the-prototype-p1p2-2026-12-07), [P3](#the-prototype-drawn-p3-2026-12-07), [skirts and parity](#skirts-swaps-and-parity-2026-12-07)), reviewed and drawn from the tiles in ([2026-12-08](#drawn-from-the-tiles-in-2026-12-08)); how the tiles are shared by all that reads them designed, under review ([tiles as a service](#tiles-as-a-service-design-2026-12-08)).** A redesign of the relief's tiles after the
 > stabilisation work of 2026-11 and 2026-12 ([tiles.md](./tiles.md) is the system as built). The
 > tiles become the data's: one quadtree, chosen once, shared by every kind of data on the globe,
 > each tile drawn with a mesh made from its data (Delatin, as the surfaces and the zone stack
@@ -16,6 +16,7 @@
 - [The prototype drawn, P3 (2026-12-07)](#the-prototype-drawn-p3-2026-12-07)
 - [Skirts, swaps and parity (2026-12-07)](#skirts-swaps-and-parity-2026-12-07)
 - [Drawn from the tiles in (2026-12-08)](#drawn-from-the-tiles-in-2026-12-08)
+- [Tiles as a service (design, 2026-12-08)](#tiles-as-a-service-design-2026-12-08)
 - [The sea, the clouds, the weather and the wind](#the-sea-the-clouds-the-weather-and-the-wind)
 - [Risks and open questions](#risks-and-open-questions)
 - [Staged plan](#staged-plan)
@@ -522,11 +523,193 @@ and 10–12 (the most, a large swap's start heights). Each view settled alone fr
 
 The cold start pays for the base level first, some 1.4 s on one worker (the stories pool three).
 Fewer tiles are drawn: they are chosen for the camera's own view, not the companion's wider one.
-Not yet seen in the browser.
+
+**Seen in the browser** (the `Earth` story, 1860 × 1265 at 1). At four views (1 km and 55 km over
+Lysefjorden, 600 km up, the coast from 12 km) each settled with no square filled from an
+ancestor, and held still no pixel was left undrawn. Found, for the next steps:
+
+- **The borders are far coarser than the meshes.** Each side is locked to the same 16 points in
+  every mesh, so along its edges the finest mesh lies off the data by up to 28 times its own
+  error (17 m against 0.6 m, depth 13 over Lysefjorden; 29 m against 0.6 m, depth 10 in the
+  mountains). The triangles touching the border, some 10 % of a fine mesh, hold 55–75 % of its
+  slivers (longest edge over 10 times its height), fanned from the few border points into the
+  dense inside: the bands along tile edges in the wireframe. A flat tile is the same 80
+  triangles, 72 of them on its border.
+- **Skirts show over the far sea** as faint dotted lines along tile edges (600 km up). With 4×
+  MSAA a skirt under a pixel tall is shaded at the pixel's centre, off the skirt, its varyings
+  extrapolated: it stands over the sea there, and is drawn as land in one sample. Gone with the
+  skirts collapsed onto their edges; mostly gone with their varyings their edge's.
+- **No sea shading from the data tiles.** They hand the `World` no loader, so the ground maps
+  the sea and the clouds read are empty, and the sea is its constant depth everywhere
+  ([below](#tiles-as-a-service-design-2026-12-08)).
 
 **Left:** a water mask per tile from the finest data (design point 6) would keep fjords as water
 a level further out (above: 87 % at depth 6 with 256 texels, 5 % now), at 64 KB a tile, and needs
 a share of water in the relief contract's levels (they are means of heights).
+
+## Tiles as a service (design, 2026-12-08)
+
+> **Under review.** How the tiles are shared by everything that reads them: one structure for
+> the relief, what lies on it, the sea and the clouds, the minimap, regional surfaces, and vector
+> layers with no elevation at all. Built for the data tiles only: today's relief and its readers
+> stay as they are until the data tiles replace them.
+
+**Today the same parts are put together five times** (`TileStreamer`, `selectQuadtreeTiles` or
+`selectGeoMapTiles`, `TileTransitions`, a texture array of slots), each with a cache of its own:
+
+| Who | Chooses | Holds | From |
+| --- | --- | --- | --- |
+| today's relief (`GeoRelief`) | the stage's choice, on the companion; past its reach the overview's atlas | its own tiles and slots | the relief's layers, merged |
+| the ground maps (`scenery-ground.ts`) | fixed depths about the camera (1, 7 and 10) | its own grids, through `useReliefTileLoader` | the same layers, merged again |
+| a `GeoMap` or `Minimap` (`geo-map-renderer.ts`) | top-down (`selectGeoMapTiles`) | its own tiles, through a loader of its own | the same layers, merged again |
+| each `GeoTileLayer` (`GeoPolygons`, `GeoGraticule`, a raster) | its own, by its texels on screen | its own tiles and slots | its own data: no elevation |
+| the data tiles (the prototype) | on the companion, and what to draw here | its own tiles and slots | the relief's layers |
+
+And what lies on the relief replays its patch: the drape and the tubes read its slots, edges and
+stitching (`SceneryReliefHub`); the contour labels, its tiles.
+
+**What it must do:**
+
+- **Need no elevation.** A tile holds what its source gives: a distance field (the discoveries),
+  a raster, elevation, or nothing at all (the graticule's lines, worked out in the shader).
+- **Hold the same data once**, whoever reads it.
+- **Run more than once.** The relief, a minimap's view of it, regional surfaces, vector layers:
+  each an instance of the same parts.
+- **Know no default.** A regional surface (a horizon, say, thousands of metres under the seabed)
+  has an extent and holes: outside it, or in a hole, there is nothing, not a depth to fall back
+  to. The relief has a depth where no layer has data (its `base`) because its source says so,
+  not the system.
+- **Read in order.** A reader runs after what it reads: the sea after the relief's data is in, a
+  pipeline after the relief has chosen what it draws.
+- **Answer from, to and current**, and a constant answer that never changes, needing no
+  subscription.
+
+### The parts
+
+1. **Keys.** The geographic quadtree (`geo-tile-keys`), the same for all: a key is the same square
+   of the Earth in every instance, so one reads another's by key.
+2. **A source** says what its tiles hold and how they are made:
+   - its **extent** (no tile outside it exists), and `covers(key)`: whether anything is there (a
+     vector layer's tiles away from its features are `empty`, as a `GeoTileLayer`'s are);
+   - `load(key)`, on a worker, and the bytes a tile takes;
+   - its **parts**, each of a kind: `elevation` (a grid of heights with a no-data value: holes),
+     `surface` (meshes made from the elevation, by Delatin, which takes holes), `field` (texels
+     for a shader: a distance field, a raster), later a water mask. None is required;
+   - **how fine a tile must be**, as a `QuadtreeTileInfo` (its error, its height range, a leaf):
+     known once the tile is in for data with an error (elevation: its spacing and its error,
+     `final`), or before it is loaded for data without one (a field: its texels on screen,
+     `fallbackPixels`, `minDepth`);
+   - its **base level**, if any: the tiles over its extent to a depth, loaded first and never let
+     go. The relief's is the globe to depth 3 (170 tiles, 25 MB); a regional surface's the
+     coarsest depth whose tiles over its extent are few; a vector layer's none.
+3. **A store**, one per source, whoever reads it: the tiles in and their cache (`TileStreamer`),
+   the base level, the tiles' parts on the GPU (a texture array of slots per kind; a tile keeps
+   its slot while any selection draws it or a reader holds it), and the answers about the data
+   ([below](#the-answers)). The stores share the workers and one memory budget.
+4. **A selection**, one per view of a store: the main camera's, a minimap's top-down extent, a
+   second camera's. It chooses what its view wants loaded (into the store, at its priority, after
+   the base level) and what it draws from the tiles in (each square from the finest tile in over
+   it, as `DataTileDrawing` does), runs its swaps (a geomorph for a surface, a blend for a field,
+   `TileTransitions`), and publishes what it draws, with a version. Two selections over one store
+   share its tiles: a minimap loads nothing the main view has in.
+5. **A registry** in the `World`: the stores and selections by name (`relief`, `relief/main`,
+   `relief/minimap`, `surface:<id>/main`). A reader asks for one by name and gets null while there
+   is none, so it works with or without it, as the layers do with or without a relief today.
+6. **Frame phases**, run once a frame from the `World`, in order: the stores take what came in and
+   send what is wanted; the selections choose and publish; then the readers, each after the
+   store or the selection it reads. From one `useFrame` at a negative priority, so the host keeps
+   its render loop (R3F takes it over only for a positive one). A reader of a constant answer
+   registers for nothing.
+
+### The answers
+
+Of a store with elevation, at a point (its longitude and latitude). Each may be **none**: outside
+the extent, in a hole, or before the base level is in. A reader needing a value there gives its
+own (the sea, its depth).
+
+| Answer | From | Changes | For |
+| --- | --- | --- | --- |
+| **base** | the base level alone | never, once in | what must not move: the clouds, pipelines at a constant height |
+| **data** | the finest tile in over the point, on its grid | as tiles come and go (the store's version) | what reads the ground, not the drawing: the sea's depth and shoaling, the contour labels, the minimap |
+| **drawn**: from, to and current | a selection's drawing: the triangle drawn over the point | at its choices and swaps (the selection's version); current each frame | what meets the ground as drawn: pipelines, symbols, labels, a zone stack's ground, the camera |
+
+- **On the CPU**: at a point, or at many at once.
+- **On the GPU, base and data**: maps drawn from the tiles in, the finest on top, about the camera
+  and over the Earth. What the ground maps are today, from no loader of their own; the Earth's
+  map from the base level.
+- **On the GPU, drawn**: per point, a reference into the drawing (the draw, its triangle's three
+  vertices, the point's weights in it), found on the CPU when the selection changes
+  (`dataTileMeshLocator`), and GLSL shared with the relief's vertex shader that gives from, to
+  and current from it. A pipeline's node then lies on the drawn triangle exactly, through
+  geomorphs and swaps, or at `to` or `from` as the reader chooses.
+- **Pipelines on the base level**, with supports: a constant height, needing no subscription, and
+  legs every so many metres down to the drawn ground, so the pipe never looks afloat where finer
+  ground is drawn. ⚠️ The base level's heights are means over cells of some 20 km (depth 3): a
+  pipe at that height passes under finer ridges and over trenches. It needs the highest ground
+  over each cell (an envelope the layers' levels, which are means, do not hold), a clearance, or
+  a finer constant level of its own.
+
+### Sources and stores
+
+| Source | Parts | Extent | Base level | Detail known | Holes |
+| --- | --- | --- | --- | --- | --- |
+| the relief (`GeoRelief`'s layers) | elevation, surface; a water mask later | the globe | to depth 3 | once in | none: its `base` depth where no layer has data |
+| a regional surface (a horizon) | elevation, surface | its own | its coarsest few tiles | once in | yes |
+| polygons (`GeoPolygons`: the discoveries) | field (a distance field) | its features' bounds | none | before loading | `empty` tiles |
+| a raster (`GeoTileLayer`) | field | its own | if wanted | before loading | `empty` tiles |
+| the graticule | none: worked out in the shader | the globe | none | before loading | none |
+
+**A store of its own, or a part of another's?** What is made from the same data is a part of the
+same tiles (the meshes and the water mask, from the elevation). Other data is a store of its own:
+stores share keys, workers and the budget, never tiles.
+
+**A selection of its own, or another's?** A view drawing several sources together chooses once,
+on the leading one, and wants the others' tiles at the same keys (imagery follows the terrain's
+choice, as in Cesium): a raster read in the relief's fragment shader by position (design point
+7) needs no selection or geometry of its own. A source drawn apart has its own: a horizon 2 km
+under the seabed lies at other distances from the camera, with other spacing, than the seabed.
+
+### Today's code in it
+
+| Today | In the design |
+| --- | --- |
+| `TileStreamer` | a store's cache |
+| `selectQuadtreeTiles`, `selectGeoMapTiles`, `selectPinnedTiles` | a selection's choice |
+| `DataTileDrawing`, `TileTransitions` | a selection's draws and swaps (a surface's, a field's) |
+| `GeoTileTextures`, `SceneryReliefTileTextures` | a store's slots, per kind |
+| `DataTileHost` | the relief's store |
+| `DataTileFrame`, on the companion | the main selection's wants |
+| `DataTilesView` | its slots to the store; its batch the relief's drawing of its selection |
+| `SceneryReliefHub` | a selection's published drawing (data tiles only) |
+| `useReliefTileLoader`, the ground maps' grids, `GeoMap`'s loader | readers of the relief's store |
+| `GeoTileLayer` | a field source and its selection; its drape a reader of the relief's |
+
+### Order
+
+The data tiles first, through these parts; today's relief and its readers untouched until
+replaced:
+
+1. The core: stores, selections, the registry and the phases, with the relief as the first store
+   and its main selection (C1–C7 still hold).
+2. Readers of the data: the ground maps from the relief's store (the sea, the seabed past the
+   stage, the clouds).
+3. Readers of the drawing: the drawn answers, pipelines first (exactly on it, and on the base
+   level with supports).
+4. A second selection: the minimap's, over the relief's store.
+5. Then the seams, the meshes and the void; then `GeoTileLayer` onto the core, and regional
+   surfaces once there is data for them.
+
+### Open
+
+- The pipelines' constant height: an envelope, a clearance or a finer level ([above](#the-answers)).
+- The data on the GPU for readers per pixel: maps about the camera (as the ground maps are), or a
+  page table over the slots for any point.
+- The memory budget across stores: one, split by priority, or a share each.
+- Fields over the relief: read in its fragment shader (design point 7), or drawn as now, draped,
+  reading the drawing.
+- Where a selection's choice runs: the main selection's wants on the companion, as now; a
+  minimap's on the main thread.
+- The registry's names, and how a host adds a source of its own (public once settled).
 
 ## The sea, the clouds, the weather and the wind
 
@@ -557,7 +740,8 @@ one more kind in the shared tiles, chosen and cached with the rest.
   unbatched, 150 tiles cost the main thread some 3 ms more than today's one instanced draw
   ([P3](#the-prototype-drawn-p3-2026-12-07)).
 - **The other layers**: every user of the relief hub (the drape, the tubes, the ground handed to
-  the zone stack, the sea, the contour labels) moves to the new interface.
+  the zone stack, the sea, the contour labels) moves to the answers of the relief's store or its
+  selection ([Tiles as a service](#tiles-as-a-service-design-2026-12-08)).
 - **The overview** past the near tiles' reach becomes the coarse depths of the same tiles.
 - **Precision** on the globe: each mesh about its tile's own origin, as tiles are placed today.
 
@@ -571,9 +755,10 @@ one more kind in the shared tiles, chosen and cached with the rest.
    no swaps but the geomorph, beside today's relief at the same views: GPU and main-thread time,
    triangles, tiles held, time to settle, the coast. The contracts redefined for it.
 3. **Decide**, from 2, between migrating and keeping today's system.
-4. **Migrate** behind the relief hub: the relief, then the sea and the ground maps, then the
-   raster layers, then what lies on the ground; the overview folded in. The current tiles stay
-   until each user has moved.
+4. **Migrate** through the shared parts ([Tiles as a service](#tiles-as-a-service-design-2026-12-08),
+   its order): the relief, then the sea and the ground maps, then what lies on the ground, then
+   the raster layers; the overview folded into the base level. The current tiles stay until each
+   user has moved.
 
 Before step 1, the fixes of 2026-12-04 (the ancestors kept in, the squares out of view and their
 rules in the swaps, the held choices, the gate taken out of the stage) are committed as the
