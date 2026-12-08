@@ -2,13 +2,15 @@
 // DataTilesRelief), in place of relief-tiles-vertex.glsl under the same fragment shaders: every
 // varying they read is written as that shader writes it, so the look, the sky's air and water,
 // the hollow and the lid are the same; only the triangles differ. One batched draw (three's
-// BatchedMesh): per draw, its parameters in `uDataDraws` (DataTileBatch), a row of 5 texels:
+// BatchedMesh): per draw, its parameters in `uDataDraws` (DataTileBatch), a row of 6 texels:
 //   0: the tile's west and east longitude, north and middle latitude on the conformal sphere
 //   1: its south latitude, its slot, its depth (+ 0.5 holding all the data), its cell in metres
 //   2: the distances the vertices its mesh adds blend toward the coarser mesh over, the first
 //      of them (its vertex index), and the swap's blend (0 from `start`, 1 its own)
 //   3: where it lies in the tile a swap blends from (x, y, size) and that tile's slot (-1: none)
 //   4: the square it is drawn over, in its grid's cells (a fill), else beyond its edges
+//   5: x, the most its triangles may lie off the data, metres: its mesh's error, the coarser
+//      mesh's it morphs toward, and the surface a swap starts from (DataTilesView)
 // A vertex's height: the vertices the mesh adds blend toward the coarser mesh's surface by
 // distance, then from where a swap started. Skirts are vertices of their own, hung below the
 // border (DataTile.skirt); from below the ground (RELIEF_FROM_BELOW), raised above it.
@@ -43,6 +45,7 @@ flat varying vec4 vReliefTileFrom;
 flat varying float vReliefTileBlend;
 flat varying vec2 vReliefTileEdges;
 flat varying vec4 vReliefDataClip;
+flat varying float vReliefDataError;
 varying float vReliefHeight;
 #ifdef RELIEF_CUT_OCCUPANT
 varying vec3 vReliefFlat;
@@ -62,6 +65,7 @@ void main() {
   vec4 blend = texelFetch(uDataDraws, ivec2(2, row), 0);
   vec4 from = texelFetch(uDataDraws, ivec2(3, row), 0);
   vec4 clip = texelFetch(uDataDraws, ivec2(4, row), 0);
+  float error = texelFetch(uDataDraws, ivec2(5, row), 0).x;
   vec3 chi = vec3(place.zw, tile.x);
 
   vec2 coord = position.xy;
@@ -93,6 +97,7 @@ void main() {
   // No edge blended toward a parent: a crack to a coarser tile is closed by its skirts.
   vReliefTileEdges = vec2(0.0, -1.0);
   vReliefDataClip = clip;
+  vReliefDataError = error;
   vReliefHeight = h;
   #ifdef RELIEF_CUT_OCCUPANT
   vReliefFlat = vec3(world.x, globeLevel() + h, world.z);

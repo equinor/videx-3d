@@ -207,6 +207,11 @@ export class DataTileHost {
     return true;
   }
 
+  /** The mesh a tile was last drawn with (what a swap from it starts from): 0 if not drawn yet. */
+  drawnMesh(key: number): number {
+    return this.meshOf.get(key) ?? 0;
+  }
+
   /**
    * Where a draw's vertices start (`from`'s surface under each, as it was last drawn): what a
    * swap blends from, a merge toward. Read once a swap, exact (`dataTileMeshLocator`). Null

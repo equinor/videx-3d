@@ -80,7 +80,8 @@ vec3 reliefAlbedo(float height, float weight, int look, float edge) {
 // in main): over the waves, and over the few centimetres a gentle shore's triangles lie off its
 // heights, so the waterline there stays the data's. ⚠️ Only as long as a tile crossing the sea's
 // level is drawn with the full patch (reliefTilePatch): a coarser one's triangles across a coast
-// stand in the air over sea far out, which this took for land.
+// stand in the air over sea far out, which this took for land. The data tiles, whose meshes lie
+// off the data by up to their error, take that error as well (reliefDataTolerance).
 #define RELIEF_ALOFT 1.0
 
 // The depth of the point `t` along this pixel's view ray `dir`, as the stage writes the curved sea's.
@@ -295,6 +296,18 @@ void main() {
   // the waterline's cover likewise (RELIEF_WATERLINE).
   float gHeight = contourGradient(height);
   float waterline = reliefWaterline(height);
+  #ifdef RELIEF_DATA_TILES
+  // The data tiles' triangles lie off the data by up to their error, which far off is kilometres
+  // (within `pixelError` on screen): over shallow sea by a high coast a whole triangle stands in
+  // the air, and each refinement changes which. So the seabed stands over the sea only by more
+  // than that (reliefDataTolerance), measured at the point drawn (its triangle's chord, not its
+  // vertices' heights, which leave out the sphere's drop between them): the data alone tells
+  // land from sea, as the waterline does.
+  float drawnAltitude = globeAltitude(world);
+  bool standsOver = drawnAltitude > reliefDataTolerance();
+  #else
+  bool standsOver = vReliefHeight > RELIEF_ALOFT;
+  #endif
   // Seabed by the data, but its triangle stands in the air, clear of the waves, or the view
   // meets no sea before it: dry ground at the water's edge. The patch has a node every
   // uReliefTileDetail of the heights, and on steep ground its triangles lie tens of metres off
@@ -303,7 +316,7 @@ void main() {
   // behind it, the sea drawn up the wall; past the stage, seen looking up, it was left to a sea
   // that lay nowhere behind it, holes into the sky. (Land whose triangles sag under the sea is
   // the other half: `clears`, below.)
-  if(water && altitude > 0.0 && height < 0.0 && (seaHit.z > 0.5 || vReliefHeight > RELIEF_ALOFT))
+  if(water && altitude > 0.0 && height < 0.0 && (seaHit.z > 0.5 || standsOver))
     height = max(gHeight, 1e-3);
   #endif
   bool under = height < 0.0;
@@ -425,6 +438,17 @@ void main() {
     if(water) {
       float ground = reliefTileGroundAt(cameraPosition + dir * sea);
       bool clears = height >= 0.0 && (sea >= dist || ground > 0.5 || dist - sea < 2.0 * reliefTileCell());
+      #ifdef RELIEF_DATA_TILES
+      // Land whose triangle sags under the sea by no more than it may lie off the data clears
+      // it too: under the sea's level itself (land past the horizon is not: it lies over it,
+      // the view having passed under the sea's bulge to reach it), and the view between the sea
+      // and it no deeper (where it passes nearest the sphere's centre, if on the way).
+      if(height >= 0.0 && !clears && drawnAltitude < 0.0) {
+        float nearest = dot(cameraPosition - uGlobeDisc.xyz, dir) + uGlobe.y * dot(dir, uGlobeUp);
+        float deepest = min(drawnAltitude, globeAltitude(cameraPosition + dir * clamp(-nearest, sea, dist)));
+        clears = deepest >= -reliefDataTolerance();
+      }
+      #endif
       if(sea < dist * 1.0001 && clears)
         gl_FragDepth = reliefDepthAt(dir, min(sea, dist) * (1.0 - RELIEF_DEPTH_TIE));
       beyond = seaHit.z < 0.5 && sea < dist && !clears;

@@ -416,6 +416,23 @@ export class DataTilesView {
       const start = this.swap(draw, row);
       if (start) blending++;
       this.clip(draw, row);
+      // The most its triangles may lie off the data (texel 5): its mesh's error, the coarser
+      // one's it morphs toward, and while it swaps, the surface it starts from (its data blends
+      // from that tile's as its vertices do).
+      const { meshes } = tile;
+      let error = meshes[draw.mesh].error;
+      if (draw.mesh > 0 && Number.isFinite(draw.morph[0]))
+        error = Math.max(error, meshes[draw.mesh - 1].error);
+      const source =
+        start && draw.from !== null ? host.streamer.get(draw.from) : null;
+      if (source) {
+        const from = Math.min(
+          host.drawnMesh(draw.from!),
+          source.meshes.length - 1,
+        );
+        error = Math.max(error, source.meshes[from].error);
+      }
+      row[20] = error;
       if (draw.data !== draw.key) fills++;
       batchDraws.push({ key: draw.key, tile, level: draw.mesh, row, start });
       triangles += tile.meshes[draw.mesh].triangles.length / 3;

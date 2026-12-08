@@ -16,7 +16,7 @@ import {
 } from '../../../sdk/geometries/data-tile';
 
 /** Texels a draw's row holds in a batch's draws texture (data-tile-mesh-vertex.glsl). */
-export const DATA_DRAW_TEXELS = 5;
+export const DATA_DRAW_TEXELS = 6;
 
 /** One draw of a {@link DataTileBatch}: a tile's mesh, where and how it is drawn. */
 export type DataTileBatchDraw = {

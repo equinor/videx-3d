@@ -95,6 +95,17 @@ float reliefTileCell() {
 // The square a data tile's mesh is drawn over, in its grid's cells (a fill: an ancestor's mesh
 // drawn over a descendant's square until that one's tile is in; DataTilesRelief).
 flat varying vec4 vReliefDataClip;
+// The most its triangles may lie off the data (metres): how far the drawn surface's height may
+// differ from the data's under it without saying more of land or sea than the data does.
+flat varying float vReliefDataError;
+
+// How far the drawn point's height may lie off the data's without telling land from sea
+// otherwise than the data does: the geometry's error (measured at the data's nodes, with half
+// again for between them), and the metre over the waves (RELIEF_ALOFT's). Not a skirt's hang:
+// the part of a skirt seen through a crack lies between the two tiles' surfaces, within that.
+float reliefDataTolerance() {
+  return 1.0 + 1.5 * vReliefDataError;
+}
 #endif
 
 // Whether this pixel lies outside the square its data tile's mesh is drawn over.

@@ -428,6 +428,22 @@ between saved views drew, for a frame, a set chosen for the other view (1 tile o
 never let go, some 26 MB) is drawn wherever nothing chosen is in view (`TileCoverage`), clipped to
 the squares left bare: a jump shows coarse ground for a frame or two, not the void.
 
+**Land or sea by the data** (2026-12-08). Today's relief fragment takes the triangle's height in
+two places: seabed whose triangle stands over the sea by more than a metre is drawn as dry land
+(`RELIEF_ALOFT`), and land whose triangle sags under the sea with the view meeting the sea more
+than two cells before it is left as past the horizon. Today's tiles crossing a coast are drawn
+with their full patch, within metres of the data. The data tiles' meshes are not: far off they
+lie kilometres off it (within `pixelError` on screen), and from 5 000 km whole triangles over
+shallow sea were drawn as land, wedges of land as sea, changing with each refinement. Each draw
+now carries its triangles' error (texel 5: its mesh's, the coarser one's it morphs toward, the
+surface a swap starts from), and under `RELIEF_DATA_TILES` both tests allow for it
+(`reliefDataTolerance`: 1 m + 1.5 × the error), measured at the point drawn
+(`globeAltitude`, the chord between vertices included). Close up the error is centimetres and
+both tests are today's. Settled, against today's at the same poses (1860 × 1265 at 1), the
+pixels land in one and sea in the other, along coasts where the two read different depths of
+the data: 1.2 % from 5 000 km, 1.1 % over the Baltic and 0.7 % over the Adriatic from 4 000 km,
+0.1 % 3 km over the coast; none flip with the camera still, in either.
+
 ## The sea, the clouds, the weather and the wind
 
 The sea's surface (its waves and its own grid about the camera) stays its own; what it reads
