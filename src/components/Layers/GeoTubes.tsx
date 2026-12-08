@@ -33,9 +33,12 @@ import {
   type LayerVisibility,
 } from '../../sdk/layers/layer-visibility';
 import type { GeoFrame } from '../../sdk/projection/geo-frame';
+import { DataTileDrawnPoints } from '../../sdk/tiles/data-tile-drawn-points';
+import type { DataTileSelection } from '../../sdk/tiles/data-tile-selection';
 import { useScenerySea } from '../Scenery/scenery-context';
 import { useCameraSite } from '../../hooks/useCameraSite';
 import { useWorldRelief } from '../World/world-relief';
+import { RELIEF_TILES_MAIN, useTileSelection } from '../World/world-tiles';
 import { GeoTileStyles } from './geo-tile-layer';
 import {
   createGeoTubeGeometry,
@@ -118,7 +121,8 @@ const foot = { longitude: 0, latitude: 0 };
 /**
  * Lines in longitude and latitude — pipelines, cables — as 3D tubes lying on the ground:
  * inside a `Scenery`, on the relief its stage draws, as drawn, through its swaps between
- * levels of detail (the relief's heights read per node on the GPU); a pipe's free spans over
+ * levels of detail (the relief's heights read per node on the GPU; with the World's data
+ * tiles, on their triangles as drawn, `DataTileDrawnPoints`); a pipe's free spans over
  * the hollows (`span`) laid on the CPU. Each its diameter as built, exaggerated, and never
  * thinner than `minPixels` (as a `Trajectory` is), so the same tube reads as a line from
  * afar, at any angle; its silhouette shaded; seen through the sea as the seabed is (`water`).
@@ -169,8 +173,16 @@ export const GeoTubes = <P,>({
   const scenerySea = useScenerySea();
   const cameraSite = useCameraSite();
   const scenery = water === 'fog' && scenerySea ? scenerySea.material : null;
-  // The relief's tiles drawn: the World's, else the sky's.
-  const hub = useWorldRelief()?.tiles ?? scenerySea?.reliefTiles ?? null;
+  // The World's data tiles drawn, where it has them: the nodes on their triangles as drawn.
+  const dataTiles = useTileSelection<DataTileSelection>(RELIEF_TILES_MAIN);
+  const drawn = useMemo(
+    () => (dataTiles ? new DataTileDrawnPoints(dataTiles) : null),
+    [dataTiles],
+  );
+  useEffect(() => () => drawn?.dispose(), [drawn]);
+  // Else the relief's tiles drawn: the World's, else the sky's.
+  const reliefHub = useWorldRelief()?.tiles ?? scenerySea?.reliefTiles ?? null;
+  const hub = drawn ? null : reliefHub;
   const size = useThree(state => state.size);
   const features = useGeoFeatures(data);
 
@@ -254,13 +266,23 @@ export const GeoTubes = <P,>({
             styles: styleTexture,
             relief: hub ? reliefTextures : null,
             groups: nodes.groups,
+            drawn,
             scenery,
             translucent,
           })
         : null,
     // The style's texture is set below; the sky's defines are compiled in.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [globe, hub, reliefTextures, nodes, scenery, translucent, definesKey],
+    [
+      globe,
+      hub,
+      reliefTextures,
+      nodes,
+      drawn,
+      scenery,
+      translucent,
+      definesKey,
+    ],
   );
   useEffect(() => () => material?.dispose(), [material]);
   useEffect(() => {
@@ -307,6 +329,8 @@ export const GeoTubes = <P,>({
     // What the ground under the nodes no drawn tile holds was last taken from.
     ground: '',
     groundTime: 0,
+    // The drawn points the nodes were last placed on (with the data tiles).
+    placed: null as DataTileDrawnPoints | null,
   });
   // One request out at a time; the worker given up on once it fails.
   const job = useRef({ pending: false, worker: true, alive: true });
@@ -325,12 +349,15 @@ export const GeoTubes = <P,>({
 
   // The nodes near the camera on the ground the relief has in, free spans over the hollows.
   const lift = () => {
+    const store = drawn?.selection.store;
     const written = liftGeoTubeNodes(
       nodes.arrays,
       nodes.count,
       { span, smoothing },
-      (longitude, latitude) =>
-        hub?.current?.heightAt(longitude, latitude) ?? null,
+      store
+        ? (longitude, latitude) => store.heightAt(longitude, latitude)
+        : (longitude, latitude) =>
+            hub?.current?.heightAt(longitude, latitude) ?? null,
       height,
     );
     if (written) nodes.upload(written[0], written[1]);
@@ -339,13 +366,27 @@ export const GeoTubes = <P,>({
   // relief's tiles in there (the overview's, coarser), as GeoSymbols stand: else a pipeline
   // on land would lie at `height`, and be taken to lie under the sea.
   const ground = () => {
+    const points = drawnRef.current;
+    if (points) {
+      const store = points.selection.store;
+      const written = groundGeoTubeNodes(
+        nodes.arrays,
+        nodes.count,
+        i => points.located(i),
+        (longitude, latitude) => store.heightAt(longitude, latitude),
+        height,
+        span > 0,
+      );
+      if (written) nodes.upload(written[0], written[1]);
+      return;
+    }
     const relief = hubRef.current?.current;
     if (!relief) return;
-    const drawn = nodes.relief.array as Float32Array;
+    const onTiles = nodes.relief.array as Float32Array;
     const written = groundGeoTubeNodes(
       nodes.arrays,
       nodes.count,
-      i => drawn[i * GEO_TUBE_RELIEF_STRIDE + 2] >= 0,
+      i => onTiles[i * GEO_TUBE_RELIEF_STRIDE + 2] >= 0,
       (longitude, latitude) => relief.heightAt(longitude, latitude),
       height,
       span > 0,
@@ -357,6 +398,8 @@ export const GeoTubes = <P,>({
   nodesRef.current = nodes;
   const hubRef = useRef(hub);
   hubRef.current = hub;
+  const drawnRef = useRef(drawn);
+  drawnRef.current = drawn;
   const liftRef = useRef(lift);
   liftRef.current = lift;
   const groundRef = useRef(ground);
@@ -438,10 +481,18 @@ export const GeoTubes = <P,>({
           return;
         }
         nodes.set(laid);
-        state.resident = hubRef.current?.current?.resident ?? -1;
+        const points = drawnRef.current;
+        state.resident = points
+          ? points.selection.store.version
+          : (hubRef.current?.current?.resident ?? -1);
         state.time = performance.now();
         liftRef.current();
-        nodes.groups.place(nodes, hubRef.current?.current ?? null);
+        // Placed on what is drawn now, before the ground is read where nothing is.
+        if (points) {
+          points.place(nodes.lonLat, nodes.count);
+          points.update(globe);
+          state.placed = points;
+        } else nodes.groups.place(nodes, hubRef.current?.current ?? null);
         groundRef.current();
       };
       if (job.current.worker) {
@@ -469,20 +520,36 @@ export const GeoTubes = <P,>({
     }
     // The ground on the CPU (for the spans) sharpens as finer relief tiles come in: the
     // nodes near the camera rest on it again, no more often than every half second.
+    const store = drawn?.selection.store ?? null;
+    const resident = store ? store.version : relief ? relief.resident : null;
     if (
       span > 0 &&
-      relief &&
-      relief.resident !== state.resident &&
+      resident !== null &&
+      resident !== state.resident &&
       now - state.time > 500
     ) {
-      state.resident = relief.resident;
+      state.resident = resident;
       state.time = now;
       lift();
     }
     // Again as tiles come in or the relief chooses again, no more often than every half
     // second; after the spans, which ground the near nodes over the whole of their parts.
-    const groundKey = relief ? `${relief.resident}|${relief.keysVersion}` : '';
-    if (relief && groundKey !== state.ground && now - state.groundTime > 500) {
+    if (drawn) {
+      // Drawn points anew (another selection): the nodes laid placed on them.
+      if (state.placed !== drawn) {
+        drawn.place(nodes.lonLat, nodes.count);
+        state.placed = drawn;
+        state.ground = '';
+      }
+      drawn.update(globe);
+    }
+    const keys = drawn ? drawn.selection.keysVersion : relief?.keysVersion;
+    const groundKey = resident !== null ? `${resident}|${keys}` : '';
+    if (
+      resident !== null &&
+      groundKey !== state.ground &&
+      now - state.groundTime > 500
+    ) {
       state.ground = groundKey;
       state.groundTime = now;
       ground();

@@ -1,11 +1,12 @@
 // GeoTubes: lines in longitude and latitude drawn as tubes, one instance a
 // segment between two nodes, each ring placed here (tube-segment.glsl): on the globe where
 // its node's latitude and longitude lie (globeGeodetic), on the ground — the relief drawn
-// under it with GEO_TUBE_DRAPE (relief-tile-height.glsl), else the ground found when the
-// nodes were made — lifted off it by its free span and then by its own radius, so it rests
-// on the ground. Its radius is its diameter as built, exaggerated, never under
-// `uTubeMinPixels` across on screen. Rings at a shared node are built from the same node's
-// data in both segments, so the tube runs on without a seam.
+// under it with GEO_TUBE_DRAPE (relief-tile-height.glsl), the data tiles' triangles as drawn
+// with GEO_TUBE_DATA (data-tile-drawn.glsl, a point a node: A the instance's, B the next),
+// else the ground found when the nodes were made — lifted off it by its free span and then by
+// its own radius, so it rests on the ground. Its radius is its diameter as built, exaggerated,
+// never under `uTubeMinPixels` across on screen. Rings at a shared node are built from the same
+// node's data in both segments, so the tube runs on without a seam.
 // ⚠️ Assumes the default `up` (+Y).
 
 #include <common>
@@ -16,6 +17,11 @@
 #include ./geo-reveal.glsl
 #ifdef GEO_TUBE_DRAPE
 #include ./relief-tile-height.glsl
+#endif
+#ifdef GEO_TUBE_DATA
+#include ../../../sdk/materials/shaderLib/data-tile-drawn.glsl
+// The ground as drawn now (0), where the swaps end (1), or where they start (2).
+uniform int uTubeDrawn;
 #endif
 
 uniform vec2 resolution;
@@ -58,8 +64,10 @@ vec4 tubeStyle(int index) {
   return texelFetch(uTubeStyles, ivec2(index % width, index / width), 0);
 }
 
-float tubeGround(vec4 node, vec3 relief) {
-  #ifdef GEO_TUBE_DRAPE
+float tubeGround(vec4 node, vec3 relief, int point) {
+  #if defined(GEO_TUBE_DATA)
+  return dataTileDrawnHeight(point, node.xy, uTubeDrawn, node.w);
+  #elif defined(GEO_TUBE_DRAPE)
   if(relief.z < -0.5)
     return node.w;
   int i = 3 * int(relief.z + 0.5);
@@ -85,8 +93,8 @@ void main() {
 
   float t = vertex.y;
   // Revealed as a map, on the sea where it lies under it.
-  float heightA = geoRevealHeight(tubeGround(tubeNodeA, tubeReliefA) + tubeNodeA.z);
-  float heightB = geoRevealHeight(tubeGround(tubeNodeB, tubeReliefB) + tubeNodeB.z);
+  float heightA = geoRevealHeight(tubeGround(tubeNodeA, tubeReliefA, gl_InstanceID) + tubeNodeA.z);
+  float heightB = geoRevealHeight(tubeGround(tubeNodeB, tubeReliefB, gl_InstanceID + 1) + tubeNodeB.z);
   vec2 offset = mix(tubeNodeA.xy, tubeNodeB.xy, t);
   float height = mix(heightA, heightB, t);
   vec3 axis = mix(globeGeodetic(tubeNodeA.xy, heightA), globeGeodetic(tubeNodeB.xy, heightB), t);

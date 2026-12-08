@@ -22,6 +22,7 @@ import {
   type GeoTubeNodesLaid,
 } from '../../sdk/layers/geo-tubes';
 import type { Globe } from '../../sdk/projection/globe';
+import type { DataTileDrawnPoints } from '../../sdk/tiles/data-tile-drawn-points';
 import { geoTileKeyAt, geoTileRegion } from '../../sdk/tiles/geo-tile-keys';
 import { tileAddress, tileParent } from '../../sdk/tiles/tile-keys';
 import type { SceneryMaterial } from '../Scenery/scenery-material';
@@ -434,7 +435,8 @@ export function createGeoTubeGeometry(
 /**
  * The tubes' material: on `globe`, coloured by `styles` (two texels a feature: its colour
  * and opacity, and its diameter), on the relief's heights with `relief` (through the nodes'
- * `groups`), seen through the sea with `sky`. Opaque unless `translucent`, wired for an
+ * `groups`), or on the data tiles' triangles as drawn with `drawn` (a point a node, in the
+ * nodes' order), seen through the sea with `sky`. Opaque unless `translucent`, wired for an
  * `OITRenderPass` either way.
  */
 export function createGeoTubeMaterial({
@@ -442,6 +444,7 @@ export function createGeoTubeMaterial({
   styles,
   relief,
   groups,
+  drawn = null,
   scenery,
   translucent,
 }: {
@@ -449,6 +452,7 @@ export function createGeoTubeMaterial({
   styles: Texture;
   relief: { heights: DataArrayTexture; cells: number; detail: number } | null;
   groups: GeoTubeReliefGroups;
+  drawn?: DataTileDrawnPoints | null;
   scenery: SceneryMaterial | null;
   translucent: boolean;
 }): ShaderMaterial {
@@ -469,7 +473,13 @@ export function createGeoTubeMaterial({
     shadingStrength: new Uniform(0.6),
     shadingFalloff: new Uniform(2),
   };
-  if (relief) {
+  if (drawn) {
+    defines.GEO_TUBE_DATA = '';
+    // The tubes' own uniform objects, which follow the textures as they grow.
+    Object.assign(own, drawn.uniforms);
+    // On the ground as drawn now: 0 (1 where the swaps end, 2 where they start).
+    own.uTubeDrawn = new Uniform(0);
+  } else if (relief) {
     defines.GEO_TUBE_DRAPE = '';
     defines.GEO_TUBE_GROUPS_WIDTH = GEO_TUBE_GROUPS_WIDTH;
     own.uReliefTileHeights = new Uniform(relief.heights);

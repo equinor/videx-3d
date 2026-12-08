@@ -401,6 +401,13 @@ shared too), unlit so its colour reads the same from any side.
   coarser, so a pipeline on land stays on land: set when laid, and again as tiles come in or
   the relief chooses again, no more often than every half second; only those nodes are
   looked up. Without a relief, flat at `height`.
+- **On the data tiles** (the tiles redesign, [tiles-redesign.md](./tiles-redesign.md#drawn-answers-2026-12-08)):
+  where the `World` has the data tiles' main selection (`RELIEF_TILES_MAIN`), each node lies
+  on the triangle that selection draws under it instead, through its morph and swaps
+  (`DataTileDrawnPoints`, `data-tile-drawn.glsl`): the triangle is found on the CPU only where
+  what is drawn there changed, and the vertex shader places its vertices as the relief does
+  and meets them with the node's vertical. The free spans and the nodes over no square drawn
+  read the relief store's ground (`TileStore.heightAt`).
 - **Free spans:** a stiff pipe rests on the high points and bridges the hollows (`span`,
   `smoothing`): the nodes closer than the span are marked `near` where they are laid — farther
   off a span is under a pixel — and rested on the ground on the main thread, where the

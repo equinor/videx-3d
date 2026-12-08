@@ -401,16 +401,31 @@ export function dataTileMeshSurface(
 // Buckets a side of a locator: a few triangles each at any mesh.
 const LOCATOR_BUCKETS = 16;
 
+/** The triangle of a mesh over a point ({@link dataTileMeshTriangles}): its vertices and their weights there. */
+export type DataTileTriangleAt = {
+  /** its index in the mesh's triangles */
+  triangle: number;
+  a: number;
+  b: number;
+  c: number;
+  wa: number;
+  wb: number;
+  wc: number;
+};
+
 /**
- * A mesh's surface at any point of its tile's grid (x east, y south, in cells; NaN off it),
- * exact: its triangles sorted into buckets, the one over the point found among a few. What a
- * descendant's vertices, which fall between the grid's nodes, start from when a swap blends
- * from the tile.
+ * The triangle of a mesh over any point of its tile's grid (x east, y south, in cells; null off
+ * it or where none is), its vertices and their weights there: its triangles sorted into
+ * buckets, the one over the point found among a few. Written into `target` where given.
  */
-export function dataTileMeshLocator(
-  { coords, heights }: DataTileVertices,
+export function dataTileMeshTriangles(
+  coords: ArrayLike<number>,
   triangles: ArrayLike<number>,
-): (x: number, y: number) => number {
+): (
+  x: number,
+  y: number,
+  target?: DataTileTriangleAt,
+) => DataTileTriangleAt | null {
   const B = LOCATOR_BUCKETS;
   const size = DATA_TILE_CELLS / B;
   const bucket = (v: number) =>
@@ -445,9 +460,9 @@ export function dataTileMeshLocator(
       for (let x = range[4 * t]; x <= range[4 * t + 1]; x++)
         list[fill[y * B + x]++] = t;
 
-  return (x, y) => {
+  return (x, y, target) => {
     if (!(x >= 0 && y >= 0 && x <= DATA_TILE_CELLS && y <= DATA_TILE_CELLS))
-      return NaN;
+      return null;
     const at = bucket(y) * B + bucket(x);
     for (let i = starts[at]; i < starts[at + 1]; i++) {
       const t = list[i];
@@ -466,8 +481,35 @@ export function dataTileMeshLocator(
       const wb = ((cx - x) * (ay - y) - (cy - y) * (ax - x)) / area;
       const wc = 1 - wa - wb;
       if (wa < -1e-9 || wb < -1e-9 || wc < -1e-9) continue;
-      return wa * heights[a] + wb * heights[b] + wc * heights[c];
+      const found = target ?? ({} as DataTileTriangleAt);
+      found.triangle = t;
+      found.a = a;
+      found.b = b;
+      found.c = c;
+      found.wa = wa;
+      found.wb = wb;
+      found.wc = wc;
+      return found;
     }
-    return NaN;
+    return null;
+  };
+}
+
+/**
+ * A mesh's surface at any point of its tile's grid (x east, y south, in cells; NaN off it),
+ * exact: on the triangle over the point (`dataTileMeshTriangles`). What a descendant's
+ * vertices, which fall between the grid's nodes, start from when a swap blends from the tile.
+ */
+export function dataTileMeshLocator(
+  { coords, heights }: DataTileVertices,
+  triangles: ArrayLike<number>,
+): (x: number, y: number) => number {
+  const triangleAt = dataTileMeshTriangles(coords, triangles);
+  const found = {} as DataTileTriangleAt;
+  return (x, y) => {
+    const t = triangleAt(x, y, found);
+    return t
+      ? t.wa * heights[t.a] + t.wb * heights[t.b] + t.wc * heights[t.c]
+      : NaN;
   };
 }

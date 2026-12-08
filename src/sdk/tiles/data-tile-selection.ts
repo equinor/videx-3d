@@ -1,13 +1,17 @@
 // ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md, "Tiles as a service"): not
 // exported yet.
 
+import { Vector2, Vector3 } from 'three';
 import {
   DATA_TILE_CELLS,
   dataTileBytes,
   dataTileDrop,
   dataTileMeshLocator,
+  dataTileMeshTriangles,
   type DataTile,
+  type DataTileTriangleAt,
 } from '../geometries/data-tile';
+import type { Globe } from '../projection/globe';
 import {
   DataTileDrawing,
   type DataTileDraw,
@@ -19,11 +23,70 @@ import type {
   DataTileFrameOutput,
   DataTileInfo,
 } from './data-tile-frame';
+import { geoTileOffsets } from './geo-tile-globe';
+import { geoTileKeyAt, geoTileRegion } from './geo-tile-keys';
+import { tileAncestors } from './tile-cover';
 import { tileAddress } from './tile-keys';
 import type { TileStore } from './tile-store';
 
 /** The data tiles' base level: every tile to depth 3 (170 tiles, some 25 MB, cells of some 20 km). */
 export const DATA_TILE_BASE_DEPTH = 3;
+
+/**
+ * Where a point lies on what a selection draws ({@link DataTileSelection.locate}): the square
+ * drawn over it, the tile and mesh drawn there, the triangle over the point (the tile's
+ * vertices), and the point's weights in it on the tile's grid (in degrees: on the globe the
+ * flat triangle drawn is a little stretched against it; `DataTileSelection.drawnAt` meets it
+ * exactly).
+ */
+export type DataTileDrawnPoint = {
+  square: number;
+  data: number;
+  mesh: number;
+  a: number;
+  b: number;
+  c: number;
+  wa: number;
+  wb: number;
+  wc: number;
+};
+
+/**
+ * The drawn ground's height at a point, metres over the sea ({@link DataTileSelection.drawnAt}):
+ * where a swap starts it (`from`), where it ends (`to`: the mesh, each vertex blended toward the
+ * coarser mesh by its distance, as drawn at rest), and as drawn now (`current`). Without a swap,
+ * all three alike.
+ */
+export type DataTileDrawnHeights = {
+  from: number;
+  to: number;
+  current: number;
+};
+
+/**
+ * A tile's place on the globe, as the relief's vertex shader takes it (`geoTileOffsets`): its
+ * west and east edges' longitude, and its north, middle and south latitude, from the disc's
+ * centre (radians); for the globe's `version`.
+ */
+export type DataTilePlace = {
+  lon: Float32Array;
+  chi: Float32Array;
+  version: number;
+};
+
+const scratchTriangle = {} as DataTileTriangleAt;
+const scratchPoint = {} as DataTileDrawnPoint;
+const scratchAt = new Vector2();
+const scratchWorld = new Vector3();
+const scratchUp = new Vector3();
+const scratchU = new Vector3();
+const scratchV = new Vector3();
+const scratchNormal = new Vector3();
+const vertexOffsets = [new Vector2(), new Vector2(), new Vector2()];
+const corners = [new Vector3(), new Vector3(), new Vector3()];
+const toHeights = [0, 0, 0];
+const fromHeights = [0, 0, 0];
+const nowHeights = [0, 0, 0];
 
 /** What choosing reads of a data tile in. */
 export function dataTileInfo(tile: DataTile): DataTileInfo {
@@ -53,6 +116,17 @@ export class DataTileSelection {
   loading: DataTileFrameOutput | null = null;
   /** counts the changes to what it draws: a new choice, or swaps moved on */
   version = 0;
+  /** counts the changes to the squares drawn, the tile or the mesh drawn over each: what lies on them is found again then */
+  keysVersion = 0;
+  // The squares drawn, by key, and every strict ancestor of them: where a point is looked for.
+  private squares = new Map<number, DataTileDraw>();
+  private squareAncestors: ReadonlySet<number> = new Set();
+  // Per tile in, its meshes' triangles located, and where it lies on the globe.
+  private readonly triangles = new Map<
+    number,
+    Map<number, ReturnType<typeof dataTileMeshTriangles>>
+  >();
+  private readonly places = new Map<number, DataTilePlace>();
   // Per tile in, what choosing it reads; and the tiles come and gone the frame was not told of.
   private readonly infos = new Map<number, DataTileInfo>();
   private readonly tilesIn = new Map<number, DataTileInfo>();
@@ -93,6 +167,8 @@ export class DataTileSelection {
       this.tilesIn.delete(key);
       this.tilesOut.add(key);
       this.locators.delete(key);
+      this.triangles.delete(key);
+      this.places.delete(key);
     });
   }
 
@@ -170,6 +246,7 @@ export class DataTileSelection {
   choose(view: DataTileDrawView): readonly DataTileDraw[] {
     const draws = this.drawing.choose(view, key => this.infos.get(key));
     this.drawn(draws);
+    this.noteSquares(draws);
     this.version++;
     return draws;
   }
@@ -237,6 +314,157 @@ export class DataTileSelection {
     return heights;
   }
 
+  /** The square drawn over a point (degrees), or null where none is. */
+  drawOver(longitude: number, latitude: number): DataTileDraw | null {
+    for (let depth = 0; depth <= 30; depth++) {
+      const key = geoTileKeyAt(depth, longitude, latitude);
+      const draw = this.squares.get(key);
+      if (draw) return draw;
+      if (!this.squareAncestors.has(key)) return null;
+    }
+    return null;
+  }
+
+  /** The square drawn with `key`, or null. */
+  square(key: number): DataTileDraw | null {
+    return this.squares.get(key) ?? null;
+  }
+
+  /** Whether tile `key` lies over squares drawn (an ancestor of one): a point in it may lie on one below. */
+  aboveSquares(key: number): boolean {
+    return this.squareAncestors.has(key);
+  }
+
+  /**
+   * Where a point (degrees) lies on what is drawn: its square, the tile and mesh drawn there,
+   * the triangle over it and its weights there on the tile's grid ({@link DataTileDrawnPoint});
+   * null where nothing is drawn. Into `target` where given.
+   */
+  locate(
+    longitude: number,
+    latitude: number,
+    target?: DataTileDrawnPoint,
+  ): DataTileDrawnPoint | null {
+    const draw = this.drawOver(longitude, latitude);
+    return draw ? this.locateOn(draw, longitude, latitude, target) : null;
+  }
+
+  /** {@link locate} on square `draw`, known to be drawn over the point. */
+  locateOn(
+    draw: DataTileDraw,
+    longitude: number,
+    latitude: number,
+    target?: DataTileDrawnPoint,
+  ): DataTileDrawnPoint | null {
+    const tile = this.store.get(draw.data);
+    if (!tile) return null;
+    const [west, north, span] = geoTileRegion(draw.data);
+    let east = longitude - west;
+    if (east < 0) east += 360;
+    const x = (east / span) * DATA_TILE_CELLS;
+    const y = ((north - latitude) / span) * DATA_TILE_CELLS;
+    const found = this.triangleAt(tile, draw.mesh)(x, y, scratchTriangle);
+    if (!found) return null;
+    const out = target ?? ({} as DataTileDrawnPoint);
+    out.square = draw.key;
+    out.data = draw.data;
+    out.mesh = draw.mesh;
+    out.a = found.a;
+    out.b = found.b;
+    out.c = found.c;
+    out.wa = found.wa;
+    out.wb = found.wb;
+    out.wc = found.wc;
+    return out;
+  }
+
+  /**
+   * The drawn ground's height at a point (degrees) on the CPU: `from`, `to` and `current`
+   * ({@link DataTileDrawnHeights}), where the point's vertical meets the flat triangle drawn over
+   * it, its vertices placed as the relief's vertex shader (data-tile-mesh-vertex.glsl) places
+   * them — each blended toward the coarser mesh by its distance from `eye`, and from where a
+   * swap starts it — curve and all; null where nothing is drawn.
+   */
+  drawnAt(
+    longitude: number,
+    latitude: number,
+    eye: Vector3,
+    globe: Globe,
+  ): DataTileDrawnHeights | null {
+    const point = this.locate(longitude, latitude, scratchPoint);
+    if (!point) return null;
+    const draw = this.squares.get(point.square)!;
+    const tile = this.store.get(point.data)!;
+    const { heights, coarser, coords, meshes } = tile;
+    // The vertices from `added` on blend toward the coarser mesh (none for the coarsest).
+    const added = point.mesh > 0 ? meshes[point.mesh - 1].count : Infinity;
+    const [near, far] = draw.morph;
+    const morphs = far > near;
+    const starts =
+      draw.from !== null && draw.blend < 1 ? this.startHeights(draw) : null;
+    const place = this.placeOf(point.data, globe);
+    for (let k = 0; k < 3; k++) {
+      const v = k === 0 ? point.a : k === 1 ? point.b : point.c;
+      const at = dataTileVertexOffset(
+        place,
+        coords[2 * v] / DATA_TILE_CELLS,
+        coords[2 * v + 1] / DATA_TILE_CELLS,
+        vertexOffsets[k],
+      );
+      const own = heights[v];
+      let to = own;
+      if (morphs && v >= added) {
+        const distance = globe.sphereAt(at, own, scratchWorld).distanceTo(eye);
+        to = own + (coarser[v] - own) * smoothstep(near, far, distance);
+      }
+      toHeights[k] = to;
+      fromHeights[k] = starts ? starts[v] : to;
+    }
+    globe.sphereOffset(latitude, longitude, scratchAt);
+    const to = drawnPlane(globe, toHeights, scratchAt);
+    if (!starts) return { from: to, to, current: to };
+    for (let k = 0; k < 3; k++)
+      nowHeights[k] =
+        fromHeights[k] + (toHeights[k] - fromHeights[k]) * draw.blend;
+    return {
+      from: drawnPlane(globe, fromHeights, scratchAt),
+      to,
+      current: drawnPlane(globe, nowHeights, scratchAt),
+    };
+  }
+  /** Where a tile lies on the globe as it is, as the relief's vertex shader takes it. */
+  placeOf(key: number, globe: Globe): DataTilePlace {
+    let place = this.places.get(key);
+    if (!place || place.version !== globe.version) {
+      place = {
+        lon: new Float32Array(2),
+        chi: new Float32Array(3),
+        version: globe.version,
+      };
+      geoTileOffsets(globe, key, place.lon, 0, place.chi, 0);
+      this.places.set(key, place);
+    }
+    return place;
+  }
+
+  /** A tile's mesh's triangles, located (`dataTileMeshTriangles`): kept while the tile is in. */
+  triangleAt(
+    tile: DataTile,
+    mesh: number,
+  ): ReturnType<typeof dataTileMeshTriangles> {
+    let meshes = this.triangles.get(tile.key);
+    if (!meshes) {
+      meshes = new Map();
+      this.triangles.set(tile.key, meshes);
+    }
+    let at = meshes.get(mesh);
+    if (!at) {
+      at = dataTileMeshTriangles(tile.coords, tile.meshes[mesh].triangles);
+      meshes.set(mesh, at);
+    }
+    return at;
+  }
+
   /** Keep and want nothing more of the store. */
   dispose() {
     this.unsubscribe();
@@ -248,6 +476,24 @@ export class DataTileSelection {
     this.infos.set(key, info);
     this.tilesOut.delete(key);
     this.tilesIn.set(key, info);
+  }
+
+  // The squares drawn, by key, for what is found on them; counted where any square, or the
+  // tile or mesh drawn over one, changed.
+  private noteSquares(draws: readonly DataTileDraw[]) {
+    const was = this.squares;
+    let same = draws.length === was.size;
+    const squares = new Map<number, DataTileDraw>();
+    for (const draw of draws) {
+      squares.set(draw.key, draw);
+      if (!same) continue;
+      const before = was.get(draw.key);
+      same = !!before && before.data === draw.data && before.mesh === draw.mesh;
+    }
+    this.squares = squares;
+    if (same) return;
+    this.squareAncestors = tileAncestors(squares.keys());
+    this.keysVersion++;
   }
 
   // What is drawn now: the tiles drawn from and those its swaps start from kept in, whatever the
@@ -282,4 +528,52 @@ export class DataTileSelection {
       this.loading?.want ?? [],
     );
   }
+}
+
+/**
+ * Where a vertex `tx`, `ty` across a tile (0…1 east and south) lies on the globe from the disc's
+ * centre (Δχ, ΔΛ, radians), as the relief's vertex shader places it (geo-tile.glsl's
+ * `geoTileOffset`): its latitude on the quadratic through the tile's north, middle and south;
+ * float32, as the GPU holds it.
+ */
+export function dataTileVertexOffset(
+  place: Pick<DataTilePlace, 'lon' | 'chi'>,
+  tx: number,
+  ty: number,
+  target: Vector2,
+): Vector2 {
+  const [north, middle, south] = place.chi;
+  const latitude =
+    north * (1 - ty) * (1 - 2 * ty) +
+    middle * 4 * ty * (1 - ty) +
+    south * ty * (2 * ty - 1);
+  return target.set(
+    Math.fround(latitude),
+    Math.fround(place.lon[0] + (place.lon[1] - place.lon[0]) * tx),
+  );
+}
+
+// GLSL's smoothstep, its edges apart.
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.min(Math.max((x - edge0) / (edge1 - edge0), 0), 1);
+  return t * t * (3 - 2 * t);
+}
+
+// The height over the ground at `at` (Δχ, ΔΛ) of the flat triangle between the vertices at
+// `vertexOffsets`, `heights` high: where the vertical there meets it (data-tile-drawn.glsl's
+// dataTileDrawnPlane).
+function drawnPlane(
+  globe: Globe,
+  heights: readonly number[],
+  at: Vector2,
+): number {
+  for (let k = 0; k < 3; k++)
+    globe.sphereAt(vertexOffsets[k], heights[k], corners[k]);
+  const ground = globe.sphereAt(at, 0, scratchWorld);
+  const up = globe.sphereAt(at, 1, scratchUp).sub(ground);
+  const normal = scratchNormal.crossVectors(
+    scratchU.subVectors(corners[1], corners[0]),
+    scratchV.subVectors(corners[2], corners[0]),
+  );
+  return normal.dot(scratchU.subVectors(corners[0], ground)) / normal.dot(up);
 }

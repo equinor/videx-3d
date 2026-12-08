@@ -651,10 +651,11 @@ own (the sea, its depth).
   and over the Earth. What the ground maps are today, from no loader of their own; the Earth's
   map from the base level.
 - **On the GPU, drawn**: per point, a reference into the drawing (the draw, its triangle's three
-  vertices, the point's weights in it), found on the CPU when the selection changes
-  (`dataTileMeshLocator`), and GLSL shared with the relief's vertex shader that gives from, to
-  and current from it. A pipeline's node then lies on the drawn triangle exactly, through
-  geomorphs and swaps, or at `to` or `from` as the reader chooses.
+  vertices: where each lies, its own and its coarser mesh's height, and where a swap starts it),
+  found on the CPU when the selection changes, and GLSL that places the vertices as the relief's
+  vertex shader does and meets them with the point's vertical, giving from, to and current. A
+  pipeline's node then lies on the drawn triangle exactly, through geomorphs and swaps, or at
+  `to` or `from` as the reader chooses. Built: [below](#drawn-answers-2026-12-08).
 - **Pipelines on the base level**, with supports: a constant height, needing no subscription, and
   legs every so many metres down to the drawn ground, so the pipe never looks afloat where finer
   ground is drawn. ⚠️ The base level's heights are means over cells of some 20 km (depth 3): a
@@ -707,7 +708,8 @@ replaced:
 2. Readers of the data: the ground maps from the relief's store (the sea, the seabed past the
    stage, the clouds). Done 2026-12-08 ([below](#ground-maps-from-the-tiles-2026-12-08)).
 3. Readers of the drawing: the drawn answers, pipelines first (exactly on it, and on the base
-   level with supports once the envelope is in the data).
+   level with supports once the envelope is in the data). The drawn answers and pipelines on
+   them: done 2026-12-08 ([below](#drawn-answers-2026-12-08)).
 4. A second selection: the minimap's, over the relief's store.
 5. Then the seams, the meshes and the void; then `GeoTileLayer` onto the core, and regional
    surfaces once there is data for them.
@@ -791,6 +793,65 @@ squares' slots, the index, the draw call), and the ground's update 0.6 ms at p95
 loader's 0.1, 1.9 ms at most against 2.0. At identical views low over the coast (3 km off, 62°
 down, four bearings), the pixels more than 6 levels off today's: 0.0–0.5 % with the maps,
 1.1–3.3 % without them, a lighter shallow band along the shore that was missing.
+
+### Drawn answers (2026-12-08)
+
+The ground's height at a point as a selection draws it, for readers that must meet it
+(pipelines first):
+
+- **On the CPU** (`DataTileSelection`): `locate(longitude, latitude)` gives the square drawn over
+  the point, the tile and mesh drawn there and the triangle over it, found on the tile's grid
+  (`dataTileMeshTriangles`, a few triangles per bucket); `drawnAt(longitude, latitude, eye,
+  globe)` its height `from`, `to` and `current`: where the point's vertical meets the flat
+  triangle, its vertices placed as the relief's vertex shader places them (the tile's place as
+  float32, `dataTileVertexOffset`), each blended toward the coarser mesh by its distance from
+  `eye` (`to`), and from where a swap starts it (`from`, `startHeights`; `current` between them
+  at the swap's blend).
+- **Meeting the plane, not weighting heights.** Two shortcuts were each centimetres off on
+  Lysefjorden's slopes, measured against the triangles drawn:
+  - Weights taken on the grid, in degrees: a triangle flat in space is stretched against them
+    on the globe, so the point sits a few centimetres off where they put it. On a kilometre
+    triangle up a fjord wall that was 2.4 cm of height.
+  - Weighted heights less a sag (the curve's drop under the triangle), even with exact weights:
+    that holds only where the vertices rise along one up. On the sphere their ups part, so a
+    steep triangle 750 m up was 8 mm off.
+- **On the GPU** (`DataTileDrawnPoints`, `sdk/tiles/data-tile-drawn-points.ts`): points
+  (longitude, latitude) placed by a reader, each its triangle in a texture, four texels a point
+  (where each vertex lies, its own and coarser height, the start heights, its group). There is a
+  group per square drawn under any point, a texel each: its morph distances and its swap's blend,
+  written each frame. The points are found again only where their square went or is drawn from
+  another tile or mesh (`keysVersion`). Points over nothing drawn are kept by the tile where
+  looking stopped, and looked for again only once squares are drawn there. A swap's start heights
+  are written as it starts. `data-tile-drawn.glsl`'s `dataTileDrawnHeight(point, at, which,
+  fallback)` places the three vertices as the relief does and meets them with the point's
+  vertical (`at`, its offset): `which` 0 current, 1 `to`, 2 `from`; `fallback` where nothing is
+  drawn.
+- **`GeoTubes`** lies on them where the `World` has the data tiles' main selection
+  (`RELIEF_TILES_MAIN`): a point a node, A the instance's and B the next. The free spans are
+  lifted, and the nodes no square holds are grounded, on the store's data answer (`heightAt`).
+  Today's relief path is unchanged. Which answer the tubes take is internal (`uTubeDrawn`,
+  `current`). In the story, `pipelines` lays the demo pipelines on either relief.
+
+Measured:
+
+- **Tests** (`tests/data-tile-drawn.test.ts`, heavy): `drawnAt` against the triangles drawn,
+  within 1 mm, at rest over Lysefjorden (V1) and over the field (the globe's flat disc), and
+  through swaps (V2 to V1). No point's vertical meets its triangle's plane 1 cm or more outside
+  it. The GPU's packing, read as the shader reads it, gives `drawnAt`'s answers within 1 mm over
+  400 frames of moves and swaps.
+- **The browser** (`Earth`, 2440 × 2050 at 2, a sweep round and in at Volve's hub, 12 472 nodes
+  laid 16 times):
+  - Finding them all again took the main thread 4.0 ms at p95 and 5.6 at most (exact weights on
+    the CPU were 15 and 52); the points' update per frame 2.1 ms at p95.
+  - The tubes' draw took the GPU 0.36 ms for 12 198 segments, against today's path's 0.13 and
+    0.08 with no drawn height. Every ring vertex of a segment works out both nodes' heights
+    (four globe placements each).
+  - Each node's heights once a frame (a small pass, a texel a point, which the tubes read) would
+    take some 18 times less: proposed, not built.
+- **Its limit:** the triangle is found on the grid in degrees, and a flat triangle's interior
+  curves against it on the globe by about R·Δλ·Δχ·tan χ / 4: under a millimetre for 100 m
+  triangles, centimetres for kilometre ones. Within that of an edge, a point's vertical may meet
+  the neighbour's plane instead.
 
 ## The sea, the clouds, the weather and the wind
 

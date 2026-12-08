@@ -22,6 +22,10 @@ import {
   useSceneryTimelapse,
 } from '../../../storybook/components/scenery-debug-panel';
 import { SceneryArgsFeatures } from '../../../storybook/components/scenery-features';
+import {
+  demoPipelineStyle,
+  useDemoPipelines,
+} from '../../../storybook/components/demo-pipelines';
 import { SceneryStoryRendering } from '../../../storybook/components/scenery-story-rendering';
 import { demoFrame } from '../../../storybook/data/demo-crs';
 import { Canvas3dDecorator } from '../../../storybook/decorators/canvas-3d-decorator';
@@ -37,6 +41,7 @@ import { DATA_TILE_TRANSITION } from '../../../sdk/tiles/data-tile-draws';
 import { DataTilesRelief } from './DataTilesRelief';
 import type { DataTilesStats } from './data-tiles-view';
 import { GeoRelief } from '../../Layers/GeoRelief';
+import { GeoTubes } from '../../Layers/GeoTubes';
 import { World } from '../../World/World';
 import { Scenery } from '../Scenery';
 import { SceneryStage } from '../SceneryStage';
@@ -148,11 +153,26 @@ type ReliefTilesArgs = {
   tileManual: boolean;
   tileWireframe: boolean;
   tileStats: boolean;
+  pipelines: boolean;
   hide: string[];
   panel: boolean;
 } & SceneryArgs &
   SceneryReliefArgs &
   ProgressArgs;
+
+// The demo pipelines lying on the relief, as the Pipelines story lays them.
+const StoryPipelines = () => {
+  const pipelines = useDemoPipelines();
+  return (
+    <GeoTubes
+      data={pipelines ?? null}
+      style={demoPipelineStyle}
+      height={-DEPTH}
+      span={60}
+      exaggeration={20}
+    />
+  );
+};
 
 const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
   const { args, timelapse } = useSceneryTimelapse(storyArgs);
@@ -191,6 +211,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
             void={{}}
           />
           <SceneryStage boundary={bounds} debug={{ hide: hide.stage }} />
+          {args.pipelines && <StoryPipelines />}
         </Scenery>
         {relief && data && (
           <DataTilesRelief
@@ -288,6 +309,7 @@ const meta = {
         tileManual: false,
         tileWireframe: false,
         tileStats: true,
+        pipelines: false,
         hide: [],
         panel: true,
       },
@@ -393,6 +415,10 @@ const meta = {
           description:
             'What the tiles draw and hold, bottom left (`onStats`): tiles drawn and how many are leaves, triangles, the deepest tile and its cells, tiles in, their memory, loading and waiting; and the tile last clicked.',
           table: { category: 'Debug' },
+        },
+        pipelines: {
+          description:
+            'The demo pipelines (`GeoTubes`, as the Pipelines story lays them: 20 times as wide, free spans of 60 m) lying on the relief: on TODAY\u2019s tiles through their heights, on DATA\u2019s on the triangles as drawn, through the morph and the swaps (`DataTileDrawnPoints`).',
         },
         hide: sceneryHideArgType,
         panel: {
