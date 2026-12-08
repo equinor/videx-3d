@@ -59,7 +59,7 @@ export async function generateDataTile(
     tile.heights.buffer,
     tile.coarser.buffer,
     tile.border.buffer,
-    tile.skirt.buffer,
+    tile.edgeDetail.buffer,
     tile.relief.heights.buffer,
     tile.relief.normals.buffer,
     tile.relief.layers.buffer,
@@ -86,7 +86,7 @@ export async function generateDataTileMeshes(
     part.heights.buffer,
     part.coarser.buffer,
     part.border.buffer,
-    part.skirt.buffer,
+    part.edgeDetail.buffer,
     ...part.meshes.map(mesh => mesh.triangles.buffer),
   ] as ArrayBuffer[]);
 }

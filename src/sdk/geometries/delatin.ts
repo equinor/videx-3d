@@ -22,8 +22,6 @@ export class Delatin {
   private _pending: number[] = [];
   private _pendingLen: number = 0;
   private _rmsSum: number = 0;
-  // The border locked (`lockBorder`): its points fixed, no pixel on it ever picked.
-  private _lockedBorder = false;
   // The edges of the meshes `meshes` kept nested: never flipped, so each finer mesh only
   // subdivides the coarser's triangles.
   private _nested = new Set<number>();
@@ -89,73 +87,6 @@ export class Delatin {
     while (this.getMaxError() > maxError) {
       this.refine();
     }
-  }
-
-  /**
-   * Lock the grid's border before refining: points `segments` apart along each side (the
-   * corners, and every `(width − 1) / segments` and `(height − 1) / segments` nodes), and no
-   * other point on it. Grids meeting along a side with the same `segments` then meet at the
-   * same points, and a grid half as wide along it at every other one of its own (a tile's
-   * children, along their parent's side). `heightAt`, given, sets the border points' heights
-   * (into a copy of the data): read by position, the same for every grid holding the point,
-   * where each grid's own data may differ there. `inner`, over 1, seeds the inside too, at a
-   * lattice dividing each side into that many parts: a mesh with few points of its own then
-   * fans out from its border to them, not across the grid in slivers. Call once, right after the
-   * constructor.
-   */
-  lockBorder(
-    segments: number,
-    heightAt?: (x: number, y: number) => number,
-    inner = 0,
-  ) {
-    if (this._lockedBorder || this._constraintPhase || this.coords.length !== 8)
-      throw new Error('Delatin.lockBorder: call it once, before anything else');
-    const w = this.width - 1;
-    const h = this.height - 1;
-    if (
-      !Number.isInteger(segments) ||
-      segments < 1 ||
-      w % segments ||
-      h % segments ||
-      (inner > 1 && (w % inner || h % inner))
-    )
-      throw new Error(
-        `Delatin.lockBorder: ${segments} segments (or ${inner} parts inside) do not divide a ${this.width} × ${this.height} grid's sides`,
-      );
-    this._lockedBorder = true;
-    const sx = w / segments;
-    const sy = h / segments;
-    const points: [number, number][] = [
-      [0, 0],
-      [w, 0],
-      [0, h],
-      [w, h],
-    ];
-    for (let k = 1; k < segments; k++)
-      points.push([k * sx, 0], [k * sx, h], [0, k * sy], [w, k * sy]);
-    if (heightAt) {
-      this.data = this.data.slice();
-      for (const [x, y] of points)
-        this.data[this.width * y + x] = heightAt(x, y);
-    }
-    for (let j = 1; j < inner; j++)
-      for (let i = 1; i < inner; i++)
-        points.push([(i * w) / inner, (j * h) / inner]);
-    for (const [x, y] of points) {
-      const { t, vertex } = this._locate(x, y);
-      if (vertex >= 0 || t < 0) continue;
-      this._queueRemove(t);
-      this._splitAt(this._addPoint(x, y), t);
-    }
-    // Every triangle measured again: the corners' heights may have changed.
-    for (const t of this._queue) this._queueIndices[t] = -1;
-    this._queue = [];
-    this._errors = [];
-    this._rmsSum = 0;
-    this._pendingLen = 0;
-    for (let t = 0; t < this.triangles.length / 3; t++)
-      this._pending[this._pendingLen++] = t;
-    this._flush();
   }
 
   /**
@@ -335,16 +266,7 @@ export class Delatin {
           // Holes are handled by the fill (positions) / constraint-cut phase instead,
           // so the refinement should follow only valid data.
           const raw = this.data[this.width * y + x];
-          if (
-            raw !== this.nullValue &&
-            !(
-              this._lockedBorder &&
-              (x === 0 ||
-                y === 0 ||
-                x === this.width - 1 ||
-                y === this.height - 1)
-            )
-          ) {
+          if (raw !== this.nullValue) {
             // compute z using barycentric coordinates
             const z = z0 * w0 + z1 * w1 + z2 * w2;
             const dz = Math.abs(z - raw);

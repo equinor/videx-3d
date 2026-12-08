@@ -18,7 +18,11 @@ import {
   dataTileMeshSurface,
   type DataTile,
 } from '../src/sdk/geometries/data-tile';
-import { ReliefReader } from '../src/sdk/geometries/relief-tiles';
+import {
+  ReliefReader,
+  sampleGeoReliefLine,
+} from '../src/sdk/geometries/relief-tiles';
+import { dataTileSkirts } from '../src/sdk/tiles/data-tile-skirts';
 import { geoTileKeyAt, geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
 
 const DATA = join(__dirname, '..', 'public', 'relief');
@@ -92,16 +96,51 @@ function side(tile: DataTile, mesh: number, which: 'w' | 'e' | 'n' | 's') {
   return found;
 }
 
+// A mesh's edge along a side, drawn: its height over the sphere at a position along it (in the
+// tile's cells from its north or west end), straight in space between its vertices there.
+function edgeAt(
+  key: number,
+  tile: DataTile,
+  mesh: number,
+  which: 'w' | 'e' | 'n' | 's',
+) {
+  const [west, north, span] = geoTileRegion(key);
+  const point = (t: number, h: number) =>
+    which === 'w' || which === 'e'
+      ? onSphere(
+          north - (t / DATA_TILE_CELLS) * span,
+          west + (which === 'e' ? span : 0),
+          h,
+        )
+      : onSphere(
+          north - (which === 's' ? span : 0),
+          west + (t / DATA_TILE_CELLS) * span,
+          h,
+        );
+  const vertices = [...side(tile, mesh, which)]
+    .map(([t, [h]]) => [t, point(t, h)] as const)
+    .sort((a, b) => a[0] - b[0]);
+  return (t: number) => {
+    let k = 0;
+    while (k + 2 < vertices.length && vertices[k + 1][0] < t) k++;
+    const [ta, pa] = vertices[k];
+    const [tb, pb] = vertices[k + 1];
+    const s = (t - ta) / (tb - ta);
+    return Math.hypot(...pa.map((v, c) => v + (pb[c] - v) * s)) - R;
+  };
+}
+
 describe.skipIf(!HAS_DATA)(
   'buildDataTile on the demo reliefs',
   { tags: ['heavy'] },
   () => {
-    // Over Lysefjorden: a tile of depth 12, its neighbour east, the depth-13 tile at the
-    // neighbour's north-west (along the first's east side, its north half), and one of depth 6.
+    // Over Lysefjorden: a tile of depth 12, its neighbours east and south, the depth-13 tile at
+    // the east one's north-west (along the first's east side, its north half), and one of depth 6.
     const [lon, lat] = [6.4, 59.02];
     const T = geoTileKeyAt(12, lon, lat);
     const [west, north, span] = geoTileRegion(T);
     const E = geoTileKeyAt(12, west + 1.5 * span, north - 0.5 * span);
+    const S = geoTileKeyAt(12, west + 0.5 * span, north - 1.5 * span);
     const F = geoTileKeyAt(13, west + 1.25 * span, north - 0.25 * span);
     const C = geoTileKeyAt(6, lon, lat);
     // And a pair a level apart as coarse as the far view's, each reading the data coarser.
@@ -114,71 +153,81 @@ describe.skipIf(!HAS_DATA)(
     const tiles = new Map<number, DataTile>();
     beforeAll(async () => {
       const r = reader();
-      for (const key of [T, E, F, C, T7, F8, T4, F5])
+      for (const key of [T, E, S, F, C, T7, F8, T4, F5])
         tiles.set(key, await buildDataTile(r, SOURCE, key));
     }, 120_000);
 
-    it('meets its neighbour at the same depth exactly, every mesh with every mesh', () => {
-      const a = tiles.get(T)!;
-      const b = tiles.get(E)!;
+    it('meets its neighbours at the same depth at the same points in each mesh, a finer mesh only adding to them', () => {
       const apart: string[] = [];
-      for (let ma = 0; ma < a.meshes.length; ma++)
-        for (let mb = 0; mb < b.meshes.length; mb++) {
-          const ea = side(a, ma, 'e');
-          const wb = side(b, mb, 'w');
-          if (ea.size !== wb.size)
-            apart.push(`${ea.size} points against ${wb.size}`);
-          for (const [y, [h]] of ea)
-            if (wb.get(y)?.[0] !== h)
-              apart.push(`at ${y}: ${h} against ${wb.get(y)?.[0]}`);
-        }
+      const heightsOf = (
+        tile: DataTile,
+        mesh: number,
+        which: 'w' | 'e' | 'n' | 's',
+      ) => new Map([...side(tile, mesh, which)].map(([at, [h]]) => [at, h]));
+      for (const [ka, kb, sideA, sideB] of [
+        [T, E, 'e', 'w'],
+        [T, S, 's', 'n'],
+      ] as const) {
+        const a = tiles.get(ka)!;
+        const b = tiles.get(kb)!;
+        for (let ma = 0; ma < a.meshes.length; ma++)
+          for (let mb = 0; mb < b.meshes.length; mb++) {
+            const ha = heightsOf(a, ma, sideA);
+            const hb = heightsOf(b, mb, sideB);
+            const [fewer, more] = ma <= mb ? [ha, hb] : [hb, ha];
+            if (ma === mb && ha.size !== hb.size)
+              apart.push(
+                `${sideA} mesh ${ma}: ${ha.size} points against ${hb.size}`,
+              );
+            for (const [at, h] of fewer)
+              if (more.get(at) !== h)
+                apart.push(
+                  `${sideA} meshes ${ma}/${mb} at ${at}: ${h} against ${more.get(at)}`,
+                );
+          }
+      }
       expect(apart).toEqual([]);
     });
 
-    it('meets a tile a level finer at every other one of its points', () => {
-      for (const [c, f] of [
-        [T, F],
-        [T7, F8],
-        [T4, F5],
-      ]) {
-        const coarse = side(tiles.get(c)!, 0, 'e');
-        const shared: number[] = [];
-        const fine = tiles.get(f)!;
-        for (let mesh = 0; mesh < fine.meshes.length; mesh++)
-          for (const [y, [h, code]] of side(fine, mesh, 'w')) {
-            // its row y lies at the coarser one's y / 2 (it is half as wide, its north the same)
-            if (y % (2 * (DATA_TILE_CELLS / 16)) === 0)
-              shared.push(Math.abs(h - (coarse.get(y / 2)?.[0] ?? NaN)));
-            // west: side 0
-            expect(code).toBe(1);
+    it('keeps its edges within each mesh’s error of the data read by position', async () => {
+      const r = reader();
+      const n = DATA_TILE_CELLS + 1;
+      let worst = 0;
+      let where = '';
+      for (const key of [T, F, T7]) {
+        const tile = tiles.get(key)!;
+        const [w, nth, sp] = geoTileRegion(key);
+        const step = sp / DATA_TILE_CELLS;
+        const read = {
+          w: await sampleGeoReliefLine(r, SOURCE, [w, nth], [0, -step], n),
+          e: await sampleGeoReliefLine(r, SOURCE, [w + sp, nth], [0, -step], n),
+          n: await sampleGeoReliefLine(r, SOURCE, [w, nth], [step, 0], n),
+          s: await sampleGeoReliefLine(r, SOURCE, [w, nth - sp], [step, 0], n),
+        };
+        tile.meshes.forEach(({ error }, mesh) => {
+          for (const which of ['w', 'e', 'n', 's'] as const) {
+            const edge = edgeAt(key, tile, mesh, which);
+            for (let t = 0; t <= DATA_TILE_CELLS; t++) {
+              const off = Math.abs(edge(t) - read[which][t]) / error;
+              if (off > worst) {
+                worst = off;
+                where = `${key} mesh ${mesh} ${which} at ${t}`;
+              }
+            }
           }
-        expect(shared.length).toBeGreaterThan(0);
-        expect(Math.max(...shared)).toBe(0);
+        });
       }
+      // Locked to 16 points a side, the finest mesh's edge lay up to 62 times its error off.
+      expect(worst, where).toBeLessThan(1.05);
     });
 
-    it('closes the cracks to a tile 1 to 3 levels finer with their skirts', async () => {
-      const coarse = tiles.get(T)!;
+    it('closes the cracks to a tile 1 to 3 levels finer with skirts sized for the meshes drawn', async () => {
+      // The fine tile's west side along the coarse one's east side, from its north end.
       const [coarseWest, coarseNorth, coarseSpan] = geoTileRegion(T);
-      const edgeOf = side(coarse, 0, 'e');
-      const every = DATA_TILE_CELLS / 16;
-      // The straight edge between two points in space, its height over the sphere at a row.
-      const at = (row: number, h: number) =>
-        onSphere(
-          coarseNorth - (row / DATA_TILE_CELLS) * coarseSpan,
-          coarseWest + coarseSpan,
-          h,
-        );
-      const coarseEdge = (row: number) => {
-        const a = Math.floor(row / every) * every;
-        const b = Math.min(a + every, DATA_TILE_CELLS);
-        const s = b === a ? 0 : (row - a) / (b - a);
-        const pa = at(a, edgeOf.get(a)![0]);
-        const pb = at(b, edgeOf.get(b)![0]);
-        return Math.hypot(...pa.map((v, k) => v + (pb[k] - v) * s)) - R;
-      };
-      const uncovered: string[] = [];
-      let widest = 0;
+      const pairs: [number, number, number][] = [
+        [T7, F8, 1],
+        [T4, F5, 1],
+      ];
       for (let k = 1; k <= 3; k++) {
         const scale = 2 ** k;
         const key = geoTileKeyAt(
@@ -186,19 +235,39 @@ describe.skipIf(!HAS_DATA)(
           coarseWest + coarseSpan + (0.5 * coarseSpan) / scale,
           coarseNorth - (0.5 * coarseSpan) / scale,
         );
-        const fine =
-          tiles.get(key) ?? (await buildDataTile(reader(), SOURCE, key));
-        // Its west side lies along the coarse one's east side, from its north end.
-        for (const [y, [h]] of side(fine, 0, 'w')) {
-          const gap = coarseEdge(y / scale) - h;
-          widest = Math.max(widest, Math.abs(gap));
-          // Below the coarse edge: the coarse one's east skirt; above it, its own west skirt.
-          const skirt = gap > 0 ? coarse.skirt[1] : fine.skirt[0];
-          if (Math.abs(gap) > skirt)
-            uncovered.push(
-              `k ${k} row ${y}: gap ${gap.toFixed(1)} m, skirt ${skirt.toFixed(1)} m`,
-            );
-        }
+        if (!tiles.has(key))
+          tiles.set(key, await buildDataTile(reader(), SOURCE, key));
+        pairs.push([T, key, k]);
+      }
+      const uncovered: string[] = [];
+      let widest = 0;
+      for (const [c, f, k] of pairs) {
+        const coarse = tiles.get(c)!;
+        const fine = tiles.get(f)!;
+        for (let mc = 0; mc < coarse.meshes.length; mc++)
+          for (let mf = 0; mf < fine.meshes.length; mf++) {
+            const skirts = dataTileSkirts([
+              {
+                key: c,
+                tile: coarse,
+                error: coarse.meshes[mc].error,
+                from: null,
+              },
+              { key: f, tile: fine, error: fine.meshes[mf].error, from: null },
+            ]);
+            const coarseEdge = edgeAt(c, coarse, mc, 'e');
+            const fineEdge = edgeAt(f, fine, mf, 'w');
+            for (let u = 0; u <= DATA_TILE_CELLS; u++) {
+              const gap = coarseEdge(u / 2 ** k) - fineEdge(u);
+              widest = Math.max(widest, Math.abs(gap));
+              // Below the coarse edge: the coarse one's east skirt; above it, the fine one's west.
+              const skirt = gap > 0 ? skirts[1] : skirts[4];
+              if (Math.abs(gap) > skirt)
+                uncovered.push(
+                  `${c}|${f} meshes ${mc}/${mf} at ${u}: gap ${gap.toFixed(1)} m, skirt ${skirt.toFixed(1)} m`,
+                );
+            }
+          }
       }
       // Cracks there are, metres wide: the skirts close them.
       expect(widest).toBeGreaterThan(5);
@@ -301,12 +370,19 @@ describe.skipIf(!HAS_DATA)(
       expect(worst).toBeLessThan(2);
     });
 
-    it('draws few slivers: under 5 % of any mesh’s triangles are over 20 times longer than wide', () => {
+    it('draws few slivers inside: under 5 % of a dense mesh’s triangles off its edges are over 20 times longer than wide', () => {
+      // Along its edges a mesh fans from the points its side needs into the inside's: there
+      // they are, by design. And a coarse mesh of a few dozen triangles has a few thin ones
+      // (7 of 48 at depth 13, seeding its inside no help): judged from 100 triangles on, where
+      // they could cost anything; the shading is per pixel from the data, not the triangles.
       const thin: string[] = [];
+      const last = DATA_TILE_CELLS;
+      let judged = 0;
       for (const key of [T, F, T7]) {
         const { coords, meshes } = tiles.get(key)!;
         meshes.forEach(({ triangles }, k) => {
           let count = 0;
+          let inside = 0;
           for (let i = 0; i < triangles.length; i += 3) {
             const [a, b, c] = [
               triangles[i],
@@ -321,6 +397,9 @@ describe.skipIf(!HAS_DATA)(
               coords[2 * c],
               coords[2 * c + 1],
             ];
+            if ([ax, ay, bx, by, cx, cy].some(v => v === 0 || v === last))
+              continue;
+            inside++;
             const area =
               Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) / 2;
             const longest = Math.max(
@@ -330,11 +409,14 @@ describe.skipIf(!HAS_DATA)(
             );
             if (longest > 20 * area) count++;
           }
-          const share = count / (triangles.length / 3);
+          if (inside < 100) return;
+          judged++;
+          const share = count / inside;
           if (share >= 0.05)
             thin.push(`${key} mesh ${k}: ${(share * 100).toFixed(0)} %`);
         });
       }
+      expect(judged).toBeGreaterThan(4);
       expect(thin).toEqual([]);
     });
     it('locates its surface between the nodes, as the triangle over each point has it', () => {

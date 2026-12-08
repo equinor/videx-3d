@@ -16,7 +16,7 @@ import {
 } from '../../../sdk/geometries/data-tile';
 
 /** Texels a draw's row holds in a batch's draws texture (data-tile-mesh-vertex.glsl). */
-export const DATA_DRAW_TEXELS = 6;
+export const DATA_DRAW_TEXELS = 7;
 
 /** One draw of a {@link DataTileBatch}: a tile's mesh, where and how it is drawn. */
 export type DataTileBatchDraw = {
@@ -39,22 +39,22 @@ type Entry = {
   used: number;
   tile: DataTile;
   level: number;
-  /** per skirt vertex, the border vertex it hangs below, and how far */
+  /** per skirt vertex, the border vertex it hangs below */
   twins: Uint32Array;
-  depths: Float32Array;
   /** the start heights last written, or null: its own */
   started: Float32Array | null;
 };
 
 /**
- * A tile's mesh at `level` with its skirt: the mesh's vertices (x and y on the tile's grid as
- * `position`, `height`, `coarser`, `start`) and, per side, its border vertices again, hung the
- * side's skirt depth (`DataTile.skirt`) below, joined to them by triangles turned as the mesh's
- * so they face out of the tile (`skirt`, per vertex, how far it hangs: 0 for the mesh's own).
- * Returned with each skirt vertex's twin and depth.
+ * A tile's mesh at `level` with its skirts: the mesh's vertices (x and y on the tile's grid as
+ * `position`, `height`, `coarser`, `start`) and, per side, its border vertices again, joined to
+ * them by triangles turned as the mesh's so they face out of the tile. A skirt vertex is its
+ * twin on the border (the same attributes, so it moves with it) but for `skirt`, 1 + its side
+ * (0 for the mesh's own): the vertex shader hangs it its draw's depth for that side
+ * (`dataTileSkirts`, texel 6). Returned with each skirt vertex's twin.
  */
 export function dataTileLevelGeometry(tile: DataTile, level: number) {
-  const { coords, heights, coarser, border, skirt } = tile;
+  const { coords, heights, coarser, border } = tile;
   const { count, triangles } = tile.meshes[level];
   const cells = DATA_TILE_CELLS;
   // Each side's border vertices, along it.
@@ -86,10 +86,9 @@ export function dataTileLevelGeometry(tile: DataTile, level: number) {
   const height = new Float32Array(total);
   height.set(heights.subarray(0, count));
   const blendTo = new Float32Array(total);
-  const hang = new Float32Array(total);
+  const skirtSide = new Float32Array(total);
   blendTo.set(coarser.subarray(0, count));
   const twins = new Uint32Array(extra);
-  const depths = new Float32Array(extra);
   // The way the mesh's triangles turn, on the grid.
   const [a0, b0, c0] = [triangles[0], triangles[1], triangles[2]];
   const turn = Math.sign(
@@ -105,11 +104,10 @@ export function dataTileLevelGeometry(tile: DataTile, level: number) {
     for (const i of list) {
       position[2 * at] = coords[2 * i];
       position[2 * at + 1] = coords[2 * i + 1];
-      height[at] = heights[i] - skirt[side];
-      blendTo[at] = height[at];
-      hang[at] = skirt[side];
+      height[at] = heights[i];
+      blendTo[at] = coarser[i];
+      skirtSide[at] = 1 + side;
       twins[at - count] = i;
-      depths[at - count] = skirt[side];
       at++;
     }
     for (let k = 0; k + 1 < list.length; k++) {
@@ -133,9 +131,9 @@ export function dataTileLevelGeometry(tile: DataTile, level: number) {
   geometry.setAttribute('height', new BufferAttribute(height, 1));
   geometry.setAttribute('coarser', new BufferAttribute(blendTo, 1));
   geometry.setAttribute('start', new BufferAttribute(height.slice(), 1));
-  geometry.setAttribute('skirt', new BufferAttribute(hang, 1));
+  geometry.setAttribute('skirt', new BufferAttribute(skirtSide, 1));
   geometry.setIndex(new BufferAttribute(Uint32Array.from(index), 1));
-  return { geometry, twins, depths };
+  return { geometry, twins };
 }
 
 /**
@@ -233,7 +231,7 @@ export class DataTileBatch {
     const known = this.geometries.get(name);
     if (known && known.tile === tile) return known;
     if (known) this.drop(name);
-    const { geometry, twins, depths } = dataTileLevelGeometry(tile, level);
+    const { geometry, twins } = dataTileLevelGeometry(tile, level);
     const vertices = geometry.getAttribute('position').count;
     const indices = geometry.getIndex()!.count;
     let id = -1;
@@ -253,7 +251,6 @@ export class DataTileBatch {
       tile,
       level,
       twins,
-      depths,
       started: null,
     };
     this.geometries.set(name, entry);
@@ -297,20 +294,20 @@ export class DataTileBatch {
       if (entry.tile.key === tileKey) this.drop(name);
   }
 
-  // A swap's start heights into the batch's `start`, its skirt's from their twins; its own back
-  // once it is done (start ignored then, but kept honest).
+  // A swap's start heights into the batch's `start`, its skirts' their twins'; its own back once
+  // it is done (start ignored then, but kept honest).
   private start(entry: Entry, vertexStart: number, start: Float32Array | null) {
     if (entry.started === start) return;
     const attribute = this.mesh.geometry.getAttribute(
       'start',
     ) as BufferAttribute;
     const array = attribute.array as Float32Array;
-    const { tile, level, twins, depths } = entry;
+    const { tile, level, twins } = entry;
     const count = tile.meshes[level].count;
     const from = start ?? tile.heights;
     for (let i = 0; i < count; i++) array[vertexStart + i] = from[i];
     for (let k = 0; k < twins.length; k++)
-      array[vertexStart + count + k] = from[twins[k]] - depths[k];
+      array[vertexStart + count + k] = from[twins[k]];
     attribute.addUpdateRange(vertexStart, count + twins.length);
     attribute.needsUpdate = true;
     entry.started = start;

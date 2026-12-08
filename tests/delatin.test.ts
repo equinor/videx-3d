@@ -12,13 +12,18 @@ function grid(x0: number, y0: number, n: number, step = 1) {
       data[j * n + i] = surface(x0 + i * step, y0 + j * step);
   return data;
 }
-// A mesh's vertices on one side, by their position along it, with their heights.
-function side(d: Delatin, which: 'w' | 'e' | 's' | 'n') {
-  const last = d.width - 1;
+// A kept mesh's vertices on one side, by their position along it, with their heights.
+function meshSide(
+  mesh: { coords: Float64Array },
+  data: Float32Array,
+  n: number,
+  which: 'w' | 'e' | 's' | 'n',
+) {
+  const last = n - 1;
   const found = new Map<number, number>();
-  for (let i = 0; i < d.coords.length; i += 2) {
-    const x = d.coords[i];
-    const y = d.coords[i + 1];
+  for (let i = 0; i < mesh.coords.length; i += 2) {
+    const x = mesh.coords[i];
+    const y = mesh.coords[i + 1];
     const on =
       which === 'w'
         ? x === 0
@@ -27,72 +32,40 @@ function side(d: Delatin, which: 'w' | 'e' | 's' | 'n') {
           : which === 's'
             ? y === 0
             : y === last;
-    if (on) found.set(which === 'w' || which === 'e' ? y : x, d.heightAt(x, y));
+    if (on) found.set(which === 'w' || which === 'e' ? y : x, data[y * n + x]);
   }
   return found;
 }
 
-describe('Delatin.lockBorder', () => {
-  it('keeps its border to the points it seeds, however fine it refines', () => {
-    const free = new Delatin(grid(0, 0, 33), 33);
-    free.run(0.01);
-    const locked = new Delatin(grid(0, 0, 33), 33);
-    locked.lockBorder(8);
-    locked.run(0.01);
-    const seeded = [0, 4, 8, 12, 16, 20, 24, 28, 32];
-    for (const which of ['w', 'e', 's', 'n'] as const)
-      expect([...side(locked, which).keys()].sort((a, b) => a - b)).toEqual(
-        seeded,
-      );
-    // Unlocked, the refinement picks border points of its own.
-    expect(side(free, 'w').size).toBeGreaterThan(seeded.length);
-    // Inside, it refines as far.
-    expect(locked.getMaxError()).toBeLessThanOrEqual(0.01);
-  });
-
-  it('meets a neighbour along their side, and one half as wide at every other point', () => {
-    // Two grids side by side, and one a level finer (half the width, nodes half as far apart)
-    // beside the second's top half, its own data a little off: heights by position agree.
-    const a = new Delatin(grid(0, 0, 33), 33);
-    a.lockBorder(8);
-    a.run(0.5);
-    const b = new Delatin(grid(32, 0, 33), 33);
-    b.lockBorder(8);
-    b.run(0.5);
-    expect(side(b, 'w')).toEqual(side(a, 'e'));
-
-    const fine = grid(64, 16, 33, 0.5).map(h => h + 3);
-    const c = new Delatin(fine, 33);
-    c.lockBorder(8, (x, y) => surface(64 + x * 0.5, 16 + y * 0.5));
-    c.run(0.5);
-    const coarse = side(b, 'e');
-    const finer = side(c, 'w');
-    const shared: [number, number | undefined][] = [];
-    const between: number[] = [];
-    for (const [at, height] of finer) {
-      const there = 16 + at * 0.5;
-      if (at % 8 === 0) shared.push([height, coarse.get(there)]);
-      else if (coarse.has(there)) between.push(there);
+describe('Delatin, along its border', () => {
+  it('meets a grid sharing a side at the same points at each error, and a finer error only adds to them', () => {
+    // Side by side, and one above the other: each pair's shared side the same data, their
+    // insides not.
+    const errors = [8, 4, 2, 1, 0.5];
+    for (const [a, b, sideA, sideB] of [
+      [grid(0, 0, 33), grid(32, 0, 33), 'e', 'w'],
+      [grid(0, 0, 33), grid(0, 32, 33), 'n', 's'],
+    ] as const) {
+      const meshesA = new Delatin(a, 33).meshes(errors);
+      const meshesB = new Delatin(b, 33).meshes(errors);
+      let added = 0;
+      for (let k = 0; k < errors.length; k++) {
+        const along = meshSide(meshesA[k], a, 33, sideA);
+        expect(meshSide(meshesB[k], b, 33, sideB)).toEqual(along);
+        if (k === 0) continue;
+        const before = meshSide(meshesA[k - 1], a, 33, sideA);
+        for (const [at, h] of before) expect(along.get(at)).toBe(h);
+        added += along.size - before.size;
+      }
+      // It does refine along the side: points of its own, not only the corners.
+      expect(added).toBeGreaterThan(0);
     }
-    expect(shared.length).toBe(5);
-    expect(
-      Math.max(...shared.map(([h, other]) => Math.abs(h - (other ?? NaN)))),
-    ).toBeLessThan(1e-4);
-    expect(between).toEqual([]);
-  });
-
-  it('refuses segments that do not divide its sides, or a second call', () => {
-    const d = new Delatin(grid(0, 0, 33), 33);
-    expect(() => d.lockBorder(5)).toThrow('do not divide');
-    d.lockBorder(4);
-    expect(() => d.lockBorder(4)).toThrow('call it once');
   });
 });
 
 describe('Delatin.meshes', () => {
-  it('keeps a mesh at each error, finer as the error falls, the border as locked', () => {
+  it('keeps a mesh at each error, finer as the error falls', () => {
     const d = new Delatin(grid(0, 0, 65), 65);
-    d.lockBorder(16);
     const meshes = d.meshes([8, 4, 2, 1]);
     expect(meshes.map(m => m.error <= 8 / 2 ** meshes.indexOf(m))).toEqual([
       true,
@@ -112,7 +85,6 @@ describe('Delatin.meshes', () => {
     // How many triangles of each finer mesh straddle the coarser mesh's edges.
     const straddling = (nested: boolean) => {
       const d = new Delatin(grid(0, 0, 33), 33);
-      d.lockBorder(8);
       const meshes = d.meshes([8, 2], nested);
       const inside = (
         m: { coords: Float64Array; triangles: Uint32Array },

@@ -1,6 +1,6 @@
 # Tiles redesign: data tiles, meshes per tile
 
-> **Status (2026-12-08): prototype, steps P1–P3 done ([P1–P2](#the-prototype-p1p2-2026-12-07), [P3](#the-prototype-drawn-p3-2026-12-07), [skirts and parity](#skirts-swaps-and-parity-2026-12-07)), reviewed and drawn from the tiles in ([2026-12-08](#drawn-from-the-tiles-in-2026-12-08)); how the tiles are shared by all that reads them agreed, its core built ([tiles as a service](#tiles-as-a-service-design-2026-12-08)).** A redesign of the relief's tiles after the
+> **Status (2026-12-08): prototype, steps P1–P3 done ([P1–P2](#the-prototype-p1p2-2026-12-07), [P3](#the-prototype-drawn-p3-2026-12-07), [skirts and parity](#skirts-swaps-and-parity-2026-12-07)), reviewed and drawn from the tiles in ([2026-12-08](#drawn-from-the-tiles-in-2026-12-08)); how the tiles are shared by all that reads them agreed, its core built ([tiles as a service](#tiles-as-a-service-design-2026-12-08)); the seams free and skirted per draw ([2026-12-08](#seams-free-borders-skirts-sized-per-draw-2026-12-08)).** A redesign of the relief's tiles after the
 > stabilisation work of 2026-11 and 2026-12 ([tiles.md](./tiles.md) is the system as built). The
 > tiles become the data's: one quadtree, chosen once, shared by every kind of data on the globe,
 > each tile drawn with a mesh made from its data (Delatin, as the surfaces and the zone stack
@@ -144,14 +144,16 @@ where a tile's own is not in, and the coast as data, not geometry.**
    mesh at each of a few errors; a tile is drawn with the coarsest within its error at its
    distance. Vertices lie where the data has its detail, so nothing between data points is cut
    off at the data's own depth.
-4. **Borders by a rule.** Each edge has 16 fixed points at every depth, so a parent's are every
-   other one of its children's, and the meshes are seeded with them (`Delatin.lockBorder`: no
-   other point on the border, ever). Neighbours at the same depth then meet exactly, at whatever
-   error each is drawn. A border point's height is read by its position alone, the same for
-   every tile holding it, not from each tile's own reading of the data (which differs by depth).
-   Between depths, cracks are closed by skirts: each tile hangs a wall below its edges, deep
-   enough to reach a coarser neighbour's chord and a finer one's points (`dataTileSkirtDepth`).
-   Neighbours may be any number of levels apart (no neighbour rule; [below](#skirts-swaps-and-parity-2026-12-07)).
+4. **Borders by position.** A side's heights are read by its position alone, the same for every
+   tile holding a point, not from each tile's own reading of the data (which differs by depth),
+   and refined as the inside is: neighbours at the same depth, refining the same heights to the
+   same error, pick the same points. (Until 2026-12-08 each side was locked to 16 points at every
+   depth, `Delatin.lockBorder`: the edges lay up to 62 times the mesh's error off the data,
+   [below](#seams-free-borders-skirts-sized-per-draw-2026-12-08).) Between depths and meshes,
+   cracks are closed by skirts: each draw hangs a wall below its edges as deep as the widest
+   crack to what is drawn across them can be, from the two meshes' errors and the data's detail
+   along the side (`dataTileSkirts`). Neighbours may be any number of levels apart (no neighbour
+   rule; [below](#skirts-swaps-and-parity-2026-12-07)).
 5. **Change only when the data changes.** Each square is drawn from the finest tile in over it,
    a finer one shown as soon as it is in, the base level always in under everything
    ([below](#drawn-from-the-tiles-in-2026-12-08); until 2026-12-08 the commits were gathered over
@@ -222,7 +224,8 @@ Triangles of the mesh drawn (at 2 px), and the time for all three:
 
 `Delatin.lockBorder(segments, heightAt?)` and `Delatin.meshes(errors)` are in
 (`sdk/geometries/delatin.ts`, `tests/delatin.test.ts`); the surfaces and the zone stack, which do
-not lock their borders, are unchanged.
+not lock their borders, are unchanged. (The lock was taken out again on 2026-12-08:
+[free borders](#seams-free-borders-skirts-sized-per-draw-2026-12-08).)
 
 ## The prototype, P1–P2 (2026-12-07)
 
@@ -383,7 +386,8 @@ coarse depths, drawn with cells of 4 pixels at most.
 
 **The neighbour rule dropped.** Keeping neighbours within a level (snapping, `balance`, the
 commits waiting on neighbours) split tiles the data did not ask for and held back swaps that were
-ready. Cracks between depths are closed by skirts instead (`DataTile.skirt`, a depth per side):
+ready. Cracks between depths are closed by skirts instead (`DataTile.skirt`, a depth per side;
+sized per draw since 2026-12-08, [below](#seams-free-borders-skirts-sized-per-draw-2026-12-08)):
 deep enough to reach below a coarser neighbour's chord (read at 4 levels coarser) and a finer
 neighbour's points (3 finer, read by position at 8 times the border's points), plus a metre.
 Drawn from below the ground (`RELIEF_FROM_BELOW`) a skirt stands up instead, so no fin hangs into
@@ -713,8 +717,10 @@ replaced:
    them: done 2026-12-08 ([below](#drawn-answers-2026-12-08)).
 4. A second selection: the minimap's, over the relief's store, its tiles' parts built as asked
    for. Done 2026-12-08 ([below](#the-minimaps-selection-and-parts-on-demand-2026-12-08)).
-5. Then the seams, the meshes and the void; then `GeoTileLayer` onto the core, and regional
-   surfaces once there is data for them.
+5. The seams: free borders and skirts sized per draw, done 2026-12-08
+   ([below](#seams-free-borders-skirts-sized-per-draw-2026-12-08)); the cracks at fills next. Then
+   the meshes and the void; then `GeoTileLayer` onto the core, and regional surfaces once there is
+   data for them.
 
 ### Decided (2026-12-08)
 
@@ -905,6 +911,89 @@ Measured:
     0.1 % more than 6 levels off. The data tiles' relief at depth 10 has the same nodes as the
     map's own 32-cell tiles at depth 12.
 
+### Seams: free borders, skirts sized per draw (2026-12-08)
+
+**Free borders.** The lock is gone (`Delatin.lockBorder` and the inside's seed with it). Each
+side's heights are still read by position, the same in every tile holding a point, now at all
+129 of its grid's nodes, and the border is refined as the inside is (`buildDataTileMeshes`). Along
+a side a triangle is straight between the side's two points, whatever lies inside the tile, so two
+neighbours refining the same heights there to the same error pick the same points.
+
+Measured on blocks of demo tiles (a session script, not kept), locked to 16 points a side against
+free, per tile:
+
+| Block | Mesh build, ms | Coarsest mesh, triangles | All meshes, triangles | Worst mesh's slivers |
+| --- | --- | --- | --- | --- |
+| Lysefjorden, depth 13 | 13.0 → 7.6 | 94 → 42 | 3 630 → 3 381 | 3.6 → 27 % |
+| Lysefjorden, depth 12 | 4.9 → 4.3 | 110 → 74 | 616 → 522 | 0.7 → 15 % |
+| Lysefjorden, depth 11 | 5.6 → 3.8 | 115 → 62 | 1 129 → 929 | 4.9 → 14 % |
+| The coast, depth 8 | 2.8 → 1.5 | 80 → 2 | 277 → 62 | 1 → 22 % |
+| The sea, depth 6 | 2.8 → 1.4 | 80 → 2 | 246 → 23 | 0 → 33 % |
+
+- **The edges follow the data**, within each mesh's error of it. Locked, the finest mesh's edge
+  lay up to 62 times its error off (depth 13).
+- **Neighbours at the same depth meet exactly** at the same mesh, in all 366 pairs measured, and a
+  finer mesh only adds points along a side. It is not guaranteed: north and south neighbours lower
+  their heights by the sphere's drop about different middles (under a metre apart at depth 8),
+  which could tip a tie. The skirts cover it.
+- **Between depths**, each edge lies within its mesh's error of its points, and the coarser one's
+  points are every 2^k-th of the finer one's. The widest gap measured was 0.72 of eA + eF + D,
+  where D is the finer side's detail at k levels apart (below). Locked, gaps reached 2.6–3.5 times
+  that, closed by skirts of 50–360 m at depth 12.
+- **Slivers** fan from a side's points into the inside along the edges; seeding the inside did
+  not help. Off the edges, the meshes of 100 triangles or more keep slivers under 5 % (the tile
+  test); a coarse mesh of 48 has 7. The shading is per pixel from the data, not the triangles.
+
+**Skirts sized per draw** (`dataTileSkirts`, `sdk/tiles/data-tile-skirts.ts`). A tile carries
+what sizes them:
+
+- `edgeDetail`: per side and per level coarser k (1 to 7), how far its side's points lie off the
+  straight lines between every 2^k-th of them.
+- `smoothing`: how far its grid lies off those points.
+
+Each draw, per side, finds what is drawn across it: the square at the same depth, else the drawn
+square holding it, else the drawn squares inside it along the side. Its skirt hangs for the widest
+crack to any of them:
+
+- its reach: its error, plus its tile's smoothing where the side lies inside its tile (a fill) or
+  it swaps from one;
+- the other draw's reach;
+- the finer one's detail at their levels apart (past 7 levels, the last level's: a fill from far
+  up);
+- and a metre.
+
+With nothing drawn across, a skirt hangs its own reach. Texel 6 of the draw's row holds the four
+depths. A skirt vertex is its twin on the border, moved with it through morphs and swaps, hung its
+side's depth; every varying is its twin's, so a skirt under a pixel tall is shaded as its edge
+(the far sea's dotted skirts, [above](#drawn-from-the-tiles-in-2026-12-08)).
+
+Measured:
+
+- **Tests**:
+  - `tests/data-tile.test.ts` (heavy): same-depth neighbours, east–west and north–south, meet at
+    the same points in every mesh; the edges lie within each mesh's error of the data; the
+    cracks to tiles 1 to 3 levels finer, for every pair of meshes, are closed by the skirts
+    `dataTileSkirts` sizes (widest gap 5 m or more).
+  - `tests/tiles.test.ts`: the sizing across each side, at a fill and a swap, across the
+    antimeridian and past a pole.
+  - `tests/delatin.test.ts`: grids sharing a side meet at each error.
+- **Builds**: meshes 5.9 ms a tile, relief 8.5 (cold, under the test runner), against 7.5 and 10.6
+  with the lock.
+- **The browser** (`Earth`, 2440 × 2050 at 2): the relief's draws on the GPU, two runs each,
+  against the locked borders: 4.6–5.1 ms against 5.5 at 1 km over Lysefjorden, 6.5 against 6.6 at
+  55 km, 4.6 against 5.5 at 600 km (the skirts no longer kilometres deep). Settled, no pixel was
+  left undrawn at four views, and no dots showed over the far sea.
+
+**Found: cracks at fills.** On the move (a slow zoom out to 2 000 km and back, the sea dry, the
+background hidden), frames with fills and swaps under way showed wedge-shaped cracks along tile
+edges, up to some 10 000 pixels a frame, gone once settled; the locked borders showed them too.
+With each draw's row written as its colour, every crack lay beside a fill (an ancestor's mesh
+drawn over a child's square, clipped to it), on a side inside the fill's tile. Where the fill's
+surface stands over its neighbour's edge the crack is under the fill's edge, and a fill has no
+skirt there: its tile's skirts lie on its tile's sides. The other holes lay at the limb of the
+far views, where a coarse tile's facets lie kilometres under the sphere while finer ones load (a
+depth-3 tile's error is mostly the globe's curve).
+
 ## The sea, the clouds, the weather and the wind
 
 The sea's surface (its waves and its own grid about the camera) stays its own; what it reads
@@ -923,9 +1012,9 @@ one more kind in the shared tiles, chosen and cached with the rest.
 
 ## Risks and open questions
 
-- **Borders**: settled by spike 2 within a depth; between depths, closed by skirts
-  ([above](#skirts-swaps-and-parity-2026-12-07)). A skirt at the far edge of what is drawn may
-  show as a curtain; not seen yet.
+- **Borders**: free since 2026-12-08, their heights read by position; between depths and meshes,
+  closed by skirts sized per draw ([above](#seams-free-borders-skirts-sized-per-draw-2026-12-08)).
+  Open: the cracks at fills, on a side inside the fill's tile, where a fill has no skirt.
 - **The geomorph**: exact within a tile (nested meshes) and from the tile replaced (its surface
   located); still to be seen drawn, across tile borders.
 - **Meshes per tile**: how many errors to keep, the error's floor, upload and memory; a tile not

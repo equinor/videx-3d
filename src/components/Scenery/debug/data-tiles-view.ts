@@ -23,6 +23,10 @@ import type {
   DataTileFrameOutput,
 } from '../../../sdk/tiles/data-tile-frame';
 import type { DataTileSelection } from '../../../sdk/tiles/data-tile-selection';
+import {
+  dataTileSkirts,
+  type DataTileSkirtDraw,
+} from '../../../sdk/tiles/data-tile-skirts';
 import { geoTileOffsets } from '../../../sdk/tiles/geo-tile-globe';
 import { tileAddress, tileDepth } from '../../../sdk/tiles/tile-keys';
 import type { TileStore } from '../../../sdk/tiles/tile-store';
@@ -387,6 +391,7 @@ export class DataTilesView {
   private draw(draws: readonly DataTileDraw[]) {
     const { store, selection } = this;
     const batchDraws: DataTileBatchDraw[] = [];
+    const skirtDraws: DataTileSkirtDraw[] = [];
     const drewFrom: number[] = [];
     let triangles = 0;
     let fills = 0;
@@ -441,9 +446,15 @@ export class DataTilesView {
       row[20] = error;
       if (draw.data !== draw.key) fills++;
       batchDraws.push({ key: draw.key, tile, level: draw.mesh, row, start });
+      skirtDraws.push({ key: draw.key, tile, error, from: source ?? null });
       triangles += tile.meshes[draw.mesh].triangles.length / 3;
       deepest = Math.max(deepest, tileDepth(draw.key));
     }
+    // How deep each side's skirt hangs (texel 6): for what is drawn across it.
+    const skirts = dataTileSkirts(skirtDraws);
+    batchDraws.forEach((draw, i) =>
+      draw.row.set(skirts.subarray(4 * i, 4 * i + 4), 24),
+    );
     this.drewFrom = drewFrom;
     this.faces?.sync(batchDraws);
     this.wire?.sync(batchDraws);

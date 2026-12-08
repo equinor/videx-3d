@@ -16,6 +16,12 @@ import {
   tileSquare,
 } from '../src/sdk/tiles/tile-keys';
 import { geoTileKeyAt } from '../src/sdk/tiles/geo-tile-keys';
+import { DATA_TILE_EDGE_LEVELS } from '../src/sdk/geometries/data-tile';
+import {
+  DATA_TILE_SKIRT_MARGIN,
+  dataTileSkirts,
+  type DataTileSkirtDraw,
+} from '../src/sdk/tiles/data-tile-skirts';
 import { geoTileCoverIndex } from '../src/sdk/tiles/tile-cover';
 import { TileRegistry } from '../src/sdk/tiles/tile-registry';
 import {
@@ -1325,5 +1331,78 @@ describe('TileRegistry', () => {
     registry.frame(7);
     expect(order).toEqual(['select 7', 'read 7', 'flush a', 'flush b']);
     expect([a.room, b.room]).toEqual([50, 70]);
+  });
+});
+
+describe('dataTileSkirts', () => {
+  // A tile whose side detail reads back as which it is: 10 × its side + the levels apart.
+  const tile = (key: number, smoothing = 0) => ({
+    key,
+    smoothing,
+    edgeDetail: Float32Array.from(
+      { length: 4 * DATA_TILE_EDGE_LEVELS },
+      (_, i) =>
+        10 * Math.floor(i / DATA_TILE_EDGE_LEVELS) +
+        (i % DATA_TILE_EDGE_LEVELS) +
+        1,
+    ),
+  });
+  const draw = (
+    key: number,
+    error: number,
+    data = tile(key),
+    from: DataTileSkirtDraw['from'] = null,
+  ): DataTileSkirtDraw => ({ key, tile: data, error, from });
+  const M = DATA_TILE_SKIRT_MARGIN;
+
+  it('hangs below the widest crack to what is drawn across each side: the same depth, coarser or finer', () => {
+    // A at depth 6; east, the same depth; west, a square of depth 4; north, two of depth 7
+    // along its side; south, nothing.
+    const draws = [
+      draw(tileKey(6, 40, 10), 4),
+      draw(tileKey(6, 41, 10), 3),
+      draw(tileKey(4, 9, 2), 5),
+      draw(tileKey(7, 80, 19), 1),
+      draw(tileKey(7, 81, 19), 2),
+    ];
+    const skirts = dataTileSkirts(draws);
+    // West: the coarser one's error, and A's west side 2 levels apart (2).
+    // East: the two errors. North: the finer ones' south sides a level apart (31).
+    expect([...skirts.subarray(0, 4)]).toEqual([
+      4 + 5 + 2 + M,
+      4 + 3 + M,
+      4 + 2 + 31 + M,
+      4 + M,
+    ]);
+    // Across the coarse one's east side, A and the first depth-7 square (their west sides 2
+    // and 3 levels apart): A's crack the wider.
+    expect(skirts[2 * 4 + 1]).toBe(5 + 4 + 2 + M);
+  });
+
+  it('reads a fill inside its tile with the tile’s smoothing, a swap with its start’s, and no crack to the same tile', () => {
+    // Two squares of depth 6 drawn from their depth-4 ancestor side by side at its north-west
+    // corner, and one with its own tile south of the first, swapping in.
+    const P = tile(tileKey(4, 10, 2), 7);
+    const draws = [
+      draw(tileKey(6, 40, 8), 2, P),
+      draw(tileKey(6, 41, 8), 2, P),
+      draw(tileKey(6, 40, 9), 1, undefined, { smoothing: 5 }),
+    ];
+    const skirts = dataTileSkirts(draws);
+    // The fill's west side lies on its tile's: its error alone, nothing across. Its east side,
+    // inside the tile, meets the same tile. Its south side meets the swap: both reaches, and
+    // the finer one's north side 2 levels apart (22).
+    expect(skirts[0]).toBe(2 + M);
+    expect(skirts[1]).toBe(2 + 7 + M);
+    expect(skirts[3]).toBe(2 + 7 + (1 + 5) + 22 + M);
+    expect(skirts[2 * 4 + 2]).toBe(1 + 5 + (2 + 7) + 22 + M);
+  });
+
+  it('finds its neighbour across the antimeridian, and none past a pole', () => {
+    const draws = [draw(tileKey(3, 0, 0), 1), draw(tileKey(3, 15, 0), 2)];
+    const skirts = dataTileSkirts(draws);
+    expect(skirts[0]).toBe(1 + 2 + M);
+    expect(skirts[2]).toBe(1 + M);
+    expect(skirts[4 + 1]).toBe(2 + 1 + M);
   });
 });
