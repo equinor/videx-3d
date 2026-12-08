@@ -543,7 +543,8 @@ ancestor, and held still no pixel was left undrawn. Found, for the next steps:
   skirts collapsed onto their edges; mostly gone with their varyings their edge's.
 - **No sea shading from the data tiles.** They hand the `World` no loader, so the ground maps
   the sea and the clouds read are empty, and the sea is its constant depth everywhere
-  ([below](#tiles-as-a-service-design-2026-12-08)).
+  ([below](#tiles-as-a-service-design-2026-12-08)). Fixed the same day: the maps are drawn from
+  the relief store's tiles ([below](#ground-maps-from-the-tiles-2026-12-08)).
 
 **Left:** a water mask per tile from the finest data (design point 6) would keep fjords as water
 a level further out (above: 87 % at depth 6 with 256 texels, 5 % now), at 64 KB a tile, and needs
@@ -693,7 +694,7 @@ under the seabed lies at other distances from the camera, with other spacing, th
 | `DataTileFrame`, on the companion | the main selection's wants, the store's room with each run |
 | `DataTilesView` | the main selection driven (`select`) and drawn (`read`), its slots the store's |
 | `SceneryReliefHub` | a selection's published drawing (data tiles only) |
-| `useReliefTileLoader`, the ground maps' grids, `GeoMap`'s loader | readers of the relief's store |
+| `useReliefTileLoader`, the ground maps' grids, `GeoMap`'s loader | readers of the relief's store (the ground maps: done, [below](#ground-maps-from-the-tiles-2026-12-08)) |
 | `GeoTileLayer` | a field source and its selection; its drape a reader of the relief's |
 
 ### Order
@@ -704,7 +705,7 @@ replaced:
 1. The core: stores, selections, the registry and the phases, with the relief as the first store
    and its main selection (C1–C7 still hold). Done 2026-12-08 ([below](#built-2026-12-08)).
 2. Readers of the data: the ground maps from the relief's store (the sea, the seabed past the
-   stage, the clouds).
+   stage, the clouds). Done 2026-12-08 ([below](#ground-maps-from-the-tiles-2026-12-08)).
 3. Readers of the drawing: the drawn answers, pipelines first (exactly on it, and on the base
    level with supports once the envelope is in the data).
 4. A second selection: the minimap's, over the relief's store.
@@ -757,6 +758,39 @@ ran 0.22 and 0.37 at the median, so the spread is the machine's); its tile work 
 1.31–1.61 and 6–10.8. In the browser (the `Earth` story, 2440 × 2050 at 2), the four views of
 [the review](#drawn-from-the-tiles-in-2026-12-08) settled with no square filled, looking as before;
 the store held 1 113 tiles (179 MB) after them.
+
+### Ground maps from the tiles (2026-12-08)
+
+The `Scenery`'s ground maps (`SceneryGround`: the Earth's cube map, some 20 km to a texel; NEAR,
+some 400 m, out to 100 km; FINE, some 60 m, out to 15 km), which the sea's depth, how much seabed
+shows through it, the background's seabed and the clouds' terrain read, are drawn from the
+relief store's tiles where the `World` has one (`useTileStore(RELIEF_TILES)`), else from its
+relief's loader as before:
+
+- **Each map reads through an index**, a texel a square of one depth over the map's box: the
+  finest tile in at or above each square (`geoTileCoverIndex`, `sdk/tiles/tile-cover.ts`), its
+  slot and where it lies. `ground-terrain.glsl` takes each texel's place on the Earth as before,
+  then its height from the index and the tile's heights in its slot, bilinear
+  (`uTerrainSource` 1; 0, the grid, as before). The index holds a few dozen squares; nothing
+  the size of a grid is built or uploaded.
+- **The Earth's map** from the base level (depth 3: cells of 0.176°, a grid's step from the
+  loader), drawn once it is in, again only for another globe. **NEAR** from tiles to depth 8 (128
+  cells of 611 m; the loader's 600 m), **FINE** to depth 11 (76 m; the loader's 76 m), over the
+  same boxes about the camera, drawn again as the camera's foot moves as far as before, or the
+  tiles over their squares change (each look at the store's version).
+- **The tiles' slots are the relief's** (`reliefStoreSlots`, `components/Scenery/scenery-relief-store.ts`):
+  a tile is put in once for both. A slot used this frame or the last is never taken
+  (`TileSlots`), as the ground draws at the default frame priority, after the store's flush.
+  Short of slots, a map is drawn again the next frame.
+- **No loading of their own:** the maps read what the relief has in. Out of view (behind the
+  camera) that is coarser, until it turns.
+
+Measured in the `Earth` story (2440 × 2050 at 2): every map drawn in data mode (`uGround` 1, 1,
+1) at five views; a map's draw took the main thread 0.5–0.9 ms at the median, 1.2 at most (its
+squares' slots, the index, the draw call), and the ground's update 0.6 ms at p95 against the
+loader's 0.1, 1.9 ms at most against 2.0. At identical views low over the coast (3 km off, 62°
+down, four bearings), the pixels more than 6 levels off today's: 0.0–0.5 % with the maps,
+1.1–3.3 % without them, a lighter shallow band along the shore that was missing.
 
 ## The sea, the clouds, the weather and the wind
 

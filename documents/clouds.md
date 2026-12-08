@@ -411,7 +411,10 @@ reads how deep it is from it (`GroundMap`, `sceneGroundMap`): the clouds read it
 (`CloudGround`). With a `GeoRelief` in the `World`, it takes the ground from its tiles (the
 relief's loader, `WorldReliefState.loader`, heights only, `buildGeoReliefTile`'s `heightsOnly`,
 stitched into one grid by the generator: `loadGrid`, `buildGeoReliefTileGrid`),
-drawn on the GPU into the frame fixed on the Earth they are read in. That frame's latitudes are the globe's conformal sphere's, some 0.2° off the
+drawn on the GPU into the frame fixed on the Earth they are read in. With a relief store in the
+`World`'s tiles instead (the data tiles, [tiles-redesign.md](./tiles-redesign.md#ground-maps-from-the-tiles-2026-12-08)),
+from the store's tiles in their texture slots, read through an index of each map's squares
+(`geoTileCoverIndex`), the finest tile in on top. That frame's latitudes are the globe's conformal sphere's, some 0.2° off the
 ground's at mid-latitudes, so each texel's latitude goes through a table of the sphere's
 (`geodeticLatitude`) and its longitude through the sphere's scale (`sphereLongitude`).
 What the clouds read is never under the sea's level; the seabed's height, for the sea, has a

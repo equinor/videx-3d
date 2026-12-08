@@ -16,6 +16,7 @@ import {
   tileSquare,
 } from '../src/sdk/tiles/tile-keys';
 import { geoTileKeyAt } from '../src/sdk/tiles/geo-tile-keys';
+import { geoTileCoverIndex } from '../src/sdk/tiles/tile-cover';
 import { TileRegistry } from '../src/sdk/tiles/tile-registry';
 import { TileStore, type TileStoreLike } from '../src/sdk/tiles/tile-store';
 import { TileStreamer } from '../src/sdk/tiles/tile-streamer';
@@ -1039,7 +1040,7 @@ describe('TileStore', () => {
     expect(store.get(b)).toBeUndefined();
   });
 
-  it('shares a renderer’s slots among its users, keeps those touched, and frees a tile’s as it goes', async () => {
+  it('shares a renderer’s slots among its users, keeps those used this frame or the last, and frees a tile’s as it goes', async () => {
     const store = regional();
     const free = [1, 0];
     const released: number[] = [];
@@ -1069,7 +1070,11 @@ describe('TileStore', () => {
     expect([a, b].map(key => slots.slotOf(key, store.get(key)!))).toEqual([
       0, 1,
     ]);
-    // Next frame: `a` still used by its reader, `b` not, so `c` takes `b`'s slot.
+    // Next frame: `b`, used the frame before, is kept still: no slot for `c`.
+    store.flush();
+    slots.touch([a]);
+    expect(slots.slotOf(c, store.get(c)!)).toBe(-1);
+    // A frame on, `a` still used by its reader and `b` not: `c` takes `b`'s slot.
     store.flush();
     slots.touch([a]);
     expect(slots.slotOf(c, store.get(c)!)).toBe(1);
@@ -1080,6 +1085,33 @@ describe('TileStore', () => {
     store.flush();
     expect(store.get(a)).toBeUndefined();
     expect(released).toEqual([1, 0]);
+  });
+});
+
+describe('geoTileCoverIndex', () => {
+  it('covers each square from the finest tile in at or above it, none where nothing is', () => {
+    // Depth 3 squares over 0–45° E, 0–45° N: a depth-1 tile (0–90° E, 0–90° N) in, and one
+    // depth-3 square's own tile.
+    const coarse = geoTileKeyAt(1, 10, 10);
+    const fine = geoTileKeyAt(3, 30, 10);
+    const has = new Set([coarse, fine]);
+    const index = geoTileCoverIndex([1, 1, 44, 44], 3, key => has.has(key));
+    expect([index.columns, index.rows, index.west, index.north]).toEqual([
+      2, 2, 0, 45,
+    ]);
+    expect([...index.keys]).toEqual([coarse, coarse, coarse, fine]);
+    expect([
+      ...geoTileCoverIndex([-44, 1, -1, 44], 3, key => has.has(key)).keys,
+    ]).toEqual([-1, -1, -1, -1]);
+  });
+
+  it('goes round the globe past ±180°', () => {
+    const index = geoTileCoverIndex([170, 10, 190, 20], 2, () => true);
+    expect([index.columns, index.west]).toEqual([2, 135]);
+    expect([...index.keys]).toEqual([
+      geoTileKeyAt(2, 170, 15),
+      geoTileKeyAt(2, -170, 15),
+    ]);
   });
 });
 

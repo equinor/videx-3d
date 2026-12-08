@@ -1,4 +1,5 @@
 import {
+  type DataArrayTexture,
   DataTexture,
   FloatType,
   HalfFloatType,
@@ -38,6 +39,11 @@ import {
   type ConformalOrigin,
 } from '../../sdk/projection/conformal-sphere';
 import type { Globe } from '../../sdk/projection/globe';
+import { geoTileRegion } from '../../sdk/tiles/geo-tile-keys';
+import {
+  geoTileCoverIndex,
+  type GeoTileCoverIndex,
+} from '../../sdk/tiles/tile-cover';
 import type { ReliefTileLoader } from '../Layers/relief-tile-loader';
 import type { CloudMapTerrain } from './scenery-cloud-map';
 import { createSceneryGeometry } from './scenery-material';
@@ -58,11 +64,13 @@ const DEG = Math.PI / 180;
  * side, drawn into a square of `size` texels a side reaching `reach` (world units) from its
  * middle to its sides. Made again once the camera's foot is `move` of its reach from its
  * middle, below `highest` (from higher up, the coarser maps do); of at most `mostTiles`
- * tiles (toward a pole their longitudes narrow).
+ * tiles (toward a pole their longitudes narrow). From a store's tiles (`SceneryGroundTiles`),
+ * read to `tileDepth`, whose tiles' cells are as fine as those.
  */
 type GroundLevelSpec = {
   depth: number;
   cells: number;
+  tileDepth: number;
   size: number;
   reach: number;
   move: number;
@@ -71,10 +79,11 @@ type GroundLevelSpec = {
 };
 
 // About the camera, for the clouds and the sea far off: tiles of 1.4° (depth 7), 256 cells
-// each (some 600 m), some 400 m a texel.
+// each (some 600 m), some 400 m a texel; from a store's tiles, of depth 8 (128 cells of 611 m).
 const NEAR: GroundLevelSpec = {
   depth: 7,
   cells: 256,
+  tileDepth: 8,
   size: 512,
   reach: 100000,
   move: 0.3,
@@ -82,15 +91,44 @@ const NEAR: GroundLevelSpec = {
   mostTiles: 48,
 };
 // Close to it, for the sea's shallows: tiles of 0.18° (depth 10), 256 cells each (some 75 m),
-// some 60 m a texel.
+// some 60 m a texel; from a store's tiles, of depth 11 (128 cells of 76 m).
 const FINE: GroundLevelSpec = {
   depth: 10,
   cells: 256,
+  tileDepth: 11,
   size: 512,
   reach: 15000,
   move: 0.3,
   highest: 30000,
   mostTiles: 48,
+};
+// The most squares a map's index (geoTileCoverIndex) takes along a parallel.
+const INDEX_COLUMNS = 64;
+
+/**
+ * The tiles a {@link SceneryGround} draws its maps from, in place of a relief's loader
+ * (documents/tiles-redesign.md, "Tiles as a service"): a store's tiles in, their heights in
+ * texture slots of the renderer it draws with. The Earth's map is drawn from the base level, the
+ * maps about the camera from the finest tile in over each square of their depth.
+ */
+export type SceneryGroundTiles = {
+  /** what its tiles are made from: another, and the maps are drawn anew */
+  key: string;
+  /** counts the tiles come in and let go */
+  readonly version: number;
+  /** its base level is in: the Earth's map is drawn from it, nothing before */
+  readonly ready: boolean;
+  baseDepth: number;
+  /** cells along a tile's side: its heights `cells + 3` texels a side, a border of one round them and one more node */
+  cells: number;
+  /** its tiles' heights, metres (32-bit floats), a layer a slot */
+  heights: DataArrayTexture;
+  /** whether the tile is in */
+  has(key: number): boolean;
+  /** the tile's slot, put in now; -1 for none */
+  slotOf(key: number): number;
+  /** the highest ground in the tile, metres */
+  highest(key: number): number;
 };
 
 const vertexShader = /* glsl */ `
@@ -115,6 +153,12 @@ class GroundLevel {
     latitude: number;
     longitude: number;
   } | null = null;
+  // From tiles: where it lies (degrees), the tiles it was drawn from (each square's, its
+  // index's keys), the tiles' version it was last looked at for, and their highest ground.
+  at: { latitude: number; longitude: number } | null = null;
+  cover = '';
+  coverFor = -1;
+  highest = 0;
   origin: ConformalOrigin | null = null;
   frame: GroundLevelFrame | null = null;
   drawn = false;
@@ -139,6 +183,10 @@ class GroundLevel {
 
   reset() {
     this.grid = null;
+    this.at = null;
+    this.cover = '';
+    this.coverFor = -1;
+    this.highest = 0;
     this.frame = null;
     this.drawn = false;
     this.loading = false;
@@ -166,14 +214,15 @@ export type GroundCloudView = {
 };
 
 /**
- * The ground under a `Scenery`, from a relief's tiles (its `World`'s relief loader), in the
- * frame fixed on the Earth: over the whole Earth, a cube map of its height (a), and of its
- * height and its slope east and north (r, g, b) never under the sea's level, which the 3D
- * clouds rise over, some 20 km to a texel; about the camera a finer map, some 400 m to a texel,
- * and close to it a finer one still, some 60 m, their height in g (r never under the sea's
- * level). Drawn on the GPU from grids of longitude and latitude, through the globe's conformal
- * sphere (ground-terrain.glsl). Shared as the scene's {@link GroundMap} ({@link map}): what
- * reads how deep the sea is (its surface), and the clouds ({@link cloudView}).
+ * The ground under a `Scenery`, from a relief's tiles (its `World`'s relief loader, or the
+ * tiles of its `World`'s relief store, {@link setTiles}), in the frame fixed on the Earth: over
+ * the whole Earth, a cube map of its height (a), and of its height and its slope east and north
+ * (r, g, b) never under the sea's level, which the 3D clouds rise over, some 20 km to a texel;
+ * about the camera a finer map, some 400 m to a texel, and close to it a finer one still, some
+ * 60 m, their height in g (r never under the sea's level). Drawn on the GPU from grids of
+ * longitude and latitude, or from the tiles in their texture slots, through the globe's
+ * conformal sphere (ground-terrain.glsl). Shared as the scene's {@link GroundMap} ({@link map}):
+ * what reads how deep the sea is (its surface), and the clouds ({@link cloudView}).
  */
 export class SceneryGround {
   /** the maps, where they lie in the world: what the sea and what lies in it read */
@@ -187,11 +236,14 @@ export class SceneryGround {
   private readonly near = new GroundLevel(NEAR);
   private readonly fine = new GroundLevel(FINE);
   private source: ReliefTileLoader | null = null;
+  // A store's tiles: taken over the loader where both are given.
+  private tiles: SceneryGroundTiles | null = null;
   // Bumped with each new source: what loads for an old one is let go.
   private generation = 0;
   private earthGrid: GeoReliefGrid | null = null;
   private earthOrigin: ConformalOrigin | null = null;
   private earthDrawn = false;
+  private earthHighest = 0;
   // The world's directions into the frame fixed on the Earth.
   private readonly toEarth = new Matrix3();
   private readonly toWorld = new Matrix3();
@@ -232,6 +284,12 @@ export class SceneryGround {
         uTerrainNearNorth: new Uniform(new Vector3(0, 1, 0)),
         uTerrainNearReach: new Uniform(1),
         uTerrainRadius: new Uniform(6371000),
+        uTerrainSource: new Uniform(0),
+        uTerrainTileHeights: new Uniform<Texture | null>(null),
+        uTerrainTileCells: new Uniform(1),
+        uTerrainIndex: new Uniform<Texture | null>(null),
+        uTerrainIndexPlace: new Uniform(new Vector3(0, 0, 1)),
+        uTerrainIndexSize: new Uniform(new Vector2(1, 1)),
       },
       depthTest: false,
       depthWrite: false,
@@ -249,14 +307,19 @@ export class SceneryGround {
     });
   }
 
+  // Whether it has a ground to draw: a loader, or a store's tiles.
+  private get fed(): boolean {
+    return this.source !== null || this.tiles !== null;
+  }
+
   /** Whether what rises over it should wait for it: with a source, until the Earth's heights are drawn. */
   get waiting(): boolean {
-    return this.source !== null && !this.earthDrawn;
+    return this.fed && !this.earthDrawn;
   }
 
   /** What the cloud map is drawn over: the Earth's map, once drawn; null without one. */
   get mapTerrain(): CloudMapTerrain | null {
-    return this.source && this.earthDrawn
+    return this.fed && this.earthDrawn
       ? { texture: this.earth.texture, version: this.version }
       : null;
   }
@@ -264,17 +327,17 @@ export class SceneryGround {
   /** What the 3D clouds read of it, as drawn so far (see {@link GroundCloudView}). */
   get cloudView(): GroundCloudView {
     const view = this.cloud;
-    view.earth = this.source && this.earthDrawn ? this.earth.texture : null;
+    view.earth = this.fed && this.earthDrawn ? this.earth.texture : null;
     const near = this.near;
-    view.near = this.source && near.drawn ? near.texture : null;
+    view.near = this.fed && near.drawn ? near.texture : null;
     if (near.frame) {
       view.centre.copy(near.frame.centre);
       view.east.copy(near.frame.east);
       view.north.copy(near.frame.north);
     }
     view.highest = Math.max(
-      this.earthGrid?.max ?? 0,
-      near.drawn ? (near.grid?.grid.max ?? 0) : 0,
+      this.earthHighest,
+      near.drawn ? near.highest : 0,
       0,
     );
     return view;
@@ -287,14 +350,35 @@ export class SceneryGround {
       return;
     }
     this.source = source;
+    if (!this.tiles) this.restart();
+  }
+
+  /**
+   * A store's tiles to draw the ground from, in place of the loader (`setSource`) while given:
+   * the World's relief store, its heights in this renderer's slots (`reliefGroundTiles`); null
+   * for none.
+   */
+  setTiles(tiles: SceneryGroundTiles | null) {
+    if (tiles?.key === this.tiles?.key) {
+      this.tiles = tiles;
+      return;
+    }
+    this.tiles = tiles;
+    this.restart();
+  }
+
+  // Every map drawn anew, from the tiles or the loader; the Earth's grid asked of the loader.
+  private restart() {
     const generation = ++this.generation;
     this.earthGrid = null;
     this.earthDrawn = false;
+    this.earthHighest = 0;
     this.near.reset();
     this.fine.reset();
     this.map.uniforms.uGround.value.set(0, 0, 0, 0);
     this.version++;
-    if (!source) return;
+    const source = this.source;
+    if (!source || this.tiles) return;
     const columns = 2 ** (EARTH_DEPTH + 1);
     const rows = 2 ** EARTH_DEPTH;
     loadGrid(
@@ -321,14 +405,19 @@ export class SceneryGround {
   update(renderer: WebGLRenderer, globe: Globe, position: Vector3) {
     const origin = globe.conformalOrigin;
     const on = this.map.uniforms.uGround.value;
-    if (!origin || !this.source) {
+    if (!origin || !this.fed) {
       on.set(0, 0, 0, 0);
+      return;
+    }
+    if (this.tiles) {
+      this.updateTiles(renderer, globe, position, origin, this.tiles);
       return;
     }
     if (this.earthGrid && (!this.earthDrawn || this.earthOrigin !== origin)) {
       this.draw(renderer, this.earthGrid, origin, null);
       this.earthOrigin = origin;
       this.earthDrawn = true;
+      this.earthHighest = this.earthGrid.max;
       this.version++;
     }
     const low = globe.altitude(position);
@@ -360,6 +449,106 @@ export class SceneryGround {
         level.origin = origin;
         level.frame = frame;
         level.drawn = true;
+        level.highest = grid.max;
+      }
+    }
+    this.cloud.reach = NEAR.reach / globe.radius;
+    this.place(globe);
+  }
+
+  // From a store's tiles: the Earth's map from its base level once that is in, and each map
+  // about the camera from the finest tile in over each square of its depth, drawn again as the
+  // camera's foot moves as far as from a grid, or the tiles under it change.
+  private updateTiles(
+    renderer: WebGLRenderer,
+    globe: Globe,
+    position: Vector3,
+    origin: ConformalOrigin,
+    tiles: SceneryGroundTiles,
+  ) {
+    if (tiles.ready && (!this.earthDrawn || this.earthOrigin !== origin)) {
+      const index = geoTileCoverIndex(
+        [-180, -90, 180, 90],
+        tiles.baseDepth,
+        key => tiles.has(key),
+        Infinity,
+      );
+      const highest = this.drawTiles(renderer, tiles, index, origin, null);
+      // Short of slots, drawn again next frame; nothing reads it before.
+      if (highest !== null) {
+        this.earthOrigin = origin;
+        this.earthDrawn = true;
+        this.earthHighest = highest;
+        this.version++;
+      }
+    }
+    const low = globe.altitude(position);
+    const at = low < NEAR.highest ? globe.geographic(position) : null;
+    for (const level of [this.near, this.fine]) {
+      const { spec } = level;
+      if (at && low < spec.highest) {
+        const last = level.at;
+        if (
+          !last ||
+          greatCircle(
+            at.latitude,
+            at.longitude,
+            last.latitude,
+            last.longitude,
+          ) *
+            globe.radius >
+            spec.move * spec.reach
+        ) {
+          level.at = { latitude: at.latitude, longitude: at.longitude };
+          level.coverFor = -1;
+        }
+      }
+      // Looked at again once the tiles changed; drawn again where those under it did.
+      if (
+        !level.at ||
+        !tiles.ready ||
+        (level.coverFor === tiles.version &&
+          level.drawn &&
+          level.origin === origin)
+      )
+        continue;
+      level.coverFor = tiles.version;
+      const { latitude, longitude } = level.at;
+      const { south, north, across } = levelBox(
+        latitude,
+        spec.reach,
+        globe.radius,
+      );
+      const index = geoTileCoverIndex(
+        [longitude - across, south, longitude + across, north],
+        spec.tileDepth,
+        key => tiles.has(key),
+        INDEX_COLUMNS,
+      );
+      const cover = index.keys.join(',');
+      if (cover === level.cover && level.drawn && level.origin === origin)
+        continue;
+      const frame = groundLevelFrame(origin, latitude, longitude);
+      level.index = 1 - level.index;
+      const highest = this.drawTiles(
+        renderer,
+        tiles,
+        index,
+        origin,
+        level,
+        frame,
+        globe.radius,
+      );
+      level.origin = origin;
+      level.frame = frame;
+      level.drawn = true;
+      // Short of slots, some of its squares lie at the sea's level: drawn again next frame.
+      if (highest === null) {
+        level.cover = '';
+        level.coverFor = -1;
+      } else {
+        level.cover = cover;
+        level.highest = highest;
       }
     }
     this.cloud.reach = NEAR.reach / globe.radius;
@@ -419,12 +608,7 @@ export class SceneryGround {
     const { depth, cells, reach: levelReach, mostTiles } = level.spec;
     const generation = this.generation;
     const span = 180 / 2 ** depth;
-    // The square's corners lie √2 its reach off: some margin over that.
-    const reach = (1.5 * levelReach) / radius / DEG;
-    const south = Math.max(latitude - reach, -90);
-    const north = Math.min(latitude + reach, 90);
-    const widest = Math.min(Math.max(Math.abs(south), Math.abs(north)), 85);
-    const across = reach / Math.cos(widest * DEG);
+    const { south, north, across } = levelBox(latitude, levelReach, radius);
     const rows = 2 ** depth;
     const firstRow = Math.min(Math.floor((90 - north) / span), rows - 1);
     const lastRow = Math.min(Math.floor((90 - south) / span), rows - 1);
@@ -479,6 +663,91 @@ export class SceneryGround {
       grid.north,
       grid.step,
     );
+    this.render(renderer, origin, level, frame, radius);
+    u.uTerrainGrid.value = null;
+    texture.dispose();
+  }
+
+  // Draw the squares of `index` (`geoTileCoverIndex`) for `origin`, as `draw` does a grid, each
+  // from its tile in its slot. Returns the highest ground of the tiles drawn; null where a tile
+  // had no slot (its squares at the sea's level).
+  private drawTiles(
+    renderer: WebGLRenderer,
+    tiles: SceneryGroundTiles,
+    index: GeoTileCoverIndex,
+    origin: ConformalOrigin,
+    level: GroundLevel | null,
+    frame?: GroundLevelFrame,
+    radius = origin.sphere.radius,
+  ): number | null {
+    const { columns, rows, keys } = index;
+    // Per square, its tile's slot (-1: none), west longitude, north latitude and span.
+    const texels = new Float32Array(columns * rows * 4);
+    const slots = new Map<number, number>();
+    let complete = true;
+    let highest = 0;
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      let slot = -1;
+      if (key >= 0) {
+        let known = slots.get(key);
+        if (known === undefined) {
+          known = tiles.slotOf(key);
+          slots.set(key, known);
+          if (known < 0) complete = false;
+          else highest = Math.max(highest, tiles.highest(key));
+        }
+        slot = known;
+      }
+      const [west, north, span] = slot >= 0 ? geoTileRegion(key) : [0, 0, 1];
+      texels[4 * i] = slot;
+      texels[4 * i + 1] = west;
+      texels[4 * i + 2] = north;
+      texels[4 * i + 3] = span;
+    }
+    const texture = new DataTexture(
+      texels,
+      columns,
+      rows,
+      RGBAFormat,
+      FloatType,
+    );
+    texture.minFilter = texture.magFilter = NearestFilter;
+    texture.generateMipmaps = false;
+    texture.needsUpdate = true;
+
+    const u = this.material.uniforms;
+    u.uTerrainSource.value = 1;
+    u.uTerrainTileHeights.value = tiles.heights;
+    u.uTerrainTileCells.value = tiles.cells;
+    u.uTerrainIndex.value = texture;
+    (u.uTerrainIndexPlace.value as Vector3).set(
+      index.west,
+      index.north,
+      index.span,
+    );
+    (u.uTerrainIndexSize.value as Vector2).set(columns, rows);
+    // The Earth's map's slopes over its tiles' cells.
+    (u.uTerrainGridPlace.value as Vector3).set(0, 0, index.span / tiles.cells);
+    this.render(renderer, origin, level, frame, radius);
+    u.uTerrainSource.value = 0;
+    u.uTerrainTileHeights.value = null;
+    u.uTerrainIndex.value = null;
+    texture.dispose();
+    return complete ? highest : null;
+  }
+
+  // Draw the map, its source's uniforms set, for `origin`: into the Earth's cube map (`level`
+  // null), or into `level`'s next target with its frame. Leaves `renderer`'s target and
+  // settings as they were.
+  private render(
+    renderer: WebGLRenderer,
+    origin: ConformalOrigin,
+    level: GroundLevel | null,
+    frame: GroundLevelFrame | undefined,
+    radius: number,
+  ) {
+    const u = this.material.uniforms;
     const latitudes = u.uTerrainLatitudes.value as number[];
     for (let i = 0; i <= LATITUDES; i++)
       latitudes[i] = geodeticLatitude(
@@ -516,8 +785,6 @@ export class SceneryGround {
       }
       this.scene.remove(this.generator);
     });
-    u.uTerrainGrid.value = null;
-    texture.dispose();
   }
 
   /** Dispose of what it holds; its material through `release` (default `dispose`). */
@@ -697,6 +964,17 @@ function greatCircle(lat1: number, lon1: number, lat2: number, lon2: number) {
   const s2 = Math.sin(((lon2 - lon1) * DEG) / 2);
   const h = s1 * s1 + Math.cos(lat1 * DEG) * Math.cos(lat2 * DEG) * s2 * s2;
   return 2 * Math.asin(Math.min(Math.sqrt(h), 1));
+}
+
+// What a map's square about `latitude` (degrees), `levelReach` from its middle to its sides,
+// takes in: its south and north latitudes, and degrees either way along a parallel. Its corners
+// lie √2 its reach off: some margin over that.
+function levelBox(latitude: number, levelReach: number, radius: number) {
+  const reach = (1.5 * levelReach) / radius / DEG;
+  const south = Math.max(latitude - reach, -90);
+  const north = Math.min(latitude + reach, 90);
+  const widest = Math.min(Math.max(Math.abs(south), Math.abs(north)), 85);
+  return { south, north, across: reach / Math.cos(widest * DEG) };
 }
 
 /**

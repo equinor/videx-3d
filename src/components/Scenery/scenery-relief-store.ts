@@ -1,0 +1,68 @@
+// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md, "Tiles as a service"): the
+// data tiles' relief store as what draws or reads it in a renderer takes it. Not exported yet.
+
+import {
+  DATA_TILE_CELLS,
+  DATA_TILE_DETAIL,
+  type DataTile,
+} from '../../sdk/geometries/data-tile';
+import type { ReliefTile } from '../../sdk/geometries/relief-tiles';
+import type { TileSlots, TileStore } from '../../sdk/tiles/tile-store';
+import type { SceneryGroundTiles } from './scenery-ground';
+import { SceneryReliefTileTextures } from './scenery-relief-tiles';
+
+/** Texture slots in a renderer for the relief store's tiles: as many as a view draws, with room for the ground's maps. */
+export const RELIEF_STORE_SLOTS = 512;
+
+/** The relief store's tiles in a renderer: their heights, normals and layers, today's relief's texture format. */
+export type ReliefStoreSlots = TileSlots<
+  DataTile,
+  ReliefTile,
+  SceneryReliefTileTextures
+>;
+
+/**
+ * The relief store's tiles in `renderer`'s texture slots: the same for everything that draws or
+ * reads them there (the relief's drawing, the `Scenery`'s ground maps), so a tile is put in once.
+ */
+export function reliefStoreSlots(
+  store: TileStore<DataTile>,
+  renderer: object,
+): ReliefStoreSlots {
+  return store.slots(
+    renderer,
+    'relief',
+    () =>
+      new SceneryReliefTileTextures(
+        DATA_TILE_CELLS,
+        RELIEF_STORE_SLOTS,
+        DATA_TILE_DETAIL,
+      ),
+    tile => tile.relief,
+  );
+}
+
+/** The relief store as a `SceneryGround` draws its maps from it, through `slots`. */
+export function reliefGroundTiles(
+  store: TileStore<DataTile>,
+  slots: ReliefStoreSlots,
+): SceneryGroundTiles {
+  return {
+    key: store.key,
+    get version() {
+      return store.version;
+    },
+    get ready() {
+      return store.baseReady;
+    },
+    baseDepth: store.baseDepth,
+    cells: DATA_TILE_CELLS,
+    heights: slots.textures.heights,
+    has: key => store.get(key) !== undefined,
+    slotOf: key => {
+      const tile = store.get(key);
+      return tile ? slots.slotOf(key, tile) : -1;
+    },
+    highest: key => store.get(key)?.max ?? 0,
+  };
+}

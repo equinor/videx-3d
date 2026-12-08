@@ -12,7 +12,6 @@ import {
   DATA_TILE_CELLS,
   type DataTile,
 } from '../../../sdk/geometries/data-tile';
-import type { ReliefTile } from '../../../sdk/geometries/relief-tiles';
 import type { Globe } from '../../../sdk/projection/globe';
 import type {
   DataTileDraw,
@@ -26,10 +25,11 @@ import type {
 import type { DataTileSelection } from '../../../sdk/tiles/data-tile-selection';
 import { geoTileOffsets } from '../../../sdk/tiles/geo-tile-globe';
 import { tileAddress, tileDepth } from '../../../sdk/tiles/tile-keys';
-import type { TileSlots, TileStore } from '../../../sdk/tiles/tile-store';
+import type { TileStore } from '../../../sdk/tiles/tile-store';
 import { isReversedDepth } from '../../../sdk/utils/depth-buffer';
 import { pixelsPerUnit } from '../../../sdk/utils/lod';
 import { ReliefChoiceGate } from '../scenery-relief-gate';
+import type { ReliefStoreSlots } from '../scenery-relief-store';
 import type { SceneryReliefTileTextures } from '../scenery-relief-tiles';
 import {
   DATA_DRAW_TEXELS,
@@ -71,12 +71,8 @@ export type DataTilesMaterials = {
   wire: ShaderMaterial | null;
 };
 
-/** The data tiles' heights, normals and layers in a renderer: today's relief's texture slots. */
-export type DataTilesSlots = TileSlots<
-  DataTile,
-  ReliefTile,
-  SceneryReliefTileTextures
->;
+/** The data tiles' heights, normals and layers in a renderer: the relief store's slots there. */
+export type DataTilesSlots = ReliefStoreSlots;
 
 // Chosen again halfway through the margin: the companion's answer comes a frame later.
 const CHOOSE_AHEAD = 0.5;

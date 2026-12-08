@@ -123,3 +123,82 @@ export function geoDrawnTileAt(
   }
   return null;
 }
+
+/**
+ * The geographic squares of one depth over a box, each with the tile that covers it
+ * ({@link geoTileCoverIndex}): what a map drawn from the tiles in reads through, a texel a
+ * square.
+ *
+ * @group Tiles
+ */
+export type GeoTileCoverIndex = {
+  depth: number;
+  /** the north-west square's west longitude (round the globe from there east) and north latitude, degrees */
+  west: number;
+  north: number;
+  /** a square's span, degrees */
+  span: number;
+  columns: number;
+  rows: number;
+  /** per square, row by row from the north-west, the tile over it (its key, beyond 32 bits), -1 for none */
+  keys: Float64Array;
+};
+
+/**
+ * The squares of `depth` over a box (west, south, east and north, degrees; east past west, the
+ * box may pass ±180°), each with the finest tile at or above it that `has` holds — itself, or
+ * its nearest ancestor — or -1 where none does: the tiles in, finest on top, as a map of that
+ * depth's detail reads them. Its columns go round the globe; at most `maxColumns`.
+ *
+ * @group Tiles
+ */
+export function geoTileCoverIndex(
+  [boxWest, boxSouth, boxEast, boxNorth]: [number, number, number, number],
+  depth: number,
+  has: (key: number) => boolean,
+  maxColumns = 64,
+): GeoTileCoverIndex {
+  const span = 180 / 2 ** depth;
+  const allRows = 2 ** depth;
+  const allColumns = 2 * allRows;
+  const rowOf = (latitude: number) =>
+    Math.min(Math.max(Math.floor((90 - latitude) / span), 0), allRows - 1);
+  const firstRow = rowOf(boxNorth);
+  const rows = rowOf(boxSouth) - firstRow + 1;
+  const firstColumn = Math.floor((boxWest + 180) / span);
+  const columns = Math.min(
+    Math.floor((boxEast + 180) / span) - firstColumn + 1,
+    allColumns,
+    maxColumns,
+  );
+  const keys = new Float64Array(columns * rows);
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < columns; c++) {
+      const column =
+        (((firstColumn + c) % allColumns) + allColumns) % allColumns;
+      let at = geoTileKeyAt(
+        depth,
+        -180 + (column + 0.5) * span,
+        90 - (firstRow + r + 0.5) * span,
+      );
+      let found = -1;
+      for (;;) {
+        if (has(at)) {
+          found = at;
+          break;
+        }
+        if (tileDepth(at) === 0) break;
+        at = tileParent(at);
+      }
+      keys[r * columns + c] = found;
+    }
+  return {
+    depth,
+    west: -180 + firstColumn * span,
+    north: 90 - firstRow * span,
+    span,
+    columns,
+    rows,
+    keys,
+  };
+}

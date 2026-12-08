@@ -66,7 +66,9 @@ export type TileSlotTextures<P> = {
  * while it is used (each frame, {@link slotOf} or {@link touch}), the least recently used let go
  * when all are taken, and every slot of a tile the store lets go of freed
  * ({@link TileStore.slots}). Shared by every user in that renderer: one not drawing anew this
- * frame still touches what it draws, or another may take its slots.
+ * frame still touches what it draws, or another may take its slots. A slot used this frame or
+ * the last is never taken: a user reading after the store's flush (at the default frame
+ * priority, say) counts a frame on from one in the tiles' phases.
  */
 export class TileSlots<
   T,
@@ -81,7 +83,7 @@ export class TileSlots<
     private readonly clock: () => number,
   ) {}
 
-  /** The tile's slot, put in if it has none; -1 while every slot is used this frame. */
+  /** The tile's slot, put in if it has none; -1 while every slot was used this frame or the last. */
   slotOf(key: number, tile: T): number {
     const now = this.clock();
     const held = this.held.get(key);
@@ -93,7 +95,10 @@ export class TileSlots<
     if (slot < 0) {
       let oldest: [number, { slot: number; used: number }] | null = null;
       for (const entry of this.held)
-        if (entry[1].used < now && (!oldest || entry[1].used < oldest[1].used))
+        if (
+          entry[1].used < now - 1 &&
+          (!oldest || entry[1].used < oldest[1].used)
+        )
           oldest = entry;
       if (!oldest) return -1;
       this.release(oldest[0]);

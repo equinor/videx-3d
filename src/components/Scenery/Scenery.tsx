@@ -45,6 +45,9 @@ import { WaterMaterial } from '../Water/water-material';
 import { applyWaterSettings } from '../Water/water-settings';
 import { useWorld } from '../World/world-context';
 import { useWorldRelief } from '../World/world-relief';
+import { RELIEF_TILES, useTileStore } from '../World/world-tiles';
+import type { DataTile } from '../../sdk/geometries/data-tile';
+import type { TileStore } from '../../sdk/tiles/tile-store';
 import { useWeatherWind } from '../Weather/useWeatherWind';
 import { useWeather } from '../Weather/weather-context';
 import { useWeatherWaves } from '../Weather/useWeatherWaves';
@@ -103,6 +106,7 @@ import { SceneryHollowGrip } from './scenery-hollow-grip';
 import { SceneryReliefHub } from './scenery-relief-hub';
 import type { ReliefSeabed } from './scenery-relief-look';
 import { SceneryGround } from './scenery-ground';
+import { reliefGroundTiles, reliefStoreSlots } from './scenery-relief-store';
 import { scenerySeaDefines } from './scenery-stage';
 import {
   SKY_HDR_SUN_RADIANCE,
@@ -820,11 +824,24 @@ export const Scenery = ({
   );
 
   // The ground from the World's relief, drawn once its program is compiled (in a scene of its
-  // own, without lights: see precompile), and the scene's while this is mounted.
+  // own, without lights: see precompile), and the scene's while this is mounted: from the tiles
+  // of its relief store where it has one (the data tiles, documents/tiles-redesign.md), in this
+  // renderer's slots, else from its relief's loader.
   const groundSource = worldRelief?.loader ?? null;
   useEffect(() => {
     sceneryGround.setSource(groundSource);
   }, [sceneryGround, groundSource]);
+  const reliefStore = useTileStore<TileStore<DataTile>>(RELIEF_TILES);
+  const groundTiles = useMemo(
+    () =>
+      reliefStore
+        ? reliefGroundTiles(reliefStore, reliefStoreSlots(reliefStore, gl))
+        : null,
+    [reliefStore, gl],
+  );
+  useEffect(() => {
+    sceneryGround.setTiles(groundTiles);
+  }, [sceneryGround, groundTiles]);
   const [groundReady, setGroundReady] = useState(false);
   useLayoutEffect(() => {
     const pending = precompile(

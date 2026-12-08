@@ -15,8 +15,6 @@ import { useCompanionTask } from '../../../hooks/useCompanionTask';
 import { useGenerator } from '../../../hooks/useGenerator';
 import { releaseMaterial } from '../../../rendering/precompile';
 import {
-  DATA_TILE_CELLS,
-  DATA_TILE_DETAIL,
   dataTileBytes,
   type DataTile,
 } from '../../../sdk/geometries/data-tile';
@@ -56,11 +54,11 @@ import {
   createReliefTileWireframeMaterial,
   createSceneryReliefTileFromBelowMaterial,
   createSceneryReliefTileMaterial,
-  SceneryReliefTileTextures,
   setReliefPlainSeabed,
   type ReliefWaterline,
   type SceneryReliefTileDebug,
 } from '../scenery-relief-tiles';
+import { reliefStoreSlots } from '../scenery-relief-store';
 import { useReliefLooks } from '../useReliefLooks';
 import { DataTilesView, type DataTilesStats } from './data-tiles-view';
 import vertexShader from './shaders/data-tile-mesh-vertex.glsl';
@@ -68,10 +66,6 @@ import vertexShader from './shaders/data-tile-mesh-vertex.glsl';
 // ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md): a debug component, not
 // exported. Its tiles come from the `dataTile` generator and its frame runs on the companion
 // (`dataTileFrameTask`): the stories' workers register both.
-
-// Texture slots in the renderer: a tile's heights, normals and layers each, today's relief's
-// format. As many as a view draws, with room: the least recently used let go first.
-const SLOTS = 512;
 
 export type DataTilesReliefProps = Pick<
   GeoReliefProps,
@@ -114,9 +108,10 @@ function dataMaterial(material: ShaderMaterial): ShaderMaterial {
  * (documents/tiles-redesign.md, "Tiles as a service"): a store (`RELIEF_TILES`) with the base
  * level first, within the `World`'s budget, and the camera's selection of it
  * (`RELIEF_TILES_MAIN`), what to load chosen on the companion and what to draw here from the
- * tiles in, in the `World`'s tiles' `select` phase; drawn in its `read` phase. Not drawn: the
- * overview past the far plane, see-through fields, the ground handed to a zone stack; nor handed
- * to the `World`: its tiles' loader (the sky's ground maps), the hub (what lies on the ground).
+ * tiles in, in the `World`'s tiles' `select` phase; drawn in its `read` phase. The `Scenery`'s
+ * ground maps (the sea's depth, the clouds' terrain) are drawn from its store's tiles. Not drawn:
+ * the overview past the far plane, see-through fields, the ground handed to a zone stack; nor
+ * handed to the `World`: the hub (what lies on the ground).
  */
 export const DataTilesRelief = ({
   layers,
@@ -202,17 +197,15 @@ export const DataTilesRelief = ({
       { room: registry.budgetBytes },
     );
     const selection = new DataTileSelection(store);
-    const slots = store.slots(
-      gl,
-      'relief',
-      () =>
-        new SceneryReliefTileTextures(DATA_TILE_CELLS, SLOTS, DATA_TILE_DETAIL),
-      tile => tile.relief,
-    );
     return {
       store,
       selection,
-      view: new DataTilesView(globe, store, selection, slots),
+      view: new DataTilesView(
+        globe,
+        store,
+        selection,
+        reliefStoreSlots(store, gl),
+      ),
     };
   }, [globe, mounted, registry, generate, layerKey, base, sourceKey, gl]);
   useEffect(() => {
