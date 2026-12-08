@@ -15,6 +15,7 @@ import {
   tileParent,
   tileSquare,
 } from '../src/sdk/tiles/tile-keys';
+import { TileCoverage } from '../src/sdk/tiles/tile-coverage';
 import { TileStreamer } from '../src/sdk/tiles/tile-streamer';
 
 const ROOT = 1024;
@@ -848,6 +849,30 @@ describe('selectPinnedTiles', () => {
       maxDepth: 2,
     });
     expect(keep.sort()).toEqual(path(105, 105, 2).sort());
+  });
+});
+
+describe('TileCoverage', () => {
+  const root = tileKey(1, 0, 0);
+  const [a, b, c, d] = tileChildren(root);
+
+  it('leaves bare only the squares beside the tiles drawn in a square', () => {
+    const [a0] = tileChildren(a);
+    const drawn = new TileCoverage([a0, b, tileKey(1, 1, 0)]);
+    expect(drawn.uncovered(root).sort()).toEqual(
+      [...tileChildren(a).slice(1), c, d].sort(),
+    );
+    expect(drawn.uncovered(tileKey(1, 1, 0))).toEqual([]);
+  });
+
+  it('counts a square covered under a coarser tile, and bare whole with none in it', () => {
+    const coarse = new TileCoverage([tileKey(0, 0, 0)]);
+    expect(coarse.uncovered(tileChildren(c)[2])).toEqual([]);
+    expect(new TileCoverage([]).uncovered(root)).toEqual([root]);
+  });
+
+  it('leaves nothing bare where the children cover the square together', () => {
+    expect(new TileCoverage([a, b, c, d]).uncovered(root)).toEqual([]);
   });
 });
 

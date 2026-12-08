@@ -16,8 +16,23 @@ import {
   type DataTileFrameOutput,
   type DataTileInfo,
 } from './data-tile-frame';
-import { tileAddress } from './tile-keys';
-import { TileStreamer } from './tile-streamer';
+import { GEO_TILE_ROOTS } from './geo-tile-keys';
+import { tileAddress, tileChildren, tileDepth } from './tile-keys';
+import { TileStreamer, type TileWant } from './tile-streamer';
+
+// Below any priority the frame gives (prefetches, the lowest, are -1): the base level loads last.
+const BASE_PRIORITY = -1e6;
+
+// Every geographic tile down to `depth`, coarsest first.
+function geoTileKeysTo(depth: number): number[] {
+  const keys: number[] = [];
+  let level = [...GEO_TILE_ROOTS];
+  for (let d = 0; d <= depth; d++) {
+    keys.push(...level);
+    level = level.flatMap(key => tileChildren(key));
+  }
+  return keys;
+}
 
 /** What the frame needs to know of a tile in. */
 export function dataTileInfo(tile: DataTile): DataTileInfo {
@@ -74,24 +89,34 @@ export class DataTileHost {
   >();
   /** the last answer taken */
   shown: DataTileFrameOutput | null = null;
+  /** the base level's depth: every tile down to it loaded and kept */
+  readonly baseDepth: number;
+  // The base level, asked for after anything the frame wants.
+  private readonly baseWants: TileWant[];
 
   constructor(options: {
     load: (key: number) => Promise<DataTile | null>;
     /** bytes the tiles in may hold; the frame's `budget`. Default `DATA_TILE_BUDGET` */
     budget?: number;
     /**
-     * the depth down to which tiles in are never let go: an ancestor of any square is always in,
-     * to draw it from until its own comes. Default 3 (some 170 tiles)
+     * the base level: the depth down to which every tile is loaded (at the lowest priority) and
+     * never let go, so an ancestor of any square is always in, to draw it from until its own
+     * comes (the view's cover). Default 3 (170 tiles, some 26 MB)
      */
-    keepDepth?: number;
+    baseDepth?: number;
     onLoad?: (key: number, tile: DataTile) => void;
     onEvict?: (key: number) => void;
   }) {
+    this.baseDepth = options.baseDepth ?? 3;
+    this.baseWants = geoTileKeysTo(this.baseDepth).map(key => ({
+      key,
+      priority: BASE_PRIORITY - tileDepth(key),
+    }));
     this.streamer = new TileStreamer<DataTile>(
       { load: options.load, bytes: dataTileBytes },
       {
         budget: options.budget ?? DATA_TILE_BUDGET,
-        keepDepth: options.keepDepth ?? 3,
+        keepDepth: this.baseDepth,
         onLoad: (key, tile) => {
           this.tilesOut.delete(key);
           this.tilesIn.set(key, dataTileInfo(tile));
@@ -164,7 +189,7 @@ export class DataTileHost {
       )
         return false;
     this.shown = output;
-    streamer.update(output.held, output.want);
+    streamer.update(output.held, [...output.want, ...this.baseWants]);
     const sources = new Set<number>();
     const blending = new Set<number>();
     for (const draw of output.draws) {

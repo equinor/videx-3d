@@ -1,6 +1,7 @@
 // ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md): a debug view, not exported.
 
 import {
+  Frustum,
   Group,
   Matrix4,
   Vector3,
@@ -22,11 +23,25 @@ import type {
   DataTileFrameOutput,
 } from '../../../sdk/tiles/data-tile-frame';
 import { DataTileHost } from '../../../sdk/tiles/data-tile-host';
-import { geoTileOffsets } from '../../../sdk/tiles/geo-tile-globe';
-import { geoTileKeyAt } from '../../../sdk/tiles/geo-tile-keys';
-import { tileAddress, tileDepth } from '../../../sdk/tiles/tile-keys';
+import {
+  geoTileDistance,
+  geoTileInView,
+  geoTileOffsets,
+} from '../../../sdk/tiles/geo-tile-globe';
+import { GEO_TILE_ROOTS, geoTileKeyAt } from '../../../sdk/tiles/geo-tile-keys';
+import { TileCoverage } from '../../../sdk/tiles/tile-coverage';
+import {
+  tileAddress,
+  tileChildren,
+  tileDepth,
+  tileParent,
+} from '../../../sdk/tiles/tile-keys';
 import { pixelsPerUnit } from '../../../sdk/utils/lod';
-import { ReliefChoiceGate } from '../scenery-relief-gate';
+import {
+  ReliefChoiceGate,
+  reliefChoiceCovers,
+  type ReliefChoicePose,
+} from '../scenery-relief-gate';
 import { SceneryReliefTileTextures } from '../scenery-relief-tiles';
 import {
   DATA_DRAW_TEXELS,
@@ -50,6 +65,10 @@ export type DataTilesStats = {
   blending: number;
   /** draws left out for want of a texture slot */
   slotless: number;
+  /** squares drawn from the base level, where nothing the frame chose is drawn */
+  cover: number;
+  /** answers left untaken so far: chosen for a view the camera had left */
+  skipped: number;
   /** ms the last frame's update took on the main thread (its draws not counted) */
   updateMs: number;
 };
@@ -68,6 +87,8 @@ const CHOOSE_AHEAD = 0.5;
 // Texture slots: a tile's heights, normals and layers each, today's relief's format. As many
 // as a view draws and swaps from, with room: the least recently drawn let go first.
 const SLOTS = 512;
+// The poses of the inputs sent and not answered yet, kept at most.
+const SENT_KEPT = 32;
 const scratchLon = new Float32Array(2);
 const scratchChi = new Float32Array(3);
 
@@ -78,6 +99,11 @@ const scratchChi = new Float32Array(3);
  * batched draw (`DataTileBatch`) with today's relief materials, their vertex shader the data
  * meshes' (data-tile-mesh-vertex.glsl), each tile's heights, normals and layers in today's
  * texture slots (`SceneryReliefTileTextures`), so it is shaded exactly as today's tiles are.
+ *
+ * An answer chosen for a view the camera has left is not taken while the one drawn still covers
+ * the camera (a jump away and back). Wherever nothing the frame chose is drawn in view (a jump, a
+ * tile gone), the base level (`DataTileHost.baseDepth`, always in) is drawn instead, clipped to
+ * the squares left bare: never a hole.
  */
 export class DataTilesView {
   readonly group = new Group();
@@ -91,6 +117,19 @@ export class DataTilesView {
   private readonly chosenView = new Matrix4();
   private readonly chosenEye = new Vector3();
   private chosenSeen = 0;
+  private chosenPose: ReliefChoicePose | null = null;
+  // Per input sent (its `now`), where it was chosen; and where the answer drawn was.
+  private readonly sent = new Map<number, ReliefChoicePose | null>();
+  private shownPose: ReliefChoicePose | null = null;
+  private skipped = 0;
+  private readonly pixelError: number;
+  // The camera this frame, for the cover.
+  private readonly frustum = new Frustum();
+  private readonly frustumMatrix = new Matrix4();
+  private eyeAt = { latitude: 0, longitude: 0 };
+  private eyeHeight = 0;
+  // The base level's deepest squares: drawn from where nothing else is.
+  private readonly baseKeys: number[];
   private perUnit = 1;
   private changes = 0;
   private due = true;
@@ -118,6 +157,7 @@ export class DataTilesView {
     init: DataTileFrameInit,
   ) {
     this.group.name = 'data-tiles';
+    this.pixelError = init.pixelError ?? 2;
     this.host = new DataTileHost({
       load,
       budget: init.budget,
@@ -135,6 +175,10 @@ export class DataTilesView {
         this.changes++;
       },
     });
+    let level = [...GEO_TILE_ROOTS];
+    for (let d = 0; d < this.host.baseDepth; d++)
+      level = level.flatMap(key => tileChildren(key));
+    this.baseKeys = level;
   }
 
   /**
@@ -181,9 +225,13 @@ export class DataTilesView {
 
   /** The frame's next input: the view chosen for, and the tiles come and gone. */
   input(generation: number): DataTileFrameInput {
+    const now = performance.now();
+    this.sent.set(now, this.chosenPose);
+    if (this.sent.size > SENT_KEPT)
+      this.sent.delete(this.sent.keys().next().value!);
     return this.host.input(
       {
-        now: performance.now(),
+        now,
         globe: this.globe,
         eye: this.chosenEye,
         view: this.chosenView,
@@ -229,7 +277,20 @@ export class DataTilesView {
     const result = instance?.take();
     if (result) {
       this.companionMs = result.ms;
-      if (!host.take(result.output)) this.due = true;
+      // Where it was chosen, and the inputs before it, answered or never to be.
+      const pose = this.sent.get(result.output.now) ?? null;
+      for (const sentAt of this.sent.keys())
+        if (sentAt <= result.output.now) this.sent.delete(sentAt);
+      const left =
+        !!pose &&
+        !!this.shownPose &&
+        !reliefChoiceCovers(pose, camera) &&
+        reliefChoiceCovers(this.shownPose, camera);
+      if (left) {
+        this.skipped++;
+        this.due = true;
+      } else if (host.take(result.output)) this.shownPose = pose;
+      else this.due = true;
     }
 
     const altitude = globe.altitude(camera.position);
@@ -251,6 +312,7 @@ export class DataTilesView {
         this.chosenView,
       );
       this.chosenEye.copy(camera.position);
+      this.chosenPose = this.gate.pose();
       this.chosenSeen = Math.min(reach, horizon);
       this.perUnit = pixelsPerUnit(camera, heightPixels)(1);
       this.due = true;
@@ -268,7 +330,15 @@ export class DataTilesView {
       this.faces.mesh.visible = visible && (!under || !!materials.below);
     }
     if (this.wire) this.wire.mesh.visible = visible && !under;
-    this.draw();
+    this.frustum.setFromProjectionMatrix(
+      this.frustumMatrix.multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+    );
+    this.eyeAt = at;
+    this.eyeHeight = altitude;
+    this.draw(camera);
     if (this.stats) this.stats.updateMs = performance.now() - began;
   }
 
@@ -312,23 +382,22 @@ export class DataTilesView {
     return placed;
   }
 
-  private draw() {
+  private draw(camera: PerspectiveCamera) {
     this.frames++;
     const { host } = this;
-    const draws = host.shown?.draws ?? [];
     const batchDraws: DataTileBatchDraw[] = [];
     let triangles = 0;
     let fills = 0;
     let deepest = 0;
     let blending = 0;
     let slotless = 0;
-    for (const draw of draws) {
+    const push = (draw: DataTileDraw): boolean => {
       const tile = host.streamer.get(draw.data);
-      if (!tile) continue;
+      if (!tile) return false;
       const slot = this.slotOf(tile);
       if (slot < 0) {
         slotless++;
-        continue;
+        return false;
       }
       const row = new Float32Array(DATA_DRAW_TEXELS * 4);
       const { lon, chi } = this.place(draw.data);
@@ -351,13 +420,20 @@ export class DataTilesView {
       batchDraws.push({ key: draw.key, tile, level: draw.mesh, row, start });
       triangles += tile.meshes[draw.mesh].triangles.length / 3;
       deepest = Math.max(deepest, tileDepth(draw.key));
-    }
+      return true;
+    };
+    for (const draw of host.shown?.draws ?? []) push(draw);
+    const chosen = batchDraws.length;
+    const chosenFills = fills;
+    this.cover(camera, batchDraws, push);
     this.faces?.sync(batchDraws);
     this.wire?.sync(batchDraws);
     const { resident, bytes, loading, queued } = host.streamer.stats;
     this.stats = {
-      drawn: batchDraws.length,
-      fills,
+      drawn: chosen,
+      fills: chosenFills,
+      cover: batchDraws.length - chosen,
+      skipped: this.skipped,
       triangles,
       deepest,
       resident,
@@ -369,6 +445,58 @@ export class DataTilesView {
       slotless,
       updateMs: 0,
     };
+  }
+
+  // The base level where nothing chosen is drawn in view: for each of its squares, its deepest
+  // tile in (itself, or an ancestor while it loads), drawn over the squares under it left bare,
+  // clipped to each, with the coarsest of its meshes within `pixelError` there.
+  private cover(
+    camera: PerspectiveCamera,
+    drawn: readonly DataTileBatchDraw[],
+    push: (draw: DataTileDraw) => boolean,
+  ) {
+    const { globe, frustum, eyeAt, eyeHeight } = this;
+    const eye = camera.position;
+    const coverage = new TileCoverage(drawn.map(draw => draw.key));
+    for (const base of this.baseKeys) {
+      let data = base;
+      let tile = this.host.streamer.get(data);
+      while (!tile && tileDepth(data) > 0) {
+        data = tileParent(data);
+        tile = this.host.streamer.get(data);
+      }
+      if (!tile) continue;
+      const { min, max } = tile;
+      if (!geoTileInView(globe, base, frustum, eye, eyeAt, min, max)) continue;
+      for (const key of coverage.uncovered(base)) {
+        if (
+          key !== base &&
+          !geoTileInView(globe, key, frustum, eye, eyeAt, min, max)
+        )
+          continue;
+        const distance = geoTileDistance(
+          globe,
+          key,
+          eye,
+          eyeAt,
+          eyeHeight,
+          min,
+          max,
+        );
+        const allowed =
+          (this.pixelError * Math.max(distance, 1)) / this.perUnit;
+        let mesh = tile.meshes.findIndex(m => m.error <= allowed);
+        if (mesh < 0) mesh = tile.meshes.length - 1;
+        push({
+          key,
+          data,
+          mesh,
+          morph: [Infinity, Infinity],
+          from: null,
+          blend: 1,
+        });
+      }
+    }
   }
 
   // A swap under way: its blend, where it lies in the tile it blends from and that one's slot

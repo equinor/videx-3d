@@ -421,6 +421,13 @@ hollow, from below):
 **The waterline** is an option of both reliefs (`waterline` on `GeoRelief`, a colour and a width
 in pixels), drawn where the data's height crosses 0, antialiased by its screen-space gradient.
 
+**Jumps** (2026-12-08). An answer chosen for a view the camera has since left is not taken while
+the one drawn still covers the camera (`reliefChoiceCovers`, the gate's own test): jumping
+between saved views drew, for a frame, a set chosen for the other view (1 tile of 128 at
+2 200 km). And the base level (`DataTileHost.baseDepth`, 3: every tile down to it loaded last and
+never let go, some 26 MB) is drawn wherever nothing chosen is in view (`TileCoverage`), clipped to
+the squares left bare: a jump shows coarse ground for a frame or two, not the void.
+
 ## The sea, the clouds, the weather and the wind
 
 The sea's surface (its waves and its own grid about the camera) stays its own; what it reads

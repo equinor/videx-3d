@@ -122,8 +122,8 @@ function useDataTileStats(shown: boolean) {
       if (!element.current) return;
       setHudText(
         element.current,
-        `data tiles ${stats.drawn} (${stats.fills} fills)  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.deepest}  ·  swapping ${stats.blending}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}\n` +
-          `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  loading ${stats.loading}  ·  companion ${stats.companionMs.toFixed(1)} ms  ·  update ${stats.updateMs.toFixed(2)} ms${stats.step > 0 ? `  ·  budget step ${stats.step}` : ''}`,
+        `data tiles ${stats.drawn} (${stats.fills} fills, ${stats.cover} cover)  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.deepest}  ·  swapping ${stats.blending}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}\n` +
+          `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  loading ${stats.loading}  ·  companion ${stats.companionMs.toFixed(1)} ms  ·  update ${stats.updateMs.toFixed(2)} ms${stats.skipped > 0 ? `  ·  ${stats.skipped} answers skipped` : ''}${stats.step > 0 ? `  ·  budget step ${stats.step}` : ''}`,
       );
     },
     [element],
