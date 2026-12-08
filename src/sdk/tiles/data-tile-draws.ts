@@ -47,9 +47,15 @@ export type DataTileDrawView = {
   seen: number;
 };
 
+/**
+ * Ms a data tile's swap moves its vertices over by default: its shading is its own at once, so
+ * only the geometry's step is softened, and readers of the drawn ground see it move briefly.
+ */
+export const DATA_TILE_TRANSITION = 150;
+
 /** How a {@link DataTileDrawing} chooses and swaps. */
 export type DataTileDrawOptions = DataTileChoiceRules & {
-  /** ms a swap's vertices move over, from the coarser surface to their own. Default 300 */
+  /** ms a swap's vertices move over, from the coarser surface to their own. Default `DATA_TILE_TRANSITION` */
   transition?: number;
 };
 
@@ -84,7 +90,7 @@ export class DataTileDrawing {
 
   constructor(options: DataTileDrawOptions = {}) {
     this.rules = dataTileChoiceRules(options);
-    this.transition = options.transition ?? 300;
+    this.transition = options.transition ?? DATA_TILE_TRANSITION;
     this.geoView = {
       globe: new Globe(),
       eye: new Vector3(),
@@ -101,7 +107,7 @@ export class DataTileDrawing {
   /** The rules and the swaps' time from now on: choose again for them to show. */
   configure(options: DataTileDrawOptions) {
     this.rules = dataTileChoiceRules(options);
-    this.transition = options.transition ?? 300;
+    this.transition = options.transition ?? DATA_TILE_TRANSITION;
   }
 
   /** whether a swap is under way: {@link advance} each frame */

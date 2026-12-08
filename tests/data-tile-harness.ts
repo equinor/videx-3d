@@ -13,7 +13,10 @@ import {
   dataTileBytes,
   type DataTile,
 } from '../src/sdk/geometries/data-tile';
-import { DataTileDrawing } from '../src/sdk/tiles/data-tile-draws';
+import {
+  DATA_TILE_TRANSITION,
+  DataTileDrawing,
+} from '../src/sdk/tiles/data-tile-draws';
 import {
   DATA_TILE_BUDGET,
   DataTileFrame,
@@ -45,7 +48,7 @@ import type { SessionDriver, SessionRecord } from './relief-session';
 // Simulated ms a tile takes to build, on one worker (`buildDataTile` measured some 8 ms warm).
 const BUILD_MS = 8;
 const PIXEL_ERROR = 2;
-const TRANSITION = 300;
+const TRANSITION = DATA_TILE_TRANSITION;
 // Chosen again halfway through the margin: the companion's answer comes a frame later.
 const CHOOSE_AHEAD = Number(process.env.AHEAD ?? 0.5);
 // Bytes the tiles held and asked for may take, and the streamer holds: the frame's default.

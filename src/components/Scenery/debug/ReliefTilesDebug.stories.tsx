@@ -33,6 +33,7 @@ import {
 } from '../../../storybook/decorators/progress-decorator';
 import { SceneryGenerators } from '../../../storybook/decorators/scenery-generators';
 import { setHudText } from '../../Html/hud';
+import { DATA_TILE_TRANSITION } from '../../../sdk/tiles/data-tile-draws';
 import { DataTilesRelief } from './DataTilesRelief';
 import type { DataTilesStats } from './data-tiles-view';
 import { GeoRelief } from '../../Layers/GeoRelief';
@@ -139,6 +140,7 @@ type ReliefTilesArgs = {
   cellPixels: number;
   detail: 1 | 2 | 4;
   transition: number;
+  dataTransition: number;
   settleTimeout: number;
   baseDepth: number;
   stageWidth: number;
@@ -197,7 +199,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
             pixelError={args.pixelError}
             cellPixels={args.dataCellPixels}
             maxDepth={args.dataMaxDepth}
-            transition={args.transition}
+            transition={args.dataTransition}
             color={relief.color}
             contours={relief.contours}
             layerLooks={relief.layerLooks}
@@ -278,6 +280,7 @@ const meta = {
         cellPixels: 8,
         detail: 2,
         transition: 300,
+        dataTransition: DATA_TILE_TRANSITION,
         settleTimeout: 0,
         baseDepth: DEPTH,
         stageWidth: 16,
@@ -300,7 +303,7 @@ const meta = {
           control: { type: 'inline-radio' },
           options: ['today', 'data'],
           description:
-            'Which tiles draw the relief: TODAY\u2019s (`GeoRelief`), or DATA, the tiles redesign\u2019s prototype (`DataTilesRelief`, documents/tiles-redesign.md): one Delatin mesh per tile of its data, chosen on the companion and drawn in one batched draw with today\u2019s materials, so it looks as today\u2019s tiles do: only the triangles and the choice differ. Not drawn: the overview past the far plane, see-through fields. `pixelError`, `transition`, `tileDebug`, `tileWireframe` and `waterline` apply to both.',
+            'Which tiles draw the relief: TODAY\u2019s (`GeoRelief`), or DATA, the tiles redesign\u2019s prototype (`DataTilesRelief`, documents/tiles-redesign.md): one Delatin mesh per tile of its data, chosen on the companion and drawn in one batched draw with today\u2019s materials, so it looks as today\u2019s tiles do: only the triangles and the choice differ. Not drawn: the overview past the far plane, see-through fields. `pixelError`, `tileDebug`, `tileWireframe` and `waterline` apply to both; `transition` is today\u2019s, `dataTransition` DATA\u2019s.',
           table: { category: 'Relief' },
         },
         dataCellPixels: {
@@ -342,7 +345,13 @@ const meta = {
         transition: {
           control: { type: 'range', min: 0, max: 2000, step: 50 },
           description:
-            'Milliseconds a swap between levels of detail takes (`transition`): a region at a time, once all its tiles are in, its tiles blend their heights, slopes and colour from the ones they replace. 0 swaps at once.',
+            'TODAY\u2019s tiles: milliseconds a swap between levels of detail takes (`transition`): a region at a time, once all its tiles are in, its tiles blend their heights, slopes and colour from the ones they replace. 0 swaps at once.',
+          table: { category: 'Relief' },
+        },
+        dataTransition: {
+          control: { type: 'range', min: 0, max: 1000, step: 10 },
+          description:
+            'DATA tiles: milliseconds a swap moves a tile\u2019s vertices over, from the coarser ground drawn there before to their own (`transition`); its shading is its own at once. 0 swaps at once.',
           table: { category: 'Relief' },
         },
         settleTimeout: {

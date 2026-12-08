@@ -19,6 +19,7 @@ import {
   plainReliefLayer,
   type ReliefLayer,
 } from '../../../sdk/geometries/relief-tiles';
+import { DATA_TILE_TRANSITION } from '../../../sdk/tiles/data-tile-draws';
 import {
   dataTileFrameTask,
   type DataTileFrameInit,
@@ -64,7 +65,7 @@ export type DataTilesReliefProps = Pick<
   cellPixels?: number;
   /** the deepest tile chosen. Default 20 */
   maxDepth?: number;
-  /** ms a swap's vertices move over, from the coarser ground to their own; its shading is its own at once. Default 300 */
+  /** ms a swap's vertices move over, from the coarser ground to their own; its shading is its own at once. Default `DATA_TILE_TRANSITION` (150) */
   transition?: number;
   /** bytes the tiles may hold. Default `DATA_TILE_BUDGET` */
   budget?: number;
@@ -100,7 +101,7 @@ export const DataTilesRelief = ({
   pixelError = 2,
   cellPixels = 4,
   maxDepth = 20,
-  transition = 300,
+  transition = DATA_TILE_TRANSITION,
   budget,
   debug,
   wireframe = false,
