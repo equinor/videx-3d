@@ -6,10 +6,19 @@ import { tileAddress, tileChildren, tileDepth } from './tile-keys';
  * @group Tiles
  */
 export type TileSource<T> = {
-  /** the tile, or null where there is none (it is not asked for again for a while) */
-  load(key: number): Promise<T | null>;
+  /**
+   * the tile, or null where there is none (it is not asked for again for a while). With
+   * {@link parts}: holding at least `parts`, and given the tile in (`have`) when only parts it
+   * lacks are wanted, to build onto
+   */
+  load(key: number, parts?: number, have?: T): Promise<T | null>;
   /** what a tile in holds, for the budget */
   bytes(tile: T): number;
+  /**
+   * a tile's parts, as bits, where they are built as asked for (`TileWant.parts`): `all` of
+   * them, and those a tile holds. Without, every tile holds all there is
+   */
+  parts?: { all: number; of(tile: T): number };
 };
 
 /**
@@ -20,14 +29,16 @@ export type TileSource<T> = {
 export type TileStreamerOptions<T> = {
   /** loads at a time, per lane (see {@link TileWant.lane}). Default 4 */
   concurrency?: number;
+  /** loads at a time in a lane of its own count, by lane: one below another's, say. Default `concurrency` */
+  laneConcurrency?: Readonly<Record<number, number>>;
   /** what the tiles in may hold together, in bytes. Default 48 MB */
   budget?: number;
   /** tiles no deeper than this are never let go. Default 2 */
   keepDepth?: number;
   /** updates before a tile that came back empty, or failed, is asked for again. Default 120 */
   retryAfter?: number;
-  /** a tile has come in */
-  onLoad?: (key: number, tile: T) => void;
+  /** a tile has come in: anew, or in place of `previous` with more of its parts */
+  onLoad?: (key: number, tile: T, previous?: T) => void;
   /** a tile has been let go */
   onEvict?: (key: number, tile: T) => void;
 };
@@ -37,11 +48,18 @@ type Resident<T> = { tile: T; bytes: number; used: number };
 /**
  * A tile wanted by a {@link TileStreamer}: the most wanted first. Each `lane` (default 0)
  * loads up to `concurrency` at a time of its own, so what one lane wants never waits behind
- * another's: a view's near tiles and its far overview, say.
+ * another's: a view's near tiles and its far overview, say. `parts` (bits; default all) are
+ * the parts it is wanted with, where the source builds them as asked for: a tile in without
+ * them is loaded again onto what it holds.
  *
  * @group Tiles
  */
-export type TileWant = { key: number; priority: number; lane?: number };
+export type TileWant = {
+  key: number;
+  priority: number;
+  lane?: number;
+  parts?: number;
+};
 
 /**
  * Loads the tiles wanted, the most wanted first and a few at a time, and keeps those in
@@ -60,12 +78,13 @@ export class TileStreamer<T> {
   private budget: number;
   private readonly keepDepth: number;
   private readonly retryAfter: number;
-  private readonly onLoad?: (key: number, tile: T) => void;
+  private readonly laneConcurrency: Readonly<Record<number, number>>;
+  private readonly onLoad?: (key: number, tile: T, previous?: T) => void;
   private readonly onEvict?: (key: number, tile: T) => void;
 
   private resident = new Map<number, Resident<T>>();
-  /** what is loading, by the lane it was wanted in */
-  private loading = new Map<number, number>();
+  /** what is loading: the lane it was wanted in, and the parts asked for */
+  private loading = new Map<number, { lane: number; parts: number }>();
   private failed = new Map<number, number>();
   private queue: TileWant[] = [];
   private frame = 0;
@@ -76,6 +95,7 @@ export class TileStreamer<T> {
   constructor(source: TileSource<T>, options: TileStreamerOptions<T> = {}) {
     this.source = source;
     this.concurrency = options.concurrency ?? 4;
+    this.laneConcurrency = options.laneConcurrency ?? {};
     this.budget = options.budget ?? 48 * 1024 * 1024;
     this.keepDepth = options.keepDepth ?? 2;
     this.retryAfter = options.retryAfter ?? 120;
@@ -140,8 +160,13 @@ export class TileStreamer<T> {
       if (entry) entry.used = this.frame;
     }
     this.queue = wanted
-      .filter(({ key }) => {
-        if (this.resident.has(key) || this.loading.has(key)) return false;
+      .filter(want => {
+        const { key } = want;
+        const parts = this.partsOf(want);
+        const resident = this.resident.get(key);
+        if (resident && this.holds(resident.tile, parts)) return false;
+        const loading = this.loading.get(key);
+        if (loading && (loading.parts & parts) === parts) return false;
         const at = this.failed.get(key);
         return at === undefined || this.frame - at > this.retryAfter;
       })
@@ -159,23 +184,56 @@ export class TileStreamer<T> {
     this.held = 0;
   }
 
+  // The parts a want asks for: all there are unless it says.
+  private partsOf(want: TileWant): number {
+    return want.parts ?? this.source.parts?.all ?? -1;
+  }
+
+  // Whether a tile in holds `parts`.
+  private holds(tile: T, parts: number): boolean {
+    const of = this.source.parts;
+    return !of || (of.of(tile) & parts) === parts;
+  }
+
   private pump() {
     const busy = new Map<number, number>();
-    this.loading.forEach(lane => busy.set(lane, (busy.get(lane) ?? 0) + 1));
+    this.loading.forEach(({ lane }) =>
+      busy.set(lane, (busy.get(lane) ?? 0) + 1),
+    );
     let kept = 0;
     for (let at = 0; at < this.queue.length; at++) {
       const want = this.queue[at];
       const { key } = want;
       const lane = want.lane ?? 0;
-      if (this.resident.has(key) || this.loading.has(key)) continue;
-      if ((busy.get(lane) ?? 0) >= this.concurrency) {
+      const wantedParts = this.partsOf(want);
+      const resident = this.resident.get(key);
+      if (resident && this.holds(resident.tile, wantedParts)) continue;
+      // Loading with fewer parts: built onto once it is in.
+      if (this.loading.has(key)) {
+        this.queue[kept++] = want;
+        continue;
+      }
+      if (
+        (busy.get(lane) ?? 0) >=
+        (this.laneConcurrency[lane] ?? this.concurrency)
+      ) {
         this.queue[kept++] = want;
         continue;
       }
       busy.set(lane, (busy.get(lane) ?? 0) + 1);
-      this.loading.set(key, lane);
-      this.source
-        .load(key)
+      // In without the parts wanted: loaded onto what it holds.
+      const have = resident?.tile;
+      const parts =
+        have && this.source.parts
+          ? wantedParts | this.source.parts.of(have)
+          : wantedParts;
+      this.loading.set(key, { lane, parts });
+      const loading = !this.source.parts
+        ? this.source.load(key)
+        : have
+          ? this.source.load(key, parts, have)
+          : this.source.load(key, parts);
+      loading
         .then(tile => {
           if (this.loading.delete(key)) this.settled++;
           if (this.disposed) return;
@@ -183,10 +241,17 @@ export class TileStreamer<T> {
             this.failed.set(key, this.frame);
           } else {
             const bytes = this.source.bytes(tile);
-            this.resident.set(key, { tile, bytes, used: this.frame });
+            // Built onto a tile still in: in its place, as recently used.
+            const was = this.resident.get(key);
+            if (was) this.held -= was.bytes;
+            this.resident.set(key, {
+              tile,
+              bytes,
+              used: was ? was.used : this.frame,
+            });
             this.held += bytes;
             this.failed.delete(key);
-            this.onLoad?.(key, tile);
+            this.onLoad?.(key, tile, was?.tile);
           }
           this.pump();
         })

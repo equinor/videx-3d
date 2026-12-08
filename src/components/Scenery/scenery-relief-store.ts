@@ -23,21 +23,21 @@ export type ReliefStoreSlots = TileSlots<
 
 /**
  * The relief store's tiles in `renderer`'s texture slots: the same for everything that draws or
- * reads them there (the relief's drawing, the `Scenery`'s ground maps), so a tile is put in once.
+ * reads them there (the relief's drawing, the `Scenery`'s ground maps, a map in a context of its
+ * own), so a tile is put in once. `slots` is how many, the first time they are asked for there
+ * (default {@link RELIEF_STORE_SLOTS}): asked again with more, they are made anew only once let
+ * go (`TileStore.releaseSlots`).
  */
 export function reliefStoreSlots(
   store: TileStore<DataTile>,
   renderer: object,
+  slots = RELIEF_STORE_SLOTS,
 ): ReliefStoreSlots {
   return store.slots(
     renderer,
     'relief',
     () =>
-      new SceneryReliefTileTextures(
-        DATA_TILE_CELLS,
-        RELIEF_STORE_SLOTS,
-        DATA_TILE_DETAIL,
-      ),
+      new SceneryReliefTileTextures(DATA_TILE_CELLS, slots, DATA_TILE_DETAIL),
     tile => tile.relief,
   );
 }

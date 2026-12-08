@@ -4,6 +4,7 @@
 import { Vector2, Vector3 } from 'three';
 import {
   DATA_TILE_CELLS,
+  DATA_TILE_MESHES,
   dataTileBytes,
   dataTileDrop,
   dataTileMeshLocator,
@@ -471,7 +472,10 @@ export class DataTileSelection {
     this.store.release(this);
   }
 
+  // A tile in, for the choice: once it has its meshes (a map's tiles come in with their relief
+  // alone, and are drawn here once meshed).
   private tileIn(key: number, tile: DataTile) {
+    if (!(tile.parts & DATA_TILE_MESHES)) return;
     const info = dataTileInfo(tile);
     this.infos.set(key, info);
     this.tilesOut.delete(key);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   geoMapHeading,
+  geoMapKeepWorld,
   geoMapKindFor,
   geoMapNorthAngle,
   geoMapView,
@@ -11,6 +12,7 @@ import {
 } from '../src/components/Html/GeoMap/geo-map-view';
 import { geoMapTileSlots } from '../src/components/Html/GeoMap/geo-map-renderer';
 import { layerExtentVisibilityAt } from '../src/sdk/layers/layer-visibility';
+import { mapProjectionBounds } from '../src/sdk/projection/map-projections';
 import {
   lonLatBoxesMeet,
   MapLabelSpacer,
@@ -94,6 +96,66 @@ describe('geoMapKindFor', () => {
     expect(at(1.7e6, 'equal-earth')).toBe('equal-earth');
     expect(at(1.5e6, 'equal-earth')).toBe('scene');
     expect(geoMapKindFor('scene', 5e7, 'equal-earth', 2e6, null)).toBe('scene');
+  });
+});
+
+describe('geoMapKeepWorld', () => {
+  // The globe's box in a view's plane, and the view's frame in it: [west, north, east, south].
+  const frameOf = (kind: GeoMapKind, lonLat: Vec2, extent: number) => {
+    const view = geoMapView({ ...input(kind, lonLat, extent) });
+    const projected = view.projected!;
+    const step = view.metresPerPixel * projected.scale;
+    const [u, v] = projected.center;
+    const [w, h] = view.size;
+    const [minX, minY, maxX, maxY] = mapProjectionBounds(
+      projected.plane.projection,
+    );
+    return {
+      frame: [
+        u - (step * w) / 2,
+        v - (step * h) / 2,
+        u + (step * w) / 2,
+        v + (step * h) / 2,
+      ],
+      globe: [minX, -maxY, maxX, -minY],
+    };
+  };
+
+  it('zooms out no further than the whole globe fits, centred north–south', () => {
+    for (const kind of ['web-mercator', 'equal-earth'] as const) {
+      const kept = geoMapKeepWorld(input(kind, [2, 58], 1e9));
+      const { frame, globe } = frameOf(kind, kept.lonLat, kept.extent);
+      // The 400 × 200 frame holds the globe, touching it along one side.
+      const fit = Math.min(
+        (frame[2] - frame[0]) / (globe[2] - globe[0]),
+        (frame[3] - frame[1]) / (globe[3] - globe[1]),
+      );
+      expect(fit).toBeCloseTo(1, 4);
+      expect(frame[1]).toBeLessThanOrEqual(globe[1] + 1);
+      expect(frame[3]).toBeGreaterThanOrEqual(globe[3] - 1);
+      expect(kept.lonLat[0]).toBe(2);
+    }
+  });
+
+  it('keeps the frame on the globe north–south where the globe is taller', () => {
+    for (const kind of ['web-mercator', 'equal-earth'] as const) {
+      // 2000 km across near the north pole: the frame's top kept on the globe's edge.
+      const kept = geoMapKeepWorld(input(kind, [2, 89], 2e6));
+      expect(kept.extent).toBe(2e6);
+      expect(kept.lonLat[1]).toBeLessThan(89);
+      const { frame, globe } = frameOf(kind, kept.lonLat, kept.extent);
+      expect(frame[1]).toBeCloseTo(globe[1], -1);
+    }
+    // Inside the globe already: as it was.
+    const inside = input('equal-earth', [2, 58], 2e6);
+    expect(geoMapKeepWorld(inside)).toEqual({ lonLat: [2, 58], extent: 2e6 });
+  });
+
+  it('leaves the scene’s map as it is', () => {
+    expect(geoMapKeepWorld(input('scene', [2, 89], 1e9))).toEqual({
+      lonLat: [2, 89],
+      extent: 1e9,
+    });
   });
 });
 

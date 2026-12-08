@@ -4,16 +4,26 @@
 // after it was sent, one run out at a time; the store (`TileStore`) and the camera's selection
 // of it (`DataTileSelection`: what to load as the frame answers, and what is drawn, chosen from
 // the tiles in) on the main thread, as DataTilesView runs them in the World's tiles' frame (the
-// selection, then the store flushed), their time measured. The tiles are the demo reliefs' (`npm
-// run generate-relief`), built for real by `buildDataTile` once per test file, each taking
-// BUILD_MS of simulated time on one worker.
+// selection, then the store flushed), their time measured. With `map`, a minimap's selection of
+// the same store (`TopDownTileSelection`) beside it, wanting its tiles' relief alone in a lane of
+// its own. The tiles are the demo reliefs' (`npm run generate-relief`), built for real once per
+// test file — their relief (`buildDataTileRelief`) and their meshes onto it
+// (`buildDataTileMeshes`), as the store asks — taking RELIEF_MS and MESHES_MS of simulated time
+// on one worker.
 
 import { Frustum, Matrix4, PerspectiveCamera, Vector3 } from 'three';
 import { ReliefChoiceGate } from '../src/components/Scenery/scenery-relief-gate';
 import {
-  buildDataTile,
+  buildDataTileMeshes,
+  buildDataTileRelief,
+  DATA_TILE_CELLS,
+  DATA_TILE_MESHES,
+  DATA_TILE_PARTS,
+  DATA_TILE_RELIEF,
   dataTileBytes,
+  dataTileWithMeshes,
   type DataTile,
+  type DataTileMeshPart,
 } from '../src/sdk/geometries/data-tile';
 import { geoReliefTileHeightAt } from '../src/sdk/geometries/relief-tiles';
 import { DATA_TILE_TRANSITION } from '../src/sdk/tiles/data-tile-draws';
@@ -30,8 +40,13 @@ import {
   geoTileLayout,
   type GeoTileView,
 } from '../src/sdk/tiles/geo-tile-globe';
+import {
+  geoTileCountOver,
+  geoTileDepthFor,
+} from '../src/sdk/tiles/geo-tile-select';
 import { tileDepth, tileParent } from '../src/sdk/tiles/tile-keys';
 import { TILE_BUDGET, TileStore } from '../src/sdk/tiles/tile-store';
+import { TopDownTileSelection } from '../src/sdk/tiles/top-down-tile-selection';
 import { pixelsPerUnit } from '../src/sdk/utils/lod';
 import {
   demoReader,
@@ -48,8 +63,11 @@ import {
 } from './relief-frame-harness';
 import type { SessionDriver, SessionRecord } from './relief-session';
 
-// Simulated ms a tile takes to build, on one worker (`buildDataTile` measured some 8 ms warm).
-const BUILD_MS = 8;
+// Simulated ms a tile takes to build, on one worker (`buildDataTile` measured some 8 ms warm):
+// its relief (`buildDataTileRelief`), and its meshes (`buildDataTileMeshes`), split as their real
+// times here (2026-12-08: 10.5 and 8.4 ms, cold, under the test runner).
+const RELIEF_MS = Number(process.env.RELIEF_MS ?? 4.4);
+const MESHES_MS = Number(process.env.MESHES_MS ?? 3.6);
 const PIXEL_ERROR = 2;
 const TRANSITION = DATA_TILE_TRANSITION;
 // Chosen again halfway through the margin: the companion's answer comes a frame later.
@@ -57,14 +75,43 @@ const CHOOSE_AHEAD = Number(process.env.AHEAD ?? 0.5);
 // Bytes the tiles held and asked for may take, their base level not counted: the World's
 // budget, all of it the relief's.
 const BUDGET = TILE_BUDGET;
+// A minimap as `Minimap` draws one by default: 240 CSS pixels at 2, `cellPixels` 2, 4 times the
+// camera's height across (`autoZoomFactor`), between its least and most zooms, and 64 slots.
+const MAP_PIXELS = 480;
+const MAP_CELL_PIXELS = 2;
+const MAP_ZOOM = [1000, 1_000_000];
+const MAP_SLOTS = 64;
+const METRES_PER_DEGREE = (6_371_008.8 * Math.PI) / 180;
 
-const built = new Map<number, DataTile>();
-async function buildTile(key: number): Promise<DataTile> {
-  const known = built.get(key);
+// Each tile's relief and meshes, built once per test file (real ms of the first builds kept).
+const reliefs = new Map<number, DataTile>();
+const meshes = new Map<number, DataTileMeshPart>();
+/** real ms the first builds took, by part */
+export const buildTimes = { relief: [] as number[], meshes: [] as number[] };
+async function buildRelief(key: number): Promise<DataTile> {
+  const known = reliefs.get(key);
   if (known) return known;
-  const tile = await buildDataTile(demoReader(), SOURCE, key);
-  built.set(key, tile);
+  const start = performance.now();
+  const tile = await buildDataTileRelief(demoReader(), SOURCE, key);
+  buildTimes.relief.push(performance.now() - start);
+  reliefs.set(key, tile);
   return tile;
+}
+async function buildMeshes(tile: DataTile): Promise<DataTile> {
+  let part = meshes.get(tile.key);
+  if (!part) {
+    const start = performance.now();
+    part = await buildDataTileMeshes(
+      demoReader(),
+      SOURCE,
+      tile.key,
+      tile.final,
+      tile.relief,
+    );
+    buildTimes.meshes.push(performance.now() - start);
+    meshes.set(tile.key, part);
+  }
+  return dataTileWithMeshes(tile, part);
 }
 
 /** What a frame drew, and what happened in it. */
@@ -89,6 +136,8 @@ export type DataFrameRecord = SessionRecord & {
   baseReady: boolean;
   /** squares drawn from an ancestor while a tile between it and them is in: none, ever */
   coarser: string[];
+  /** with a map: the tiles it draws, how many are as deep as it asks (or hold all there is), and the depth it asks */
+  map?: { drawn: number; sharp: number; depth: number };
 };
 
 export type DataTileUnsettled = {
@@ -114,8 +163,14 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
   readonly asked: number[] = [];
   /** the base level's tiles let go: none, ever */
   readonly baseEvicted: number[] = [];
+  /** with `map`: a minimap's selection over the store, following the camera */
+  readonly map: TopDownTileSelection<DataTile> | null;
+  /** builds done, by what they made: a whole tile, its relief alone, meshes onto a relief in; and simulated worker ms */
+  readonly builds = { whole: 0, relief: 0, meshes: 0, ms: 0 };
   private readonly jobs: {
     key: number;
+    parts: number;
+    have: DataTile | undefined;
     queued: number;
     done: (tile: DataTile) => void;
   }[] = [];
@@ -137,20 +192,25 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
   now = 0;
   frames = 0;
 
-  constructor(budget = BUDGET, transition = TRANSITION) {
+  constructor(
+    budget = BUDGET,
+    transition = TRANSITION,
+    { map = false }: { map?: boolean } = {},
+  ) {
     this.budget = budget;
     this.camera.updateProjectionMatrix();
     this.frame = new DataTileFrame({ budget, pixelError: PIXEL_ERROR });
     this.store = new TileStore<DataTile>(
       {
         key: 'demo',
-        load: key => {
+        load: (key, parts = DATA_TILE_PARTS, have) => {
           this.asked.push(key);
           return new Promise<DataTile>(done => {
-            this.jobs.push({ key, queued: this.now, done });
+            this.jobs.push({ key, parts, have, queued: this.now, done });
           });
         },
         bytes: dataTileBytes,
+        parts: { all: DATA_TILE_PARTS, of: tile => tile.parts },
         baseDepth: DATA_TILE_BASE_DEPTH,
         heightAt: (tile, longitude, latitude) =>
           geoReliefTileHeightAt(tile.relief, longitude, latitude, true),
@@ -173,6 +233,12 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
       pixelError: PIXEL_ERROR,
       transition,
     });
+    this.map = map
+      ? new TopDownTileSelection<DataTile>(this.store, {
+          info: tile => ({ leaf: tile.relief.sharp ?? tile.relief.leaf }),
+          parts: DATA_TILE_RELIEF,
+        })
+      : null;
   }
 
   /** Tiles loading or waiting to. */
@@ -181,18 +247,77 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
     return loading + queued + this.jobs.length + this.deliveries.length;
   }
 
-  // The worker: builds started while it is free, each in at the first frame after it ends.
+  // The worker: builds started while it is free, each in at the first frame after it ends: a
+  // whole tile, its relief alone, or meshes onto the relief in.
   private async build() {
     while (this.jobs.length > 0 && this.builderFree < this.now + FRAME_MS) {
       const job = this.jobs.shift()!;
       const start = Math.max(this.builderFree, job.queued);
-      const tile = await buildTile(job.key);
-      this.builderFree = start + BUILD_MS;
+      let tile: DataTile;
+      let ms: number;
+      if (job.have) {
+        tile = await buildMeshes(job.have);
+        ms = MESHES_MS;
+        this.builds.meshes++;
+      } else if (job.parts & DATA_TILE_MESHES) {
+        tile = await buildMeshes(await buildRelief(job.key));
+        ms = RELIEF_MS + MESHES_MS;
+        this.builds.whole++;
+      } else {
+        tile = await buildRelief(job.key);
+        ms = RELIEF_MS;
+        this.builds.relief++;
+      }
+      this.builds.ms += ms;
+      this.builderFree = start + ms;
       this.deliveries.push({
         at: this.builderFree,
         deliver: () => job.done(tile),
       });
     }
+  }
+
+  // A minimap following the camera, as `Minimap` draws one: centred under it, 4 times its height
+  // across, chosen as `GeoMapRenderer` chooses (the depth its cells ask, cut to half its slots).
+  private chooseMap(altitude: number) {
+    const map = this.map;
+    if (!map) return undefined;
+    const at = this.globe.geographic(this.camera.position, {
+      latitude: 0,
+      longitude: 0,
+    });
+    const extent = Math.min(
+      Math.max(4 * Math.max(altitude, 0), MAP_ZOOM[0]),
+      MAP_ZOOM[1],
+    );
+    const halfLat = extent / 2 / METRES_PER_DEGREE;
+    const halfLon =
+      halfLat / Math.max(Math.cos((at.latitude * Math.PI) / 180), 0.01);
+    const bounds: [number, number, number, number] = [
+      at.longitude - halfLon,
+      Math.max(at.latitude - halfLat, -90),
+      at.longitude + halfLon,
+      Math.min(at.latitude + halfLat, 90),
+    ];
+    let depth = geoTileDepthFor(
+      (MAP_CELL_PIXELS * extent) / MAP_PIXELS,
+      DATA_TILE_CELLS,
+      19,
+      at.latitude,
+    );
+    while (depth > 0 && geoTileCountOver(bounds, depth) > MAP_SLOTS / 2)
+      depth--;
+    const draw = map.choose({ bounds, depth, pastLeaf: 1 });
+    let sharp = 0;
+    for (const key of draw) {
+      const tile = this.store.get(key);
+      if (
+        tileDepth(key) >= depth ||
+        (tile && (tile.relief.sharp ?? tile.relief.leaf))
+      )
+        sharp++;
+    }
+    return { drawn: draw.length, sharp, depth };
   }
 
   /** One frame with the camera at `pose`. */
@@ -291,6 +416,8 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
           selection.startHeights(draw);
         }
     }
+    // A minimap beside it, chosen in the same phase (its own frames in the browser).
+    const map = this.chooseMap(altitude);
     // The World's tiles' frame ends with the stores flushed: what is held and wanted, merged.
     store.flush();
     const ms = performance.now() - start - companionMs;
@@ -303,9 +430,10 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
       drawn.set(draw.key, draw.data);
       const tile = store.get(draw.data);
       if (tile) triangles += tile.meshes[draw.mesh].triangles.length / 3;
-      // A fill: no tile between its source and its square in.
+      // A fill: no tile between its source and its square in (with its meshes: one in with its
+      // relief alone, a map's, is not drawn from).
       for (let at = draw.key; at !== draw.data; at = tileParent(at))
-        if (store.get(at)) {
+        if (this.meshed(at)) {
           coarser.push(
             `${draw.key}@${tileDepth(draw.key)} from ${tileDepth(draw.data)}, ${tileDepth(at)} in`,
           );
@@ -330,6 +458,7 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
       blending,
       baseReady,
       coarser,
+      map,
     };
   }
 
@@ -353,6 +482,12 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
     const held = new Set(this.selection.loading?.held ?? []);
     for (const draw of this.selection.draws) held.add(draw.data);
     return held;
+  }
+
+  // Whether a tile is in with its meshes: what the main view draws from.
+  private meshed(key: number): boolean {
+    const tile = this.store.get(key);
+    return !!tile && (tile.parts & DATA_TILE_MESHES) !== 0;
   }
 
   /**
@@ -393,7 +528,7 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
       if (!tile || !view(key, tile.min, tile.max)) continue;
       if (split.has(key))
         found.push({ key, depth: tileDepth(key), data, why: 'split' });
-      else if (data !== key && this.store.get(key))
+      else if (data !== key && this.meshed(key))
         found.push({ key, depth: tileDepth(key), data, why: 'own tile in' });
     }
     return found;

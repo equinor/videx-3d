@@ -18,8 +18,13 @@ import {
 import { geoTileKeyAt } from '../src/sdk/tiles/geo-tile-keys';
 import { geoTileCoverIndex } from '../src/sdk/tiles/tile-cover';
 import { TileRegistry } from '../src/sdk/tiles/tile-registry';
-import { TileStore, type TileStoreLike } from '../src/sdk/tiles/tile-store';
+import {
+  TileStore,
+  type TileExtent,
+  type TileStoreLike,
+} from '../src/sdk/tiles/tile-store';
 import { TileStreamer } from '../src/sdk/tiles/tile-streamer';
+import { TopDownTileSelection } from '../src/sdk/tiles/top-down-tile-selection';
 
 const ROOT = 1024;
 // One pixel per unit at distance 1000, as a perspective camera falls off.
@@ -969,6 +974,89 @@ describe('TileStreamer', () => {
     expect(loaded).not.toHaveBeenCalled();
     expect(streamer.get(1)).toBeUndefined();
   });
+
+  it('loads a lane of its own count no more at a time than it, beside the others', () => {
+    const order: number[] = [];
+    const streamer = new TileStreamer(
+      {
+        load: key => {
+          order.push(key);
+          return new Promise<number>(() => {});
+        },
+        bytes: () => 1,
+      },
+      { concurrency: 2, laneConcurrency: { 1: 1 } },
+    );
+    streamer.update(
+      [],
+      [
+        { key: 1, priority: 9, lane: 1 },
+        { key: 2, priority: 8, lane: 1 },
+        { key: 3, priority: 1 },
+        { key: 4, priority: 0 },
+        { key: 5, priority: -1 },
+      ],
+    );
+    expect(order).toEqual([1, 3, 4]);
+    expect(streamer.pending(2)).toBe('queued');
+  });
+
+  it('builds a tile in without the parts wanted onto what it holds, in its place', async () => {
+    type Parted = { key: number; parts: number };
+    const asked: [number, number, Parted | undefined][] = [];
+    const loaded: [number, Parted, Parted | undefined][] = [];
+    const streamer = new TileStreamer<Parted>(
+      {
+        load: async (key, parts = 3, have) => {
+          asked.push([key, parts, have]);
+          return { key, parts };
+        },
+        bytes: tile => (tile.parts === 3 ? 10 : 4),
+        parts: { all: 3, of: tile => tile.parts },
+      },
+      { onLoad: (key, tile, previous) => loaded.push([key, tile, previous]) },
+    );
+    // A map's want: its relief alone.
+    streamer.update([], [{ key: 7, priority: 1, parts: 1 }]);
+    await settle();
+    expect(streamer.get(7)).toEqual({ key: 7, parts: 1 });
+    expect(streamer.stats.bytes).toBe(4);
+    // Wanted with all its parts (no `parts`): loaded again onto it.
+    streamer.update([], [{ key: 7, priority: 1 }]);
+    await settle();
+    expect(asked).toEqual([
+      [7, 1, undefined],
+      [7, 3, { key: 7, parts: 1 }],
+    ]);
+    expect(loaded[1]).toEqual([7, { key: 7, parts: 3 }, { key: 7, parts: 1 }]);
+    expect(streamer.stats).toMatchObject({ resident: 1, bytes: 10 });
+    // Holding all: wanted with fewer, nothing loads.
+    streamer.update([], [{ key: 7, priority: 1, parts: 1 }]);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('waits for a tile loading with fewer parts, then builds onto it', async () => {
+    type Parted = { key: number; parts: number };
+    const asked: number[] = [];
+    let release = () => {};
+    const streamer = new TileStreamer<Parted>({
+      load: (key, parts = 3) => {
+        asked.push(parts);
+        return new Promise(done => {
+          release = () => done({ key, parts });
+        });
+      },
+      bytes: () => 1,
+      parts: { all: 3, of: tile => tile.parts },
+    });
+    streamer.update([], [{ key: 7, priority: 1, parts: 1 }]);
+    streamer.update([], [{ key: 7, priority: 1 }]);
+    expect(asked).toEqual([1]);
+    expect(streamer.pending(7)).toBe('loading');
+    release();
+    await settle();
+    expect(asked).toEqual([1, 3]);
+  });
 });
 
 describe('TileStore', () => {
@@ -1085,6 +1173,99 @@ describe('TileStore', () => {
     store.flush();
     expect(store.get(a)).toBeUndefined();
     expect(released).toEqual([1, 0]);
+  });
+
+  it('lets go of a renderer’s slots: their textures disposed, made anew when asked again', async () => {
+    const store = regional();
+    const made: { disposed: boolean }[] = [];
+    const textures = () => {
+      const made1 = {
+        disposed: false,
+        put: () => 0,
+        release: () => {},
+        dispose: () => {
+          made1.disposed = true;
+        },
+      };
+      made.push(made1);
+      return made1;
+    };
+    const [owner, other] = [{}, {}];
+    store.slots(owner, 'heights', textures, tile => tile);
+    store.slots(other, 'heights', textures, tile => tile);
+    store.releaseSlots(owner);
+    expect(made.map(m => m.disposed)).toEqual([true, false]);
+    store.slots(owner, 'heights', textures, tile => tile);
+    expect(made).toHaveLength(3);
+  });
+
+  it('counts a base tile built onto once, in place of the tile it held', async () => {
+    type Parted = { parts: number };
+    const store = new TileStore<Parted>(
+      {
+        key: 'parted',
+        extent: [0, 50, 10, 60],
+        baseDepth: 1,
+        load: async (_key, parts = 3) => ({ parts }),
+        bytes: tile => (tile.parts === 3 ? 10 : 4),
+        parts: { all: 3, of: tile => tile.parts },
+      },
+      { room: 1000 },
+    );
+    store.flush();
+    await settle();
+    expect(store.baseReady).toBe(true);
+    expect(store.heldBytes).toBe(0);
+    // The base level is wanted whole: nothing more for a map's want of its relief.
+    const [base] = store.baseKeys;
+    store.use(view, [], [{ key: base, priority: 1, parts: 1 }]);
+    store.flush();
+    expect(store.streamer.pending(base)).toBeNull();
+    expect(store.heldBytes).toBe(0);
+  });
+});
+
+describe('TopDownTileSelection', () => {
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  it('draws from the tiles in, wants what it lacks with its parts in its lane, and hears of its own tiles alone', async () => {
+    const asked: [number, number | undefined][] = [];
+    const store = new TileStore<{ parts: number }>(
+      {
+        key: 'map',
+        baseDepth: 0,
+        load: async (key, parts = 3) => {
+          asked.push([key, parts]);
+          return { parts };
+        },
+        bytes: () => 1,
+        parts: { all: 3, of: tile => tile.parts },
+      },
+      { room: 1000 },
+    );
+    store.flush();
+    await settle();
+    const selection = new TopDownTileSelection(store, {
+      info: () => ({ leaf: false }),
+      parts: 1,
+    });
+    const heard = vi.fn<() => void>();
+    selection.onChange = heard;
+    // A degree square at 5° E, 55° N, to depth 3: the roots in stand in.
+    const choice = { bounds: [5, 55, 6, 56] as TileExtent, depth: 3 };
+    const root = geoTileKeyAt(0, 5, 55);
+    expect(selection.choose(choice)).toEqual([root]);
+    asked.length = 0;
+    store.flush();
+    await settle();
+    expect(asked).toEqual([[geoTileKeyAt(1, 5, 55), 1]]);
+    expect(heard).toHaveBeenCalledTimes(1);
+    // A tile it does not watch comes in: not told.
+    store.use({}, [], [{ key: geoTileKeyAt(1, -100, -40), priority: 1 }]);
+    store.flush();
+    await settle();
+    expect(heard).toHaveBeenCalledTimes(1);
+    selection.dispose();
   });
 });
 

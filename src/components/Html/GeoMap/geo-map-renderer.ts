@@ -15,6 +15,11 @@ import {
   WebGLRenderer,
 } from 'three';
 import { colorRampTexture } from '../../../common/color-ramps';
+import {
+  DATA_TILE_CELLS,
+  DATA_TILE_RELIEF,
+  type DataTile,
+} from '../../../sdk/geometries/data-tile';
 import type { HeightFieldTile } from '../../../sdk/geometries/height-field-clip';
 import {
   RELIEF_TILE_CELLS,
@@ -35,9 +40,15 @@ import {
   geoTileDepthFor,
   selectGeoMapTiles,
 } from '../../../sdk/tiles/geo-tile-select';
+import type { TileStore } from '../../../sdk/tiles/tile-store';
 import { TileStreamer } from '../../../sdk/tiles/tile-streamer';
+import { TopDownTileSelection } from '../../../sdk/tiles/top-down-tile-selection';
 import type { Vec2 } from '../../../sdk/types/common';
 import { SceneryReliefAtlas } from '../../Scenery/scenery-relief-atlas';
+import {
+  reliefStoreSlots,
+  type ReliefStoreSlots,
+} from '../../Scenery/scenery-relief-store';
 import { SceneryReliefTileTextures } from '../../Scenery/scenery-relief-tiles';
 import fragmentShader from './shaders/geo-map-fragment.glsl';
 import vertexShader from './shaders/geo-map-vertex.glsl';
@@ -63,6 +74,10 @@ const TEAR_DOT = Math.cos((TEAR * Math.PI) / 180);
 const MIN_SLOTS = 512;
 // The most, whatever the GPU allows: about 22 MB of tiles.
 const MAX_SLOTS = 2048;
+// The same for the data tiles' relief (`DATA_TILE_CELLS`, 16 times a tile's ground, 14 times its
+// bytes, some 154 KB): a minimap's some 10 MB, the most some 79 MB.
+const DATA_MIN_SLOTS = 64;
+const DATA_MAX_SLOTS = 512;
 // What a tile holds on the GPU, in bytes: heights, normals and layers per node.
 const TILE_BYTES = (RELIEF_TILE_CELLS + 3) ** 2 * (4 + 4 + 1);
 // The deepest tile, as the stage's.
@@ -83,8 +98,9 @@ const PROJECTION_CODE = {
 /**
  * How many tiles a map of `width` x `height` CSS pixels at `pixelRatio` holds, at `cellPixels`
  * device pixels a cell: about two and a half times the tiles a view across it shows at the
- * detail asked (the rest stand in while finer ones load, and come in with a move), from 512,
- * to no more than the GPU's texture arrays allow (`maxLayers`), and 2048 at most.
+ * detail asked (the rest stand in while finer ones load, and come in with a move), from `least`
+ * (512), to no more than the GPU's texture arrays allow (`maxLayers`), and `most` (2048) at
+ * most; for tiles of `cells` along a side (`RELIEF_TILE_CELLS`).
  *
  * @group Components
  */
@@ -94,16 +110,15 @@ export function geoMapTileSlots(
   pixelRatio: number,
   cellPixels: number,
   maxLayers = MAX_SLOTS,
+  cells = RELIEF_TILE_CELLS,
+  least = MIN_SLOTS,
+  most = MAX_SLOTS,
 ): number {
-  const tile = RELIEF_TILE_CELLS * Math.max(cellPixels, 0.25);
+  const tile = cells * Math.max(cellPixels, 0.25);
   const across =
     (Math.ceil((width * pixelRatio) / tile) + 1) *
     (Math.ceil((height * pixelRatio) / tile) + 1);
-  return Math.min(
-    Math.max(Math.ceil(across * 2.5), MIN_SLOTS),
-    MAX_SLOTS,
-    maxLayers,
-  );
+  return Math.min(Math.max(Math.ceil(across * 2.5), least), most, maxLayers);
 }
 
 /** How a map draws the relief: see `GeoMapProps.mode`. */
@@ -127,11 +142,15 @@ export type GeoMapAppearance = {
 
 /**
  * Where a map's relief tiles come from: the relief's layers merged onto geographic tiles
- * (`buildGeoReliefTile`, through the `sceneryReliefTile` generator), as the stage's are.
+ * (`buildGeoReliefTile`, through the `sceneryReliefTile` generator), as the stage's are; or the
+ * `World`'s data tiles of the same relief (`store`, the tiles redesign's prototype), their relief
+ * alone loaded for it, beside the main view's.
  */
 export type GeoMapTileSource = {
-  /** the tile, or null where there is none */
-  load: (key: number) => Promise<ReliefTile | null>;
+  /** the tile, or null where there is none: its own tiles, without a `store` */
+  load?: (key: number) => Promise<ReliefTile | null>;
+  /** the data tiles' store of the same relief, drawn from in place of `load` */
+  store?: TileStore<DataTile>;
   /** the height where no layer has data, metres over the sea (the tiles' base) */
   base: number;
 };
@@ -294,6 +313,10 @@ export class GeoMapRenderer {
   private cellPixels = 2;
   private streamer: TileStreamer<ReliefTile> | null = null;
   private readonly slotOf = new Map<number, number>();
+  // With the data tiles' store: its tiles in this renderer's slots, and the map's selection.
+  private store: TileStore<DataTile> | null = null;
+  private storeSlots: ReliefStoreSlots | null = null;
+  private selection: TopDownTileSelection<DataTile> | null = null;
   // The size, in CSS pixels, the slots were last sized for.
   private size: Vec2 = [1, 1];
 
@@ -359,14 +382,32 @@ export class GeoMapRenderer {
 
   /**
    * Where the tiles come from: tiles from another source are let go, and the new ones are
-   * loaded as the view asks for them (see {@link setView}).
+   * loaded as the view asks for them (see {@link setView}): its own, or a store's, in a lane of
+   * its own and with their relief alone, beside its other users' (`TopDownTileSelection`).
    */
   setSource(source: GeoMapTileSource | null) {
     this.streamer?.dispose();
     this.streamer = null;
+    this.dropStore();
     this.atlas.set([], [0, 0, 0, 0]);
     if (!source) return;
     this.base.value = source.base;
+    if (source.store) {
+      const store = source.store;
+      this.store = store;
+      const selection = new TopDownTileSelection<DataTile>(store, {
+        // A tile holding all the data its nodes shade from ends the way down.
+        info: tile => ({ leaf: tile.relief.sharp ?? tile.relief.leaf }),
+        parts: DATA_TILE_RELIEF,
+      });
+      selection.onChange = () => this.onTiles();
+      this.selection = selection;
+      // Its own tiles' slots given back: the store's are drawn.
+      this.ownTextures(1);
+      this.fitSlots();
+      return;
+    }
+    if (!source.load) return;
     const { slotOf } = this;
     this.streamer = new TileStreamer<ReliefTile>(
       {
@@ -386,6 +427,7 @@ export class GeoMapRenderer {
         },
       },
     );
+    this.fitSlots();
   }
 
   /** Set the canvas's size in CSS pixels, and the device pixels to a CSS pixel. */
@@ -420,8 +462,28 @@ export class GeoMapRenderer {
   }
 
   // More slots for a map grown larger or finer than they hold: the textures made again, and
-  // the tiles in put back in them. Never fewer while it lives.
+  // the tiles in put back in them (a store's: let go, and taken again as drawn). Never fewer
+  // while it lives.
   private fitSlots() {
+    const store = this.store;
+    if (store) {
+      const wanted = geoMapTileSlots(
+        this.size[0],
+        this.size[1],
+        this.pixelRatio,
+        this.cellPixels,
+        this.maxLayers,
+        DATA_TILE_CELLS,
+        DATA_MIN_SLOTS,
+        DATA_MAX_SLOTS,
+      );
+      if (this.storeSlots && wanted <= this.storeSlots.textures.slots) return;
+      store.releaseSlots(this.renderer, 'relief');
+      this.storeSlots = reliefStoreSlots(store, this.renderer, wanted);
+      this.drawFrom(this.storeSlots.textures);
+      this.onTiles();
+      return;
+    }
     const wanted = geoMapTileSlots(
       this.size[0],
       this.size[1],
@@ -437,13 +499,38 @@ export class GeoMapRenderer {
       this.slotOf.set(key, tile ? textures.put(tile) : -1);
     }
     this.textures = textures;
+    this.drawFrom(textures);
+    was.dispose();
+    this.streamer?.setBudget(this.budget());
+    this.onTiles();
+  }
+
+  // The atlas drawn from `textures`: its own, or the store's slots.
+  private drawFrom(textures: SceneryReliefTileTextures) {
     const u = this.atlas.uniforms;
     u.uReliefAtlasHeights.value = textures.heights;
     u.uReliefAtlasNormals.value = textures.normals;
     u.uReliefAtlasLayers.value = textures.layers;
-    was.dispose();
-    this.streamer?.setBudget(this.budget());
-    this.onTiles();
+    u.uReliefAtlasRegion.value.w = textures.nodes - 3;
+  }
+
+  // Its own tiles' textures made anew with `slots`, the old disposed (a store's drawn: one).
+  private ownTextures(slots: number) {
+    this.textures.dispose();
+    this.slotOf.clear();
+    this.textures = new SceneryReliefTileTextures(RELIEF_TILE_CELLS, slots);
+    this.drawFrom(this.textures);
+  }
+
+  // The store let go of: its selection, and its slots in this renderer.
+  private dropStore() {
+    if (!this.store) return;
+    this.selection?.dispose();
+    this.selection = null;
+    this.store.releaseSlots(this.renderer);
+    this.storeSlots = null;
+    this.store = null;
+    this.drawFrom(this.textures);
   }
 
   /**
@@ -619,8 +706,10 @@ export class GeoMapRenderer {
     });
 
     const streamer = this.streamer;
+    const selection = this.selection;
+    const storeSlots = this.storeSlots;
     // Nothing of the scene's map holds in view: nothing to load.
-    if (!streamer || !(minLon <= maxLon)) return;
+    if ((!streamer && !selection) || !(minLon <= maxLon)) return;
     // A pixel's margin, for the slope's neighbours at the edge.
     const padLon = (maxLon - minLon) / Math.max(first.size[0], 1);
     const padLat = (maxLat - minLat) / Math.max(first.size[1], 1);
@@ -648,14 +737,18 @@ export class GeoMapRenderer {
     ];
     // As fine as asked at the middle, but no more tiles than half the slots hold: the rest
     // are for the ancestors that stand in, and for the tiles a move brings in.
+    const tileCells = selection ? DATA_TILE_CELLS : RELIEF_TILE_CELLS;
+    const slotCount = storeSlots
+      ? storeSlots.textures.slots
+      : this.textures.slots;
     const asked = geoTileDepthFor(
       this.cellPixels * devicePixel,
-      RELIEF_TILE_CELLS,
+      tileCells,
       MAX_DEPTH,
       centerLat,
     );
     let depth = asked;
-    const most = Math.floor(this.textures.slots / 2);
+    const most = Math.floor(slotCount / 2);
     while (depth > 0 && geoTileCountOver(bounds, depth) > most) depth--;
     // In a projection a pixel spans less ground where it scales the map up (Mercator toward
     // the poles): a tile there is chosen as fine as its own scale asks, less the same cut.
@@ -678,7 +771,7 @@ export class GeoMapRenderer {
               finest,
               geoTileDepthFor(
                 this.cellPixels * ground,
-                RELIEF_TILE_CELLS,
+                tileCells,
                 MAX_DEPTH,
                 latitude,
               ),
@@ -687,23 +780,38 @@ export class GeoMapRenderer {
           return Math.max(finest - (asked - depth), 0);
         }
       : undefined;
-    const selection = selectGeoMapTiles({
-      bounds,
-      depth,
-      depthAt,
-      // A leaf's cells may be a third coarser than its data: a level more holds all of it.
-      pastLeaf: 1,
-      info: key => {
-        const tile = streamer.get(key);
-        // A tile with no slot (all taken) is passed over: its ancestor stands in.
-        if (!tile || (slotOf.get(key) ?? -1) < 0) return undefined;
-        return tile;
-      },
-    });
-    streamer.update(selection.used, selection.want);
+    // A leaf's cells may be a third coarser than its data: a level more holds all of it.
+    const choice = { bounds, depth, depthAt, pastLeaf: 1 };
+    let draw: readonly number[];
+    let slotAt: (key: number) => number;
+    if (selection && storeSlots) {
+      const store = selection.store;
+      // A tile with no slot (all taken) is passed over: its ancestor stands in.
+      draw = selection.choose(
+        choice,
+        (key, tile) => storeSlots.slotOf(key, tile) >= 0,
+      );
+      slotAt = key => {
+        const tile = store.get(key);
+        return tile ? storeSlots.slotOf(key, tile) : -1;
+      };
+    } else if (streamer) {
+      const chosen = selectGeoMapTiles({
+        ...choice,
+        info: key => {
+          const tile = streamer.get(key);
+          // A tile with no slot (all taken) is passed over: its ancestor stands in.
+          if (!tile || (slotOf.get(key) ?? -1) < 0) return undefined;
+          return tile;
+        },
+      });
+      streamer.update(chosen.used, chosen.want);
+      draw = chosen.draw;
+      slotAt = key => slotOf.get(key) ?? -1;
+    } else return;
     const tiles: HeightFieldTile[] = [];
-    for (const key of selection.draw) {
-      const slot = slotOf.get(key) ?? -1;
+    for (const key of draw) {
+      const slot = slotAt(key);
       if (slot < 0) continue;
       const [minX, minZ, width] = geoTileSquareFrom(key, centerLon, centerLat);
       tiles.push({ minX, minZ, width, slot });
@@ -739,6 +847,8 @@ export class GeoMapRenderer {
     this.onTiles = () => {};
     this.streamer?.dispose();
     this.streamer = null;
+    // The store's slots in this renderer given back with it.
+    this.dropStore();
     this.textures.dispose();
     this.atlas.dispose();
     for (const [, own] of this.shared) own.dispose();

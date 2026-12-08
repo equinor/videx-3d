@@ -16,6 +16,7 @@ import {
   RELIEF_TILE_CELLS,
   type ReliefLayer,
 } from '../../../sdk/geometries/relief-tiles';
+import type { DataTile } from '../../../sdk/geometries/data-tile';
 import {
   geoFrameLonLat,
   geoFrameUtmZone,
@@ -24,13 +25,18 @@ import {
   type GeoFrame,
 } from '../../../sdk/projection/geo-frame';
 import type { MapProjection } from '../../../sdk/projection/map-projections';
-import { useReliefTileLoader } from '../../Layers/relief-tile-loader';
+import type { TileStore } from '../../../sdk/tiles/tile-store';
+import {
+  reliefSourceKey,
+  useReliefTileLoader,
+} from '../../Layers/relief-tile-loader';
 import type {
   ReliefColor,
   ReliefLookProps,
 } from '../../Scenery/scenery-relief-look';
 import { useReliefLooks } from '../../Scenery/useReliefLooks';
 import { useWorld } from '../../World/world-context';
+import { RELIEF_TILES, useTileStore } from '../../World/world-tiles';
 import { GeoMapContext } from './geo-map-context';
 import { GeoMapController, type GeoMapOptions } from './geo-map-controller';
 import type { GeoMapMode, GeoMapTileSource } from './geo-map-renderer';
@@ -219,19 +225,26 @@ const defaultColor: ReliefColor = {
 
 const NO_LAYERS: ReliefLayer[] = [];
 
-// The relief's tiles from the `sceneryReliefTile` generator; null without layers or a generator.
+// The relief's tiles: the `World`'s data tiles where they hold the same relief (the tiles
+// redesign's prototype), else from the `sceneryReliefTile` generator; null without layers or a
+// generator.
 function useGeoMapTileSource(
   layers: readonly ReliefLayer[],
   base: number,
 ): GeoMapTileSource | null {
   const loader = useReliefTileLoader(layers, base);
+  const store = useTileStore<TileStore<DataTile>>(RELIEF_TILES);
+  const sameRelief =
+    !!store && layers.length > 0 && store.key === reliefSourceKey(layers, base);
   return useMemo<GeoMapTileSource | null>(
     () =>
-      loader && {
-        base: loader.base,
-        load: key => loader.load(key, RELIEF_TILE_CELLS),
-      },
-    [loader],
+      sameRelief && store
+        ? { base, store }
+        : loader && {
+            base: loader.base,
+            load: key => loader.load(key, RELIEF_TILE_CELLS),
+          },
+    [loader, store, sameRelief, base],
   );
 }
 

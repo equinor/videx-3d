@@ -3,6 +3,7 @@ import {
   lambertParallelsFor,
   MAP_PROJECTIONS,
   mapPlane,
+  mapProjectionBounds,
   mapProjectionScale,
   type MapProjection,
 } from '../../../sdk/projection/map-projections';
@@ -156,6 +157,89 @@ export function geoMapKindFor(
   return extent >= from ? globalProjection : 'scene';
 }
 
+// Halvings of the latitude kept: under a centimetre on the globe.
+const KEEP_WORLD_HALVINGS = 32;
+
+/**
+ * Where and how wide a map drawn in a projection of the whole world may be for the globe to stay
+ * within its frame: zoomed out no further than the whole globe fits ({@link
+ * mapProjectionBounds}), and north–south no further than the globe's edge — the frame inside the
+ * globe where the globe is taller than it, the globe inside the frame where it is not; the
+ * middle moved toward the equator until it is. East–west the plane follows the middle's
+ * meridian, so the globe turns under a pan and never leaves. `input` as is in the scene's map,
+ * which holds about its frame only.
+ */
+export function geoMapKeepWorld(input: GeoMapViewInput): {
+  lonLat: Vec2;
+  extent: number;
+} {
+  const { lonLat, extent: wanted } = input;
+  const [width, height] = input.size;
+  if (input.kind === 'scene' || !(width >= 1 && height >= 1))
+    return { lonLat, extent: wanted };
+  // At a latitude: the extent kept there, the latitude as the projection holds it, and whether
+  // the frame keeps the globe there north–south.
+  const at = (latitude: number) => {
+    const view = geoMapView({
+      ...input,
+      lonLat: [lonLat[0], latitude],
+      extent: wanted,
+    });
+    const projected = view.projected!;
+    const [minX, minY, maxX, maxY] = mapProjectionBounds(
+      projected.plane.projection,
+    );
+    // The plane's east and south: the globe across them, and the screen's right and up in them.
+    const across = maxX - minX;
+    const tall = maxY - minY;
+    const [upU, upV] = view.up;
+    const [rightU, rightV] = [-upV, upU];
+    const step = view.metresPerPixel * projected.scale;
+    const most = Math.max(
+      (across * Math.abs(rightU) + tall * Math.abs(rightV)) / width,
+      (across * Math.abs(upU) + tall * Math.abs(upV)) / height,
+    );
+    const kept = Math.min(step, most);
+    // North–south: the frame's half along the plane's south, at the step kept.
+    const half =
+      kept * ((Math.abs(rightV) * width) / 2 + (Math.abs(upV) * height) / 2);
+    const [u, v] = projected.center;
+    const north = -maxY;
+    const south = -minY;
+    const slack = tall * 1e-9;
+    const inside = v - half >= north - slack && v + half <= south + slack;
+    const holds = v - half <= north + slack && v + half >= south - slack;
+    return {
+      extent: step > most ? wanted * (most / step) : wanted,
+      latitude: projected.plane.lonLatAt(u, v)[1],
+      // A scale of none (Mercator at its end) holds nothing.
+      ok: step > 0 && (inside || holds),
+    };
+  };
+  let start = at(lonLat[1]);
+  if (start.ok) return { lonLat, extent: start.extent };
+  // Past the projection's end (Mercator's 85°): from where it ends.
+  let from = lonLat[1];
+  if (start.latitude !== from) {
+    from = start.latitude;
+    start = at(from);
+    if (start.ok) return { lonLat: [lonLat[0], from], extent: start.extent };
+  }
+  // Toward the equator, where the projections of the whole world are kept.
+  let good = 0;
+  let goodAt = at(good);
+  if (!goodAt.ok) return { lonLat: [lonLat[0], from], extent: start.extent };
+  let bad = from;
+  for (let k = 0; k < KEEP_WORLD_HALVINGS; k++) {
+    const middle = (good + bad) / 2;
+    const there = at(middle);
+    if (there.ok) {
+      good = middle;
+      goodAt = there;
+    } else bad = middle;
+  }
+  return { lonLat: [lonLat[0], good], extent: goodAt.extent };
+}
 /**
  * Whether a map moved enough between `last` and `view` to draw it again: a quarter pixel of
  * travel, a pixel's worth of turn at its edge, a thousandth of its scale, a new size, or

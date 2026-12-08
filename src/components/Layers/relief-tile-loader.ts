@@ -45,6 +45,18 @@ export type ReliefTileLoader = {
 };
 
 /**
+ * What a relief's tiles are merged from, as a key: its layers (`plainReliefLayer`) and its base.
+ * A loader and a store of the same key hold the same ground ({@link ReliefTileLoader}'s `key`,
+ * the data tiles' store's).
+ */
+export function reliefSourceKey(
+  layers: readonly ReliefLayer[],
+  base: number,
+): string {
+  return `${JSON.stringify(layers.map(plainReliefLayer))}:${base}`;
+}
+
+/**
  * A {@link ReliefTileLoader} for `layers` over `base`, the same object while their content is
  * the same (layers written inline are new objects each render); null without layers or a
  * `GeneratorsProvider`.
@@ -66,7 +78,7 @@ export function useReliefTileLoader(
       base,
     };
     return {
-      key: `${layerKey}:${base}`,
+      key: reliefSourceKey(specs, base),
       base,
       load: (key, cells, heightsOnly) =>
         generate(source, key, cells, heightsOnly ?? false),

@@ -26,6 +26,13 @@ export const DATA_TILE_ERROR_FLOOR = 0.5;
  */
 const FINAL_CELLS = 32;
 
+/** A data tile's part: its relief, the grid it is shaded (and a map drawn) from. */
+export const DATA_TILE_RELIEF = 1;
+/** A data tile's part: its meshes, made from its relief, for the relief's drawing. */
+export const DATA_TILE_MESHES = 2;
+/** Both of a data tile's parts. */
+export const DATA_TILE_PARTS = DATA_TILE_RELIEF | DATA_TILE_MESHES;
+
 /**
  * One of a {@link DataTile}'s meshes: the tile's first `count` vertices, its triangles, its
  * largest error. A finer mesh's vertices are a coarser one's and more (Delatin only adds points),
@@ -38,17 +45,23 @@ export type DataTileMesh = {
   triangles: Uint16Array;
 };
 
-/** A geographic tile of a relief's data, made into meshes ({@link buildDataTile}). */
+/**
+ * A geographic tile of a relief's data, made into meshes ({@link buildDataTile}); or its relief
+ * alone, for what needs no meshes (a map), its mesh fields empty ({@link buildDataTileRelief}),
+ * meshes built onto it as they are wanted ({@link buildDataTileMeshes}).
+ */
 export type DataTile = {
   key: number;
   depth: number;
+  /** what it holds: {@link DATA_TILE_RELIEF}, and {@link DATA_TILE_MESHES} once meshed */
+  parts: number;
   /** it holds all the data there is: never split */
   final: boolean;
   /** the finest data under it, metres between its points (the read layers' spacing) */
   spacing: number;
   min: number;
   max: number;
-  /** its coarsest mesh's error, metres */
+  /** its coarsest mesh's error, metres; NaN without meshes */
   error: number;
   /**
    * metres between its grid's nodes along a meridian: what the choice judges a tile not final
@@ -184,15 +197,35 @@ export function dataTileSkirtDepth(
   }
   return deepest + SKIRT_MARGIN;
 }
+/** A {@link DataTile}'s meshes and what goes with them: what {@link buildDataTileMeshes} adds to its relief. */
+export type DataTileMeshPart = Pick<
+  DataTile,
+  'error' | 'coords' | 'heights' | 'coarser' | 'border' | 'skirt' | 'meshes'
+>;
+
 /**
- * A geographic tile of `source`, made into meshes: its heights read densely
- * (`DATA_TILE_CELLS` a side), its border locked (`DATA_TILE_BORDER_SEGMENTS` points a side, each
- * point's height read by its position alone, so tiles of any depth meet), meshes refined from
- * two of its cells' error, halving down to half a cell (`DATA_TILE_ERROR_FLOOR` where it is
- * `final`), on its heights less the sphere's drop, its inside seeded; and the tile as the relief's
- * tiles hold it, to shade it from.
+ * A geographic tile of `source`, made into meshes: its relief ({@link buildDataTileRelief}),
+ * then its meshes ({@link buildDataTileMeshes}).
  */
 export async function buildDataTile(
+  reader: ReliefReader,
+  source: ReliefLayersSource,
+  key: number,
+): Promise<DataTile> {
+  const tile = await buildDataTileRelief(reader, source, key);
+  return dataTileWithMeshes(
+    tile,
+    await buildDataTileMeshes(reader, source, key, tile.final, tile.relief),
+  );
+}
+
+/**
+ * A geographic tile of `source`'s relief alone ({@link DATA_TILE_RELIEF}): its heights read
+ * densely (`DATA_TILE_CELLS` a side) as the relief's tiles hold them, with a border of one, their
+ * normals and the layer each came from, and what choosing it reads (`final`, its spacing, its
+ * heights' range, its cell); its mesh fields empty.
+ */
+export async function buildDataTileRelief(
   reader: ReliefReader,
   source: ReliefLayersSource,
   key: number,
@@ -210,11 +243,6 @@ export async function buildDataTile(
     false,
     DATA_TILE_DETAIL,
   );
-  const grid = new Float32Array(n * n);
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++)
-      grid[y * n + x] = dense.heights[(y + 1) * nodes + x + 1];
-
   // The finest data under it, and whether a mesh of FINAL_CELLS would be twice as dense.
   let across = 0;
   let spacing = Infinity;
@@ -222,8 +250,65 @@ export async function buildDataTile(
     across = Math.max(across, read.across);
     spacing = Math.min(spacing, read.spacing);
   }
-  const final = across * (cells / FINAL_CELLS) <= 0.5;
+  let min = Infinity;
+  let max = -Infinity;
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const h = dense.heights[(y + 1) * nodes + x + 1];
+      if (h < min) min = h;
+      if (h > max) max = h;
+    }
+  const span = geoTileRegion(key)[2];
+  return {
+    key,
+    depth: tileDepth(key),
+    parts: DATA_TILE_RELIEF,
+    final: across * (cells / FINAL_CELLS) <= 0.5,
+    spacing,
+    min,
+    max,
+    error: NaN,
+    // Metres between its grid's nodes along a meridian.
+    cell: (span * DEG * EARTH_RADIUS) / cells,
+    coords: new Uint16Array(0),
+    heights: new Float32Array(0),
+    coarser: new Float32Array(0),
+    border: new Uint8Array(0),
+    skirt: new Float32Array(0),
+    meshes: [],
+    relief: dense,
+  };
+}
 
+/** `tile` with its meshes ({@link buildDataTileMeshes}): both its parts. */
+export function dataTileWithMeshes(
+  tile: DataTile,
+  meshes: DataTileMeshPart,
+): DataTile {
+  return { ...tile, ...meshes, parts: tile.parts | DATA_TILE_MESHES };
+}
+
+/**
+ * A data tile's meshes, made from its relief's heights (`relief`, {@link buildDataTileRelief};
+ * `final` as it says): its border locked (`DATA_TILE_BORDER_SEGMENTS` points a side, each
+ * point's height read by its position alone, so tiles of any depth meet), meshes refined from
+ * two of its cells' error, halving down to half a cell (`DATA_TILE_ERROR_FLOOR` where it is
+ * `final`), on its heights less the sphere's drop, its inside seeded; and its skirts.
+ */
+export async function buildDataTileMeshes(
+  reader: ReliefReader,
+  source: ReliefLayersSource,
+  key: number,
+  final: boolean,
+  relief: Pick<ReliefTile, 'heights'>,
+): Promise<DataTileMeshPart> {
+  const cells = DATA_TILE_CELLS;
+  const n = cells + 1;
+  const nodes = cells + 3;
+  const grid = new Float32Array(n * n);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++)
+      grid[y * n + x] = relief.heights[(y + 1) * nodes + x + 1];
   // The border by position: each side's points read alone, at the data's finest levels, and as
   // many as a neighbour SKIRT_FINER levels finer holds (every fine-th of them its own).
   const segments = DATA_TILE_BORDER_SEGMENTS;
@@ -330,28 +415,14 @@ export async function buildDataTile(
     ),
   );
 
-  let min = Infinity;
-  let max = -Infinity;
-  for (const h of grid) {
-    if (h < min) min = h;
-    if (h > max) max = h;
-  }
   return {
-    key,
-    depth: tileDepth(key),
-    final,
-    spacing,
-    min,
-    max,
     error: meshes[0].error,
-    cell,
     coords,
     heights,
     coarser,
     border,
     skirt,
     meshes,
-    relief: dense,
   };
 }
 type DataTileVertices = {

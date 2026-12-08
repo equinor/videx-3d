@@ -21,7 +21,10 @@ import {
   SceneryDebugPanel,
   useSceneryTimelapse,
 } from '../../../storybook/components/scenery-debug-panel';
-import { SceneryArgsFeatures } from '../../../storybook/components/scenery-features';
+import {
+  SceneryArgsFeatures,
+  SceneryArgsMinimap,
+} from '../../../storybook/components/scenery-features';
 import {
   demoPipelineStyle,
   useDemoPipelines,
@@ -154,6 +157,7 @@ type ReliefTilesArgs = {
   tileWireframe: boolean;
   tileStats: boolean;
   pipelines: boolean;
+  minimap: boolean;
   hide: string[];
   panel: boolean;
 } & SceneryArgs &
@@ -248,6 +252,14 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           />
         )}
       </SceneryGenerators>
+      {args.minimap && (
+        <SceneryArgsMinimap
+          frame={demoFrame}
+          reliefLayers={args.reliefLayers}
+          level={LEVEL}
+          depth={args.baseDepth}
+        />
+      )}
     </World>
   );
 };
@@ -310,6 +322,7 @@ const meta = {
         tileWireframe: false,
         tileStats: true,
         pipelines: false,
+        minimap: false,
         hide: [],
         panel: true,
       },
@@ -419,6 +432,10 @@ const meta = {
         pipelines: {
           description:
             'The demo pipelines (`GeoTubes`, as the Pipelines story lays them: 20 times as wide, free spans of 60 m) lying on the relief: on TODAY\u2019s tiles through their heights, on DATA\u2019s on the triangles as drawn, through the morph and the swaps (`DataTileDrawnPoints`).',
+        },
+        minimap: {
+          description:
+            'An inlet map (`Minimap`), bottom right, of the ticked reliefs: on TODAY\u2019s tiles from tiles of its own; on DATA\u2019s from the relief store\u2019s (`TopDownTileSelection`), what it lacks loaded with their relief alone, a load at a time beside the main view\u2019s.',
         },
         hide: sceneryHideArgType,
         panel: {

@@ -14,6 +14,15 @@ export const TILE_BUDGET = 512 * 1024 * 1024;
 /** The deepest tile a store looks for an answer in by default. */
 export const TILE_STORE_MAX_DEPTH = 20;
 
+/**
+ * The lane a map's selection (`TopDownTileSelection`) wants its tiles in: below the main view's
+ * (lane 0), loading {@link TILE_MAP_LANE_LOADS} at a time of its own, so the main view never
+ * waits behind it for more than a load.
+ */
+export const TILE_MAP_LANE = 1;
+/** Loads at a time in {@link TILE_MAP_LANE}, by default. */
+export const TILE_MAP_LANE_LOADS = 1;
+
 // Ahead of anything else wanted: the base level loads first, coarsest first, and at each depth
 // the nearest the focus first.
 const BASE_PRIORITY = 1e12;
@@ -31,10 +40,18 @@ export type TileExtent = [number, number, number, number];
 export type TileStoreSource<T> = {
   /** what its tiles are made from: stores of the same key hold the same tiles */
   key: string;
-  /** the tile, on a worker; null where there is none */
-  load(key: number): Promise<T | null>;
+  /**
+   * the tile, on a worker; null where there is none. With {@link parts}: holding at least
+   * `parts`, built onto `have` (the tile in) where given
+   */
+  load(key: number, parts?: number, have?: T): Promise<T | null>;
   /** what a tile in holds, for the budget */
   bytes(tile: T): number;
+  /**
+   * where its tiles' parts are built as asked for (a map needs no meshes): `all` of them as
+   * bits, and those a tile holds. A want without `parts` asks for all (`TileWant.parts`)
+   */
+  parts?: { all: number; of(tile: T): number };
   /** where it has data: no tile outside exists, and no answer is given there. Default the globe */
   extent?: TileExtent;
   /** whether anything lies over a tile inside the extent. Default everything */
@@ -200,8 +217,10 @@ export class TileStore<T> implements TileStoreLike {
     options: {
       /** bytes its tiles may hold, its base level not counted. Default `TILE_BUDGET` */
       room?: number;
-      /** loads at a time. Default 4 */
+      /** loads at a time, per lane. Default 4 */
       concurrency?: number;
+      /** loads at a time in lanes of their own count. Default {@link TILE_MAP_LANE}'s {@link TILE_MAP_LANE_LOADS} */
+      laneConcurrency?: Readonly<Record<number, number>>;
     } = {},
   ) {
     this.source = source;
@@ -221,19 +240,27 @@ export class TileStore<T> implements TileStoreLike {
     };
     this.streamer = new TileStreamer<T>(
       {
-        load: key => {
-          const loading = source.load(key);
+        load: (key, parts, have) => {
+          const loading = source.parts
+            ? source.load(key, parts, have)
+            : source.load(key);
           if (this.baseSet.has(key)) loading.then(settled(key), settled(key));
           return loading;
         },
         bytes: tile => source.bytes(tile),
+        parts: source.parts,
       },
       {
         budget: this.room,
         concurrency: options.concurrency,
+        laneConcurrency: options.laneConcurrency ?? {
+          [TILE_MAP_LANE]: TILE_MAP_LANE_LOADS,
+        },
         keepDepth: this.baseDepth,
-        onLoad: (key, tile) => {
-          if (this.baseSet.has(key)) this.baseBytes += source.bytes(tile);
+        onLoad: (key, tile, previous) => {
+          if (this.baseSet.has(key))
+            this.baseBytes +=
+              source.bytes(tile) - (previous ? source.bytes(previous) : 0);
           this.version++;
           for (const listener of this.listeners) listener(key, tile);
         },
@@ -325,8 +352,16 @@ export class TileStore<T> implements TileStoreLike {
     const held: number[] = [];
     const wants: TileWant[] = [];
     const { focusAt } = this;
+    // The base level first, whoever wants what: lanes of their own (a map's) wait until every
+    // tile of it has been asked for; the main lane waits behind it by priority.
+    let baseAsked = true;
     for (const key of this.baseKeys) {
       if (this.streamer.get(key)) continue;
+      if (
+        !this.baseSettled.has(key) &&
+        this.streamer.pending(key) !== 'loading'
+      )
+        baseAsked = false;
       const [west, north, span] = geoTileRegion(key);
       const angle = angleBetween(
         focusAt.latitude,
@@ -341,7 +376,8 @@ export class TileStore<T> implements TileStoreLike {
     }
     for (const use of this.uses.values()) {
       for (const key of use.held) held.push(key);
-      for (const want of use.want) wants.push(want);
+      for (const want of use.want)
+        if (baseAsked || !want.lane) wants.push(want);
     }
     this.streamer.setBudget(this.room + this.baseBytes);
     this.streamer.update(held, wants);
@@ -389,6 +425,21 @@ export class TileStore<T> implements TileStoreLike {
       );
     }
     return slots;
+  }
+
+  /**
+   * Let go of `owner`'s slots on the GPU (a renderer disposed, or a map's slots grown), every
+   * kind or `kind` alone: their textures disposed, and asked for anew next time.
+   */
+  releaseSlots(owner: object, kind?: string) {
+    const kinds = this.slotSets.get(owner);
+    if (!kinds) return;
+    for (const [name, slots] of kinds) {
+      if (kind !== undefined && name !== kind) continue;
+      slots.dispose();
+      kinds.delete(name);
+    }
+    if (kinds.size === 0) this.slotSets.delete(owner);
   }
 
   /** Let go of every tile and slot; loads still out are dropped when they come back. */

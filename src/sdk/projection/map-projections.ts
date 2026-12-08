@@ -157,6 +157,45 @@ export const MAP_PROJECTIONS: Record<
   'equal-earth': equalEarth,
 };
 
+const boundsOf = new WeakMap<MapProjection, [number, number, number, number]>();
+
+/**
+ * The box `projection` draws the Earth in, metres: least and most east, least and most north
+ * of its central meridian (`[minX, minY, maxX, maxY]`), from its outline — the antimeridian
+ * either side and its north and south ends — where each of these maps is widest and tallest.
+ *
+ * @group Utils
+ */
+export function mapProjectionBounds(
+  projection: MapProjection,
+): [number, number, number, number] {
+  const known = boundsOf.get(projection);
+  if (known) return known;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const take = (longitude: number, latitude: number) => {
+    const [x, y] = projection.forward(longitude, latitude);
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  };
+  for (let i = 0; i <= 360; i++) {
+    take(i - 180, 90);
+    take(i - 180, -90);
+    take(i - 180, 0);
+  }
+  for (let i = 0; i <= 360; i++) {
+    take(-180, i / 2 - 90);
+    take(180, i / 2 - 90);
+  }
+  const bounds: [number, number, number, number] = [minX, minY, maxX, maxY];
+  boundsOf.set(projection, bounds);
+  return bounds;
+}
+
 // How far short of the far pole a cone ends, degrees: that pole lies at infinity.
 const CONE_END = 10;
 // A cone flatter than this is a cylinder: Mercator.

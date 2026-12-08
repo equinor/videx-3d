@@ -619,7 +619,8 @@ stitching (`SceneryReliefHub`); the contour labels, its tiles.
    and loads nothing the main view has in (the base level always, and what both show at about
    the same scale). Its wants go in a lane of their own, below the main view's, and the parts are
    built as asked for (a map needs no meshes); measured once there, a store of its own from the
-   same source if it disturbs the main view.
+   same source if it disturbs the main view (measured 2026-12-08: it does not,
+   [below](#the-minimaps-selection-and-parts-on-demand-2026-12-08)).
 5. **A registry** in the `World`: the stores and selections by name (`relief`, `relief/main`,
    `relief/minimap`, `surface:<id>/main`). A reader asks for one by name and gets null while there
    is none, so it works with or without it, as the layers do with or without a relief today.
@@ -695,7 +696,7 @@ under the seabed lies at other distances from the camera, with other spacing, th
 | `DataTileFrame`, on the companion | the main selection's wants, the store's room with each run |
 | `DataTilesView` | the main selection driven (`select`) and drawn (`read`), its slots the store's |
 | `SceneryReliefHub` | a selection's published drawing (data tiles only) |
-| `useReliefTileLoader`, the ground maps' grids, `GeoMap`'s loader | readers of the relief's store (the ground maps: done, [below](#ground-maps-from-the-tiles-2026-12-08)) |
+| `useReliefTileLoader`, the ground maps' grids, `GeoMap`'s loader | readers of the relief's store (the ground maps: done, [below](#ground-maps-from-the-tiles-2026-12-08); `GeoMap`: done, with a selection of its own, [below](#the-minimaps-selection-and-parts-on-demand-2026-12-08)) |
 | `GeoTileLayer` | a field source and its selection; its drape a reader of the relief's |
 
 ### Order
@@ -710,7 +711,8 @@ replaced:
 3. Readers of the drawing: the drawn answers, pipelines first (exactly on it, and on the base
    level with supports once the envelope is in the data). The drawn answers and pipelines on
    them: done 2026-12-08 ([below](#drawn-answers-2026-12-08)).
-4. A second selection: the minimap's, over the relief's store.
+4. A second selection: the minimap's, over the relief's store, its tiles' parts built as asked
+   for. Done 2026-12-08 ([below](#the-minimaps-selection-and-parts-on-demand-2026-12-08)).
 5. Then the seams, the meshes and the void; then `GeoTileLayer` onto the core, and regional
    surfaces once there is data for them.
 
@@ -728,7 +730,7 @@ replaced:
 ### Open
 
 - Where a selection's choice runs: the main selection's wants on the companion, as now; a
-  minimap's on the main thread.
+  minimap's on the main thread (built: 0.1 ms a choice at the median).
 - The registry's names, and how a host adds a source of its own; the budget a `World` prop (public
   once settled).
 
@@ -852,6 +854,56 @@ Measured:
   curves against it on the globe by about R·Δλ·Δχ·tan χ / 4: under a millimetre for 100 m
   triangles, centimetres for kilometre ones. Within that of an edge, a point's vertical may meet
   the neighbour's plane instead.
+
+### The minimap's selection, and parts on demand (2026-12-08)
+
+A `GeoMap` (so a `Minimap`) in a `World` whose data tiles hold the same relief (the store's key
+and its loader's, `reliefSourceKey`: the layers and the base) draws from the relief's store
+instead of building tiles of its own:
+
+- **`TopDownTileSelection`** (`sdk/tiles/top-down-tile-selection.ts`, any store): the map's
+  bounds and depth chosen as before (`selectGeoMapTiles`), from the tiles in, whoever loaded
+  them — the base level standing in until finer ones come. What it lacks is wanted in a lane of
+  its own (`TILE_MAP_LANE`), loading one at a time (`TileStreamer`'s `laneConcurrency`), so the
+  main view never waits behind it for more than a load. It is not in the registry: nothing reads
+  a map's drawing, and there may be several maps. The map is told to draw again only when a tile
+  it drew, went through or wants comes in or goes, not on every tile the store takes in.
+- **Its slots** are the store's in the map's own context (`reliefStoreSlots` with a count, 64 to
+  512 by its size), the atlas reading the data tiles' relief as is (128 cells, about 154 KB a
+  slot). They are given back with the context (`TileStore.releaseSlots`), and taken anew, more
+  of them, as the map grows.
+- **Parts on demand.** A data tile has two parts (`DataTile.parts`):
+  - its relief (`buildDataTileRelief`): its heights, normals and layers, and what choosing it
+    reads;
+  - its meshes (`buildDataTileMeshes`), made from the relief's heights and the border's reads.
+
+  A want carries the parts it needs (`TileWant.parts`, default all). The map wants its tiles'
+  relief alone. A tile in without a part wanted is built onto, in its place: the
+  `dataTileMeshes` generator meshes a copy of its relief's heights, and the store counts the
+  tile again (`onLoad`'s `previous`). The main selection takes a tile in only once it has its
+  meshes, and the companion's frame is told of it then.
+- **The base level first, for every lane.** A lane of its own waits until every base tile has
+  been asked for (the main lane already waits behind it by priority). Without that, the map's
+  first loads went out before the base level's last (C6 failed with a map beside the main view).
+
+Measured:
+
+- **Tests**: `tests/data-tile-map.test.ts` (heavy) runs the contracts' session with a minimap
+  following the camera (480 device pixels, 4 times its height across, 64 slots) and without one.
+  - Beside the map, the main view holds C1, C3, C4, C6 and C7.
+  - It settles at the saved views in as many frames: 0, 0, 0 and 9 in both.
+  - The map built 29 tiles with their relief alone. 15 of those were later meshed for the main
+    view, so none was built whole twice.
+  - The worker's simulated time rose 0.7 %.
+  - Built for real here, a tile's relief took 10.6 ms and its meshes 7.5 (cold, under the test
+    runner), so meshes are some 40 % of a build that a map-only tile never pays.
+- **The browser** (`Earth`, 2440 × 2050 at 2, the story's `minimap`):
+  - At Volve and over Lysefjorden the minimap drew from the store: 64 slots in its context, 35
+    and 11 tiles in with their relief alone.
+  - Its choice took the main thread 0.1 ms at the median, 0.6 at most.
+  - Its shading matched the map from its own tiles: 91 % of pixels identical over Lysefjorden,
+    0.1 % more than 6 levels off. The data tiles' relief at depth 10 has the same nodes as the
+    map's own 32-cell tiles at depth 12.
 
 ## The sea, the clouds, the weather and the wind
 

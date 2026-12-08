@@ -25,6 +25,7 @@ import {
 import {
   GEO_MAP_PROJECTION_FADE,
   geoMapHeading,
+  geoMapKeepWorld,
   geoMapKindFor,
   geoMapNorthAngle,
   geoMapView,
@@ -35,6 +36,7 @@ import {
   type GeoMapKind,
   type GeoMapProjection,
   type GeoMapView,
+  type GeoMapViewInput,
 } from './geo-map-view';
 
 /** What the controller needs of a {@link GeoMap}'s props, resolved. */
@@ -685,10 +687,23 @@ export class GeoMapController {
       : this.center;
   }
 
+  // Within the least and the most, and, in a projection of the whole world, no wider than the
+  // globe fits the map (`geoMapKeepWorld`, about the middle now): a zoom out stops there.
   private clamp(extent: number) {
     const o = this.options;
     if (!o || !Number.isFinite(extent)) return extent;
-    return Math.min(Math.max(extent, o.minExtent), o.maxExtent);
+    const within = Math.min(Math.max(extent, o.minExtent), o.maxExtent);
+    if (!o.toLonLat || !o.toXZ) return within;
+    const kind = geoMapKindFor(
+      o.projection,
+      within,
+      o.globalProjection,
+      o.globalFrom,
+      this.kind,
+    );
+    if (kind === 'scene') return within;
+    return geoMapKeepWorld(this.viewInput(this.centerNow(), kind, o, within))
+      .extent;
   }
 
   private markAll() {
@@ -757,10 +772,15 @@ export class GeoMapController {
     return animating;
   }
 
-  private buildView(lonLat: Vec2, kind: GeoMapKind, o: GeoMapOptions) {
-    return geoMapView({
+  private viewInput(
+    lonLat: Vec2,
+    kind: GeoMapKind,
+    o: GeoMapOptions,
+    extent = this.extent,
+  ): GeoMapViewInput {
+    return {
       lonLat,
-      extent: this.extent,
+      extent,
       size: this.size,
       rotation: this.rotation,
       upScene: this.follow?.upScene ?? null,
@@ -768,7 +788,11 @@ export class GeoMapController {
       toLonLat: o.toLonLat!,
       toXZ: o.toXZ!,
       lambertParallels: o.lambertParallels,
-    });
+    };
+  }
+
+  private buildView(lonLat: Vec2, kind: GeoMapKind, o: GeoMapOptions) {
+    return geoMapView(this.viewInput(lonLat, kind, o));
   }
 
   private draw(o: GeoMapOptions) {
@@ -798,6 +822,20 @@ export class GeoMapController {
           o.toLonLat!,
         );
         this.center = lonLat;
+        view = this.buildView(lonLat, kind, o);
+      }
+    }
+    // The globe kept within the frame: no wider than it fits, no further north or south than
+    // its edge. The map's own middle stays where it is kept; a middle followed is drawn there.
+    if (kind !== 'scene') {
+      const kept = geoMapKeepWorld(this.viewInput(lonLat, kind, o));
+      if (kept.extent < this.extent || kept.lonLat !== lonLat) {
+        if (kept.extent < this.extent) {
+          this.extent = kept.extent;
+          this.extentTarget = Math.min(this.extentTarget, kept.extent);
+        }
+        lonLat = kept.lonLat;
+        if (!this.follow) this.center = lonLat;
         view = this.buildView(lonLat, kind, o);
       }
     }

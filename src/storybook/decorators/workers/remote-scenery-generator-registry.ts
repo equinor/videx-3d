@@ -12,7 +12,9 @@ import {
 } from '../../../generators';
 import {
   dataTile,
+  dataTileMeshes,
   generateDataTile,
+  generateDataTileMeshes,
 } from '../../../generators/data-tile-generator';
 import { GeneratorRegistry } from '../../../sdk';
 
@@ -27,5 +29,6 @@ registry.add(overlayTile, generateOverlayTile);
 registry.add(geoTubeNodes, generateGeoTubeNodes);
 // The data tiles prototype (documents/tiles-redesign.md).
 registry.add(dataTile, generateDataTile);
+registry.add(dataTileMeshes, generateDataTileMeshes);
 
 expose(registry);

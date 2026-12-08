@@ -52,7 +52,10 @@ its own with no 3D view; `Components/Html/Overlay`, a full-view map over the 3D 
   over the bathymetry ramp). The two take the same props (`ReliefSourceProps`,
   `ReliefLookProps`): give one object to both and the map shows the scene's ground as the scene
   colours it. Both draw from `useReliefLooks`, which writes the looks texture by value. Without
-  `layers`, or without a `GeneratorsProvider`, no relief is drawn: the `background` shows.
+  `layers`, or without a `GeneratorsProvider`, no relief is drawn: the `background` shows. In a
+  `World` whose data tiles (the tiles redesign's prototype, `DataTilesRelief`) hold the same
+  relief — the same layers and depth — it draws from their store instead, beside the 3D view
+  ([tiles-redesign.md](./tiles-redesign.md#the-minimaps-selection-and-parts-on-demand-2026-12-08)).
 - **The tiles it reads** (`selectGeoMapTiles`): over what it shows, down to the depth whose
   cells span at most `cellPixels` device pixels (default 2; `geoTileDepthFor`) — no finer than
   half its slots hold — or one level past a tile with no finer data under it (`pastLeaf`). A
@@ -74,7 +77,8 @@ its own with no 3D view; `Components/Html/Overlay`, a full-view map over the 3D 
 The view is a longitude and latitude at the middle, an extent (ground metres across the map's
 shorter side) and a rotation (radians clockwise from north to up): `GeoMapView`. The middle is
 geographic, not scene X/Z, so a map in a projection of the whole world pans anywhere on the
-Earth — to the other side of it, where the scene's own map does not reach.
+Earth — to the other side of it, where the scene's own map does not reach — the globe kept
+within its frame.
 
 - **Controlled or not**: `view` (changes to it are eased into), or `defaultView` (default 50 km
   across the frame's origin); `onViewChange` is told the view once a pan or a zoom by the user
@@ -82,6 +86,13 @@ Earth — to the other side of it, where the scene's own map does not reach.
   `getView()`, `setView(view, animate)`, `zoomBy(factor)`.
 - **Limits**: `minExtent` (default 100 m) and `maxExtent` (default 40 000 km); a zoom eases over
   `smoothing` seconds (default 0.2, to close all but 1/e of it), in log space.
+- **The globe kept within the frame** (`geoMapKeepWorld`), in a projection of the whole world
+  (so with `'auto'` past `globalFrom`): a zoom out stops where the whole globe fits the map (an
+  Equal Earth map of 1220 × 1025 at some 29 000 km across), and north–south a pan stops at the
+  globe's edge — the frame stays on the globe where the globe is taller than it, the globe
+  inside the frame where it is not. East–west the projection follows the middle's meridian, so
+  a pan turns the globe and never takes it out of the frame. The scene's own map is left as it
+  is: it holds about its frame only.
 - **North up**: in the scene's map, its grid north; in a projection, true north. The compass
   turns with the map; a click on it turns the map north up again (`onCompassClick` to do
   otherwise, as a minimap toggles heading-up).
@@ -284,7 +295,8 @@ outline, and change the page only when their text does.
   across it shows, at most 2048 (about 22 MB) and what the GPU allows (`geoMapTileSlots`):
   grown, its texture arrays are made again and the tiles in put back. Browsers limit contexts,
   so it is given back (`forceContextLoss`) on unmount; a context the browser takes back is made
-  again, its tiles loaded again.
+  again, its tiles loaded again. Drawn from the data tiles' store, its slots are the store's in
+  its context, 64 to 512 of about 154 KB (some 10 MB for a minimap), given back with it.
 - **A pixel budget**: the relief is drawn with at most `maxPixels` device pixels (default 4
   million), a larger map at a lower pixel ratio — a full-screen map at 1920 × 1080 on a display
   of ratio 2 at about 1.4 — so it costs what a mid-range laptop can give. The canvases' layers

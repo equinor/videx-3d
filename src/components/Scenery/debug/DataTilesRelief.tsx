@@ -9,14 +9,20 @@ import {
 } from 'react';
 import { Group, type PerspectiveCamera, type ShaderMaterial } from 'three';
 import { GeneratorsContext } from '../../../contexts/GeneratorsContext';
-import { dataTile } from '../../../generators/data-tile-generator';
+import {
+  dataTile,
+  dataTileMeshes,
+} from '../../../generators/data-tile-generator';
 import { useCameraProbe } from '../../../hooks/useCameraSite';
 import { useCompanionTask } from '../../../hooks/useCompanionTask';
 import { useGenerator } from '../../../hooks/useGenerator';
 import { releaseMaterial } from '../../../rendering/precompile';
 import {
+  DATA_TILE_PARTS,
   dataTileBytes,
+  dataTileWithMeshes,
   type DataTile,
+  type DataTileMeshPart,
 } from '../../../sdk/geometries/data-tile';
 import {
   geoReliefTileHeightAt,
@@ -38,6 +44,7 @@ import {
   type CameraProbe,
 } from '../../../sdk/utils/camera-site';
 import type { GeoReliefProps } from '../../Layers/GeoRelief';
+import { reliefSourceKey } from '../../Layers/relief-tile-loader';
 import { useWorld } from '../../World/world-context';
 import {
   useWorldRelief,
@@ -136,10 +143,11 @@ export const DataTilesRelief = ({
   const registry = useWorldTiles();
   const provided = useContext(GeneratorsContext) !== null;
   const generate = useGenerator<DataTile>(dataTile);
+  const generateMeshes = useGenerator<DataTileMeshPart>(dataTileMeshes);
   const gl = useThree(state => state.gl);
   const camera = useThree(state => state.camera) as PerspectiveCamera;
+  const sourceKey = reliefSourceKey(layers, base);
   const layerKey = JSON.stringify(layers.map(plainReliefLayer));
-  const sourceKey = `${layerKey}:${base}`;
   const globe = world?.globe ?? null;
 
   // Its looks, as a GeoRelief's.
@@ -188,8 +196,20 @@ export const DataTilesRelief = ({
     const store = new TileStore<DataTile>(
       {
         key: sourceKey,
-        load: key => generate(source, key) as Promise<DataTile | null>,
+        // Its relief alone for a map; its meshes built onto a relief in, from its heights.
+        load: (key, parts = DATA_TILE_PARTS, have) =>
+          have
+            ? (
+                generateMeshes(
+                  source,
+                  key,
+                  have.final,
+                  have.relief.heights,
+                ) as Promise<DataTileMeshPart | null>
+              ).then(meshes => meshes && dataTileWithMeshes(have, meshes))
+            : (generate(source, key, parts) as Promise<DataTile | null>),
         bytes: dataTileBytes,
+        parts: { all: DATA_TILE_PARTS, of: tile => tile.parts },
         baseDepth: DATA_TILE_BASE_DEPTH,
         heightAt: (tile, longitude, latitude) =>
           geoReliefTileHeightAt(tile.relief, longitude, latitude, true),
@@ -207,7 +227,17 @@ export const DataTilesRelief = ({
         reliefStoreSlots(store, gl),
       ),
     };
-  }, [globe, mounted, registry, generate, layerKey, base, sourceKey, gl]);
+  }, [
+    globe,
+    mounted,
+    registry,
+    generate,
+    generateMeshes,
+    layerKey,
+    base,
+    sourceKey,
+    gl,
+  ]);
   useEffect(() => {
     if (!tiles || !registry) return;
     const releases = [

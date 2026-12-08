@@ -109,11 +109,14 @@ export const SceneryArgsMinimap = ({
   frame,
   reliefLayers,
   level,
+  depth,
   children,
 }: {
   frame: GeoFrame;
   reliefLayers?: string[];
   level?: number;
+  /** metres below the sea where no layer has data, as the scene's relief's. Default the `Minimap`'s */
+  depth?: number;
   /** layers of the story's own, under the camera marker */
   children?: ReactNode;
 }) => (
@@ -123,6 +126,7 @@ export const SceneryArgsMinimap = ({
       layers={sceneryMinimapLayers(reliefLayers)}
       frame={frame}
       level={level}
+      depth={depth}
     >
       {children}
       <GeoMapCameraMarker />
