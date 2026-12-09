@@ -18,18 +18,36 @@ vec3 sceneryVoidDepths(vec3 dir) {
 uniform mat4 uSceneryStageInverseProjection; // the camera drawing: its projection's inverse (SceneryMaterial.prepareDraw)
 uniform vec4 uSceneryStageViewport; // the pixels being drawn: x, y, width, height
 
-// The view ray through this pixel, from its place on the screen: what the stage's sea and the
-// relief both meet the sea along, so the two find the same point. ⚠️ Not from a drawn world
-// point minus the camera: far from the scene's origin (240 km off, fp32 keeps 1.5 cm) that
-// turned the relief's ray 1e-4 rad from the stage's, and looking level from a few metres up
-// moved where it met the sea by 0.6 %, hundreds of times the land's tie with it: the coast
-// fought (2026-12-01). Nor interpolated across far-reaching triangles, metres off. Built in
-// view space: there no large world coordinates cancel.
-vec3 sceneryViewRay() {
-  vec2 ndc = (gl_FragCoord.xy - uSceneryStageViewport.xy) / uSceneryStageViewport.zw * 2.0 - 1.0;
+// The view ray through the point `fragCoord` of the screen (sceneryViewRay: this pixel's
+// centre), from its place there: what the stage's sea and the relief both meet the sea along,
+// so the two find the same point. ⚠️ Not from a drawn world point minus the camera: far from
+// the scene's origin (240 km off, fp32 keeps 1.5 cm) that turned the relief's ray 1e-4 rad from
+// the stage's, and looking level from a few metres up moved where it met the sea by 0.6 %,
+// hundreds of times the land's tie with it: the coast fought (2026-12-01). Nor interpolated
+// across far-reaching triangles, metres off. Built in view space: there no large world
+// coordinates cancel.
+vec3 sceneryViewRayAt(vec2 fragCoord) {
+  vec2 ndc = (fragCoord - uSceneryStageViewport.xy) / uSceneryStageViewport.zw * 2.0 - 1.0;
   // A point on the ray, whichever way the depth range runs.
   vec4 point = uSceneryStageInverseProjection * vec4(ndc, 0.0, 1.0);
   return normalize(transpose(mat3(viewMatrix)) * (point.xyz / point.w));
+}
+
+vec3 sceneryViewRay() {
+  return sceneryViewRayAt(gl_FragCoord.xy);
+}
+
+// How far apart this pixel's view ray and its neighbours' look (radians), as
+// length(fwidth(dir)) has it, from the rays themselves. ⚠️ Not from fwidth where it is used
+// past a branch some pixels of a quad take another way (a ternary too): Direct3D (ANGLE) takes
+// a derivative where it is used, not where it is written, and there it is undefined. At the
+// sea's horizon it read 0 at random, and its fringe left 1-px gaps along the Earth's rim
+// (2026-12-09).
+float sceneryPixelAngle() {
+  vec3 dir = sceneryViewRay();
+  vec3 across = sceneryViewRayAt(gl_FragCoord.xy + vec2(1.0, 0.0)) - dir;
+  vec3 up = sceneryViewRayAt(gl_FragCoord.xy + vec2(0.0, 1.0)) - dir;
+  return length(abs(across) + abs(up));
 }
 
 uniform vec3 uSceneryNorth; // normalised, perpendicular to uSceneryUp
@@ -384,6 +402,7 @@ uniform float uScenerySeaStageOpen;
 // past the horizon shows through it: eased inside, the relief's seabed under the water showed
 // as a dark line. With the sky the air hazes the surface to the sky's colour there, so the cut
 // does not show, and the sky's darker ground below the horizon would show through as a line.
+// Each pixel's size there from sceneryPixelAngle: the fringe is worked out past branches.
 #define SCENERY_SEA_HORIZON_EDGE 2.0
 // What draws itself in the sky (the 3D clouds) as seen from the scene, all round by direction:
 // premultiplied colour and alpha, without the sky's intensity; while uScenerySeaCloudsOn. The sea
@@ -676,8 +695,6 @@ vec4 scenerySeaStagedOver(vec4 layer, ScenerySeaStagedView staged, vec3 dir, vec
 // water, over the void (scenerySeaFromAir). Nothing from in the water (sceneryWaterLayer), nor from
 // below the seabed. ⚠️ Derivatives.
 vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
-  // How far apart two pixels look (radians): taken before anything branches.
-  float pixel = length(fwidth(dir));
   float dy = fwidth(dot(dir, globeCameraLook()));
   float altitude = scenerySeaViewAltitude(origin);
   // From the camera over the sea, nothing over its horizon (scenerySeaOverHorizon), left before
@@ -736,7 +753,7 @@ vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
       // Eased out over its last SCENERY_SEA_HORIZON_EDGE pixels toward its horizon: met or missed a
       // pixel at a time, the ground map's steps left it showing past the relief's in dashes a
       // pixel thick (2026-11-19).
-      edge = smoothstep(0.0, SCENERY_SEA_HORIZON_EDGE * pixel, globeBelowHorizon(origin, dir, bedDepth));
+      edge = smoothstep(0.0, SCENERY_SEA_HORIZON_EDGE * sceneryPixelAngle(), globeBelowHorizon(origin, dir, bedDepth));
     }
     vec3 bed = scenerySeabed(bedPoint, bedUp, bedDepth) * tint;
     bool reached;

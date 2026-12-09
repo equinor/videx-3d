@@ -1274,6 +1274,10 @@ one more kind in the shared tiles, chosen and cached with the rest.
   selection ([Tiles as a service](#tiles-as-a-service-design-2026-12-08)).
 - **The overview** past the near tiles' reach becomes the coarse depths of the same tiles.
 - **Precision** on the globe: each mesh about its tile's own origin, as tiles are placed today.
+- **The stage's water over the tiles' seabed**: far off, where a stage claims the sea (out to
+  3 000 km in the `Earth` story), its surface loses its depth test to the tiles' seabed along its
+  own triangles' edges, dashed lines over the sea (open, 2026-12-09: scenery.md, the stage's
+  notes).
 
 ## Staged plan
 

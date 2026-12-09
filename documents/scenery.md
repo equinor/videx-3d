@@ -1305,6 +1305,21 @@ the shared preset out.
   With 4 segments the Timelapse story's camera (x = 0, looking along z, 1975 px wide) drew
   it down the middle; a millimetre off the edge, or a near plane of 1 m, drew none
   (measured 2026-11-20, RTX A1000). A camera exactly over another edge still would.
+- ⚠️ Open (2026-12-09): dashed lines along the stage's edges far off. From 25 km over the
+  Wadden Sea looking north (the `Earth` story of `debug-scenery-relief-tiles`, data tiles,
+  sea and sky on, sun 75° / 10°; azimuth 105.02, polar 66.23, distance 61 645 m, target
+  [300 262, −34 819, 575 582]), where the stage claims the sea out to 3 000 km, its surface
+  showed 1-px dashes along its triangles' edges over the North Sea, some 25 levels darker and
+  bluer than the water about them; they moved with the stage's size and flickered as the view
+  moved. There the surface fails its depth test against the relief's seabed under it on some
+  of a pixel's samples, and the bare seabed blends in: with the surface's depth test off none
+  was left (0 of 212 pixels), nor with the tiles hidden. Not the sea's charts, the ground maps'
+  depth, the background's surface, nor the surface's alpha. A near tie: they showed in about
+  three of four loads of the same view, and recompiling the stage's shader, or hiding draws
+  that write no depth, cleared them. Untested: at an edge pixel the triangle covering only
+  some samples is shaded at the pixel's centre, outside it, its varyings extrapolated, and
+  `stageSurfaceDepth` picks its depth by the interpolated `vStageWorld` (with the logarithmic
+  depth buffer, the plane's own interpolated depth in one branch).
 - Below a `fieldOpacity` of 1 the seabed parts compile with `STAGE_SEE_THROUGH`:
   transparent, without depth writes, and with the seabed's opacity as their alpha rather
   than mixed toward the void behind them.
@@ -1320,3 +1335,9 @@ the shared preset out.
   `sceneryVoidLayer`).
 - ⚠️ Derivatives (`fwidth`) taken after a branch some pixels of a quad have left are
   undefined: take them first, before any early return (see `scenerySeaCutawayRimAt`).
+  On Direct3D (ANGLE) taking one first is not enough: it is worked out where it is used, so
+  one used only past such a branch (a ternary's too) is undefined there all the same. The
+  sea's horizon fringes took `length(fwidth(dir))` at the top and used it only past the
+  horizon's ternary: it read 0 at random, and with no sky the Earth's rim showed 1-px gaps
+  with the sea on (2026-12-09). Use it before anything branches, or work it out without
+  derivatives: `sceneryPixelAngle` rebuilds the neighbouring pixels' rays.

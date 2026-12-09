@@ -865,8 +865,6 @@ vec4 scenerySeaSurfaceLayer(vec3 dir, vec3 origin, float blend) {
     return vec4(0.0);
 
   float dy = fwidth(dot(dir, globeCameraLook()));
-  // How far apart two pixels look (radians), for easing the horizon.
-  float pixel = length(fwidth(dir));
   // Over the horizon, where there is none of it, left before anything is worked out: clear of
   // it by more than the test below, so a quad's pixels that go on are left there too, and the
   // derivatives they take across those that left never show.
@@ -890,7 +888,7 @@ vec4 scenerySeaSurfaceLayer(vec3 dir, vec3 origin, float blend) {
   // the same test on both sides (scenerySeaStaged), so every pixel is drawn exactly once. All
   // zero, so a colour from those derivatives cannot reach the blend. With no sky it reaches on
   // past the horizon by a fringe it eases out over, as a stage's surface (SCENERY_SEA_HORIZON_EDGE).
-  float fringe = reach.z < 0.5 ? 1.0 : uScenerySky < 0.5 ? smoothstep(-SCENERY_SEA_HORIZON_EDGE * pixel, 0.0, globeBelowHorizon(origin, dir, 0.0)) : 0.0;
+  float fringe = reach.z < 0.5 ? 1.0 : uScenerySky < 0.5 ? smoothstep(-SCENERY_SEA_HORIZON_EDGE * sceneryPixelAngle(), 0.0, globeBelowHorizon(origin, dir, 0.0)) : 0.0;
   if(fringe <= 0.0 || scenerySeaOnStage(p, t, texel))
     return vec4(0.0);
   vec4 seen = scenerySeaCutawayMark(scenerySeaThroughAir(surface, origin, dir, t), origin + dir * t, rimAt);

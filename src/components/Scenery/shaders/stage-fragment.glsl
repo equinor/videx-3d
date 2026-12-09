@@ -47,12 +47,11 @@ void stageSurfaceDepth(vec3 dir, float reach) {
 // surface's waves and shading are never read.
 void stageSurfaceTint() {
   vec3 dir = sceneryViewRay();
-  float pixel = length(fwidth(dir));
   float altitude = scenerySeaCameraAltitude();
   vec3 reach = scenerySeaReach(cameraPosition, dir, altitude);
   vec3 world = cameraPosition + dir * reach.x;
   stageSurfaceDepth(dir, reach.x);
-  float fringe = reach.z < 0.5 ? 1.0 : uScenerySky < 0.5 ? smoothstep(-SCENERY_SEA_HORIZON_EDGE * pixel, 0.0, globeBelowHorizon(cameraPosition, dir, 0.0)) : 0.0;
+  float fringe = reach.z < 0.5 ? 1.0 : uScenerySky < 0.5 ? smoothstep(-SCENERY_SEA_HORIZON_EDGE * sceneryPixelAngle(), 0.0, globeBelowHorizon(cameraPosition, dir, 0.0)) : 0.0;
   bool staged = scenerySeaStagedAlong(dir, cameraPosition, reach.x, 1.0, false);
   float left = fringe * hollowWater(world) * (1.0 - scenerySeaCutawayCovered(world));
   vec3 up = globeUpAt(world);
@@ -78,10 +77,6 @@ void main() {
   // position is metres off and seams the ripples (sceneryViewRay).
   vec3 dir = sceneryViewRay();
   float blend = max(uSkyHorizonBlend, fwidth(dot(dir, globeCameraLook())));
-  #if defined(STAGE_SURFACE)
-  // How far apart two pixels look (radians), for easing the horizon: before anything branches.
-  float pixel = length(fwidth(dir));
-  #endif
   float altitude = scenerySeaCameraAltitude();
 
   // The flat caps are shaded where the ray meets their plane, exactly; from above, beyond the
@@ -143,7 +138,7 @@ void main() {
   // With no sky the surface reaches on past its horizon by a fringe it eases out over
   // (SCENERY_SEA_HORIZON_EDGE), shaded where the view grazes it: there what lies past the
   // horizon shows through it, as the pixel's own share of it.
-  float fringe = overSea < 0.5 ? 1.0 : uScenerySky < 0.5 ? smoothstep(-SCENERY_SEA_HORIZON_EDGE * pixel, 0.0, globeBelowHorizon(cameraPosition, dir, 0.0)) : 0.0;
+  float fringe = overSea < 0.5 ? 1.0 : uScenerySky < 0.5 ? smoothstep(-SCENERY_SEA_HORIZON_EDGE * sceneryPixelAngle(), 0.0, globeBelowHorizon(cameraPosition, dir, 0.0)) : 0.0;
   #else
   float overSea = altitude > 0.0 && !dry ? surfaceReach.z : bedAltitude > 0.0 && dry ? reach.z : 0.0;
   float fringe = overSea < 0.5 ? 1.0 : 0.0;
