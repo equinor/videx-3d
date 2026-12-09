@@ -1114,6 +1114,33 @@ nothing bows sideways.
   the limb sag under the sphere while their edges stand at their heights), the meshes item of
   the [order](#order).
 
+### Skirts under the sea (2026-12-09)
+
+Seen from 355 m over the sea, looking at coasts 20–60 km off: fins a few pixels tall hanging below
+the coasts into the water, gone up close. A skirt was shaded as its edge throughout, its
+position, height and land or sea its edge's, and the fragment shader judged it as ground there:
+at a coast, land, which the sea's tests for land (`standsOver`, and `clears`, which keeps land
+whose triangles sag under the sea in front of it, within two of the tile's cells far off) put in
+front of the water, however far below the sea's level the skirt hung. With each skirt fragment
+coloured by where it lies (a session patch of the shaders), every fin was skirt under the sea's
+level, drawn: 183 pixels of the view.
+
+**A skirt is judged where it lies.** `vReliefSkirt` is how far below its edge a skirt's point
+lies, metres (0 on the mesh); its other varyings stay its edge's, so it is shaded as its edge.
+The data tiles' altitude for the sea's tests is the edge's less it, and a skirt's point under the
+sea's level is the seabed there at its own depth: behind the stage's sea, left to the
+background's past it, as the seabed is. Within a pixel the shallowest of it is taken (half the
+pixel's change from its centre: the samples it covers lie within the pixel), so a skirt under a
+pixel tall is still taken at its edge, without the dots a point extrapolated past a sliver gave
+([above](#drawn-from-the-tiles-in-2026-12-08)). At the same view, 64 of the 183 pixels remain,
+each a pixel's row at a coast whose shallowest point is the edge itself; no fin.
+
+**Why no test caught these.** The tests check the geometry on the CPU (where the shader places
+each vertex, that edges and skirts meet in space, the drawn answers), each against the model of
+the problem it was written for: the edge test measured heights only, blind to the sideways bow;
+none covers what a pixel shows, where the skirts meet the sea, the background, MSAA and the
+fragment shader's land and sea rules. Those were seen in the browser only.
+
 ## The sea, the clouds, the weather and the wind
 
 The sea's surface (its waves and its own grid about the camera) stays its own; what it reads

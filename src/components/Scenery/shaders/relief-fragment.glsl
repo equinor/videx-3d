@@ -305,9 +305,18 @@ void main() {
   // the air, and each refinement changes which. So the seabed stands over the sea only by more
   // than that (reliefDataTolerance), measured at the point drawn (its triangle's chord, not its
   // vertices' heights, which leave out the sphere's drop between them): the data alone tells
-  // land from sea, as the waterline does.
-  float drawnAltitude = globeAltitude(world);
+  // land from sea, as the waterline does. A skirt is no ground: its point lies `vReliefSkirt`
+  // below the edge it is shaded as, and is judged where it lies; the least of it within the
+  // pixel (half the pixel's change from its centre, to its corners: the samples it covers lie
+  // within), so a skirt under a pixel tall is taken at its edge, as it is shaded.
+  float skirtDrop = max(vReliefSkirt - 0.5 * fwidth(vReliefSkirt), 0.0);
+  float drawnAltitude = globeAltitude(world) - skirtDrop;
   bool standsOver = drawnAltitude > reliefDataTolerance();
+  // Under the sea's level a skirt lies under the water, whatever its edge is: the seabed there,
+  // at its own depth, behind the sea as the seabed is. Taken as its edge's land, it stood in
+  // front of the sea below every far coast, fins a few pixels tall (until 2026-12-09).
+  if(skirtDrop > 0.0 && drawnAltitude < 0.0)
+    height = min(height, drawnAltitude);
   #else
   bool standsOver = vReliefHeight > RELIEF_ALOFT;
   #endif

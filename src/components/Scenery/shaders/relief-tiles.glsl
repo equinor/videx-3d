@@ -111,8 +111,9 @@ float reliefDataTolerance() {
   return 1.0 + 1.5 * vReliefDataError;
 }
 
-// 1 at a skirt's hung vertices, 0 elsewhere (data-tile-mesh-vertex.glsl): nonzero inside a
-// skirt's triangles only, past them too where a sliver's pixel centre lies off it (4× MSAA).
+// Metres a skirt's point lies below its edge (data-tile-mesh-vertex.glsl; negative from below
+// the ground): nonzero inside a skirt's triangles only, past them too where a sliver's pixel
+// centre lies off it (4× MSAA). Every other varying of a skirt is its edge's.
 varying float vReliefSkirt;
 // 1 paints the skirts magenta (DataTilesRelief's `skirts` 'highlight'), as the tiles' debug view
 // does.
