@@ -37,10 +37,12 @@ export const DATA_TILE_MESHES = 2;
 export const DATA_TILE_PARTS = DATA_TILE_RELIEF | DATA_TILE_MESHES;
 
 /**
- * One of a {@link DataTile}'s meshes: the tile's first `count` vertices, its triangles, its
- * largest error. A finer mesh's vertices are a coarser one's and more (Delatin only adds points),
- * so the vertices are the tile's, shared; its triangles are its own (not nested in the coarser
- * one's, which would keep Delatin from flipping and leave half of them slivers).
+ * One of a {@link DataTile}'s meshes: the tile's first `count` vertices, its triangles, and how
+ * far they lie off the data in space, at most (`error`: the refinement's, measured as drawn where
+ * the globe's curve makes that fall short). A finer mesh's vertices are a coarser one's and more
+ * (Delatin only adds points), so the vertices are the tile's, shared; its triangles are its own
+ * (not nested in the coarser one's, which would keep Delatin from flipping and leave half of
+ * them slivers).
  */
 export type DataTileMesh = {
   error: number;
@@ -151,6 +153,122 @@ export function dataTileDrop(key: number): (x: number, y: number) => number {
     // 1 − cos θ, as 2 sin²(θ / 2): exact however small.
     return 2 * EARTH_RADIUS * a;
   };
+}
+
+// The most a flat triangle across a part of a tile's lattice may sag under the sphere, as a
+// share of the tile's cell (`dataTileLattice`).
+const CURVE_SHARE = 0.25;
+
+/**
+ * The parts each side of a tile spanning `span` degrees is cut into: the lattice its meshes are
+ * seeded with (a power of 2; 1, none). The fewest for a flat triangle across a part's diagonal to
+ * sag under the sphere by no more than `CURVE_SHARE` of the tile's cell, so the globe's curve
+ * stays a small part of every mesh's error however flat the data; and a side along a parallel,
+ * bowed toward the pole between its points by a quarter of that at most, stays within an eighth
+ * of the finest mesh's error (half a cell) of a neighbour's: under a pixel apart where either is
+ * drawn. 16 at depths 1 and 2, halving every other depth, none from depth 9. Refined on the data
+ * alone, a depth-1 tile's coarsest mesh was 37 triangles across 90°, the curve most of its error
+ * (tens to hundreds of kilometres: skirts as deep), and a depth-4 side of two points bowed 14 km
+ * apart from its finer neighbour's (2026-12-09). The parts lie at fixed positions, so tiles at
+ * the same depth share those along a side, and a coarser tile's are among a finer neighbour's.
+ */
+export function dataTileLattice(span: number): number {
+  const cell = (span * DEG * EARTH_RADIUS) / DATA_TILE_CELLS;
+  let parts = 1;
+  while (parts < DATA_TILE_CELLS) {
+    const diagonal = (Math.SQRT2 * span * DEG) / parts;
+    if (EARTH_RADIUS * (1 - Math.cos(diagonal / 2)) <= CURVE_SHARE * cell)
+      break;
+    parts *= 2;
+  }
+  return parts;
+}
+
+// A triangle is measured in space where the sphere sags under its longest edge by more than this
+// share of the error the refinement found: below it, the refinement's own measure holds.
+const SPATIAL_SHARE = 0.02;
+// Points along each side of a triangle measured in space.
+const SPATIAL_STEPS = 12;
+
+/**
+ * The most a mesh's flat triangles lie off its tile's data in space, metres: `error`, the
+ * refinement's (on its heights less the sphere's drop, over the tile's grid), or more where that
+ * falls short. Over much of the globe a flat triangle does not lie where the grid puts it: its
+ * points sit nearer the globe's middle, and off to the side (a depth-1 tile's finest mesh lay
+ * 123 km off the data where the refinement found 39; depth 5 and finer, within 4 %). Each
+ * triangle the sphere sags under by more than `SPATIAL_SHARE` of `error` is measured as drawn:
+ * points across it, its vertices on the sphere at their heights, each against the data along the
+ * globe's up through it (`refined`, the heights refined against, bilinear between the grid's
+ * nodes; its edge's beyond the tile).
+ */
+function dataTileSpatialError(
+  key: number,
+  coords: ArrayLike<number>,
+  heights: ArrayLike<number>,
+  triangles: ArrayLike<number>,
+  refined: Float32Array,
+  error: number,
+): number {
+  const cells = DATA_TILE_CELLS;
+  const n = cells + 1;
+  const [west, north, span] = geoTileRegion(key);
+  const step = (span / cells) * DEG;
+  // The longest chord a triangle may have unmeasured: the sphere sags SPATIAL_SHARE of the error
+  // (no less than the floor's) under its middle.
+  const sag = Math.min(
+    SPATIAL_SHARE * Math.max(error, DATA_TILE_ERROR_FLOOR),
+    EARTH_RADIUS,
+  );
+  const chord = 2 * Math.sqrt(sag * (2 * EARTH_RADIUS - sag));
+  const place = (i: number, out: number[]) => {
+    const lat = north * DEG - coords[2 * i + 1] * step;
+    const lon = west * DEG + coords[2 * i] * step;
+    const r = EARTH_RADIUS + heights[i];
+    out[0] = r * Math.cos(lat) * Math.cos(lon);
+    out[1] = r * Math.cos(lat) * Math.sin(lon);
+    out[2] = r * Math.sin(lat);
+  };
+  const ground = (x: number, y: number) => {
+    const fx = Math.min(Math.max(x, 0), cells);
+    const fy = Math.min(Math.max(y, 0), cells);
+    const x0 = Math.min(Math.floor(fx), cells - 1);
+    const y0 = Math.min(Math.floor(fy), cells - 1);
+    const tx = fx - x0;
+    const ty = fy - y0;
+    const at = y0 * n + x0;
+    return (
+      (refined[at] * (1 - tx) + refined[at + 1] * tx) * (1 - ty) +
+      (refined[at + n] * (1 - tx) + refined[at + n + 1] * tx) * ty
+    );
+  };
+  const a = [0, 0, 0];
+  const b = [0, 0, 0];
+  const c = [0, 0, 0];
+  const apart = (p: number[], q: number[]) =>
+    Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  let most = error;
+  for (let t = 0; t < triangles.length; t += 3) {
+    place(triangles[t], a);
+    place(triangles[t + 1], b);
+    place(triangles[t + 2], c);
+    if (Math.max(apart(a, b), apart(b, c), apart(c, a)) <= chord) continue;
+    for (let i = 0; i <= SPATIAL_STEPS; i++)
+      for (let j = 0; i + j <= SPATIAL_STEPS; j++) {
+        const wa = i / SPATIAL_STEPS;
+        const wb = j / SPATIAL_STEPS;
+        const wc = 1 - wa - wb;
+        const px = wa * a[0] + wb * b[0] + wc * c[0];
+        const py = wa * a[1] + wb * b[1] + wc * c[1];
+        const pz = wa * a[2] + wb * b[2] + wc * c[2];
+        const r = Math.hypot(px, py, pz);
+        let east = Math.atan2(py, px) / DEG - west;
+        east -= 360 * Math.floor((east + 90) / 360);
+        const x = (east / span) * cells;
+        const y = ((north - Math.asin(pz / r) / DEG) / span) * cells;
+        most = Math.max(most, Math.abs(r - EARTH_RADIUS - ground(x, y)));
+      }
+  }
+  return most;
 }
 /**
  * How far a tile's side lies off a coarser reading of it, metres, into `out` from `offset`: its
@@ -285,7 +403,9 @@ export function dataTileWithMeshes(
  * `final` as it says): its border's heights read by position alone (the same in every tile
  * holding a point, so neighbours at the same depth meet), refined with the rest; meshes from two
  * of its cells' error, halving down to half a cell (`DATA_TILE_ERROR_FLOOR` where it is
- * `final`), on its heights less the sphere's drop; and what sizes its skirts (`edgeDetail`,
+ * `final`), on its heights less the sphere's drop, seeded with a lattice where the tile is wide
+ * enough for the globe's curve to matter (`dataTileLattice`), each stating how far it lies off
+ * the data in space (`dataTileSpatialError`); and what sizes its skirts (`edgeDetail`,
  * `smoothing`).
  */
 export async function buildDataTileMeshes(
@@ -337,18 +457,30 @@ export async function buildDataTileMeshes(
   );
 
   // Refined on its heights less the sphere's drop (`dataTileDrop`): a flat triangle then strays
-  // from the globe's surface no more than from the data's. The border is refined as the inside
-  // is: along a side a triangle is straight between the side's two points, whatever lies inside,
-  // so a neighbour refining the same heights there to the same error picks the same points.
+  // from the globe's surface about as it strays from the data's, as long as it is small against
+  // the globe (the error each mesh states is measured in space where it is not:
+  // `dataTileSpatialError`). The border is refined as the inside is: along a side a triangle is
+  // straight between the side's two points, whatever lies inside, so a neighbour refining the
+  // same heights there to the same error picks the same points.
   const drop = dataTileDrop(key);
+  const refined = new Float32Array(n * n);
   const lowered = new Float32Array(n * n);
   for (let y = 0; y < n; y++)
     for (let x = 0; x < n; x++) {
       const onBorder = x === 0 || y === 0 || x === cells || y === cells;
-      lowered[y * n + x] =
-        (onBorder ? borderHeight(x, y) : grid[y * n + x]) - drop(x, y);
+      refined[y * n + x] = onBorder ? borderHeight(x, y) : grid[y * n + x];
+      lowered[y * n + x] = refined[y * n + x] - drop(x, y);
     }
   const delatin = new Delatin(lowered, n, NaN);
+  // Its lattice (`dataTileLattice`), in before it is refined: in every mesh.
+  const parts = dataTileLattice(span);
+  if (parts > 1) {
+    const stride = cells / parts;
+    const lattice: number[] = [];
+    for (let y = 0; y <= cells; y += stride)
+      for (let x = 0; x <= cells; x += stride) lattice.push(x, y);
+    delatin.seed(lattice);
+  }
   // Metres between its grid's nodes along a meridian. Its meshes from two of them, halving: a
   // final tile's to the floor, another's to half a cell, as fine as it is drawn before it splits.
   const cell = (span * DEG * EARTH_RADIUS) / cells;
@@ -395,8 +527,15 @@ export async function buildDataTileMeshes(
         coarser[i] = surface[y * n + x] + drop(x, y);
       }
     }
+    // The same as the mesh before (the lattice already within this error): its error.
+    const same =
+      previous !== undefined &&
+      previous.count === added &&
+      previous.triangles.length === triangles.length;
     meshes.push({
-      error,
+      error: same
+        ? previous.error
+        : dataTileSpatialError(key, coords, heights, triangles, refined, error),
       count: added,
       triangles: Uint16Array.from(triangles),
     });

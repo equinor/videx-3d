@@ -27,6 +27,7 @@ import {
 } from '../src/sdk/geometries/relief-tiles';
 import { dataTileSkirts } from '../src/sdk/tiles/data-tile-skirts';
 import { geoTileKeyAt, geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
+import { tileDepth } from '../src/sdk/tiles/tile-keys';
 import { dataTileLevelGeometry } from '../src/components/Scenery/debug/data-tile-batch';
 
 const DATA = join(__dirname, '..', 'public', 'relief');
@@ -286,58 +287,96 @@ describe.skipIf(!HAS_DATA)(
       expect(coarse.meshes[2].error).toBeLessThanOrEqual(coarse.cell / 2);
     });
 
-    it('follows the globe as it follows the data: a tile of 90° within its coarsest error of its ground', async () => {
-      const key = geoTileKeyAt(1, lon, lat);
-      const tile = await buildDataTile(reader(), SOURCE, key);
-      const [tileWest, tileNorth, tileSpan] = geoTileRegion(key);
-      const { coords, heights } = tile;
-      const grid = tile.relief.heights;
-      const { triangles, error } = tile.meshes[0];
-      const nodes = DATA_TILE_CELLS + 3;
-      const node = (x: number, y: number, h: number) =>
-        onSphere(
-          tileNorth - (y / DATA_TILE_CELLS) * tileSpan,
-          tileWest + (x / DATA_TILE_CELLS) * tileSpan,
-          h,
-        );
-      // Each node under a triangle: the triangle there, in space, against the ground there.
+    it('states how far each mesh lies off the data in space, the coarsest depths too', async () => {
+      // Each mesh's triangles as drawn, flat between its vertices on the sphere, sampled across
+      // and set against the data along the globe's up through each point (the heights refined
+      // against: the grid inside, the border read by position). Refined on the grid less the
+      // sphere's drop, a depth-1 tile's finest mesh lay 123 km off where it stated 39 (and the
+      // old test, at the grid's nodes under the coarsest mesh, missed it: 2026-12-09).
+      const r = reader();
+      const keys = [
+        ...[1, 2, 3, 4, 5, 6].map(depth => geoTileKeyAt(depth, 8, 61)),
+        geoTileKeyAt(1, -60, -30),
+        geoTileKeyAt(2, 100, 10),
+      ];
+      const cells = DATA_TILE_CELLS;
+      const steps = 8;
       let worst = 0;
-      for (let t = 0; t < triangles.length; t += 3) {
-        const v = [triangles[t], triangles[t + 1], triangles[t + 2]];
-        const [a, b, c] = v.map(i => [coords[2 * i], coords[2 * i + 1]]);
-        const [pa, pb, pc] = v.map(i =>
-          node(coords[2 * i], coords[2 * i + 1], heights[i]),
-        );
-        const area =
-          (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-        if (area === 0) continue;
-        for (
-          let y = Math.min(a[1], b[1], c[1]);
-          y <= Math.max(a[1], b[1], c[1]);
-          y += 4
-        )
-          for (
-            let x = Math.min(a[0], b[0], c[0]);
-            x <= Math.max(a[0], b[0], c[0]);
-            x += 4
-          ) {
-            const wa =
-              ((b[0] - x) * (c[1] - y) - (b[1] - y) * (c[0] - x)) / area;
-            const wb =
-              ((c[0] - x) * (a[1] - y) - (c[1] - y) * (a[0] - x)) / area;
-            const wc = 1 - wa - wb;
-            if (Math.min(wa, wb, wc) < 0) continue;
-            const drawn = pa.map(
-              (_, k) => wa * pa[k] + wb * pb[k] + wc * pc[k],
-            );
-            const ground = grid[(y + 1) * nodes + x + 1];
-            worst = Math.max(
-              worst,
-              Math.abs(Math.hypot(...drawn) - (R + ground)),
-            );
+      let where = '';
+      for (const key of keys) {
+        const tile = await buildDataTile(r, SOURCE, key);
+        const [w, n, sp] = geoTileRegion(key);
+        const step = sp / cells;
+        const [wSide, eSide, nSide, sSide] = await Promise.all([
+          sampleGeoReliefLine(r, SOURCE, [w, n], [0, -step], cells + 1),
+          sampleGeoReliefLine(r, SOURCE, [w + sp, n], [0, -step], cells + 1),
+          sampleGeoReliefLine(r, SOURCE, [w, n], [step, 0], cells + 1),
+          sampleGeoReliefLine(r, SOURCE, [w, n - sp], [step, 0], cells + 1),
+        ]);
+        const grid = tile.relief.heights;
+        const node = (x: number, y: number) =>
+          y === 0
+            ? nSide[x]
+            : y === cells
+              ? sSide[x]
+              : x === 0
+                ? wSide[y]
+                : x === cells
+                  ? eSide[y]
+                  : grid[(y + 1) * (cells + 3) + x + 1];
+        const data = (x: number, y: number) => {
+          const fx = Math.min(Math.max(x, 0), cells);
+          const fy = Math.min(Math.max(y, 0), cells);
+          const x0 = Math.min(Math.floor(fx), cells - 1);
+          const y0 = Math.min(Math.floor(fy), cells - 1);
+          const tx = fx - x0;
+          const ty = fy - y0;
+          return (
+            (node(x0, y0) * (1 - tx) + node(x0 + 1, y0) * tx) * (1 - ty) +
+            (node(x0, y0 + 1) * (1 - tx) + node(x0 + 1, y0 + 1) * tx) * ty
+          );
+        };
+        const at = (i: number) =>
+          onSphere(
+            n - (tile.coords[2 * i + 1] / cells) * sp,
+            w + (tile.coords[2 * i] / cells) * sp,
+            tile.heights[i],
+          );
+        tile.meshes.forEach(({ triangles, error }, mesh) => {
+          let off = 0;
+          for (let t = 0; t < triangles.length; t += 3) {
+            const [a, b, c] = [0, 1, 2].map(k => at(triangles[t + k]));
+            for (let i = 0; i <= steps; i++)
+              for (let j = 0; i + j <= steps; j++) {
+                const p = a.map(
+                  (v, k) =>
+                    (i / steps) * v +
+                    (j / steps) * b[k] +
+                    (1 - (i + j) / steps) * c[k],
+                );
+                const radius = Math.hypot(...p);
+                let along = Math.atan2(p[1], p[0]) / DEG - w;
+                along -= 360 * Math.floor((along + 90) / 360);
+                const latitude = Math.asin(p[2] / radius) / DEG;
+                off = Math.max(
+                  off,
+                  Math.abs(
+                    radius -
+                      R -
+                      data((along / sp) * cells, ((n - latitude) / sp) * cells),
+                  ),
+                );
+              }
           }
+          if (off / error > worst) {
+            worst = off / error;
+            where = `depth ${tileDepth(key)} (${key}) mesh ${mesh}: ${(off / 1000).toFixed(2)} km off, stated ${(error / 1000).toFixed(2)}`;
+          }
+        });
       }
-      expect(worst / error).toBeLessThan(1.5);
+      // Between the grid's nodes the data is read bilinearly here, at the nodes by the
+      // refinement: a few per cent.
+      expect(worst, where).toBeLessThan(1.06);
     });
 
     it('knows where it lies under the sea', () => {
@@ -441,13 +480,15 @@ describe.skipIf(!HAS_DATA)(
       expect(off.length, off.slice(0, 10).join('\n')).toBe(0);
     });
 
-    it('closes the sideways crack along a parallel: the poleward tile’s skirt reaches past and below its neighbour’s edge', async () => {
+    it('keeps the sides along a parallel within an eighth of the meshes’ errors of each other, sideways', async () => {
       // Across 56.25°N over Jutland: T4 north of it, and south of it a depth-5 tile and a depth-4
-      // one. A side on a parallel bows toward the pole between its points, sideways too: a
-      // coarser edge stood 14 km north of a finer one, a crack a skirt hung straight down left
-      // open (2026-12-09). Mirrored from the vertex shader: each skirt foot `reach` cells along y
-      // past its side, its side's depth below its twin. Each edge met with the meridian plane at
-      // sample longitudes, as drawn: straight between its points in space.
+      // one. A side on a parallel bows toward the pole between its points, sideways as well as
+      // down, and a skirt hangs straight down: it closes only the drop. Two meshes drawn there
+      // are each within `pixelError` of their error on screen, so a sideways gap shows at most
+      // `pixelError` × gap / the larger error: an eighth is a quarter of a pixel at 2. Refined on
+      // the data alone, a coarse side of two points stood 14 km north of its finer neighbour's
+      // (2026-12-09); the lattice (`dataTileLattice`) keeps them together. Each edge met with
+      // the meridian plane at sample longitudes, as drawn: straight between its points in space.
       const south = [
         geoTileKeyAt(5, west4 + 0.75 * span4, north4 - 1.25 * span4),
         geoTileKeyAt(4, west4 + 0.5 * span4, north4 - 1.5 * span4),
@@ -486,67 +527,34 @@ describe.skipIf(!HAS_DATA)(
         return line.sort((a, b) => a[0] - b[0]);
       };
       const poleward = tiles.get(T4)!;
-      let widest = 0;
-      let short = 0;
+      let worst = 0;
       let where = '';
       for (const ks of south) {
         const tile = tiles.get(ks)!;
         const [ws, , ss] = geoTileRegion(ks);
         for (let mn = 0; mn < poleward.meshes.length; mn++)
           for (let ms = 0; ms < tile.meshes.length; ms++) {
-            const hang = dataTileSkirts([
-              { key: T4, tile: poleward, error: poleward.meshes[mn].error },
-              { key: ks, tile, error: tile.meshes[ms].error },
-            ])[3];
-            const { geometry } = dataTileLevelGeometry(poleward, mn);
-            const [position, height, skirt, reach] = [
-              'position',
-              'height',
-              'skirt',
-              'reach',
-            ].map(name => geometry.getAttribute(name).array as Float32Array);
-            geometry.dispose();
-            const feet: Line = [];
-            for (let v = 0; v < skirt.length; v++)
-              if (skirt[v] === 4) {
-                const longitude =
-                  west4 + (position[2 * v] / DATA_TILE_CELLS) * span4;
-                const y = position[2 * v + 1] + reach[v];
-                feet.push([
-                  longitude,
-                  onSphere(
-                    north4 - (y / DATA_TILE_CELLS) * span4,
-                    longitude,
-                    height[v] - hang,
-                  ),
-                ]);
-              }
-            feet.sort((a, b) => a[0] - b[0]);
             const coarse = edgeOf(T4, poleward, mn, DATA_TILE_CELLS);
             const fine = edgeOf(ks, tile, ms, 0);
+            const larger = Math.max(
+              poleward.meshes[mn].error,
+              tile.meshes[ms].error,
+            );
             for (let k = 0; k <= 256; k++) {
               const longitude = ws + (ss * k) / 256;
-              const edge = meet(fine, longitude);
-              widest = Math.max(
-                widest,
-                (meet(coarse, longitude).lat - edge.lat) * DEG * R,
+              const gap = Math.abs(
+                (meet(coarse, longitude).lat - meet(fine, longitude).lat) *
+                  DEG *
+                  R,
               );
-              const foot = meet(feet, longitude);
-              // How far the foot falls short of the neighbour's edge, toward the equator or down.
-              const off = Math.max(
-                (foot.lat - edge.lat) * DEG * R,
-                foot.h - edge.h,
-              );
-              if (off > short) {
-                short = off;
-                where = `${ks} meshes ${mn}/${ms} at ${longitude.toFixed(3)}°: foot ${foot.lat.toFixed(4)}° ${foot.h.toFixed(0)} m, edge ${edge.lat.toFixed(4)}° ${edge.h.toFixed(0)} m`;
+              if (gap / larger > worst) {
+                worst = gap / larger;
+                where = `${ks} meshes ${mn}/${ms} at ${longitude.toFixed(3)}°: ${(gap / 1000).toFixed(2)} km apart, errors up to ${(larger / 1000).toFixed(2)} km`;
               }
             }
           }
       }
-      // The crack there is: kilometres sideways.
-      expect(widest).toBeGreaterThan(5000);
-      expect(short, where).toBe(0);
+      expect(worst, where).toBeLessThan(1 / 8);
     });
     it('blends each finer mesh toward the coarser one: the vertices it adds, at their blend heights, draw within twice its error', () => {
       const tile = tiles.get(F)!;

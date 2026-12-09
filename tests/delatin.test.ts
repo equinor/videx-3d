@@ -63,6 +63,41 @@ describe('Delatin, along its border', () => {
   });
 });
 
+describe('Delatin.seed', () => {
+  it('keeps the points it is seeded with in every mesh, the meshes still within their errors', () => {
+    // A flat grid: refined alone it stays two triangles; seeded with a lattice of 5 × 5 points,
+    // every mesh holds them, and covers the grid once (its triangles' areas add up).
+    const flat = new Float32Array(33 * 33);
+    const lattice: number[] = [];
+    for (let y = 0; y <= 32; y += 8)
+      for (let x = 0; x <= 32; x += 8) lattice.push(x, y);
+    const d = new Delatin(flat, 33);
+    d.seed(lattice);
+    const meshes = d.meshes([4, 1]);
+    for (const { coords, triangles, error } of meshes) {
+      const points = new Set<string>();
+      for (let i = 0; i < coords.length; i += 2)
+        points.add(`${coords[i]},${coords[i + 1]}`);
+      for (let i = 0; i < lattice.length; i += 2)
+        expect(points.has(`${lattice[i]},${lattice[i + 1]}`)).toBe(true);
+      let area = 0;
+      for (let t = 0; t < triangles.length; t += 3) {
+        const [a, b, c] = [triangles[t], triangles[t + 1], triangles[t + 2]];
+        area += Math.abs(
+          (coords[2 * b] - coords[2 * a]) *
+            (coords[2 * c + 1] - coords[2 * a + 1]) -
+            (coords[2 * b + 1] - coords[2 * a + 1]) *
+              (coords[2 * c] - coords[2 * a]),
+        );
+      }
+      expect(area / 2).toBe(32 * 32);
+      expect(triangles.length / 3).toBe(2 * 4 * 4);
+      expect(error).toBe(0);
+    }
+    expect(new Delatin(flat, 33).meshes([1])[0].triangles.length / 3).toBe(2);
+  });
+});
+
 describe('Delatin.meshes', () => {
   it('keeps a mesh at each error, finer as the error falls', () => {
     const d = new Delatin(grid(0, 0, 65), 65);

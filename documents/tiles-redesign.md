@@ -725,9 +725,11 @@ replaced:
    ([below](#seams-free-borders-skirts-sized-per-draw-2026-12-08)); fills cut to their squares,
    done 2026-12-09 ([below](#fills-cut-to-their-squares-2026-12-09)); the borders still, done
    2026-12-09 ([below](#static-borders-and-skirts-that-stood-up-2026-12-09)); skirts reaching past
-   the sides along the parallels, done 2026-12-09 ([below](#cracks-along-the-parallels-2026-12-09)).
-   Then the meshes (the coarse tiles' facets at the limb while finer ones load, their skirts seen
-   side-on at the rim: the base level refined further for the globe's curve) and the void; then
+   the sides along the parallels, done 2026-12-09 and replaced the same day by the lattice
+   ([below](#cracks-along-the-parallels-2026-12-09)). Then the meshes: their errors measured in
+   space and the choice splitting by them, done 2026-12-09
+   ([below](#meshes-errors-measured-in-space-2026-12-09)); the coarse tiles seeded with the globe's
+   curve, done 2026-12-09 ([below](#seeded-with-the-globes-curve-2026-12-09)). Then the void; then
    `GeoTileLayer` onto the core, and regional surfaces once there is data for them.
 
 ### Decided (2026-12-08)
@@ -1097,22 +1099,18 @@ down. Measured on the demo tiles across 56.25°N (a session probe, not kept):
 | depth 4 (its finest) \| depth 5 | 3 / 3 | 3.4 km | 2.4 km | 6.5 km |
 | depth 4 \| depth 4, the same mesh | the same | 0 | 0 | |
 
-**Skirts reach past the side** (`data-tile-batch.ts`): on the side facing the equator (the south
-side in the north, the north side in the south), each skirt's foot lies past the side along the
-grid's y by the most either of its vertex's segments along the side bows sideways (a parallel's
-radius times 1 − cos of half the segment's angle, times sin of the latitude), and 5 % more: the
-`reach` attribute, in cells, set once per geometry. The skirt slopes down from its edge and
-outward, under the crack; seen from above from any side, it faces the view. On the side facing
-the pole the edge bows into the neighbour, under it: there is nothing to close. At the equator
-nothing bows sideways.
+**Skirts reached past the side** (`data-tile-batch.ts`, removed the same day): on the side facing
+the equator, each skirt's foot lay past the side along the grid's y by the most either of its
+vertex's segments along the side bowed sideways, and 5 % more (a `reach` attribute, in cells). The
+skirt sloped down and outward, under the crack. It treated the bow, not its cause: a side of a
+few points across tens of degrees. Since the coarse tiles are seeded with the globe's curve
+([below](#seeded-with-the-globes-curve-2026-12-09)) a side along a parallel bows by under an
+eighth of the meshes' errors, the skirts hang straight down again, and the reach is gone.
 
-- **Test**: `tests/data-tile.test.ts` (heavy) mirrors the shader's placement across 56.25°N, the
-  depth-4 tile north of it against a depth-5 and a depth-4 tile south of it, at every pair of
-  meshes: its skirt's foot lies past and below the neighbour's edge at every sample longitude.
-  Without the reach it falls 14.2 km short.
-- **Not closed by it**: skirts seen side-on at the rim from far out (the coarse tiles' facets at
-  the limb sag under the sphere while their edges stand at their heights), the meshes item of
-  the [order](#order).
+- **Test**: `tests/data-tile.test.ts` (heavy) takes the depth-4 tile north of 56.25°N against a
+  depth-5 and a depth-4 tile south of it, at every pair of meshes: along the parallel the two
+  sides lie within an eighth of the larger of their meshes' errors of each other, sideways.
+  Without the lattice, 14.19 km apart against 9.46 km of error (1.5 of it).
 
 ### Skirts under the sea (2026-12-09)
 
@@ -1141,6 +1139,103 @@ the problem it was written for: the edge test measured heights only, blind to th
 none covers what a pixel shows, where the skirts meet the sea, the background, MSAA and the
 fragment shader's land and sea rules. Those were seen in the browser only.
 
+### Meshes' errors measured in space (2026-12-09)
+
+The meshes are refined on their tile's heights less the sphere's drop from its middle, over the
+lon/lat grid. On the coarsest depths that misplaces a flat triangle: drawn, its points sit
+nearer the globe's middle and off to the side, so a mesh lay farther off the data than the error
+it stated. Measured on the demo tiles over Norway, each triangle sampled as drawn against the
+data along the globe's up through each point (a session probe):
+
+| Depth | Stated, km (meshes 0 / 1 / 2) | In space, km | Ratio |
+| --- | --- | --- | --- |
+| 1 | 156 / 75.5 / 38.8 | 218 / 129 / 123 | 1.39 / 1.70 / 3.16 |
+| 2 | 57.1 / 37.5 / 19.1 | 68.3 / 60.9 / 20.6 | 1.20 / 1.62 / 1.08 |
+| 3 | 33.3 / 19.1 / 9.6 | 35.7 / 19.0 / 10.1 | 1.07 / 0.99 / 1.05 |
+| 4 | 12.0 / 8.0 / 4.5 | 12.4 / 9.5 / 4.6 | 1.03 / 1.18 / 1.02 |
+| 5–6 | | | 0.88–1.04 |
+
+Everything that reads a mesh's error took it as how far the mesh lies off the data: the mesh
+drawn at a distance, the skirts' depths, the land and sea tolerance. And the choice split a tile
+only once its cells spanned `cellPixels`, on the understanding that its finest mesh (half a cell)
+then lies within `pixelError`: at the Earth's rim a depth-1 tile, its cells 3.7 pixels, was drawn
+with a mesh some 6 pixels off.
+
+- **Each mesh states its error in space** (`dataTileSpatialError`, in `buildDataTileMeshes`):
+  the refinement's, or more where a triangle the sphere sags under by more than 2 % of it lies
+  farther off, sampled as drawn. Builds: a depth-1 tile 30 ms against 24, finer ones within
+  their noise; errors change from depth 1 to 4 (and a depth-9 tile's coarsest, 0.61 to 0.69 km).
+- **The choice splits by the finest mesh too** (`dataTileQuadtreeInfo`): a tile not final splits
+  once its cells span `cellPixels`, or its finest mesh would show more than `pixelError`.
+- **Test**: `tests/data-tile.test.ts` (heavy) samples every mesh's triangles as drawn on tiles
+  of depths 1 to 6 (and two more over other latitudes): none lies more than 6 % past the error it
+  states (bilinear between the grid's nodes here, at the nodes in the refinement). Without the
+  measure, 3.16. It replaces the test of a 90° tile, which checked the coarsest mesh at the
+  grid's nodes, blind to where the triangle lies.
+- **Measured** in the `Earth` story (1860 × 1265 at 1): from 24 700 km, 20 tiles drawn, all of
+  depth 2 (2 758 triangles), none of depth 1 (16 before, some of depth 1); from 1 850 km over
+  Jutland, unchanged (123, depths 4 and 5). The skirts at the rim are not changed by it: a
+  pixel's row along the silhouette, 131 skirt pixels before and 158 after (the skirts' sea fix,
+  [above](#skirts-under-the-sea-2026-12-09), had taken the rest). Within `pixelError` a mesh may
+  still lie under the sphere there, seen at its full size at the rim, and the skirts behind it
+  show through a row. The lattice, next, took that row too.
+
+### Seeded with the globe's curve (2026-12-09)
+
+After a day of skirt fixes, each for what one view showed, the question was whether we were doing
+something others do not. Cesium (read in its source): its `EllipsoidTerrainProvider` makes a
+16 × 16 grid for every tile, with no data at all; its skirts are sized by the level's largest
+error (5 × it for quantized meshes, the least of 4 × it and 1 000 m for height maps); and it hides
+them where the globe is translucent or the camera is underground (`Globe.showSkirts`). Ours
+differed most in the coarse tiles: a Delatin mesh on a tile's heights less the sphere's drop puts
+points where the data turns, and a tile of 90° over flat ocean got 37 triangles. The curve was
+then most of each mesh's error, and everything else followed from it: errors stated a third of
+what they were ([above](#meshes-errors-measured-in-space-2026-12-09)), sides along the parallels
+bowing 14 km apart ([above](#cracks-along-the-parallels-2026-12-09)), and skirts kilometres deep,
+seen as dark slivers from space and as a row along the rim.
+
+- **A lattice before the data** (`dataTileLattice`, `buildDataTileMeshes`): every side of a tile
+  is cut into the fewest parts, a power of two, for a part's diagonal to sag under the sphere by
+  no more than a quarter of a cell (`CURVE_SHARE`): 32 parts at depth 0, 16 at depths 1–2, 8 at
+  3–4, 4 at 5–6, 2 at 7–8, none from depth 9. Its points go into the Delatin mesh first
+  (`Delatin.seed`, one flush for all of them: a flush per point measured the tile's whole
+  triangles over and over, 310 ms at depth 1), and the data refines from there. A side along a
+  parallel then bows toward the pole by a quarter of a part's sag at most: an eighth of the
+  finest mesh's error (half a cell), a quarter of a pixel at `pixelError` 2.
+- **Skirts hang straight down** again: the sideways reach is gone (above).
+- **Errors in space stay measured** (`dataTileSpatialError`); a mesh the same as the one before
+  (the lattice alone meets the finest error at depths 1–5) takes its error.
+- **Tests**: `tests/delatin.test.ts`, a flat grid seeded with a 5 × 5 lattice gives 32 triangles
+  in every mesh (2 unseeded); `tests/data-tile.test.ts` (heavy), the parallels' test above and
+  the errors in space (within 6 %).
+
+Measured on the demo tiles: at (8°, 61°) each mesh in space against the error it states, and near
+Lysefjorden (6.4°, 59.02°) the build, the least of three (session probes):
+
+| Depth | Triangles (each mesh) | Stated, km | In space / stated | Build, ms |
+| --- | --- | --- | --- | --- |
+| 1 | 512 | 18.1 (156 / 75.5 / 38.8 before) | 1.00 (up to 3.16) | 29 (30) |
+| 2 | 512 | 4.64 | 1.00 (up to 1.62) | 23 |
+| 3 | 128 | 4.98 | 1.00 | 18 |
+| 4 | 128 | 1.58 | 0.93 | 15 |
+| 5–6 | 32 (70 the finest at 6) | 1.2–1.9 | 0.90–0.99 | 13 |
+| 9, 12, 13 | as before | | | 21, 12, 20 |
+
+In the `Earth` story (1860 × 1265 at 1), sea and sky off, the sun at 75° / 10°: pixels that differ
+between the skirts on and off, over several poses about each place (in all, and by more than a
+faint shade):
+
+| Place | Poses | With the lattice | Before |
+| --- | --- | --- | --- |
+| Asia, 12 470 km out | 5 | 50–75 / 0–4 | 1 040 / 455 |
+| The Earth, 24 700 km out | 3 | 17–22 / 0–1 | the rim's row, some 170 / 54 |
+| Jutland, 1 850 km up | 3 | 56–69 / 0–1 | |
+| A coast from 355 m | 3 | some 1 300 / 200 | |
+
+At the coast the skirts close cracks far off at a grazing angle, which is what they are for; the
+plain render is clean. From 24 700 km 16 tiles are drawn, the deepest of depth 2, some 10 000
+triangles.
+
 ## The sea, the clouds, the weather and the wind
 
 The sea's surface (its waves and its own grid about the camera) stays its own; what it reads
@@ -1163,8 +1258,9 @@ one more kind in the shared tiles, chosen and cached with the rest.
   closed by skirts sized per draw ([above](#seams-free-borders-skirts-sized-per-draw-2026-12-08)).
   Fills are cut to their squares, their skirts on its sides
   ([above](#fills-cut-to-their-squares-2026-12-09)), the border is drawn still
-  ([above](#static-borders-and-skirts-that-stood-up-2026-12-09)), and the skirts reach past the
-  sides along the parallels ([above](#cracks-along-the-parallels-2026-12-09)).
+  ([above](#static-borders-and-skirts-that-stood-up-2026-12-09)), and the coarse tiles are seeded
+  with the globe's curve, so sides along the parallels meet and the skirts stay shallow
+  ([above](#seeded-with-the-globes-curve-2026-12-09)).
 - **The geomorph**: exact within a tile (nested meshes) and from the tile replaced (its surface
   located), the border left out of it; to be seen drawn whether the step where a finer mesh adds
   points along a side shows.

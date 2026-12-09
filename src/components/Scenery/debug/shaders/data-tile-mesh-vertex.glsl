@@ -19,13 +19,10 @@
 // neither: its own height always, so neighbours drawn with the same mesh meet whatever their
 // distances and swaps, and the cracks left (meshes or depths apart) stay still, within the meshes'
 // errors. A skirt vertex is its twin on the border, hung its side's depth below it (from below the
-// ground, RELIEF_FROM_BELOW, raised above it; `uDataSkirts` 0 collapses it onto its edge), its
-// foot `reach` cells along y past the side where the side bows sideways (the side facing the
-// equator: a parallel, whose straight edges bow toward the pole; DataTileBatch), so it slopes
-// down under the crack that opens; every varying but how far below its edge it lies
-// (`vReliefSkirt`, which the sea's tests read) is its twin's, so a skirt is shaded as its edge
-// is: under a pixel tall, the pixel's centre off it (4× MSAA) reads the edge, not a point
-// extrapolated past it.
+// ground, RELIEF_FROM_BELOW, raised above it; `uDataSkirts` 0 collapses it onto its edge); every
+// varying but how far below its edge it lies (`vReliefSkirt`, which the sea's tests read) is its
+// twin's, so a skirt is shaded as its edge is: under a pixel tall, the pixel's centre off it (4×
+// MSAA) reads the edge, not a point extrapolated past it.
 // ⚠️ Assumes the default `up` (+Y), as the stage does.
 
 #include <common>
@@ -41,8 +38,6 @@ attribute float start;
 // What a vertex is: 0 inside the mesh, 5 the mesh's own on the border, 1 + a side (west, east,
 // north, south) a skirt's, its twin's own attributes otherwise.
 attribute float skirt;
-// Cells a skirt's foot lies past its side along y (south positive); 0 for every other vertex.
-attribute float reach;
 
 uniform highp sampler2D uDataDraws;
 uniform float uReliefTileCells;
@@ -129,7 +124,7 @@ void main() {
   // How far below its edge a skirt's point lies (above it from below), metres: a skirt is no
   // ground, and what is judged by where it lies (the sea's level) reads it.
   vReliefSkirt = skirted ? hang : 0.0;
-  vec3 drawn = skirted ? globeGeodetic(geoTileOffset(place.xy, chi, (coord + vec2(0.0, uDataSkirts * reach)) / uReliefTileCells), h - hang) : world;
+  vec3 drawn = skirted ? globeGeodetic(offset, h - hang) : world;
   vec4 view = viewMatrix * vec4(drawn, 1.0);
   #ifdef USE_OIT
   vViewPosition = -view.xyz;

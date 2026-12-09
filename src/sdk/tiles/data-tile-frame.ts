@@ -110,14 +110,20 @@ export function dataTileChoiceRules(
 /**
  * A data tile as the quadtree's choice judges it: one holding all the data there is (`final`)
  * never splits, its error drawn by its meshes; another splits once its cells span more than
- * `cellPixels` at its nearest point, judged as an error at `pixelError`.
+ * `cellPixels` at its nearest point, judged as an error at `pixelError`, or once its finest mesh
+ * would show more than `pixelError` there: on the coarsest depths the globe's curve keeps even
+ * that mesh farther off the data than half a cell (`dataTileSpatialError`), so the cells alone
+ * left a depth-1 tile drawn some 6 pixels off at the Earth's rim.
  */
 export function dataTileQuadtreeInfo(
   tile: DataTileInfo,
   rules: Required<DataTileChoiceRules>,
 ): QuadtreeTileInfo {
+  const finest = tile.errors.length ? tile.errors[tile.errors.length - 1] : 0;
   return {
-    error: tile.final ? 0 : (tile.cell * rules.pixelError) / rules.cellPixels,
+    error: tile.final
+      ? 0
+      : Math.max((tile.cell * rules.pixelError) / rules.cellPixels, finest),
     minY: tile.min,
     maxY: tile.max,
     leaf: tile.final,

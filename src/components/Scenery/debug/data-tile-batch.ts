@@ -15,8 +15,6 @@ import {
   dataTileMeshClip,
   type DataTile,
 } from '../../../sdk/geometries/data-tile';
-import { EARTH_RADIUS } from '../../../sdk/projection/globe';
-import { geoTileRegion } from '../../../sdk/tiles/geo-tile-keys';
 
 /** Texels a draw's row holds in a batch's draws texture (data-tile-mesh-vertex.glsl). */
 export const DATA_DRAW_TEXELS = 6;
@@ -60,60 +58,6 @@ const geometryName = (
   square: DataTileSquare | null,
 ) => (square ? `${key}:${level}:${square.join(',')}` : `${key}:${level}`);
 
-// Where a tile's grid lies: its north edge and span, degrees; metres between its nodes along a
-// meridian.
-type GridPlace = { north: number; span: number; cell: number };
-
-const gridPlace = (tile: DataTile): GridPlace => {
-  const [, north, span] = geoTileRegion(tile.key);
-  return { north, span, cell: tile.cell };
-};
-
-const DEG = Math.PI / 180;
-// Over the most the feet must reach: the sphere drawn on is not exactly the one measured on.
-const SKIRT_REACH_MARGIN = 1.05;
-
-/**
- * How far each skirt foot on a side reaches past it, in grid cells along y (south positive), in
- * side order: on the side facing the equator, the most either of its vertex's segments along the
- * side bows toward the pole, sideways; elsewhere none. Such a side is a parallel, a small circle:
- * the straight edge between two of its points bows toward the pole, down and sideways, and the
- * sideways part opens a crack to a neighbour whose edge bows less there (a finer one) that a
- * skirt hung straight down does not close: 14 km for a side of two points 11.25° apart at 56°N.
- * Its feet moved out by it, the skirt slopes down under the crack. The side facing the pole
- * bows into its neighbour, under it: nothing to close.
- */
-function skirtReach(
-  coords: ArrayLike<number>,
-  list: readonly number[],
-  side: number,
-  square: DataTileSquare,
-  place: GridPlace,
-): Float32Array {
-  const out = new Float32Array(list.length);
-  if (side < 2) return out;
-  const y = side === 2 ? square[1] : square[3];
-  const latitude = place.north - (y / DATA_TILE_CELLS) * place.span;
-  // The north side faces the equator in the south, the south side in the north.
-  if (side === 2 ? latitude >= 0 : latitude <= 0) return out;
-  const phi = Math.abs(latitude) * DEG;
-  // A segment's sideways bow: the parallel's radius times 1 − cos of half its angle, poleward.
-  const bow = (dx: number) =>
-    EARTH_RADIUS *
-    Math.cos(phi) *
-    Math.sin(phi) *
-    2 *
-    Math.sin(((dx / DATA_TILE_CELLS) * place.span * DEG) / 4) ** 2;
-  const sign = side === 3 ? 1 : -1;
-  for (let k = 0; k < list.length; k++) {
-    const x = coords[2 * list[k]];
-    const before = k > 0 ? bow(x - coords[2 * list[k - 1]]) : 0;
-    const after = k + 1 < list.length ? bow(coords[2 * list[k + 1]] - x) : 0;
-    out[k] = (sign * SKIRT_REACH_MARGIN * Math.max(before, after)) / place.cell;
-  }
-  return out;
-}
-
 /**
  * A patch of a tile's mesh with its skirts: its `count` vertices (x and y on the tile's grid as
  * `position`, `height`, `coarser`, `start`), its triangles, and per side of `square` (west,
@@ -121,9 +65,8 @@ function skirtReach(
  * mesh's so they face out of the square. `skirt` says what a vertex is: 0 inside, 5 the patch's
  * own on a side, 1 + its side a skirt vertex's. The border does not move (no blend toward the
  * coarser mesh, no swap: `coarser` its own height), so a skirt vertex is its twin on the side,
- * hung its draw's depth for that side below it (`dataTileSkirts`, texel 5), its foot `reach`
- * cells along y past the side ({@link skirtReach}; 0 elsewhere). Returned with each skirt
- * vertex's twin.
+ * hung its draw's depth for that side below it (`dataTileSkirts`, texel 5). Returned with each
+ * skirt vertex's twin.
  */
 function patchGeometry(
   coords: ArrayLike<number>,
@@ -132,7 +75,6 @@ function patchGeometry(
   coarser: ArrayLike<number>,
   triangles: ArrayLike<number>,
   square: DataTileSquare,
-  place: GridPlace,
 ) {
   const [x0, y0, x1, y1] = square;
   // Each side's vertices, along it; a corner on two.
@@ -158,7 +100,6 @@ function patchGeometry(
   const height = new Float32Array(total);
   const blendTo = new Float32Array(total);
   const skirtSide = new Float32Array(total);
-  const reach = new Float32Array(total);
   for (let i = 0; i < count; i++) {
     position[2 * i] = coords[2 * i];
     position[2 * i + 1] = coords[2 * i + 1];
@@ -185,17 +126,15 @@ function patchGeometry(
   let at = count;
   sides.forEach((list, side) => {
     const first = at;
-    const feet = skirtReach(coords, list, side, square, place);
-    list.forEach((i, k) => {
+    for (const i of list) {
       position[2 * at] = coords[2 * i];
       position[2 * at + 1] = coords[2 * i + 1];
       height[at] = heights[i];
       blendTo[at] = heights[i];
       skirtSide[at] = 1 + side;
-      reach[at] = feet[k];
       twins[at - count] = i;
       at++;
-    });
+    }
     for (let k = 0; k + 1 < list.length; k++) {
       let u = list[k];
       let v = list[k + 1];
@@ -218,7 +157,6 @@ function patchGeometry(
   geometry.setAttribute('coarser', new BufferAttribute(blendTo, 1));
   geometry.setAttribute('start', new BufferAttribute(height.slice(), 1));
   geometry.setAttribute('skirt', new BufferAttribute(skirtSide, 1));
-  geometry.setAttribute('reach', new BufferAttribute(reach, 1));
   geometry.setIndex(new BufferAttribute(Uint32Array.from(index), 1));
   return { geometry, twins };
 }
@@ -234,7 +172,6 @@ export function dataTileLevelGeometry(tile: DataTile, level: number) {
     tile.coarser,
     triangles,
     [0, 0, cells, cells],
-    gridPlace(tile),
   );
 }
 
@@ -256,7 +193,6 @@ export function dataTileFillGeometry(
     piece.heights,
     piece.triangles,
     square,
-    gridPlace(tile),
   );
 }
 

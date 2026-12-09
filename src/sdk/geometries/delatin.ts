@@ -90,6 +90,26 @@ export class Delatin {
   }
 
   /**
+   * Put `points` (x, y pairs on the grid's nodes) in before the mesh is refined: every mesh
+   * refined after holds them (Delatin only adds points). A lattice a coarse mesh keeps however
+   * flat its data, so its triangles stay small against something the data does not say (a
+   * globe's curve). Points already in are skipped.
+   */
+  seed(points: ArrayLike<number>) {
+    if (this._constraintPhase)
+      throw new Error('Delatin.seed: before the constraint phase only');
+    for (let i = 0; i + 1 < points.length; i += 2) {
+      const { t, vertex } = this._locate(points[i], points[i + 1]);
+      if (vertex >= 0 || t < 0) continue;
+      this._queueRemove(t);
+      this._splitAt(this._addPoint(points[i], points[i + 1]), t);
+    }
+    // The triangles made measured once, at the end: measured at each insertion, the first ones
+    // (across the whole grid) were measured over and over.
+    this._flush();
+  }
+
+  /**
    * Refine to each of `errors` in turn (none larger than the one before) and keep the mesh at
    * each: its vertices' grid coordinates and its triangles, copied, and its largest error.
    * One grid's meshes for drawing it coarser the farther it is. `nested`: each mesh kept has its
