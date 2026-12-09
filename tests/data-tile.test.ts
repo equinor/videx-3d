@@ -14,8 +14,11 @@ import {
   buildDataTile,
   DATA_TILE_CELLS,
   DATA_TILE_ERROR_FLOOR,
+  dataTileDrop,
+  dataTileMeshClip,
   dataTileMeshLocator,
   dataTileMeshSurface,
+  dataTileMeshTriangles,
   type DataTile,
 } from '../src/sdk/geometries/data-tile';
 import {
@@ -24,6 +27,7 @@ import {
 } from '../src/sdk/geometries/relief-tiles';
 import { dataTileSkirts } from '../src/sdk/tiles/data-tile-skirts';
 import { geoTileKeyAt, geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
+import { dataTileLevelGeometry } from '../src/components/Scenery/debug/data-tile-batch';
 
 const DATA = join(__dirname, '..', 'public', 'relief');
 const R = 6_371_000;
@@ -247,13 +251,8 @@ describe.skipIf(!HAS_DATA)(
         for (let mc = 0; mc < coarse.meshes.length; mc++)
           for (let mf = 0; mf < fine.meshes.length; mf++) {
             const skirts = dataTileSkirts([
-              {
-                key: c,
-                tile: coarse,
-                error: coarse.meshes[mc].error,
-                from: null,
-              },
-              { key: f, tile: fine, error: fine.meshes[mf].error, from: null },
+              { key: c, tile: coarse, error: coarse.meshes[mc].error },
+              { key: f, tile: fine, error: fine.meshes[mf].error },
             ]);
             const coarseEdge = edgeAt(c, coarse, mc, 'e');
             const fineEdge = edgeAt(f, fine, mf, 'w');
@@ -346,6 +345,209 @@ describe.skipIf(!HAS_DATA)(
       expect(heights.some(h => h < 0) && heights.some(h => h > 0)).toBe(true);
     });
 
+    it('draws its border still, as the vertex shader places it: neighbours drawn with the same mesh meet at any distance and swap', () => {
+      // The vertex shader's heights (data-tile-mesh-vertex.glsl) over a mesh with its skirts
+      // (`dataTileLevelGeometry`), mirrored: the vertices the mesh adds blended `t` toward the
+      // coarser mesh (by their distance), every one moved from a swap's start (here 250 m up) at
+      // `blend`, but the border at its own heights always, each skirt vertex HANG below its
+      // twin. Blended with the rest, the border stepped 450–700 m between neighbours far out,
+      // and skirts stood up toward older meshes' surfaces (2026-12-09).
+      const HANG = 40;
+      const off: string[] = [];
+      const drawnSide = (
+        key: number,
+        level: number,
+        which: 'w' | 'e' | 'n' | 's',
+        t: number,
+        blend: number,
+      ) => {
+        const tile = tiles.get(key)!;
+        const count = tile.meshes[level].count;
+        const added = level > 0 ? tile.meshes[level - 1].count : Infinity;
+        const { geometry, twins } = dataTileLevelGeometry(tile, level);
+        const [position, height, coarser, skirt] = [
+          'position',
+          'height',
+          'coarser',
+          'skirt',
+        ].map(name => geometry.getAttribute(name).array as Float32Array);
+        geometry.dispose();
+        const twin = (v: number) => (v < count ? v : twins[v - count]);
+        const drawn = new Float64Array(height.length);
+        for (let v = 0; v < height.length; v++) {
+          let h = height[v];
+          if (skirt[v] < 0.5) {
+            if (v >= added) h += (coarser[v] - h) * t;
+            const start = tile.heights[twin(v)] + 250;
+            h = start + (h - start) * blend;
+          }
+          drawn[v] = skirt[v] > 0.5 && skirt[v] < 4.5 ? h - HANG : h;
+        }
+        for (let v = 0; v < count; v++)
+          if (tile.border[v] > 0 && drawn[v] !== tile.heights[v])
+            off.push(
+              `${key} mesh ${level} border vertex ${v}: ${(drawn[v] - tile.heights[v]).toFixed(1)} m off`,
+            );
+        twins.forEach((k, s) => {
+          if (drawn[count + s] !== drawn[k] - HANG)
+            off.push(
+              `${key} mesh ${level} skirt vertex ${s}: ${(drawn[count + s] - drawn[k]).toFixed(1)} m from its twin`,
+            );
+        });
+        const last = DATA_TILE_CELLS;
+        const found = new Map<number, number>();
+        for (let v = 0; v < count; v++) {
+          const x = position[2 * v];
+          const y = position[2 * v + 1];
+          const on =
+            which === 'w'
+              ? x === 0
+              : which === 'e'
+                ? x === last
+                : which === 'n'
+                  ? y === 0
+                  : y === last;
+          if (on) found.set(which === 'w' || which === 'e' ? y : x, drawn[v]);
+        }
+        return found;
+      };
+      // Each of a pair at its own distance and swap: [t, blend] of the one, then the other's.
+      const poses = [
+        [0, 1, 1, 1],
+        [1, 1, 0, 0.3],
+        [0.5, 0.2, 1, 0.7],
+      ] as const;
+      for (const [ka, kb, sa, sb] of [
+        [T, E, 'e', 'w'],
+        [T, S, 's', 'n'],
+      ] as const) {
+        const levels = Math.min(
+          tiles.get(ka)!.meshes.length,
+          tiles.get(kb)!.meshes.length,
+        );
+        for (let level = 0; level < levels; level++)
+          for (const [ta, ba, tb, bb] of poses) {
+            const a = drawnSide(ka, level, sa, ta, ba);
+            const b = drawnSide(kb, level, sb, tb, bb);
+            if (a.size !== b.size)
+              off.push(`${sa} mesh ${level}: ${a.size} against ${b.size}`);
+            for (const [at, h] of a)
+              if (b.get(at) !== h)
+                off.push(
+                  `${sa} mesh ${level} at ${at}: ${(h - (b.get(at) ?? NaN)).toFixed(1)} m apart`,
+                );
+          }
+      }
+      expect(off.length, off.slice(0, 10).join('\n')).toBe(0);
+    });
+
+    it('closes the sideways crack along a parallel: the poleward tile’s skirt reaches past and below its neighbour’s edge', async () => {
+      // Across 56.25°N over Jutland: T4 north of it, and south of it a depth-5 tile and a depth-4
+      // one. A side on a parallel bows toward the pole between its points, sideways too: a
+      // coarser edge stood 14 km north of a finer one, a crack a skirt hung straight down left
+      // open (2026-12-09). Mirrored from the vertex shader: each skirt foot `reach` cells along y
+      // past its side, its side's depth below its twin. Each edge met with the meridian plane at
+      // sample longitudes, as drawn: straight between its points in space.
+      const south = [
+        geoTileKeyAt(5, west4 + 0.75 * span4, north4 - 1.25 * span4),
+        geoTileKeyAt(4, west4 + 0.5 * span4, north4 - 1.5 * span4),
+      ];
+      for (const key of south)
+        if (!tiles.has(key))
+          tiles.set(key, await buildDataTile(reader(), SOURCE, key));
+      type Line = [number, number[]][];
+      const meet = (line: Line, longitude: number) => {
+        let k = 0;
+        while (k + 2 < line.length && line[k + 1][0] < longitude) k++;
+        const a = line[k][1];
+        const b = line[k + 1][1];
+        const n = [-Math.sin(longitude * DEG), Math.cos(longitude * DEG), 0];
+        const d = b.map((v, c) => v - a[c]);
+        const s = -(n[0] * a[0] + n[1] * a[1]) / (n[0] * d[0] + n[1] * d[1]);
+        const p = a.map((v, c) => v + s * d[c]);
+        const r = Math.hypot(...p);
+        return { lat: Math.asin(p[2] / r) / DEG, h: r - R };
+      };
+      const edgeOf = (key: number, tile: DataTile, mesh: number, y: number) => {
+        const [w, n, sp] = geoTileRegion(key);
+        const line: Line = [];
+        for (let i = 0; i < tile.meshes[mesh].count; i++)
+          if (tile.coords[2 * i + 1] === y) {
+            const longitude = w + (tile.coords[2 * i] / DATA_TILE_CELLS) * sp;
+            line.push([
+              longitude,
+              onSphere(
+                n - (y / DATA_TILE_CELLS) * sp,
+                longitude,
+                tile.heights[i],
+              ),
+            ]);
+          }
+        return line.sort((a, b) => a[0] - b[0]);
+      };
+      const poleward = tiles.get(T4)!;
+      let widest = 0;
+      let short = 0;
+      let where = '';
+      for (const ks of south) {
+        const tile = tiles.get(ks)!;
+        const [ws, , ss] = geoTileRegion(ks);
+        for (let mn = 0; mn < poleward.meshes.length; mn++)
+          for (let ms = 0; ms < tile.meshes.length; ms++) {
+            const hang = dataTileSkirts([
+              { key: T4, tile: poleward, error: poleward.meshes[mn].error },
+              { key: ks, tile, error: tile.meshes[ms].error },
+            ])[3];
+            const { geometry } = dataTileLevelGeometry(poleward, mn);
+            const [position, height, skirt, reach] = [
+              'position',
+              'height',
+              'skirt',
+              'reach',
+            ].map(name => geometry.getAttribute(name).array as Float32Array);
+            geometry.dispose();
+            const feet: Line = [];
+            for (let v = 0; v < skirt.length; v++)
+              if (skirt[v] === 4) {
+                const longitude =
+                  west4 + (position[2 * v] / DATA_TILE_CELLS) * span4;
+                const y = position[2 * v + 1] + reach[v];
+                feet.push([
+                  longitude,
+                  onSphere(
+                    north4 - (y / DATA_TILE_CELLS) * span4,
+                    longitude,
+                    height[v] - hang,
+                  ),
+                ]);
+              }
+            feet.sort((a, b) => a[0] - b[0]);
+            const coarse = edgeOf(T4, poleward, mn, DATA_TILE_CELLS);
+            const fine = edgeOf(ks, tile, ms, 0);
+            for (let k = 0; k <= 256; k++) {
+              const longitude = ws + (ss * k) / 256;
+              const edge = meet(fine, longitude);
+              widest = Math.max(
+                widest,
+                (meet(coarse, longitude).lat - edge.lat) * DEG * R,
+              );
+              const foot = meet(feet, longitude);
+              // How far the foot falls short of the neighbour's edge, toward the equator or down.
+              const off = Math.max(
+                (foot.lat - edge.lat) * DEG * R,
+                foot.h - edge.h,
+              );
+              if (off > short) {
+                short = off;
+                where = `${ks} meshes ${mn}/${ms} at ${longitude.toFixed(3)}°: foot ${foot.lat.toFixed(4)}° ${foot.h.toFixed(0)} m, edge ${edge.lat.toFixed(4)}° ${edge.h.toFixed(0)} m`;
+              }
+            }
+          }
+      }
+      // The crack there is: kilometres sideways.
+      expect(widest).toBeGreaterThan(5000);
+      expect(short, where).toBe(0);
+    });
     it('blends each finer mesh toward the coarser one: the vertices it adds, at their blend heights, draw within twice its error', () => {
       const tile = tiles.get(F)!;
       const { meshes, heights, coarser } = tile;
@@ -418,6 +620,110 @@ describe.skipIf(!HAS_DATA)(
       }
       expect(judged).toBeGreaterThan(4);
       expect(thin).toEqual([]);
+    });
+    it('cuts a mesh to a square: covering it once, on the mesh, its triangles meeting along every edge but the square’s sides', () => {
+      const problems: string[] = [];
+      // A child's square, one 6 levels down, one 8 levels down (half a cell).
+      const squares: [number, number, number, number][] = [
+        [64, 0, 128, 64],
+        [40, 72, 42, 74],
+        [10.5, 3, 11, 3.5],
+      ];
+      for (const key of [T7, F])
+        for (const square of squares) {
+          const tile = tiles.get(key)!;
+          const drop = dataTileDrop(key);
+          const [x0, y0, x1, y1] = square;
+          for (let m = 0; m < tile.meshes.length; m += 2) {
+            const { coords, heights, triangles } = dataTileMeshClip(
+              tile,
+              tile.meshes[m].triangles,
+              square,
+            );
+            const at = `${key} mesh ${m} [${square}]`;
+            // On the mesh, as refined: its heights less the drop, flat across each triangle.
+            const triangleAt = dataTileMeshTriangles(
+              tile.coords,
+              tile.meshes[m].triangles,
+            );
+            const lowered = (i: number) =>
+              tile.heights[i] -
+              drop(tile.coords[2 * i], tile.coords[2 * i + 1]);
+            for (let i = 0; i < heights.length; i++) {
+              const [x, y] = [coords[2 * i], coords[2 * i + 1]];
+              const t = triangleAt(x, y)!;
+              const flat =
+                t.wa * lowered(t.a) + t.wb * lowered(t.b) + t.wc * lowered(t.c);
+              if (Math.abs(flat + drop(x, y) - heights[i]) > 0.01)
+                problems.push(`${at}: vertex ${i} off the mesh`);
+              if (x < x0 || x > x1 || y < y0 || y > y1)
+                problems.push(`${at}: vertex ${i} outside`);
+            }
+            // Covering it once, all turned alike; each edge shared by two triangles but those on
+            // the square's sides, which cover them once.
+            let area = 0;
+            let turns = 0;
+            const edges = new Map<string, number>();
+            for (let t = 0; t < triangles.length; t += 3) {
+              const [a, b, c] = [
+                triangles[t],
+                triangles[t + 1],
+                triangles[t + 2],
+              ];
+              const signed =
+                (coords[2 * b] - coords[2 * a]) *
+                  (coords[2 * c + 1] - coords[2 * a + 1]) -
+                (coords[2 * b + 1] - coords[2 * a + 1]) *
+                  (coords[2 * c] - coords[2 * a]);
+              area += Math.abs(signed) / 2;
+              turns += Math.sign(signed);
+              for (const [u, v] of [
+                [a, b],
+                [b, c],
+                [c, a],
+              ]) {
+                const name = u < v ? `${u},${v}` : `${v},${u}`;
+                edges.set(name, (edges.get(name) ?? 0) + 1);
+              }
+            }
+            const whole = (x1 - x0) * (y1 - y0);
+            if (Math.abs(area - whole) > 1e-6 * whole)
+              problems.push(`${at}: area ${area} of ${whole}`);
+            if (Math.abs(turns) !== triangles.length / 3)
+              problems.push(`${at}: triangles turned both ways`);
+            const along = [0, 0, 0, 0];
+            for (const [name, count] of edges) {
+              const [u, v] = name.split(',').map(Number);
+              const [ux, uy, vx, vy] = [
+                coords[2 * u],
+                coords[2 * u + 1],
+                coords[2 * v],
+                coords[2 * v + 1],
+              ];
+              const onSide =
+                ux === x0 && vx === x0
+                  ? 0
+                  : ux === x1 && vx === x1
+                    ? 1
+                    : uy === y0 && vy === y0
+                      ? 2
+                      : uy === y1 && vy === y1
+                        ? 3
+                        : -1;
+              if (onSide < 0 && count !== 2)
+                problems.push(`${at}: edge ${name} inside, in ${count}`);
+              if (onSide >= 0 && count !== 1)
+                problems.push(`${at}: edge ${name} on a side, in ${count}`);
+              if (onSide >= 0) along[onSide] += Math.hypot(vx - ux, vy - uy);
+            }
+            along.forEach((length, k) => {
+              const full = k < 2 ? y1 - y0 : x1 - x0;
+              if (Math.abs(length - full) > 1e-9 * full)
+                problems.push(`${at}: side ${k} covered ${length} of ${full}`);
+            });
+          }
+        }
+      expect(problems).toEqual([]);
     });
     it('locates its surface between the nodes, as the triangle over each point has it', () => {
       const tile = tiles.get(F)!;

@@ -81,14 +81,14 @@ describe.skipIf(!HAS_RELIEF_DATA)(
       dataTileVertexOffset(selection.placeOf(key, globe), x / C, y / C, target);
 
     // A vertex of the tile drawn as the relief's vertex shader draws it at rest: blended toward the
-    // coarser mesh by its distance from the eye where its mesh adds it.
+    // coarser mesh by its distance from the eye where its mesh adds it, but on the border its own.
     const atRest = (draw: DataTileDraw) => {
       const tile = selection.store.get(draw.data)!;
       const added = draw.mesh > 0 ? tile.meshes[draw.mesh - 1].count : Infinity;
       const [near, far] = draw.morph;
       return (v: number) => {
         const own = tile.heights[v];
-        if (!(far > near) || v < added) return own;
+        if (!(far > near) || v < added || tile.border[v] > 0) return own;
         vertexAt(draw.data, tile.coords[2 * v], tile.coords[2 * v + 1], offset);
         const distance = globe.sphereAt(offset, own, ground).distanceTo(eye);
         return own + (tile.coarser[v] - own) * smoothstep(near, far, distance);
@@ -228,6 +228,9 @@ describe.skipIf(!HAS_RELIEF_DATA)(
           if (!start) continue;
           swaps++;
           const rest = atRest(draw);
+          // The border does not swap: it starts where it rests.
+          const { border } = selection.store.get(draw.data)!;
+          const begin = (v: number) => (border[v] > 0 ? rest(v) : start[v]);
           const [west, north, span] = geoTileRegion(draw.key);
           for (let i = 1; i < 6; i++)
             for (let j = 1; j < 6; j++) {
@@ -235,13 +238,13 @@ describe.skipIf(!HAS_RELIEF_DATA)(
               const lat = north - (span * j) / 6;
               const heights = selection.drawnAt(lon, lat, eye, globe)!;
               const point = selection.locate(lon, lat)!;
-              const from = onTriangle(point, lat, lon, v => start[v]);
+              const from = onTriangle(point, lat, lon, begin);
               const to = onTriangle(point, lat, lon, rest);
               const current = onTriangle(
                 point,
                 lat,
                 lon,
-                v => start[v] + (rest(v) - start[v]) * draw.blend,
+                v => begin(v) + (rest(v) - begin(v)) * draw.blend,
               );
               checked++;
               const off = Math.max(

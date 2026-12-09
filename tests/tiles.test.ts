@@ -1351,8 +1351,7 @@ describe('dataTileSkirts', () => {
     key: number,
     error: number,
     data = tile(key),
-    from: DataTileSkirtDraw['from'] = null,
-  ): DataTileSkirtDraw => ({ key, tile: data, error, from });
+  ): DataTileSkirtDraw => ({ key, tile: data, error });
   const M = DATA_TILE_SKIRT_MARGIN;
 
   it('hangs below the widest crack to what is drawn across each side: the same depth, coarser or finer', () => {
@@ -1379,23 +1378,24 @@ describe('dataTileSkirts', () => {
     expect(skirts[2 * 4 + 1]).toBe(5 + 4 + 2 + M);
   });
 
-  it('reads a fill inside its tile with the tile’s smoothing, a swap with its start’s, and no crack to the same tile', () => {
+  it('reads a fill inside its tile with the tile’s smoothing, and no crack to the same tile', () => {
     // Two squares of depth 6 drawn from their depth-4 ancestor side by side at its north-west
-    // corner, and one with its own tile south of the first, swapping in.
+    // corner, and one with its own tile south of the first (swapping in or not: its border
+    // does not move).
     const P = tile(tileKey(4, 10, 2), 7);
     const draws = [
       draw(tileKey(6, 40, 8), 2, P),
       draw(tileKey(6, 41, 8), 2, P),
-      draw(tileKey(6, 40, 9), 1, undefined, { smoothing: 5 }),
+      draw(tileKey(6, 40, 9), 1),
     ];
     const skirts = dataTileSkirts(draws);
     // The fill's west side lies on its tile's: its error alone, nothing across. Its east side,
-    // inside the tile, meets the same tile. Its south side meets the swap: both reaches, and
-    // the finer one's north side 2 levels apart (22).
+    // inside the tile, meets the same tile. Its south side meets the own tile: both reaches,
+    // and the finer one's north side 2 levels apart (22).
     expect(skirts[0]).toBe(2 + M);
     expect(skirts[1]).toBe(2 + 7 + M);
-    expect(skirts[3]).toBe(2 + 7 + (1 + 5) + 22 + M);
-    expect(skirts[2 * 4 + 2]).toBe(1 + 5 + (2 + 7) + 22 + M);
+    expect(skirts[3]).toBe(2 + 7 + 1 + 22 + M);
+    expect(skirts[2 * 4 + 2]).toBe(1 + (2 + 7) + 22 + M);
   });
 
   it('finds its neighbour across the antimeridian, and none past a pole', () => {

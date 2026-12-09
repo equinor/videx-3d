@@ -1,6 +1,6 @@
 # Tiles redesign: data tiles, meshes per tile
 
-> **Status (2026-12-08): prototype, steps P1–P3 done ([P1–P2](#the-prototype-p1p2-2026-12-07), [P3](#the-prototype-drawn-p3-2026-12-07), [skirts and parity](#skirts-swaps-and-parity-2026-12-07)), reviewed and drawn from the tiles in ([2026-12-08](#drawn-from-the-tiles-in-2026-12-08)); how the tiles are shared by all that reads them agreed, its core built ([tiles as a service](#tiles-as-a-service-design-2026-12-08)); the seams free and skirted per draw ([2026-12-08](#seams-free-borders-skirts-sized-per-draw-2026-12-08)).** A redesign of the relief's tiles after the
+> **Status (2026-12-08): prototype, steps P1–P3 done ([P1–P2](#the-prototype-p1p2-2026-12-07), [P3](#the-prototype-drawn-p3-2026-12-07), [skirts and parity](#skirts-swaps-and-parity-2026-12-07)), reviewed and drawn from the tiles in ([2026-12-08](#drawn-from-the-tiles-in-2026-12-08)); how the tiles are shared by all that reads them agreed, its core built ([tiles as a service](#tiles-as-a-service-design-2026-12-08)); the seams free and skirted per draw ([2026-12-08](#seams-free-borders-skirts-sized-per-draw-2026-12-08)), the fills cut and the borders still ([2026-12-09](#static-borders-and-skirts-that-stood-up-2026-12-09)).** A redesign of the relief's tiles after the
 > stabilisation work of 2026-11 and 2026-12 ([tiles.md](./tiles.md) is the system as built). The
 > tiles become the data's: one quadtree, chosen once, shared by every kind of data on the globe,
 > each tile drawn with a mesh made from its data (Delatin, as the surfaces and the zone stack
@@ -153,15 +153,18 @@ where a tile's own is not in, and the coast as data, not geometry.**
    cracks are closed by skirts: each draw hangs a wall below its edges as deep as the widest
    crack to what is drawn across them can be, from the two meshes' errors and the data's detail
    along the side (`dataTileSkirts`). Neighbours may be any number of levels apart (no neighbour
-   rule; [below](#skirts-swaps-and-parity-2026-12-07)).
+   rule; [below](#skirts-swaps-and-parity-2026-12-07)). The border is drawn still: its vertices
+   neither morph nor swap, so the cracks stay within the meshes' errors and do not move
+   ([below](#static-borders-and-skirts-that-stood-up-2026-12-09)).
 5. **Change only when the data changes.** Each square is drawn from the finest tile in over it,
    a finer one shown as soon as it is in, the base level always in under everything
    ([below](#drawn-from-the-tiles-in-2026-12-08); until 2026-12-08 the commits were gathered over
    100 ms, [below](#skirts-swaps-and-parity-2026-12-07)). Its new vertices start at the old
    surface's height there and move to their own (a geomorph, the old heights read exactly from
-   its triangles, dataTileMeshLocator); its shading, the coast with it, is its own at once. The
-   switch between a tile's meshes blends by distance (the vertices a finer mesh adds toward the
-   coarser one's surface). Moving the camera changes only which of a tile's meshes is drawn.
+   its triangles, dataTileMeshLocator), all but its border's; its shading, the coast with it, is
+   its own at once. The switch between a tile's meshes blends by distance (the vertices a finer
+   mesh adds toward the coarser one's surface, none on the border). Moving the camera changes
+   only which of a tile's meshes is drawn.
 6. **The coast is data.** A water mask (or distance field) per tile, from the finest data under
    it, read per pixel: the waterline follows the data and moves only when finer data comes, a
    few times on the way in, not at every level of geometry.
@@ -417,7 +420,8 @@ the slots' data) and could be slimmed with slots pinned to resident tiles.
 registration (`addRelief`, the ground, the sea's reach, the stage), only the vertex shader
 swapped (`data-tile-mesh-vertex.glsl`, `RELIEF_DATA_TILES`), as one `BatchedMesh` multi-draw per
 pass with each draw's placement, slot, depth and morph in a texture. A tile's ancestor drawn over
-a child square not in yet (a fill) is clipped in the fragment. In the browser (1860 × 1265 at 1),
+a child square not in yet (a fill) is clipped in the fragment (cut as geometry since 2026-12-09,
+[below](#fills-cut-to-their-squares-2026-12-09)). In the browser (1860 × 1265 at 1),
 each settled from the last view, the images match today's (ramps, contours, the waterline, the
 hollow, from below):
 
@@ -445,9 +449,9 @@ than two cells before it is left as past the horizon. Today's tiles crossing a c
 with their full patch, within metres of the data. The data tiles' meshes are not: far off they
 lie kilometres off it (within `pixelError` on screen), and from 5 000 km whole triangles over
 shallow sea were drawn as land, wedges of land as sea, changing with each refinement. Each draw
-now carries its triangles' error (texel 5: its mesh's, the coarser one's it morphs toward, the
-surface a swap starts from), and under `RELIEF_DATA_TILES` both tests allow for it
-(`reliefDataTolerance`: 1 m + 1.5 × the error), measured at the point drawn
+now carries its triangles' error (texel 5, 4 since 2026-12-09: its mesh's, the coarser one's it
+morphs toward, the surface a swap starts from), and under `RELIEF_DATA_TILES` both tests allow
+for it (`reliefDataTolerance`: 1 m + 1.5 × the error), measured at the point drawn
 (`globeAltitude`, the chord between vertices included). Close up the error is centimetres and
 both tests are today's. Settled, against today's at the same poses (1860 × 1265 at 1), the
 pixels land in one and sea in the other, along coasts where the two read different depths of
@@ -718,9 +722,13 @@ replaced:
 4. A second selection: the minimap's, over the relief's store, its tiles' parts built as asked
    for. Done 2026-12-08 ([below](#the-minimaps-selection-and-parts-on-demand-2026-12-08)).
 5. The seams: free borders and skirts sized per draw, done 2026-12-08
-   ([below](#seams-free-borders-skirts-sized-per-draw-2026-12-08)); the cracks at fills next. Then
-   the meshes and the void; then `GeoTileLayer` onto the core, and regional surfaces once there is
-   data for them.
+   ([below](#seams-free-borders-skirts-sized-per-draw-2026-12-08)); fills cut to their squares,
+   done 2026-12-09 ([below](#fills-cut-to-their-squares-2026-12-09)); the borders still, done
+   2026-12-09 ([below](#static-borders-and-skirts-that-stood-up-2026-12-09)); skirts reaching past
+   the sides along the parallels, done 2026-12-09 ([below](#cracks-along-the-parallels-2026-12-09)).
+   Then the meshes (the coarse tiles' facets at the limb while finer ones load, their skirts seen
+   side-on at the rim: the base level refined further for the globe's curve) and the void; then
+   `GeoTileLayer` onto the core, and regional surfaces once there is data for them.
 
 ### Decided (2026-12-08)
 
@@ -814,7 +822,8 @@ The ground's height at a point as a selection draws it, for readers that must me
   triangle, its vertices placed as the relief's vertex shader places them (the tile's place as
   float32, `dataTileVertexOffset`), each blended toward the coarser mesh by its distance from
   `eye` (`to`), and from where a swap starts it (`from`, `startHeights`; `current` between them
-  at the swap's blend).
+  at the swap's blend); on the tile's border, its own height in all three (since 2026-12-09,
+  [below](#static-borders-and-skirts-that-stood-up-2026-12-09)).
 - **Meeting the plane, not weighting heights.** Two shortcuts were each centimetres off on
   Lysefjorden's slopes, measured against the triangles drawn:
   - Weights taken on the grid, in degrees: a triangle flat in space is stretched against them
@@ -955,16 +964,18 @@ Each draw, per side, finds what is drawn across it: the square at the same depth
 square holding it, else the drawn squares inside it along the side. Its skirt hangs for the widest
 crack to any of them:
 
-- its reach: its error, plus its tile's smoothing where the side lies inside its tile (a fill) or
-  it swaps from one;
+- its reach: its error, plus its tile's smoothing where the side lies inside its tile (a fill;
+  until 2026-12-09 also its start's where it swaps from one);
 - the other draw's reach;
 - the finer one's detail at their levels apart (past 7 levels, the last level's: a fill from far
   up);
 - and a metre.
 
-With nothing drawn across, a skirt hangs its own reach. Texel 6 of the draw's row holds the four
-depths. A skirt vertex is its twin on the border, moved with it through morphs and swaps, hung its
-side's depth; every varying is its twin's, so a skirt under a pixel tall is shaded as its edge
+With nothing drawn across, a skirt hangs its own reach. Texel 5 of the draw's row (6 until the
+fills were cut, [below](#fills-cut-to-their-squares-2026-12-09)) holds the four
+depths. A skirt vertex is its twin on the border, hung its side's depth (until 2026-12-09 moved
+with it through morphs and swaps, [below](#static-borders-and-skirts-that-stood-up-2026-12-09));
+every varying is its twin's, so a skirt under a pixel tall is shaded as its edge
 (the far sea's dotted skirts, [above](#drawn-from-the-tiles-in-2026-12-08)).
 
 Measured:
@@ -974,7 +985,7 @@ Measured:
     the same points in every mesh; the edges lie within each mesh's error of the data; the
     cracks to tiles 1 to 3 levels finer, for every pair of meshes, are closed by the skirts
     `dataTileSkirts` sizes (widest gap 5 m or more).
-  - `tests/tiles.test.ts`: the sizing across each side, at a fill and a swap, across the
+  - `tests/tiles.test.ts`: the sizing across each side, at a fill, across the
     antimeridian and past a pole.
   - `tests/delatin.test.ts`: grids sharing a side meet at each error.
 - **Builds**: meshes 5.9 ms a tile, relief 8.5 (cold, under the test runner), against 7.5 and 10.6
@@ -993,6 +1004,115 @@ surface stands over its neighbour's edge the crack is under the fill's edge, and
 skirt there: its tile's skirts lie on its tile's sides. The other holes lay at the limb of the
 far views, where a coarse tile's facets lie kilometres under the sphere while finer ones load (a
 depth-3 tile's error is mostly the globe's curve).
+
+### Fills cut to their squares (2026-12-09)
+
+A fill is drawn from its own geometry: its tile's mesh cut to the square (`dataTileMeshClip`),
+with skirts on all four of the square's sides (`dataTileFillGeometry`), hung by the depths
+`dataTileSkirts` sizes for them, as a tile's own are.
+
+- **The cut.** Where a triangle's edge crosses a side, it makes a vertex on that edge; at a corner
+  of the square, one on the triangle holding it. Each is made once, so the triangles along a
+  side meet, and the skirt hangs from the fill's edge exactly as drawn. A skirt hung beside an
+  edge cut in the fragment would have needed each point placed in space between the two vertices
+  of the edge it crosses: more attributes per vertex, or kilometres off on a coarse tile.
+- **Drawn as it is.** A fill has no blend toward the coarser mesh (its cut vertices have none),
+  and it never swaps. The drawn answers follow, as they read a draw's blend.
+- **The fragment clip is gone** (`reliefDataClipped`, and the draw row's square: a row is 6
+  texels). With it goes a fill's cost of its whole tile's mesh outside its square.
+
+Measured:
+
+- **Tests**: `tests/data-tile.test.ts` (heavy) cuts real tiles (depths 7 and 13, every other
+  mesh) to a child's square, and to squares 6 and 8 levels down (half a cell). The piece covers
+  its square once; every vertex lies on the mesh; every edge inside is shared by two triangles;
+  the edges on the sides cover them once.
+- **Cost**: a cut takes 0.01–0.1 ms on the main thread for the meshes fills are drawn with far
+  off, and 0.5 ms for a mesh of 2 000 triangles at depth 13. It is made once per tile, mesh and
+  square, and kept in the batch.
+
+### Static borders, and skirts that stood up (2026-12-09)
+
+Seen in the browser after the fills were cut: dense walls standing up from the ground, seen from
+both sides (white or red with `tileDebug` TILES, which drew a skirt in its border line's colour),
+and green walls over the water during swaps.
+
+**Skirts stood up.** The vertex shader blends every vertex from the first one its mesh adds
+(`added`) toward the coarser mesh, and every skirt vertex lies past the mesh's own. A skirt
+vertex whose twin came with an earlier mesh blended toward that vertex's `coarser`: an older
+mesh's surface, 73–290 m off on the tiles measured. Far out the skirts folded into sawtooth
+walls standing up to it, dense in the wireframe though the meshes are not: a side of the finest
+depth-13 mesh has 52 points, against 130 for a regular grid.
+
+**The border moved.** Fixing that left steps between tiles in the distance and during swaps:
+
+- Each tile morphs by its own distance, so two same-depth neighbours drawn with the same mesh
+  stood 450–700 m apart at depth 7 in a view 33 km up, and up to 2.1 km where both had reached
+  the coarser mesh.
+- A swap started its sides on the replaced tile's surface, while its neighbours' edges stood at
+  their own.
+- The skirts sized for that hung 2–3.7 km at depths 6 and 7.
+
+**Now the border is still.** A vertex on a tile's side (a fill's square's: it neither morphs nor
+swaps anyway) is drawn at its own height always: no blend toward the coarser mesh, no swap
+(`skirt` 5 in the batch's geometry, `data-tile-batch.ts`). Its skirt vertices hang from it.
+Neighbours at the same depth drawn with the same mesh meet exactly, whatever their distances and
+swaps. Neighbours a mesh or depths apart leave cracks that do not move, within the meshes'
+errors, so a draw's skirts hang by its mesh's error alone (`dataTileSkirts` without the swap's
+start). The drawn answers follow: `drawnAt` and the GPU's points (`DataTileDrawnPoints`) take a
+border vertex's own height as its coarser and its start.
+
+What it costs: where a finer mesh adds points along a side, they show at once at their own
+height, a step of up to the coarser mesh's error there, which is `pixelError` on screen where
+the switch is allowed. During a swap the triangles touching the border are stretched between it
+and the inside moving in, for `transition` (150 ms).
+
+**Debug views**: `DataTilesRelief`'s `skirts` (the story's `dataSkirts`): `false` (OFF) collapses
+the skirts onto their edges, so what they close shows as cracks; `'highlight'` paints them
+magenta, as `tileDebug` TILES now does.
+
+Measured:
+
+- **Tests**: `tests/data-tile.test.ts` (heavy) mirrors the vertex shader on the CPU over a tile's
+  meshes with their skirts, each of a pair at its own distance and swap: the border stays at its
+  own heights, every skirt vertex hangs its depth below its twin, and same-depth neighbours meet
+  at every mesh. `tests/data-tile-drawn.test.ts` (heavy) checks the drawn answers against the same
+  rule.
+- **Debug controls**: the story's `dataSkirts` is under Debug; `pipelines` and `minimap`, which
+  read the tiles, under Tile consumers.
+
+### Cracks along the parallels (2026-12-09)
+
+Seen with the borders still, from 1 850 km up: thin cracks along 56.25°N (over Jutland, Skåne,
+Scotland, western Russia), the background showing through with the skirts on, on coarse tiles
+only. A north or south side lies on a parallel, a small circle: the straight edge between two of
+its points bows toward the pole, down and sideways. The skirts close the drop; the sideways part
+opens a crack to a neighbour whose edge bows less (a finer one), which a skirt hung straight
+down does not close. East and west sides lie on meridians, great circles: their edges bow only
+down. Measured on the demo tiles across 56.25°N (a session probe, not kept):
+
+| Across | Side's points | North–south gap | Vertical gap | Skirts |
+| --- | --- | --- | --- | --- |
+| depth 4 (coarsest mesh) \| depth 5 | 2 / 2 | 14.2 km | 9.45 km | 10–20 km |
+| depth 4 (its finest) \| depth 5 | 3 / 3 | 3.4 km | 2.4 km | 6.5 km |
+| depth 4 \| depth 4, the same mesh | the same | 0 | 0 | |
+
+**Skirts reach past the side** (`data-tile-batch.ts`): on the side facing the equator (the south
+side in the north, the north side in the south), each skirt's foot lies past the side along the
+grid's y by the most either of its vertex's segments along the side bows sideways (a parallel's
+radius times 1 − cos of half the segment's angle, times sin of the latitude), and 5 % more: the
+`reach` attribute, in cells, set once per geometry. The skirt slopes down from its edge and
+outward, under the crack; seen from above from any side, it faces the view. On the side facing
+the pole the edge bows into the neighbour, under it: there is nothing to close. At the equator
+nothing bows sideways.
+
+- **Test**: `tests/data-tile.test.ts` (heavy) mirrors the shader's placement across 56.25°N, the
+  depth-4 tile north of it against a depth-5 and a depth-4 tile south of it, at every pair of
+  meshes: its skirt's foot lies past and below the neighbour's edge at every sample longitude.
+  Without the reach it falls 14.2 km short.
+- **Not closed by it**: skirts seen side-on at the rim from far out (the coarse tiles' facets at
+  the limb sag under the sphere while their edges stand at their heights), the meshes item of
+  the [order](#order).
 
 ## The sea, the clouds, the weather and the wind
 
@@ -1014,9 +1134,13 @@ one more kind in the shared tiles, chosen and cached with the rest.
 
 - **Borders**: free since 2026-12-08, their heights read by position; between depths and meshes,
   closed by skirts sized per draw ([above](#seams-free-borders-skirts-sized-per-draw-2026-12-08)).
-  Open: the cracks at fills, on a side inside the fill's tile, where a fill has no skirt.
+  Fills are cut to their squares, their skirts on its sides
+  ([above](#fills-cut-to-their-squares-2026-12-09)), the border is drawn still
+  ([above](#static-borders-and-skirts-that-stood-up-2026-12-09)), and the skirts reach past the
+  sides along the parallels ([above](#cracks-along-the-parallels-2026-12-09)).
 - **The geomorph**: exact within a tile (nested meshes) and from the tile replaced (its surface
-  located); still to be seen drawn, across tile borders.
+  located), the border left out of it; to be seen drawn whether the step where a finer mesh adds
+  points along a side shows.
 - **Meshes per tile**: how many errors to keep, the error's floor, upload and memory; a tile not
   final keeping finer meshes ([P2](#the-prototype-p1p2-2026-12-07)).
 - **Draw calls**: batched, one `BatchedMesh` multi-draw per pass (above, below, see-through);

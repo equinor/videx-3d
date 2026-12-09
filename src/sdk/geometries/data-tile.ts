@@ -572,3 +572,206 @@ export function dataTileMeshLocator(
       : NaN;
   };
 }
+
+/** A part of a {@link DataTile}'s mesh cut to a square of its grid ({@link dataTileMeshClip}). */
+export type DataTileMeshPiece = {
+  /**
+   * its vertices on the tile's grid, x and y (x east, y south, in cells): the mesh's own inside
+   * the square, and where its triangles cross the square's sides or hold its corners
+   */
+  coords: Float32Array;
+  heights: Float32Array;
+  triangles: Uint32Array;
+};
+
+// A corner of a polygon being cut: what makes it a vertex of the piece (`key`, made once, and
+// its height, `h`), where it lies, the mesh's edge it lies on (p and q; a vertex of the mesh is
+// p = q, a corner of the square -1), and the square's sides it lies on (bits, as
+// `dataTileMeshClip`'s lines).
+type PiecePoint = {
+  key: string;
+  h: () => number;
+  x: number;
+  y: number;
+  p: number;
+  q: number;
+  lines: number;
+};
+
+/**
+ * A mesh cut to a square of its tile's grid (`square`: its west, north, east and south, in
+ * cells): its triangles inside the square whole, those across its sides cut along them. A
+ * vertex where a triangle's edge crosses a side lies on that edge; one at a corner of the square
+ * on the triangle holding it; their heights on the mesh as it was refined, flat less the
+ * sphere's drop (as `coarser` is). Each is made once, so the triangles sharing it share it and
+ * those along a side meet with no gap. What a fill (an ancestor's mesh drawn over a
+ * descendant's square) is drawn with: its skirts hang from the vertices on the square's sides,
+ * at its edge exactly.
+ */
+export function dataTileMeshClip(
+  tile: Pick<DataTile, 'key' | 'coords' | 'heights'>,
+  triangles: ArrayLike<number>,
+  square: readonly [number, number, number, number],
+): DataTileMeshPiece {
+  const { coords, heights } = tile;
+  const drop = dataTileDrop(tile.key);
+  const [x0, y0, x1, y1] = square;
+  // The square's sides, as lines it keeps one side of: x (axis 0) or y (1) at `at`.
+  const axis = [0, 0, 1, 1];
+  const at = [x0, x1, y0, y1];
+  const sign = [1, -1, 1, -1];
+  const lowered = (i: number) =>
+    heights[i] - drop(coords[2 * i], coords[2 * i + 1]);
+  const linesAt = (x: number, y: number) => {
+    let bits = 0;
+    for (let l = 0; l < 4; l++) if ((axis[l] ? y : x) === at[l]) bits |= 1 << l;
+    return bits;
+  };
+  const outCoords: number[] = [];
+  const outHeights: number[] = [];
+  const outTriangles: number[] = [];
+  const made = new Map<string, number>();
+  // A corner of what is left, made a vertex of the piece: once, the first time it is kept.
+  const vertex = (pt: PiecePoint) => {
+    let id = made.get(pt.key);
+    if (id === undefined) {
+      id = outHeights.length;
+      made.set(pt.key, id);
+      outCoords.push(pt.x, pt.y);
+      outHeights.push(pt.h());
+    }
+    return id;
+  };
+  const own = (i: number): PiecePoint => {
+    const x = coords[2 * i];
+    const y = coords[2 * i + 1];
+    return {
+      key: `v${i}`,
+      h: () => heights[i],
+      x,
+      y,
+      p: i,
+      q: i,
+      lines: linesAt(x, y),
+    };
+  };
+  // Where the mesh's edge p–q crosses line l: from the edge's lower end, so both triangles
+  // sharing it make the same point.
+  const crossing = (p: number, q: number, l: number): PiecePoint => {
+    if (p > q) [p, q] = [q, p];
+    const k = axis[l];
+    const s =
+      (at[l] - coords[2 * p + k]) / (coords[2 * q + k] - coords[2 * p + k]);
+    const x = k ? coords[2 * p] + (coords[2 * q] - coords[2 * p]) * s : at[l];
+    const y = k
+      ? at[l]
+      : coords[2 * p + 1] + (coords[2 * q + 1] - coords[2 * p + 1]) * s;
+    return {
+      key: `e${p},${q},${l}`,
+      h: () => lowered(p) + (lowered(q) - lowered(p)) * s + drop(x, y),
+      x,
+      y,
+      p,
+      q,
+      lines: linesAt(x, y),
+    };
+  };
+  // A corner of the square, on triangle a, b, c holding it.
+  const corner = (
+    l1: number,
+    l2: number,
+    a: number,
+    b: number,
+    c: number,
+  ): PiecePoint => {
+    const [lx, ly] = axis[l1] ? [l2, l1] : [l1, l2];
+    const x = at[lx];
+    const y = at[ly];
+    return {
+      key: `c${lx},${ly}`,
+      h: () => {
+        const [ax, ay, bx, by, cx, cy] = [
+          coords[2 * a],
+          coords[2 * a + 1],
+          coords[2 * b],
+          coords[2 * b + 1],
+          coords[2 * c],
+          coords[2 * c + 1],
+        ];
+        const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+        const wa = ((bx - x) * (cy - y) - (by - y) * (cx - x)) / area;
+        const wb = ((cx - x) * (ay - y) - (cy - y) * (ax - x)) / area;
+        const flat =
+          wa * lowered(a) + wb * lowered(b) + (1 - wa - wb) * lowered(c);
+        return flat + drop(x, y);
+      },
+      x,
+      y,
+      p: -1,
+      q: -1,
+      lines: (1 << lx) | (1 << ly),
+    };
+  };
+  // Where the polygon's side A–B crosses line l: along the mesh's edge both lie on, else along
+  // the square's side both lie on (a corner).
+  const between = (
+    A: PiecePoint,
+    B: PiecePoint,
+    l: number,
+    a: number,
+    b: number,
+    c: number,
+  ): PiecePoint => {
+    const aOwn = A.p === A.q && A.p >= 0;
+    const bOwn = B.p === B.q && B.p >= 0;
+    if (aOwn && bOwn) return crossing(A.p, B.p, l);
+    if (aOwn && B.p >= 0 && (B.p === A.p || B.q === A.p))
+      return crossing(B.p, B.q, l);
+    if (bOwn && A.p >= 0 && (A.p === B.p || A.q === B.p))
+      return crossing(A.p, A.q, l);
+    if (A.p >= 0 && A.p === B.p && A.q === B.q) return crossing(A.p, A.q, l);
+    const shared = A.lines & B.lines;
+    return corner(31 - Math.clz32(shared & -shared), l, a, b, c);
+  };
+  const side = (pt: PiecePoint, l: number) =>
+    sign[l] * ((axis[l] ? pt.y : pt.x) - at[l]);
+
+  for (let t = 0; t < triangles.length; t += 3) {
+    const a = triangles[t];
+    const b = triangles[t + 1];
+    const c = triangles[t + 2];
+    const xs = [coords[2 * a], coords[2 * b], coords[2 * c]];
+    const ys = [coords[2 * a + 1], coords[2 * b + 1], coords[2 * c + 1]];
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    if (maxX <= x0 || minX >= x1 || maxY <= y0 || minY >= y1) continue;
+    let polygon = [own(a), own(b), own(c)];
+    if (minX < x0 || maxX > x1 || minY < y0 || maxY > y1)
+      for (let l = 0; l < 4 && polygon.length >= 3; l++) {
+        const kept: PiecePoint[] = [];
+        for (let k = 0; k < polygon.length; k++) {
+          const A = polygon[k];
+          const B = polygon[(k + 1) % polygon.length];
+          const sa = side(A, l);
+          const sb = side(B, l);
+          if (sa >= 0) kept.push(A);
+          if ((sa > 0 && sb < 0) || (sa < 0 && sb > 0))
+            kept.push(between(A, B, l, a, b, c));
+        }
+        polygon = kept;
+      }
+    // A fan over what is left, turned as the triangle is; none of no area.
+    for (let k = 1; k + 1 < polygon.length; k++) {
+      const [u, v, w] = [polygon[0], polygon[k], polygon[k + 1]];
+      if ((v.x - u.x) * (w.y - u.y) - (v.y - u.y) * (w.x - u.x) === 0) continue;
+      outTriangles.push(vertex(u), vertex(v), vertex(w));
+    }
+  }
+  return {
+    coords: Float32Array.from(outCoords),
+    heights: Float32Array.from(outHeights),
+    triangles: Uint32Array.from(outTriangles),
+  };
+}

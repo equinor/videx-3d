@@ -384,7 +384,8 @@ export class DataTileSelection {
    * ({@link DataTileDrawnHeights}), where the point's vertical meets the flat triangle drawn over
    * it, its vertices placed as the relief's vertex shader (data-tile-mesh-vertex.glsl) places
    * them — each blended toward the coarser mesh by its distance from `eye`, and from where a
-   * swap starts it — curve and all; null where nothing is drawn.
+   * swap starts it, but on the tile's border its own height always — curve and all; null where
+   * nothing is drawn.
    */
   drawnAt(
     longitude: number,
@@ -396,7 +397,7 @@ export class DataTileSelection {
     if (!point) return null;
     const draw = this.squares.get(point.square)!;
     const tile = this.store.get(point.data)!;
-    const { heights, coarser, coords, meshes } = tile;
+    const { heights, coarser, coords, meshes, border } = tile;
     // The vertices from `added` on blend toward the coarser mesh (none for the coarsest).
     const added = point.mesh > 0 ? meshes[point.mesh - 1].count : Infinity;
     const [near, far] = draw.morph;
@@ -413,13 +414,15 @@ export class DataTileSelection {
         vertexOffsets[k],
       );
       const own = heights[v];
+      // The border does not move (a fill's square's neither: it neither morphs nor swaps).
+      const moves = border[v] === 0;
       let to = own;
-      if (morphs && v >= added) {
+      if (morphs && moves && v >= added) {
         const distance = globe.sphereAt(at, own, scratchWorld).distanceTo(eye);
         to = own + (coarser[v] - own) * smoothstep(near, far, distance);
       }
       toHeights[k] = to;
-      fromHeights[k] = starts ? starts[v] : to;
+      fromHeights[k] = starts && moves ? starts[v] : to;
     }
     globe.sphereOffset(latitude, longitude, scratchAt);
     const to = drawnPlane(globe, toHeights, scratchAt);

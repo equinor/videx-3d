@@ -39,6 +39,7 @@ import {
   DATA_DRAW_TEXELS,
   DataTileBatch,
   type DataTileBatchDraw,
+  type DataTileSquare,
 } from './data-tile-batch';
 
 /** What the data tiles drew and hold, for a debug display. */
@@ -429,8 +430,7 @@ export class DataTilesView {
       row[11] = start ? draw.blend : 1;
       row.set(NO_SOURCE, 12);
       if (start) blending++;
-      this.clip(draw, row);
-      // The most its triangles may lie off the data (texel 5): its mesh's error, the coarser
+      // The most its triangles may lie off the data (texel 4): its mesh's error, the coarser
       // one's it morphs toward, and while it swaps, the surface it starts from.
       const { meshes } = tile;
       let error = meshes[draw.mesh].error;
@@ -443,17 +443,25 @@ export class DataTilesView {
           source.meshes[Math.min(draw.fromMesh, source.meshes.length - 1)]
             .error,
         );
-      row[20] = error;
-      if (draw.data !== draw.key) fills++;
-      batchDraws.push({ key: draw.key, tile, level: draw.mesh, row, start });
-      skirtDraws.push({ key: draw.key, tile, error, from: source ?? null });
+      row[16] = error;
+      const square = this.square(draw);
+      if (square) fills++;
+      batchDraws.push({
+        key: draw.key,
+        tile,
+        level: draw.mesh,
+        square,
+        row,
+        start,
+      });
+      skirtDraws.push({ key: draw.key, tile, error: meshes[draw.mesh].error });
       triangles += tile.meshes[draw.mesh].triangles.length / 3;
       deepest = Math.max(deepest, tileDepth(draw.key));
     }
-    // How deep each side's skirt hangs (texel 6): for what is drawn across it.
+    // How deep each side's skirt hangs (texel 5): for what is drawn across it.
     const skirts = dataTileSkirts(skirtDraws);
     batchDraws.forEach((draw, i) =>
-      draw.row.set(skirts.subarray(4 * i, 4 * i + 4), 24),
+      draw.row.set(skirts.subarray(4 * i, 4 * i + 4), 20),
     );
     this.drewFrom = drewFrom;
     this.faces?.sync(batchDraws);
@@ -468,19 +476,17 @@ export class DataTilesView {
     };
   }
 
-  // A fill: the square of `key` in the grid of the tile drawn there (texel 4); its own, all of it.
-  private clip(draw: DataTileDraw, row: Float32Array) {
-    if (draw.data === draw.key) {
-      row.set([-1, -1, DATA_TILE_CELLS + 1, DATA_TILE_CELLS + 1], 16);
-      return;
-    }
+  // A fill's square in the grid of the tile drawn there: its mesh drawn cut to it. Null for a
+  // square drawn from its own tile.
+  private square(draw: DataTileDraw): DataTileSquare | null {
+    if (draw.data === draw.key) return null;
     const [depth, column, rowAt] = tileAddress(draw.key);
     const [dataDepth, dataColumn, dataRow] = tileAddress(draw.data);
     const scale = 2 ** (depth - dataDepth);
     const size = DATA_TILE_CELLS / scale;
     const x = (column - dataColumn * scale) * size;
     const y = (rowAt - dataRow * scale) * size;
-    row.set([x, y, x + size, y + size], 16);
+    return [x, y, x + size, y + size];
   }
 
   /** Its batches let go; the store, the selection and the slots are their owner's. */

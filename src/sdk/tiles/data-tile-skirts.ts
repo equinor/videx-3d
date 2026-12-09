@@ -21,12 +21,10 @@ export type DataTileSkirtDraw = {
   /** the tile whose mesh is drawn over it: its own, or (a fill) the deepest ancestor in */
   tile: Pick<DataTile, 'key' | 'edgeDetail' | 'smoothing'>;
   /**
-   * metres its triangles may lie off the data: its mesh's error, the coarser one's it morphs
-   * toward, and while it swaps the surface it starts from
+   * metres its mesh's triangles may lie off the data: its edges do too, as drawn (the border
+   * does not move: no morph toward the coarser mesh, no swap)
    */
   error: number;
-  /** while it swaps, the tile it starts from (its surface read inside it), else null */
-  from: Pick<DataTile, 'smoothing'> | null;
 };
 
 // Across each side (west, east, north, south): the step to the square there, and the children
@@ -54,11 +52,10 @@ function onTileSide(key: number, tile: number, side: number): boolean {
 }
 
 // How far a draw's edge on a side may lie off the data read by position there: its error, and
-// its tile's grid's off them where the side lies inside its tile (a fill) or it swaps from one.
+// its tile's grid's off them where the side lies inside its tile (a fill).
 function edgeReach(draw: DataTileSkirtDraw, side: number): number {
   let reach = draw.error;
   if (!onTileSide(draw.key, draw.tile.key, side)) reach += draw.tile.smoothing;
-  if (draw.from) reach += draw.from.smoothing;
   return reach;
 }
 

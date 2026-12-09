@@ -143,8 +143,6 @@ vec3 reliefVoidPlain(vec3 world, float dist, float footprint, vec3 surface, vec3
 // there.
 void main() {
   #include <logdepthbuf_fragment>
-  if(reliefDataClippedWell())
-    discard;
   vec3 world = vReliefWorld;
   vec3 toPoint = world - cameraPosition;
   float dist = length(toPoint);
@@ -172,7 +170,7 @@ void main() {
   // a cut at the camera's height left a seam along it as wide as the globe's drop there.
   bool lidCurves = sceneryVoidLidCurves();
   bool curvedAway = lidCurves && dot(dir, globeCameraUp()) <= 0.0 && height > scenerySeaCameraAltitude();
-  if(seabed < 1e-3 || curvedAway || reliefTileLeftToOther(vReliefWorld) || reliefCutAway() || reliefDataClipped())
+  if(seabed < 1e-3 || curvedAway || reliefTileLeftToOther(vReliefWorld) || reliefCutAway())
     discard;
   vec3 color = reliefVoidPlain(world, dist, lidFootprint, surface, up);
   if(!lidCurves) {
@@ -186,6 +184,9 @@ void main() {
   gl_FragColor = vec4(color, 1.0);
   gl_FragColor.rgb = sceneryDebugTint(gl_FragColor.rgb, vec3(0.95, 0.6, 0.1));
   gl_FragColor.rgb *= uSceneryIntensity;
+  #ifdef RELIEF_DATA_TILES
+  gl_FragColor.rgb = reliefDataSkirt(gl_FragColor.rgb);
+  #endif
 
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -214,8 +215,6 @@ void main() {
   #ifndef USE_LOGARITHMIC_DEPTH_BUFFER
   gl_FragDepth = gl_FragCoord.z;
   #endif
-  if(reliefDataClippedWell())
-    discard;
 
   vec3 world = vReliefWorld;
   float dist = length(world - cameraPosition);
@@ -476,6 +475,9 @@ void main() {
   gl_FragColor = vec4(color, 1.0);
   gl_FragColor.rgb = sceneryDebugTint(gl_FragColor.rgb, vec3(0.95, 0.6, 0.1));
   gl_FragColor.rgb *= uSceneryIntensity;
+  #ifdef RELIEF_DATA_TILES
+  gl_FragColor.rgb = reliefDataSkirt(gl_FragColor.rgb);
+  #endif
 
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -487,7 +489,7 @@ void main() {
   // covers it: past it the background's sea lies behind. Inside the hollow's open opening
   // the ground is peeled away, the void's walls and floor seen through it.
   bool past = under && water && altitude > 0.0 ? !staged : dist > uReliefReach;
-  if(seabed < 1e-3 || past || beyond || reliefTileLeftToOther(world) || reliefCutAway() || hollowIn > 0.0 || reliefDataClipped())
+  if(seabed < 1e-3 || past || beyond || reliefTileLeftToOther(world) || reliefCutAway() || hollowIn > 0.0)
     discard;
   #endif
 

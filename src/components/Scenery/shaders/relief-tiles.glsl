@@ -99,9 +99,6 @@ float reliefTileCell() {
 }
 
 #ifdef RELIEF_DATA_TILES
-// The square a data tile's mesh is drawn over, in its grid's cells (a fill: an ancestor's mesh
-// drawn over a descendant's square until that one's tile is in; DataTilesRelief).
-flat varying vec4 vReliefDataClip;
 // The most its triangles may lie off the data (metres): how far the drawn surface's height may
 // differ from the data's under it without saying more of land or sea than the data does.
 flat varying float vReliefDataError;
@@ -113,32 +110,23 @@ flat varying float vReliefDataError;
 float reliefDataTolerance() {
   return 1.0 + 1.5 * vReliefDataError;
 }
+
+// 1 at a skirt's hung vertices, 0 elsewhere (data-tile-mesh-vertex.glsl): nonzero inside a
+// skirt's triangles only, past them too where a sliver's pixel centre lies off it (4× MSAA).
+varying float vReliefSkirt;
+// 1 paints the skirts magenta (DataTilesRelief's `skirts` 'highlight'), as the tiles' debug view
+// does.
+uniform float uDataSkirtHighlight;
+
+// The finished colour (lit, scaled by the sky's intensity), magenta on a skirt when highlighted.
+vec3 reliefDataSkirt(vec3 color) {
+  bool shown = uDataSkirtHighlight > 0.5;
+  #ifdef RELIEF_DEBUG_TILES
+  shown = true;
+  #endif
+  return shown && abs(vReliefSkirt) > 1e-4 ? vec3(1.0, 0.0, 1.0) : color;
+}
 #endif
-
-// Whether this pixel lies outside the square its data tile's mesh is drawn over.
-bool reliefDataClipped() {
-  #ifdef RELIEF_DATA_TILES
-  vec2 cell = vReliefTileNode - 1.5;
-  return any(lessThan(cell, vReliefDataClip.xy)) || any(greaterThan(cell, vReliefDataClip.zw));
-  #else
-  return false;
-  #endif
-}
-
-// Whether this pixel lies outside that square by more than two pixels: discarded before any
-// shading, so a fill drawn from a far larger tile costs its own square, not the whole tile's
-// (whose mesh covers the screen). Its quad's neighbours are outside by more than one pixel too,
-// so none left takes a derivative across the edge; the edge itself is cut by
-// reliefDataClipped, at the end. Taken in uniform control flow, at the top of main.
-bool reliefDataClippedWell() {
-  #ifdef RELIEF_DATA_TILES
-  vec2 cell = vReliefTileNode - 1.5;
-  vec2 margin = 2.0 * fwidth(vReliefTileNode);
-  return any(lessThan(cell, vReliefDataClip.xy - margin)) || any(greaterThan(cell, vReliefDataClip.zw + margin));
-  #else
-  return false;
-  #endif
-}
 
 #ifdef RELIEF_WATERLINE
 // The waterline's colour (rgb) and width in pixels (w).

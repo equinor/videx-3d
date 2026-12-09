@@ -42,8 +42,6 @@ varying vec3 vReliefUp;
 
 void main() {
   #include <logdepthbuf_fragment>
-  if(reliefDataClippedWell())
-    discard;
   vec3 world = vReliefWorld;
   // The tile's normal, along true east, up and true south where it lies on the globe.
   vec3 tileNormal = reliefTileNormal();
@@ -69,6 +67,9 @@ void main() {
   #if defined(RELIEF_DEBUG_TILES) || defined(RELIEF_DEBUG_LAYERS)
   color = reliefTileDebug(color);
   #endif
+  #ifdef RELIEF_DATA_TILES
+  color = reliefDataSkirt(color);
+  #endif
   gl_FragColor = vec4(color, 1.0);
 
   #include <tonemapping_fragment>
@@ -76,7 +77,7 @@ void main() {
   #include <dithering_fragment>
 
   // Once the derivatives above are taken: past the far plane, the other draw's, or cut away.
-  bool left = length(world - cameraPosition) > uReliefReach || reliefTileLeftToOther(world) || reliefCutAway() || reliefDataClipped();
+  bool left = length(world - cameraPosition) > uReliefReach || reliefTileLeftToOther(world) || reliefCutAway();
   if(left)
     discard;
   #if defined(RELIEF_SEE_THROUGH_ALL)

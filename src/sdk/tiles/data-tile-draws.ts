@@ -19,7 +19,7 @@ export type DataTileDraw = {
   data: number;
   /** which of its meshes */
   mesh: number;
-  /** distances over which the vertices its mesh adds blend toward the mesh before's surface (the tile's `coarser`); none: [Infinity, Infinity] */
+  /** distances over which the vertices its mesh adds blend toward the mesh before's surface (the tile's `coarser`); none (a fill, or its coarsest mesh): [Infinity, Infinity] */
   morph: [number, number];
   /**
    * what its vertices start from (`DataTileSelection.startHeights`): the coarser tile drawn over its
@@ -195,10 +195,11 @@ export class DataTileDrawing {
       else entry = { data, mesh, since: -Infinity, from: null, fromMesh: 0 };
       entry.mesh = mesh;
       shown.set(key, entry);
-      // Where the next coarser mesh is allowed, and a little nearer: the blend toward it.
+      // Where the next coarser mesh is allowed, and a little nearer: the blend toward it. None
+      // for a fill: it is drawn cut to its square (`dataTileMeshClip`), its mesh as it is.
       const coarser = mesh > 0 ? known.errors[mesh - 1] : 0;
       const morph: [number, number] =
-        mesh > 0
+        mesh > 0 && data === key
           ? [
               (0.7 * coarser * view.perUnit) / rules.pixelError,
               (coarser * view.perUnit) / rules.pixelError,

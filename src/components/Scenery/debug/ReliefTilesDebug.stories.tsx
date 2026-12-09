@@ -149,6 +149,7 @@ type ReliefTilesArgs = {
   detail: 1 | 2 | 4;
   transition: number;
   dataTransition: number;
+  dataSkirts: 'on' | 'off' | 'highlight';
   settleTimeout: number;
   baseDepth: number;
   stageWidth: number;
@@ -225,6 +226,11 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
             cellPixels={args.dataCellPixels}
             maxDepth={args.dataMaxDepth}
             transition={args.dataTransition}
+            skirts={
+              args.dataSkirts === 'highlight'
+                ? 'highlight'
+                : args.dataSkirts === 'on'
+            }
             color={relief.color}
             contours={relief.contours}
             layerLooks={relief.layerLooks}
@@ -314,6 +320,7 @@ const meta = {
         detail: 2,
         transition: 300,
         dataTransition: DATA_TILE_TRANSITION,
+        dataSkirts: 'on',
         settleTimeout: 0,
         baseDepth: DEPTH,
         stageWidth: 16,
@@ -389,6 +396,13 @@ const meta = {
             'DATA tiles: milliseconds a swap moves a tile\u2019s vertices over, from the coarser ground drawn there before to their own (`transition`); its shading is its own at once. 0 swaps at once.',
           table: { category: 'Relief' },
         },
+        dataSkirts: {
+          control: { type: 'inline-radio' },
+          options: ['on', 'off', 'highlight'],
+          description:
+            'DATA tiles: the skirts hung below the tiles\u2019 edges to close the cracks between neighbours (`skirts`). OFF collapses them onto their edges: what they close shows as cracks. HIGHLIGHT paints them magenta, as `tileDebug` TILES does.',
+          table: { category: 'Debug' },
+        },
         settleTimeout: {
           control: { type: 'range', min: 0, max: 3000, step: 100 },
           description:
@@ -432,10 +446,12 @@ const meta = {
         pipelines: {
           description:
             'The demo pipelines (`GeoTubes`, as the Pipelines story lays them: 20 times as wide, free spans of 60 m) lying on the relief: on TODAY\u2019s tiles through their heights, on DATA\u2019s on the triangles as drawn, through the morph and the swaps (`DataTileDrawnPoints`).',
+          table: { category: 'Tile consumers' },
         },
         minimap: {
           description:
             'An inlet map (`Minimap`), bottom right, of the ticked reliefs: on TODAY\u2019s tiles from tiles of its own; on DATA\u2019s from the relief store\u2019s (`TopDownTileSelection`), what it lacks loaded with their relief alone, a load at a time beside the main view\u2019s.',
+          table: { category: 'Tile consumers' },
         },
         hide: sceneryHideArgType,
         panel: {

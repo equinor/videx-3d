@@ -208,11 +208,12 @@ export class DataTileDrawnPoints {
   }
 
   // Point `i`'s triangle, found at `point`, into its texels: its start heights its group's swap's
-  // where one is under way (else written as one starts, `drawGroups`).
+  // where one is under way (else written as one starts, `drawGroups`). A vertex on the tile's
+  // border is drawn at its own height always (no morph, no swap): its coarser and start are it.
   private write(i: number, point: DataTileDrawnPoint, globe: Globe) {
     const data = this.points.image.data as Float32Array;
     const tile = this.selection.store.get(point.data)!;
-    const { coords, heights, coarser, meshes } = tile;
+    const { coords, heights, coarser, meshes, border } = tile;
     const added = point.mesh > 0 ? meshes[point.mesh - 1].count : Infinity;
     const place = this.selection.placeOf(point.data, globe);
     const start = this.groups[this.groupOf[i]]!.start;
@@ -227,12 +228,13 @@ export class DataTileDrawnPoints {
         scratchOffset,
       );
       const o = at + 4 * k;
+      const moves = border[v] === 0;
       data[o] = scratchOffset.x;
       data[o + 1] = scratchOffset.y;
       data[o + 2] = heights[v];
-      data[o + 3] = v >= added ? coarser[v] : heights[v];
+      data[o + 3] = moves && v >= added ? coarser[v] : heights[v];
       this.corners[3 * i + k] = v;
-      data[at + 12 + k] = start ? start[v] : heights[v];
+      data[at + 12 + k] = start && moves ? start[v] : heights[v];
     }
     data[at + GROUP] = this.groupOf[i];
   }
@@ -258,13 +260,17 @@ export class DataTileDrawnPoints {
         draw.from !== null && draw.blend < 1
           ? selection.startHeights(draw)
           : null;
-      if (start && start !== group.start)
+      if (start && start !== group.start) {
+        const { heights, border } = selection.store.get(draw.data)!;
         for (const i of group.members) {
           const at = FLOATS * i + 12;
-          for (let k = 0; k < 3; k++)
-            data[at + k] = start[this.corners[3 * i + k]];
+          for (let k = 0; k < 3; k++) {
+            const v = this.corners[3 * i + k];
+            data[at + k] = border[v] === 0 ? start[v] : heights[v];
+          }
           this.touch(i);
         }
+      }
       group.start = start;
       const near = Math.min(draw.morph[0], 1e30);
       const far = Math.min(draw.morph[1], 1e30);

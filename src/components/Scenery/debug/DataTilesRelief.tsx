@@ -90,6 +90,8 @@ export type DataTilesReliefProps = Pick<
   maxDepth?: number;
   /** ms a swap's vertices move over, from the coarser ground to their own; its shading is its own at once. Default `DATA_TILE_TRANSITION` (150) */
   transition?: number;
+  /** the skirts hung below the tiles' edges, closing the cracks between neighbours: false collapses them (a debug view of the cracks), 'highlight' paints them magenta. Default true */
+  skirts?: boolean | 'highlight';
   /** the relief's own debug views (`GeoRelief`'s `debug`) */
   debug?: SceneryReliefTileDebug;
   wireframe?: boolean;
@@ -103,6 +105,8 @@ function dataMaterial(material: ShaderMaterial): ShaderMaterial {
   material.vertexShader = vertexShader;
   material.defines.RELIEF_DATA_TILES = '';
   material.uniforms.uDataDraws = { value: null };
+  material.uniforms.uDataSkirts = { value: 1 };
+  material.uniforms.uDataSkirtHighlight = { value: 0 };
   return material;
 }
 
@@ -127,6 +131,7 @@ export const DataTilesRelief = ({
   cellPixels = 4,
   maxDepth = 20,
   transition = DATA_TILE_TRANSITION,
+  skirts = true,
   debug,
   wireframe = false,
   waterline,
@@ -328,10 +333,14 @@ export const DataTilesRelief = ({
   useEffect(() => {
     if (!material) return;
     material.uniforms.uReliefReach.value = reach;
+    // Shared by the undersides' material, and the wireframe's through its prototype.
+    material.uniforms.uDataSkirts.value = skirts ? 1 : 0;
+    material.uniforms.uDataSkirtHighlight.value =
+      skirts === 'highlight' ? 1 : 0;
     setReliefPlainSeabed(material, seabed);
     if (material.uniforms.uReliefBedDepth)
       material.uniforms.uReliefBedDepth.value = Math.max(-base, 0);
-  }, [material, reach, seabed, base]);
+  }, [material, reach, seabed, base, skirts]);
   useLayoutEffect(() => {
     if (view && material)
       view.setMaterials(
