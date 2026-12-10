@@ -48,6 +48,7 @@ import { GeoRelief } from '../../Layers/GeoRelief';
 import { GeoTubes } from '../../Layers/GeoTubes';
 import { World } from '../../World/World';
 import { Scenery } from '../Scenery';
+import { SceneryBelowGround } from '../SceneryGroundSides';
 import { SceneryStage } from '../SceneryStage';
 import type { SceneryReliefTileDebug } from '../scenery-relief-tiles';
 import type { SceneryStageBounds } from '../scenery-stage';
@@ -260,7 +261,12 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           />
         )}
       </SceneryGenerators>
-      {args.field && <SceneryDemoField reservoir reservoirRamp="rainbow" />}
+      {/* Under the seabed: left out while the closed seabed hides it, the wells' tops too. */}
+      {args.field && (
+        <SceneryBelowGround>
+          <SceneryDemoField reservoir reservoirRamp="rainbow" />
+        </SceneryBelowGround>
+      )}
       {args.minimap && (
         <SceneryArgsMinimap
           frame={demoFrame}
@@ -460,7 +466,7 @@ const meta = {
         },
         field: {
           description:
-            'The demo field (`SceneryDemoField`): its wellbores, coloured by well, and the top of its reservoir (the Hugin Fm.), some 3 km down, on a rainbow over its depths.',
+            'The demo field (`SceneryDemoField`): its wellbores, coloured by well, and the top of its reservoir (the Hugin Fm.), some 3 km down, on a rainbow over its depths. Under the seabed (`SceneryBelowGround`): left out while the closed seabed hides it, from above, the wells\u2019 tops too.',
           table: { category: 'Field' },
         },
         hide: sceneryHideArgType,
