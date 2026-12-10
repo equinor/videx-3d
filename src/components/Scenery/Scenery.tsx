@@ -12,7 +12,6 @@ import {
   Color,
   ColorRepresentation,
   DirectionalLight,
-  DoubleSide,
   Group,
   LightProbe,
   MathUtils,
@@ -20,7 +19,6 @@ import {
   NoToneMapping,
   Object3D,
   Scene,
-  ShaderMaterial,
   SphericalHarmonics3,
   Vector2,
   Vector3,
@@ -73,8 +71,6 @@ import {
   SCENERY_PROGRESS_LABELS,
   SceneryProgressLabels,
 } from './scenery-progress';
-import standInFragmentShader from './shaders/scenery-stand-in-fragment.glsl';
-import sceneryVertexShader from './shaders/scenery-vertex.glsl';
 import { SceneryBaker } from './scenery-baker';
 import { SceneryBakeSchedule } from './scenery-bake-schedule';
 import {
@@ -258,12 +254,12 @@ export type SceneryProps = {
   background?: boolean;
   /**
    * Draw the sky: the air, the sun's disc, the moon, the stars, the planets and the clouds.
-   * Off, none of them is drawn and whatever is behind the scene shows in their place: its
-   * `scene.background` (a `VoidBackground`, say) or the canvas' clear colour. The sea, the
-   * void and a stage are drawn as ever, the sun's and the moon's light stays as set, and the
-   * void's gradient (`SceneryVoidProps.colors`) stands in for the sky's light: the
-   * environment and the light probe are baked from it, and the seas reflect it. Switched
-   * without recompiling. Default true
+   * Off, none of them is drawn, nor the air's haze over the ground and the sea, and whatever is
+   * behind the scene shows in their place: its `scene.background` (a `BackgroundGradient`,
+   * say) or the canvas' clear colour. All else is as with it: the sea, the void and a stage
+   * are drawn as ever, the scene is lit as with the sky (the sun's and the moon's light, the
+   * environment and the light probe baked from it), and the seas reflect it. Switched without
+   * recompiling. Default true
    */
   sky?: boolean;
   /** bake the sky into `scene.environment`, which lights MeshStandard/MeshPhysical materials. Default true */
@@ -291,7 +287,7 @@ export type SceneryProps = {
    * screen, so everything in it, the moon too, shows a little over twice smaller than there).
    */
   discScale?: number;
-  /** the air thinning with height, and hazing the far sea (see {@link SceneryAir}); none with `sky` off */
+  /** the air thinning with height, and hazing the far sea (see {@link SceneryAir}); its haze is not drawn with `sky` off */
   air?: SceneryAir;
   /**
    * The output is tone mapped, so the sun disc may go past display white. Defaults to
@@ -352,20 +348,6 @@ const foamAheadCoords = new Vector2();
 const FOAM_AHEAD_STEP = 100;
 // Primitive dependency for a colour prop, so an inline `new Color()` does not re-bake every render.
 const toHex = (value: ColorRepresentation) => scratch.set(value).getHex();
-
-// Drawn while the sky's shaders compile: the void's gradient, whatever the sky is.
-function createSceneryStandInMaterial(scenery: SceneryMaterial) {
-  return new ShaderMaterial({
-    name: 'scenery-stand-in',
-    vertexShader: sceneryVertexShader,
-    fragmentShader: standInFragmentShader,
-    uniforms: scenery.uniforms,
-    defines: { SCENERY_AT_FAR: '' },
-    side: DoubleSide,
-    depthWrite: false,
-    fog: true,
-  });
-}
 
 const NO_FEATURES: SceneryFeatures = {
   sea: null,
@@ -538,22 +520,12 @@ export const Scenery = ({
   const hasVoid = voidOptions !== null;
   const voidDefaults = sceneryDefaults.void;
   const voidLevel = voidOptions?.level ?? voidDefaults.level;
-  const voidCeiling = toHex(
-    voidOptions?.colors?.ceiling ?? voidDefaults.colors.ceiling,
-  );
-  const voidHorizon = toHex(
-    voidOptions?.colors?.horizon ?? voidDefaults.colors.horizon,
-  );
-  const voidDepth = toHex(
-    voidOptions?.colors?.depth ?? voidDefaults.colors.depth,
-  );
   const voidLid = toHex(voidOptions?.colors?.lid ?? voidDefaults.colors.lid);
   const voidLidTint = toHex(
     voidOptions?.colors?.lidTint ?? voidDefaults.colors.lidTint,
   );
   const voidTintFade = voidOptions?.tintFade ?? voidDefaults.tintFade;
   const voidTransition = voidOptions?.transition ?? voidDefaults.transition;
-  const voidFalloff = voidOptions?.falloff ?? voidDefaults.falloff;
   const voidReach = voidOptions?.reach ?? voidDefaults.reach;
   const voidLightShape = voidOptions?.lightShape ?? voidDefaults.lightShape;
   const voidLightFade = voidOptions?.lightFade ?? voidDefaults.lightFade;
@@ -568,22 +540,20 @@ export const Scenery = ({
   const hasSea = seaOptions !== null;
   const seaDefaults = sceneryDefaults.sea;
   const seaLevel = seaOptions?.level ?? seaDefaults.level;
-  // None with no sky.
-  const airOptions: SceneryAir | null = skyOn ? (air ?? {}) : null;
+  // With the sky off too: the sky's light is read through it (its haze is not drawn then).
+  const airOptions: SceneryAir = air ?? {};
   // What its air leaves out, the enclosing Weather's.
   const weatherAir = useWeather()?.air;
-  const airScaleHeight = airOptions
-    ? (airOptions.scaleHeight ?? sceneryDefaults.air.scaleHeight)
-    : 0;
-  const airVisibility = airOptions
-    ? (airOptions.visibility ??
-      weatherAir?.visibility ??
-      sceneryDefaults.air.visibility)
-    : 0;
+  const airScaleHeight =
+    airOptions.scaleHeight ?? sceneryDefaults.air.scaleHeight;
+  const airVisibility =
+    airOptions.visibility ??
+    weatherAir?.visibility ??
+    sceneryDefaults.air.visibility;
   const airHaze =
-    airOptions?.haze ?? weatherAir?.haze ?? sceneryDefaults.air.haze;
+    airOptions.haze ?? weatherAir?.haze ?? sceneryDefaults.air.haze;
   const airHazeHeight =
-    airOptions?.hazeHeight ??
+    airOptions.hazeHeight ??
     weatherAir?.hazeHeight ??
     sceneryDefaults.air.hazeHeight;
   // The air's ground: the sea's surface, or the void's lid.
@@ -647,7 +617,6 @@ export const Scenery = ({
     }),
     [material, setFeature, sceneryGround],
   );
-  const [standIn] = useState(() => createSceneryStandInMaterial(material));
   const [geometry] = useState(createSceneryGeometry);
   const [baker] = useState(() => new SceneryBaker(material));
   // The lid's rock, read through the sky's uniforms (SceneryVoidRock), baked below. A layout
@@ -742,12 +711,11 @@ export const Scenery = ({
       // Let go once their programs have linked (`releaseMaterial`): a Scenery mounted again
       // in their place takes them over rather than compiling them anew.
       releaseMaterial(gl, material);
-      releaseMaterial(gl, standIn);
       geometry.dispose();
       baker.dispose(m => releaseMaterial(gl, m));
       sceneryGround.dispose(m => releaseMaterial(gl, m));
     },
-    [gl, material, standIn, geometry, baker, sceneryGround],
+    [gl, material, geometry, baker, sceneryGround],
   );
 
   // The ground from the World's relief, drawn once its program is compiled (in a scene of its
@@ -804,9 +772,6 @@ export const Scenery = ({
     [scene],
   );
 
-  // The stand-in is drawn while the sky compiles, so it compiles first, ahead of the sky's
-  // own, and is drawn once it has: drawn before, Chrome's GPU process waits for it behind
-  // everything queued before it, freezing the browser.
   // What the sky reports to `onProgress`: its compiles and its stages' relief tiles.
   const reportRef = useRef(onProgress);
   const labelsRef = useRef(progressLabels);
@@ -837,32 +802,6 @@ export const Scenery = ({
       setVoidRockBaked(false);
     };
   }, [voidRock, gl, progress]);
-
-  const [standInReady, setStandInReady] = useState(false);
-  useLayoutEffect(() => {
-    const pending = precompile(
-      gl,
-      new Mesh(geometry, standIn),
-      sceneCamera,
-      scene,
-      'scene',
-      {
-        priority: PRECOMPILE_PRIORITY.first,
-        onProgress: progress.compiles.track(),
-      },
-    );
-    if (!pending) {
-      setStandInReady(true);
-      return;
-    }
-    let current = true;
-    pending.then(() => {
-      if (current) setStandInReady(true);
-    });
-    return () => {
-      current = false;
-    };
-  }, [gl, scene, sceneCamera, standIn, geometry, progress]);
 
   const state = useMemo<SceneryState>(() => {
     const frame = {
@@ -1010,7 +949,8 @@ export const Scenery = ({
   const voidSpread = useRef(1);
   const voidBrighten = useRef(1);
 
-  // Whether what the sky draws is compiled; until then the stand-in is drawn instead.
+  // Whether what the sky draws is compiled; until then none of it is drawn, and whatever is
+  // behind the scene shows (its `scene.background`, or the canvas' clear colour).
   const [ready, setReady] = useState(false);
   // The lid's rock once baked; even until then.
   useLayoutEffect(() => {
@@ -1323,15 +1263,10 @@ export const Scenery = ({
   useLayoutEffect(() => {
     material.void = hasVoid || hasSea;
     material.voidLevel = hasSea ? seaLevel - seaDepth : voidLevel;
-    // The gradient (scenery-void.glsl): the stand-in's and, with no sky, the sky's light.
-    material.voidCeilingColor = voidCeiling;
-    material.voidHorizonColor = voidHorizon;
-    material.voidDepthColor = voidDepth;
     material.voidLidColor = voidLid;
     material.voidLidTintColor = voidLidTint;
     material.voidTintFade = voidTintFade;
     material.voidTransition = voidTransition;
-    material.voidFalloff = voidFalloff;
     material.voidReach = voidReach;
     material.voidLightShape = voidLightShape;
     material.voidLightFade = voidLightFade;
@@ -1345,14 +1280,10 @@ export const Scenery = ({
     seaLevel,
     seaDepth,
     voidLevel,
-    voidCeiling,
-    voidHorizon,
-    voidDepth,
     voidLid,
     voidLidTint,
     voidTintFade,
     voidTransition,
-    voidFalloff,
     voidReach,
     voidLightShape,
     voidLightFade,
@@ -1520,8 +1451,8 @@ export const Scenery = ({
     [baker],
   );
 
-  // After the effects above set the defines: anything new compiles in the background while
-  // the stand-in is drawn. The bakes have their own small program (baker.precompile).
+  // After the effects above set the defines: anything new compiles in the background, nothing
+  // of the sky drawn meanwhile. The bakes have their own small program (baker.precompile).
   const own = useRef<Group>(null);
   const compiling = useRef('');
   useLayoutEffect(() => {
@@ -2115,14 +2046,6 @@ export const Scenery = ({
           />
         )}
       </group>
-      <mesh
-        geometry={geometry}
-        material={standIn}
-        frustumCulled={false}
-        renderOrder={renderOrder}
-        visible={drawn && skyOn && !ready && standInReady}
-        dispose={null}
-      />
       {hasProbe && <primitive object={probe} />}
       {sunLight && (
         <>

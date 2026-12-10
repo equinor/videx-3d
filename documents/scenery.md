@@ -242,7 +242,8 @@ camera rises out of it. The far clouds, seen through little of it, stay crisp. R
 grows over the day, as the sun mixes the air, and is thicker in summer: neither changes by
 itself here, but a host can drive `haze` and `hazeHeight` with the time or the season.
 Heights are measured from the sea's `level` (the void's lid without a sea). With the sky off
-(`sky={false}`, see [No sky](#no-sky-sky-and-voidbackground)) there is no air, and no haze.
+(`sky={false}`, see [No sky](#no-sky-sky-and-backgroundgradient)) its haze is not drawn; the
+sky's light is read through it as ever.
 Inside a `<Weather>`, `visibility`, `haze` and `hazeHeight` left out are
 the weather's (`WeatherState.air`), so a weather can bring its own air; given, the Scenery's
 win.
@@ -505,27 +506,29 @@ lit as the scene is.
 `background: false` hides the sky (and its stage) instantly: nothing is rebuilt or baked
 again, and the scene stays lit, by the subsurface.
 
-## No sky: `sky` and `VoidBackground`
+## No sky: `sky` and `BackgroundGradient`
 
-`sky={false}` draws none of the sky: no air, sun disc, moon, stars, planets or clouds. What
-is behind the scene shows in its place: its `scene.background`, or the canvas' clear colour.
-The sea, the void and a stage are drawn as ever, and the sun's and the moon's light stay as
-set (the sea's glint with them, the highlight of that light). The void's gradient
-(`SceneryVoid`'s `colors` and `falloff`) stands in for the sky's light: the environment and
-the light probe are baked from it, and the seas reflect it, the `Water`s and a `ZoneStack`'s
-too. It is a uniform: switching it recompiles nothing, and the bakes follow.
+`sky={false}` draws none of the sky: no air, sun disc, moon, stars, planets or clouds, nor the
+air's haze over the ground and the sea. What is behind the scene shows in its place: its
+`scene.background`, or the canvas' clear colour. All else is as with the sky: the sea, the
+void and a stage are drawn as ever, the scene is lit as with it (the sun's and the moon's
+light, the sea's glint with them, the environment and the light probe baked from the sky),
+and the seas reflect it, the `Water`s and a `ZoneStack`'s too. It is a uniform: switching it
+recompiles nothing, and the bakes come out the same. Until 2026-12-10 the void's gradient
+stood in for the sky's light with the sky off.
 
-`<VoidBackground>` sets the same gradient as the scene's background while it is mounted
-(`scene.background`, the one before it put back after), so what is behind the scene matches
-the light it takes. With or without a `Scenery`; in code, `createVoidGradientTexture` makes
-the texture (an equirectangular one, half floats in linear colour) and `VOID_GRADIENT_DEFAULTS`
-holds its colours.
+`<BackgroundGradient>` sets a gradient all round as the scene's background while it is
+mounted (`scene.background`, the one before it put back after): `top` overhead fading to the
+`horizon`, and `bottom` below it (`falloff`). Behind a `Scenery` it is what shows with the sky
+off, and while the sky compiles, as none of the background is drawn until it has. With or
+without a `Scenery`; in code, `createBackgroundGradientTexture` makes the texture (an
+equirectangular one, half floats in linear colour) and `BACKGROUND_GRADIENT_DEFAULTS` holds
+its colours.
 
 ```tsx
 <Scenery sky={false}>
   <ScenerySea level={0} depth={100} />
-  <SceneryVoid colors={{ ceiling: '#202428' }} />
-  <VoidBackground ceiling="#202428" />
+  <BackgroundGradient top="#202428" />
 </Scenery>
 ```
 
@@ -831,9 +834,7 @@ nothing repeats. With distance the lid takes on a tint (`colors.lidTint`, all bu
 shape `lightShape` gives: linear, smooth, power, exponential, logarithmic or inverse-square,
 `lightFade` how steep and `lightExponent` reshaping any of them. The relief's underside, the
 background and a stage's flat seabed from below are all shaded by the one function
-(`sceneryVoidCeilingOver`), so they meet without a seam. The void's gradient (`colors.ceiling`,
-`horizon`, `depth`, `falloff`) is not the void's look: it is the stand-in's, and with
-`sky={false}` the light the scene takes.
+(`sceneryVoidCeilingOver`), so they meet without a seam.
 
 Under the seabed a fog dims what lies far off (`fog`: black by default, nothing nearer than
 `start`, all of it from `end`). It is a claim on the scene's shared fog (`SceneFog`,
@@ -1068,12 +1069,11 @@ ShaderChunk.logdepthbuf_pars_fragment = ShaderChunk.logdepthbuf_pars_fragment.re
   ~8.5 s, twice (drawn to the screen and into the bakes, without a `RenderingPipeline`;
   the bakes have had a small program of their own since 2026-11-18).
 - They compile in the background where the browser has `KHR_parallel_shader_compile`:
-  until the sky, its stages and its bakes are ready, a stand-in (the void's gradient) is
-  drawn (with `sky={false}`, nothing: the scene's background shows), a stage draws nothing
-  and nothing is
-  baked. A recompile (below) shows the stand-in again for as long as it takes. A
-  `ZoneStack`'s meshes likewise stay hidden until theirs are ready. The stand-in and the
-  void's cliffs (`bakeSkyCliffs`) are compiled the same way, the stand-in first.
+  until the sky, its stages and its bakes are ready, none of the background is drawn (the
+  scene's own background shows: a `BackgroundGradient`, say), a stage draws nothing and
+  nothing is baked. A recompile (below) hides it again for as long as it takes. A
+  `ZoneStack`'s meshes likewise stay hidden until theirs are ready. Until 2026-12-10 a
+  stand-in, the void's gradient, was drawn meanwhile.
 - `onProgress` tells a host how far it has come: its shaders compiled of those it waits
   for, and its relief tiles loaded of those wanted, for a progress display (see
   [progress.md](./progress.md)).
@@ -1083,7 +1083,7 @@ ShaderChunk.logdepthbuf_pars_fragment = ShaderChunk.logdepthbuf_pars_fragment.re
   cliffs' small bake drawn at once, and still ~1 s for a host's `MeshBasicMaterial` drawn
   while the sky's compiles fill all 19 of Chrome's compile threads.
 - So `precompile` keeps only a few programs compiling at once (`PRECOMPILE_SLOTS`, 4 on
-  a 20-thread laptop), the rest queued: the stand-in first, the scene's own content next,
+  a 20-thread laptop), the rest queued: the air's colours first, the scene's own content next,
   the sky's own programs and stages after, and what only bakes last
   (`PRECOMPILE_PRIORITY`). Measured fully cold: a host's material drawn while the sky
   compiles waits ~0.25 s instead of ~1 s, the Direct3D compiling takes 22 s instead of
@@ -1170,8 +1170,8 @@ ShaderChunk.logdepthbuf_pars_fragment = ShaderChunk.logdepthbuf_pars_fragment.re
   [Rendering](#rendering)); the seabed's `detail` and the sea's wave count recompile the
   sea's layers and its stages; and a stage recompiles
   when the relief's `fieldOpacity` crosses 1 (its seabed turns see-through, `STAGE_SEE_THROUGH`).
-  Every other option only changes uniforms. While a layer compiles the stand-in is drawn
-  in place of the whole background, for that layer's compile alone.
+  Every other option only changes uniforms. While a layer compiles none of the background is
+  drawn (the scene's own background shows), for that layer's compile alone.
 - The bakes run only when the sky changes, never as the camera moves, and swap
   per zone at a level crossing.
 - Shimmering rays, the waves and the cutaway are uniforms updated per frame.
@@ -1286,9 +1286,8 @@ the shared preset out.
 | `shaders/sky-fragment.glsl`, `scenery-layer-fragment.glsl` | the sky's layer, and the others over it (one by its `SCENERY_LAYER_*` define) |
 | `shaders/sky-gradient.glsl` | the gradient alone |
 | `scenery-air-colors.ts`, `shaders/sky-air-colors.glsl`, `sky-air-colors-fragment.glsl` | `SkyAirColors`: the colours the haze fades into, drawn per camera place into a lookup, and its readers |
-| `shaders/scenery-void.glsl` | the void's gradient alone: its colours, the depths' gradient, and the whole of it as the stand-in draws it and the sky's surface is read with `sky={false}` |
-| `shaders/scenery-stand-in-fragment.glsl` | the stand-in drawn while the sky compiles: the void's gradient |
-| `VoidBackground.tsx`, `sdk/materials/void-gradient.ts` | the void's gradient as the scene's background, and as a texture (`createVoidGradientTexture`, the same formula on the CPU) |
+| `scenery-void-rock.ts`, `shaders/void-rock.glsl` | the void's lid's rock: baked once (`SceneryVoidRock`), and read at three sizes (`sceneryVoidLidRock`) |
+| `BackgroundGradient.tsx`, `sdk/materials/background-gradient.ts` | a gradient as the scene's background, and as a texture (`createBackgroundGradientTexture`) |
 | `shaders/scenery-sea.glsl` | the sea: surface, water, seabed, cutaway |
 | `shaders/stage-fragment.glsl`, `scenery-surface-fragment.glsl` | the stage's parts, and the sea surface layer |
 
@@ -1315,7 +1314,7 @@ the shared preset out.
   `WeakMap` keyed by the renderer, its framebuffer led back to the renderer (its context, its
   canvas, three's context-lost listener) and no unmounted `Canvas`'s renderer was let go.
 - Letting go goes through `releaseMaterial` (same file, internal) wherever a material is
-  replaced or unmounted while the scene draws — the sky, its layers and stand-in, the
+  replaced or unmounted while the scene draws — the sky, its layers, the
   baker's own, a stage's, the relief's, a zone's and a stack's sea. A material disposed
   while its program still links (`KHR_parallel_shader_compile`) makes Chrome warn
   "glGetProgramiv: Program object expected" once per program as the link finishes, from

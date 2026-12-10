@@ -881,7 +881,7 @@ About 30 uses switch to the look frame; about 70 stay with the place.
 | `scenery-sea.glsl` | `scenerySeaThroughAir` (bearing, the sky overhead); `scenerySeaSurfaceLayer`'s over-horizon test; the flat `scenerySeaReach` (globe off, so the same) | the cutaway (5 uses); the waves' chart (`waterChartAt`, see 4d) and their up; `sceneryOceanInWater` and `sceneryOcean`'s seabed (in the water or dry, which is at the field); `scenerySeaThroughCutaway` |
 | `relief-fragment.glsl` | the air's colour over the relief, the blend | the void through the cutaway |
 | `stage-fragment.glsl` | the blend, the elevation | the stage's own offset |
-| `scenery-stand-in-fragment.glsl` | the elevation | — |
+| `scenery-stand-in-fragment.glsl` (removed 2026-12-10) | the elevation | — |
 | the hollow (`hollow-*.glsl`, `scenery-hollow.ts`, removed 2026-12-10; in place of the abyss walls), `subsurface-fragment.glsl` | — | all (under the field) |
 | `sky-material.ts`, `sky-baker.ts` | — | the frame's uniforms; the bake keeps the field's |
 

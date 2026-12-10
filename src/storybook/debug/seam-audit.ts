@@ -11,7 +11,6 @@ export type SeamGroup =
   | 'sea'
   | 'water'
   | 'surface'
-  | 'standIn'
   | 'stageBed'
   | 'stageSurface'
   | 'tiles'
@@ -31,7 +30,6 @@ export const SEAM_BACKGROUND: readonly SeamGroup[] = [
   'sea',
   'water',
   'surface',
-  'standIn',
 ];
 
 /** Solid ground and what stands in it: the background showing where one of these draws is bleed-through. */
@@ -62,7 +60,6 @@ export function seamGroupOf(object: Object3D): SeamGroup | null {
   if (!material) return null;
   const name = material.name ?? '';
   const defines = material.defines ?? {};
-  if (name === 'scenery-stand-in') return 'standIn';
   if (name === 'scenery-sky' || object.name === 'scenery-sky') return 'sky';
   if (name === 'scenery-void') return 'void';
   if (name === 'scenery-sea') return 'sea';

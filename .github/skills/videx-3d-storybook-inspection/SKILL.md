@@ -119,8 +119,8 @@ coordinates yourself.
   script awaiting it hangs. After `transition: false` the pose has landed; wait two
   animation frames instead.
 - To wait for a `Scenery` to finish compiling (after an arg that recompiles, say), poll
-  `videx3d.scene` until no visible mesh has a material named `scenery-stand-in` and one
-  named `scenery-*` is visible: the stand-in is drawn in the background's place meanwhile.
+  `videx3d.scene` until a mesh with one of the background's layers' materials is visible
+  (`scenery-sky`, `-void`, `-sea`, `-water`, `-surface`): none is drawn while it compiles.
 
 ## Measuring instead of looking
 

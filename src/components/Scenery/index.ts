@@ -1,4 +1,5 @@
 export * from './Scenery';
+export * from './BackgroundGradient';
 export * from './SceneryVoid';
 export * from './SceneryAnchor';
 export * from './SceneryClouds';
@@ -7,7 +8,6 @@ export * from './SceneryGroundSides';
 export * from './ScenerySea';
 export * from './SceneryStage';
 export * from './useLevelHorizon';
-export * from './VoidBackground';
 export { useScenery, useScenerySea } from './scenery-context';
 export type { ScenerySeaState, SceneryState } from './scenery-context';
 export { CLOUDS_LEVELS, CLOUDS_LOOKS, CLOUDS_QUALITY } from './scenery-clouds';

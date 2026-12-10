@@ -29,7 +29,7 @@ import type {
   SceneryProps,
 } from '../../components/Scenery/Scenery';
 import type { SceneryStageLayer } from '../../components/Scenery/SceneryStage';
-import type { VoidBackgroundProps } from '../../components/Scenery/VoidBackground';
+import type { BackgroundGradientProps } from '../../components/Scenery/BackgroundGradient';
 import {
   sceneryDefaults,
   type SceneryVoidProps,
@@ -129,8 +129,8 @@ export type SceneryArgs = {
   cloudsQuality: SceneryCloudsQuality;
   cloudsShadows: boolean;
   sky: boolean;
-  /** with the sky off, the void's gradient behind the scene (`VoidBackground`) */
-  voidBackground: boolean;
+  /** a gradient behind the scene (`BackgroundGradient`): what shows while the sky compiles, and with it off */
+  backgroundGradient: boolean;
   airHaze: number;
   airHazeHeight: number;
   skyZenith: string;
@@ -196,11 +196,7 @@ export type SceneryArgs = {
   subsurfaceBelow: boolean;
   subsurfaceBelowColor: string;
   subsurfaceBelowIntensity: number;
-  voidCeiling: string;
-  voidHorizon: string;
-  voidDepth: string;
   voidTransition: number;
-  voidFalloff: number;
   /** km (the prop's `reach` is in world units), as the two after it */
   voidReach: number;
   voidLightShape: SceneryVoidLightShape;
@@ -260,7 +256,7 @@ export const sceneryArgs: SceneryArgs = {
   sunShimmer: sceneryDefaults.sun.shimmer,
   sunTwilight: sceneryDefaults.sun.twilight,
   sky: true,
-  voidBackground: true,
+  backgroundGradient: true,
   airHaze: sceneryDefaults.air.haze,
   airHazeHeight: sceneryDefaults.air.hazeHeight,
   moon: true,
@@ -295,11 +291,7 @@ export const sceneryArgs: SceneryArgs = {
   seaFoamLife: 'auto',
   seaDetailFadeStart: 15000,
   seaDetailFadeEnd: 60000,
-  voidCeiling: sceneryDefaults.void.colors.ceiling,
-  voidHorizon: sceneryDefaults.void.colors.horizon,
-  voidDepth: sceneryDefaults.void.colors.depth,
   voidTransition: sceneryDefaults.void.transition,
-  voidFalloff: sceneryDefaults.void.falloff,
   voidReach: sceneryDefaults.void.reach / 1000,
   voidLightShape: sceneryDefaults.void.lightShape,
   voidLightFade: sceneryDefaults.void.lightFade / 1000,
@@ -681,34 +673,19 @@ export const sceneryVoidLookFromArgs = (args: SceneryVoidLookArgs) => ({
 
 /** A `SceneryVoid`' props from {@link SceneryArgs}, but for its level, which is the story's. */
 export const sceneryVoidFromArgs = (args: SceneryArgs): SceneryVoidProps => ({
-  colors: {
-    ceiling: args.voidCeiling,
-    horizon: args.voidHorizon,
-    depth: args.voidDepth,
-    lid: args.voidLid,
-    lidTint: args.voidLidTint,
-  },
+  colors: { lid: args.voidLid, lidTint: args.voidLidTint },
   transition: args.voidTransition,
-  falloff: args.voidFalloff,
   ...sceneryVoidLookFromArgs(args),
 });
 
 /**
- * The `VoidBackground` behind a {@link SceneryArgs} story with the sky off (`voidBackground`),
- * in the void's colours, so it matches the light the scene then takes; null otherwise.
+ * The `BackgroundGradient` behind a {@link SceneryArgs} story (`backgroundGradient`), its
+ * default colours: what shows while the sky compiles, and with the sky off; null without one.
  */
-export const sceneryVoidBackgroundFromArgs = (
+export const sceneryBackgroundGradientFromArgs = (
   args: SceneryArgs,
-): VoidBackgroundProps | null =>
-  !args.sky && args.voidBackground
-    ? {
-        ceiling: args.voidCeiling,
-        horizon: args.voidHorizon,
-        depth: args.voidDepth,
-        falloff: args.voidFalloff,
-        intensity: args.sceneryIntensity,
-      }
-    : null;
+): BackgroundGradientProps | null =>
+  args.backgroundGradient ? { intensity: args.sceneryIntensity } : null;
 
 /**
  * Every `<Scenery>` prop {@link SceneryArgs} set. Its features (graticule, sea, void, cutaway)
@@ -818,11 +795,7 @@ const ADVANCED = new Set<string>([
   'seaFoamLife',
   'seaDetailFadeStart',
   'seaDetailFadeEnd',
-  'voidCeiling',
-  'voidHorizon',
-  'voidDepth',
   'voidTransition',
-  'voidFalloff',
   'subsurfaceIntensity',
   'subsurfacePanelColor',
   'subsurfaceBelow',
@@ -963,15 +936,12 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
   ),
   sky: toggle(
     SKY,
-    'Draw the sky (`sky`): the air, the sun\u2019s disc, the moon, the stars and the clouds. Off, whatever is behind the scene shows instead, the sun\u2019s and the moon\u2019s light stay as set, and the void\u2019s gradient lights the scene and is what the sea reflects. Switched without recompiling.',
+    'Draw the sky (`sky`): the air, the sun\u2019s disc, the moon, the stars and the clouds. Off, none of them is drawn, nor the air\u2019s haze, and whatever is behind the scene shows instead; the scene is lit as with the sky, and the sea reflects it. Switched without recompiling.',
   ),
-  voidBackground: {
-    ...toggle(
-      SKY,
-      'With the sky off, the void\u2019s gradient behind the scene (`<VoidBackground>`), in the void\u2019s colours, so it matches the light. Off, the canvas\u2019 own background.',
-    ),
-    if: { arg: 'sky', truthy: false },
-  },
+  backgroundGradient: toggle(
+    SKY,
+    'A gradient behind the scene (`<BackgroundGradient>`), its default colours: what shows while the sky compiles, and with the sky off. Off, the canvas\u2019 own background.',
+  ),
   airHaze: {
     ...range(
       0,
@@ -1169,22 +1139,12 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
     ...range(1000, 400000, 1000, SEA, 'Distance at which they are gone.'),
     if: { arg: 'sea' },
   },
-  voidCeiling: color(VOID, 'The void\u2019s gradient straight up.'),
-  voidHorizon: color(VOID, 'The void\u2019s gradient at the horizon.'),
-  voidDepth: color(VOID, 'The void\u2019s gradient straight down.'),
   voidTransition: range(
     1,
     2000,
     1,
     VOID,
     'Depth below the level over which the void fades in, in metres. Without a sea only: under one, it begins at the seabed.',
-  ),
-  voidFalloff: range(
-    0.1,
-    3,
-    0.05,
-    VOID,
-    'How the void\u2019s gradient darkens below the horizon, its exponent. Smaller reaches the depth colour sooner.',
   ),
   voidReach: range(
     10,

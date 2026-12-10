@@ -3,8 +3,8 @@
 // moments of loading, whatever the background still compiles. The light is smooth, so the
 // zones are drawn as such:
 // - the air: the sky's own surface (scenerySurface: its gradient, daylight, twilight and the sun's
-//   halo; no disc, moon or stars, which the scene's lights carry; with no sky, the void's
-//   gradient), over a flat sea: the sky
+//   halo; no disc, moon or stars, which the scene's lights carry; drawn or not), over a flat
+//   sea: the sky
 //   mirrored by Fresnel toward the horizon, the water and its seabed toward the nadir, and the
 //   whitecaps' mean cover. The 3D clouds are drawn over it (the baker's overlay);
 // - the water: its own light at the bake's depth, the seabed below fogged by it, and over it

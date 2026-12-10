@@ -1,10 +1,10 @@
-// The sky's gradient and the sun's halo: what the sky is drawn from. With no sky
-// (uScenerySky 0), the void's gradient everywhere it is read.
+// The sky's gradient and the sun's halo: what the sky is drawn from, and what everything that
+// reads its surface reads (the seas' reflections, Snell's window, the bakes), with the sky drawn
+// or not (uScenerySky).
 
 #include ../../../sdk/materials/shaderLib/globe.glsl
-#include ./scenery-void.glsl
 
-uniform float uScenerySky; // 1 while the sky is drawn; 0 with none (Scenery's `sky`)
+uniform float uScenerySky; // 1 while the sky is drawn; 0 with none (Scenery's `sky`): no haze is drawn then
 uniform vec3 uSceneryUp; // normalised
 uniform vec3 uSkyZenithColor;
 uniform vec3 uSkyHorizonColor;
@@ -206,9 +206,10 @@ float skyAirMean(float start, float rise, float scale) {
 // a point straight along up from it: globeViewHeight): the low haze layer and the clear air
 // above it, each thinning with height, so a ray down from high up crosses the layer only at
 // its end, and one along the sea hazes most. Heights over the globe, so a long view rises
-// over it as the Earth curves away (globeCameraRise).
+// over it as the Earth curves away (globeCameraRise). None with the sky not drawn
+// (uScenerySky): the haze is the sky's, drawn over what lies in it.
 float skyAirHaze(vec3 origin, vec3 dir, float dist) {
-  if(uSkyAir.z <= 0.0)
+  if(uSkyAir.z <= 0.0 || uScenerySky < 0.5)
     return 0.0;
   float start = max(globeViewHeight(origin) - uSkyAir.x, 0.0);
   float mean = 1.0;
@@ -417,11 +418,9 @@ float skySpace(vec3 dir, float height) {
 
 // The gradient alone along `dir` (no halo, no twilight's glow), with the horizon's sine along
 // its bearing `horizon` (skyHorizonAt), in `daylight`: what scenerySurfaceSeen starts from, and
-// what a sea's reflection takes at low quality (WATER_PLAIN_SKY). With no sky, the void's.
+// what a sea's reflection takes at low quality (WATER_PLAIN_SKY).
 vec3 skyGradientSeen(vec3 dir, float blend, float horizon, float daylight) {
   float y = skyOverHorizon(dot(dir, globeCameraLook()), horizon);
-  if(uScenerySky < 0.5)
-    return sceneryVoidGradient(y);
   // Higher up, the sky deepens, and its haze closes onto the horizon as the camera rises out of it.
   float below = skyAirBelow();
   vec3 zenith = mix(uSkyZenithColor, skyDeepZenith(), below * below);
@@ -434,13 +433,11 @@ vec3 skyGradientSeen(vec3 dir, float blend, float horizon, float daylight) {
 
 // Gradient, daylight, the sun's halo and the twilight glow; no disc. Seen along `dir` with
 // the horizon's sine along its bearing `horizon` (skyHorizonAt), in the light `seen`: the
-// air's own light, without the dark of space. With no sky, the void's gradient.
+// air's own light, without the dark of space.
 vec3 scenerySurfaceSeen(vec3 dir, float blend, float horizon, SkyLight seen) {
   vec3 look = globeCameraLook();
   float y = skyOverHorizon(dot(dir, look), horizon);
   vec3 color = skyGradientSeen(dir, blend, horizon, seen.daylight);
-  if(uScenerySky < 0.5)
-    return color;
 
   float toward = max(dot(dir, uSkySunDirection), 0.0);
   float overHorizon = smoothstep(-blend, 0.0, y);
@@ -490,12 +487,10 @@ vec3 scenerySurfaceAt(vec3 dir, float blend, float height) {
 // Earth's edge: pale low down, deep blue higher, brighter toward the sun. From space only
 // the glow is left: the air's own gradient, lit by the field's light, would show its pale
 // horizon as a line a pixel or two thin, and over the night side too. The horizon and the
-// lowest the view passes taken once, for all of it. With no sky, the void's gradient.
+// lowest the view passes taken once, for all of it.
 vec3 scenerySurface(vec3 dir, float blend) {
   float height = skyCameraHeight();
   float horizon = skyHorizonAt(dir, height);
-  if(uScenerySky < 0.5)
-    return sceneryVoidGradient(skyOverHorizon(dot(dir, globeCameraLook()), horizon));
   float lowest = skyLowest(dir, height);
   // skyLightShare, from the lowest already found.
   SkyLight seen = skyLight(skyLightShareAt(lowest));

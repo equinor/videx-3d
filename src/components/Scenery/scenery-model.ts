@@ -1,8 +1,4 @@
 import { Color, ColorRepresentation, MathUtils, type Texture } from 'three';
-import {
-  VOID_GRADIENT_DEFAULTS,
-  type VoidGradient,
-} from '../../sdk/materials/void-gradient';
 import { EARTH_RADIUS } from '../../sdk/projection/globe';
 import type { Vec2, Vec3 } from '../../sdk/types/common';
 import {
@@ -281,18 +277,8 @@ export type SceneryColors = {
 export type SceneryVoidProps = {
   /** height of the lid along `up`, in world units; with a sea, its seabed's. Default 0 */
   level?: number;
-  /**
-   * The void's gradient ({@link VoidGradient}): the stand-in draws it while the sky compiles,
-   * and with the `Scenery`'s `sky={false}` it lights the scene and its seas reflect it; and the
-   * lid's colours.
-   */
+  /** the lid's colours */
   colors?: {
-    /** straight up */
-    ceiling?: ColorRepresentation;
-    /** where ceiling and depths meet */
-    horizon?: ColorRepresentation;
-    /** straight down. Default black */
-    depth?: ColorRepresentation;
     /** the lid, on average: its rock varies about it. Default '#3e3c38' */
     lid?: ColorRepresentation;
     /**
@@ -303,8 +289,6 @@ export type SceneryVoidProps = {
   };
   /** depth below `level` over which the void fades in, in world units; without a sea only, as under one it begins at the seabed. Default 200 */
   transition?: number;
-  /** how the gradient darkens below the horizon: its exponent; smaller reaches the depth colour sooner. Default 0.5 */
-  falloff?: VoidGradient['falloff'];
   /**
    * How far the lid is lit, in world units: `colors.lid` where it is near, darkening with the
    * distance from the camera (`lightShape`), black from this distance on. Default 17820000
@@ -695,16 +679,11 @@ export const sceneryDefaults = {
   void: {
     level: 0,
     colors: {
-      ceiling: VOID_GRADIENT_DEFAULTS.ceiling,
-      horizon: VOID_GRADIENT_DEFAULTS.horizon,
-      // Black straight down.
-      depth: '#000000',
       // The lid's colour on average, under its rock, and the tint it takes on far off.
       lid: '#3e3c38',
       lidTint: '#222222',
     },
     transition: 200,
-    falloff: VOID_GRADIENT_DEFAULTS.falloff,
     reach: 17820000,
     lightShape: 'inverse-square' as SceneryVoidLightShape,
     lightFade: 1600000,

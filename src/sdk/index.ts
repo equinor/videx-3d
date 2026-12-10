@@ -187,7 +187,7 @@ export { applyWaterFog, type WaterBody } from './materials/water-body';
 export * from './materials/depth-material';
 export * from './materials/tube-material';
 export * from './materials/uv-material';
-export * from './materials/void-gradient';
+export * from './materials/background-gradient';
 // Types the public API exposes in props, hooks and callbacks, from modules that are
 // otherwise internal.
 export type {

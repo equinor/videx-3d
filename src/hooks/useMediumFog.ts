@@ -99,7 +99,7 @@ export function useMediumFog({
   const target = useMemo(() => new Color(), []);
   // The background this fades out of: the host's own colour, or the clear colour
   // when it had none, as it is when the fog takes the background over (the host may set
-  // its own after this mounts: a `VoidBackground`, say). ⚠️ A texture or cube map cannot
+  // its own after this mounts: a `BackgroundGradient`, say). ⚠️ A texture or cube map cannot
   // be interpolated, so that case stays a swap.
   const base = useMemo(() => new Color(), []);
   const blended = useMemo(() => new Color(), []);

@@ -161,6 +161,15 @@ const defined = (object: Object3D, define: string) => {
 const named = (object: Object3D, name: string) =>
   materialOf(object)?.name === name;
 
+// The background's layers' materials: none is drawn until the Scenery has compiled.
+const SCENERY_LAYERS = [
+  'scenery-sky',
+  'scenery-void',
+  'scenery-sea',
+  'scenery-water',
+  'scenery-surface',
+];
+
 /**
  * The draws the bench times apart, the first that matches winning. All but `sky` (the
  * background's sky and void, kept to tell the GPU's clock by) are the sea's.
@@ -231,16 +240,18 @@ function createSeaBench(
     }
   };
 
-  // Until no stand-in is drawn in the sky's place (a Scenery compiling), three checks running.
+  // Until the Scenery's background is drawn (none of it is while it compiles), three checks
+  // running.
   const compiled = async (timeout = 180000) => {
     const deadline = performance.now() + timeout;
     let steady = 0;
     while (steady < 3 && performance.now() < deadline) {
-      let standIn = false;
+      let drawn = false;
       get().scene.traverse(object => {
-        if (object.visible && named(object, 'scenery-stand-in')) standIn = true;
+        if (object.visible && SCENERY_LAYERS.some(name => named(object, name)))
+          drawn = true;
       });
-      steady = standIn ? 0 : steady + 1;
+      steady = drawn ? steady + 1 : 0;
       await sleep(250);
     }
   };

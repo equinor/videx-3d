@@ -52,9 +52,9 @@ import { SceneryClouds } from './SceneryClouds';
 import { ScenerySea } from './ScenerySea';
 import { SceneryStage } from './SceneryStage';
 import { SceneryVoid } from './SceneryVoid';
+import { BackgroundGradient } from './BackgroundGradient';
 import { sceneryDefaults } from './scenery-model';
 import type { SceneryStageBounds } from './scenery-stage';
-import { VoidBackground } from './VoidBackground';
 
 // The field's water depth: the sea's seabed.
 const DEPTH = storyArgs.waterDepth;
@@ -86,7 +86,7 @@ type BasicArgs = {
   sunAzimuth: number;
   sunElevation: number;
   sky: boolean;
-  voidBackground: boolean;
+  backgroundGradient: boolean;
   clouds: SkyPreset;
   moon: boolean;
   stars: boolean;
@@ -97,7 +97,7 @@ const BasicScenery = ({
   sunAzimuth,
   sunElevation,
   sky,
-  voidBackground,
+  backgroundGradient,
   clouds,
   moon,
   stars,
@@ -115,7 +115,7 @@ const BasicScenery = ({
       {clouds && clouds !== 'clear' && <SceneryClouds layers={clouds} />}
       <SceneryVoid />
     </Scenery>
-    {!sky && voidBackground && <VoidBackground />}
+    {backgroundGradient && <BackgroundGradient />}
     <SceneryDemoField reservoir />
   </World>
 );
@@ -275,8 +275,9 @@ export default meta;
  * The sky over the demo field, with no sea: the sun, the moon, the stars and a sky of clouds
  * (`clouds`), and below the sea's level the void (`SceneryVoid`), where the field's wellbores
  * and reservoir lie. Move the sun (`sunAzimuth`, `sunElevation`; below the horizon it is night)
- * and the light on the field follows. With `sky` off, what is behind the scene shows instead and
- * lights it: here the void's gradient (`voidBackground`).
+ * and the light on the field follows. With `sky` off, what is behind the scene shows instead,
+ * the scene lit as with the sky: here a gradient (`backgroundGradient`), which shows while the
+ * sky compiles too.
  */
 export const Default: StoryObj<BasicArgs> = {
   render: args => <BasicScenery {...args} />,
@@ -286,7 +287,7 @@ export const Default: StoryObj<BasicArgs> = {
     sunAzimuth: sceneryDefaults.sun.azimuth,
     sunElevation: 30,
     sky: true,
-    voidBackground: true,
+    backgroundGradient: true,
     clouds: 'clear',
     moon: true,
     stars: true,
@@ -313,15 +314,12 @@ export const Default: StoryObj<BasicArgs> = {
     ),
     sky: toggle(
       'Sky',
-      'Draw the sky (`sky`): the air, the sun\u2019s disc, the moon, the stars and the clouds. Off, whatever is behind the scene shows instead; the sun\u2019s and the moon\u2019s light stay, and the void\u2019s gradient lights the scene.',
+      'Draw the sky (`sky`): the air, the sun\u2019s disc, the moon, the stars and the clouds. Off, whatever is behind the scene shows instead; the scene is lit as with the sky.',
     ),
-    voidBackground: {
-      ...toggle(
-        'Sky',
-        'With the sky off, the void\u2019s gradient behind the scene (`<VoidBackground />`). Off, the canvas\u2019 own background.',
-      ),
-      if: { arg: 'sky', truthy: false },
-    },
+    backgroundGradient: toggle(
+      'Sky',
+      'A gradient behind the scene (`<BackgroundGradient />`): what shows while the sky compiles, and with the sky off. Off, the canvas\u2019 own background.',
+    ),
     clouds: {
       control: { type: 'select' },
       options: Object.keys(SKY_PRESETS),

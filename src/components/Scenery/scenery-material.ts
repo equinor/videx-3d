@@ -307,22 +307,12 @@ export class SceneryMaterial extends ShaderMaterial {
         uSceneryIntensity: new Uniform(sceneryDefaults.intensity),
         uSceneryDebug: new Uniform(0),
         uSceneryVoidLevel: new Uniform(voidDefaults.level),
-        uSceneryVoidCeilingColor: new Uniform(
-          new Color(voidDefaults.colors.ceiling),
-        ),
-        uSceneryVoidHorizonColor: new Uniform(
-          new Color(voidDefaults.colors.horizon),
-        ),
-        uSceneryVoidDepthColor: new Uniform(
-          new Color(voidDefaults.colors.depth),
-        ),
         uSceneryVoidLidColor: new Uniform(new Color(voidDefaults.colors.lid)),
         uSceneryVoidLidTintColor: new Uniform(
           new Color(voidDefaults.colors.lidTint),
         ),
         uSceneryVoidTintFade: new Uniform(voidDefaults.tintFade),
         uSceneryVoidTransition: new Uniform(voidDefaults.transition),
-        uSceneryVoidFalloff: new Uniform(voidDefaults.falloff),
         uSceneryVoidReach: new Uniform(voidDefaults.reach),
         uSceneryVoidLightShape: new Uniform(
           SCENERY_VOID_LIGHT_SHAPE_INDEX[voidDefaults.lightShape],
@@ -341,7 +331,7 @@ export class SceneryMaterial extends ShaderMaterial {
         uSceneryVoidRockMap: new Uniform<Texture | null>(null),
         uSceneryVoidRockSlope: new Uniform(1),
         uSceneryVoidRock: new Uniform(0),
-        // 1 while the sky is drawn; 0 with none, its light the void's gradient (sky).
+        // 1 while the sky is drawn; 0 with none (sky).
         uScenerySky: new Uniform(1),
         // Toward the subsurface's light raking the lid (setVoidLight).
         uSceneryVoidLight: new Uniform(new Vector3(0, 1, 0)),
@@ -886,9 +876,10 @@ export class SceneryMaterial extends ShaderMaterial {
   }
 
   /**
-   * The sky is drawn (the `Scenery`'s `sky`): off, its surface everywhere it is read (the
-   * seas' reflections, Snell's window, the bakes) is the void's gradient in its place. A
-   * uniform: nothing recompiles.
+   * The sky is drawn (the `Scenery`'s `sky`): off, only its own layer and the air's haze over
+   * what is drawn are left out; everything that reads its surface (the seas' reflections,
+   * Snell's window, the bakes) reads it as ever, so the scene is lit as with it. A uniform:
+   * nothing recompiles.
    */
   get sky(): boolean {
     return this.uniforms.uScenerySky.value > 0.5;
@@ -986,27 +977,6 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidLevel.value = value;
   }
 
-  get voidCeilingColor(): Color {
-    return this.uniforms.uSceneryVoidCeilingColor.value;
-  }
-  set voidCeilingColor(value: ColorRepresentation) {
-    this.uniforms.uSceneryVoidCeilingColor.value.set(value);
-  }
-
-  get voidHorizonColor(): Color {
-    return this.uniforms.uSceneryVoidHorizonColor.value;
-  }
-  set voidHorizonColor(value: ColorRepresentation) {
-    this.uniforms.uSceneryVoidHorizonColor.value.set(value);
-  }
-
-  get voidDepthColor(): Color {
-    return this.uniforms.uSceneryVoidDepthColor.value;
-  }
-  set voidDepthColor(value: ColorRepresentation) {
-    this.uniforms.uSceneryVoidDepthColor.value.set(value);
-  }
-
   /** the void's lid, on average */
   get voidLidColor(): Color {
     return this.uniforms.uSceneryVoidLidColor.value;
@@ -1037,14 +1007,6 @@ export class SceneryMaterial extends ShaderMaterial {
   }
   set voidTransition(value: number) {
     this.uniforms.uSceneryVoidTransition.value = Math.max(value, 1e-3);
-  }
-
-  /** exponent of the depths' gradient below the horizon */
-  get voidFalloff(): number {
-    return this.uniforms.uSceneryVoidFalloff.value;
-  }
-  set voidFalloff(value: number) {
-    this.uniforms.uSceneryVoidFalloff.value = Math.max(value, 0.01);
   }
 
   /** world units from which the void's lid is black */

@@ -89,7 +89,7 @@ each `videx-progress-popup__card` in its `__stack`. The bar is decorative
   `zoneProgressReport(progress, labels?)` turns it into a report, a zone an item (see
   [zone-stack/coordination.md](./zone-stack/coordination.md#showing-progress-in-the-host)).
 - **`Scenery.onProgress`** reports `shaders`, its programs compiled of those it waits for (the
-  stand-in, its own, its stages', its bakes' and the cliffs'). Its texts are
+  air's colours, its own, its stages' and its bakes'). Its texts are
   `SCENERY_PROGRESS_LABELS`, overridable through `progressLabels`. See
   [scenery.md](./scenery.md#performance) for why its shaders take long the first time.
 - **`GeoRelief.onProgress`** reports `relief`, its tiles loaded of those wanted, and under a

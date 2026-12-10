@@ -2,58 +2,58 @@ import { useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo } from 'react';
 import { Color } from 'three';
 import {
-  createVoidGradientTexture,
-  VOID_GRADIENT_DEFAULTS,
-  type VoidGradient,
-} from '../../sdk/materials/void-gradient';
+  BACKGROUND_GRADIENT_DEFAULTS,
+  createBackgroundGradientTexture,
+  type BackgroundGradientColors,
+} from '../../sdk/materials/background-gradient';
 
 /**
- * VoidBackground props
+ * BackgroundGradient props
  * @expand
  */
-export type VoidBackgroundProps = VoidGradient & {
+export type BackgroundGradientProps = BackgroundGradientColors & {
   /** scales the background (`scene.backgroundIntensity`). Default 1 */
   intensity?: number;
 };
 
 const scratch = new Color();
-const toHex = (value: NonNullable<VoidGradient['ceiling']>) =>
+const toHex = (value: NonNullable<BackgroundGradientColors['top']>) =>
   scratch.set(value).getHex();
 
 /**
- * The void's gradient ({@link VoidGradient}) as the scene's background
+ * A gradient all round ({@link BackgroundGradientColors}) as the scene's background
  * (`scene.background`), while mounted; the background before it is put back after. Behind a
- * {@link Scenery} with `sky={false}` it matches the light the scene and its seas then take,
- * given the void's colours; it works without one too.
+ * {@link Scenery} with `sky={false}` it is what shows in the sky's place, and while a
+ * `Scenery`'s sky compiles; it works without one too.
  *
  * @example
  * <Scenery sky={false}>
- *   <VoidBackground />
+ *   <BackgroundGradient />
  * </Scenery>
  *
  * @group Components
  */
-export const VoidBackground = ({
-  ceiling = VOID_GRADIENT_DEFAULTS.ceiling,
-  horizon = VOID_GRADIENT_DEFAULTS.horizon,
-  depth = VOID_GRADIENT_DEFAULTS.depth,
-  falloff = VOID_GRADIENT_DEFAULTS.falloff,
+export const BackgroundGradient = ({
+  top = BACKGROUND_GRADIENT_DEFAULTS.top,
+  horizon = BACKGROUND_GRADIENT_DEFAULTS.horizon,
+  bottom = BACKGROUND_GRADIENT_DEFAULTS.bottom,
+  falloff = BACKGROUND_GRADIENT_DEFAULTS.falloff,
   intensity = 1,
-}: VoidBackgroundProps) => {
+}: BackgroundGradientProps) => {
   const scene = useThree(state => state.scene);
   // By value, as colours may be given as new objects each render.
-  const ceilingHex = toHex(ceiling);
+  const topHex = toHex(top);
   const horizonHex = toHex(horizon);
-  const depthHex = toHex(depth);
+  const bottomHex = toHex(bottom);
   const texture = useMemo(
     () =>
-      createVoidGradientTexture({
-        ceiling: ceilingHex,
+      createBackgroundGradientTexture({
+        top: topHex,
         horizon: horizonHex,
-        depth: depthHex,
+        bottom: bottomHex,
         falloff,
       }),
-    [ceilingHex, horizonHex, depthHex, falloff],
+    [topHex, horizonHex, bottomHex, falloff],
   );
   useEffect(() => () => texture.dispose(), [texture]);
 

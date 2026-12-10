@@ -6,7 +6,7 @@ import { Overlay } from '../../components/Html/Overlay/Overlay';
 import { SceneryVoid } from '../../components/Scenery/SceneryVoid';
 import { SceneryClouds } from '../../components/Scenery/SceneryClouds';
 import { SceneryCutaway } from '../../components/Scenery/SceneryCutaway';
-import { VoidBackground } from '../../components/Scenery/VoidBackground';
+import { BackgroundGradient } from '../../components/Scenery/BackgroundGradient';
 import { GeoGraticule } from '../../components/Layers/GeoGraticule';
 import { GeoRelief } from '../../components/Layers/GeoRelief';
 import { ScenerySea } from '../../components/Scenery/ScenerySea';
@@ -33,7 +33,7 @@ import {
   sceneryGraticuleFromArgs,
   sceneryMinimapLayers,
   scenerySeaFromArgs,
-  sceneryVoidBackgroundFromArgs,
+  sceneryBackgroundGradientFromArgs,
 } from './scenery-controls';
 import { sceneryCutawayFromArgs } from './scenery-cutaway-controls';
 
@@ -41,7 +41,7 @@ import { sceneryCutawayFromArgs } from './scenery-cutaway-controls';
  * A story's scenery features from its {@link SceneryArgs}, under its `<Scenery>`: the
  * graticule, the cutaway and the clouds (a sky preset, `clouds`) as the args set them, the sea
  * and the void with what only the story knows (their levels, a seabed of its own) laid over
- * the args', and with the sky off the void's gradient behind the scene (`voidBackground`).
+ * the args', and a gradient behind the scene (`backgroundGradient`).
  * `false` leaves one out (`clouds={false}` for a story drawing its own). With `weather`, the
  * sea takes its wind and swell from the enclosing `Weather` (`sceneryWeatherFromArgs`), and
  * draws its sea.
@@ -61,7 +61,7 @@ export const SceneryArgsFeatures = ({
 }) => {
   const graticule = sceneryGraticuleFromArgs(args);
   const cutaway = sceneryCutawayFromArgs(args);
-  const voidBackground = sceneryVoidBackgroundFromArgs(args);
+  const backgroundGradient = sceneryBackgroundGradientFromArgs(args);
   // Kept out of a story's re-render every frame (a clock's): made again only as they change.
   const { clouds: preset, cloudsQuality, cloudsShadows } = args;
   const cloudsElement = useMemo(() => {
@@ -81,7 +81,7 @@ export const SceneryArgsFeatures = ({
       )}
       {cutaway && <SceneryCutaway {...cutaway} />}
       {clouds && cloudsElement}
-      {voidBackground && <VoidBackground {...voidBackground} />}
+      {backgroundGradient && <BackgroundGradient {...backgroundGradient} />}
     </>
   );
 };
