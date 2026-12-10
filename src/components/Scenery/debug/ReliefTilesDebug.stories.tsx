@@ -187,10 +187,11 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
   const hide = sceneryHideFromArgs(args.hide);
   const half = args.stageWidth * 500;
   const bounds: SceneryStageBounds = [-half, -half, half, half];
-  const data = args.tiles === 'data';
+  const relief = sceneryReliefFromArgs(args);
+  // With no layers (the relief off), the flat seabed alone, which the data tiles do not draw.
+  const data = args.tiles === 'data' && !!relief.layers?.length;
   const onStats = useTileStats(args.tileStats && !data);
   const onDataStats = useDataTileStats(args.tileStats && data);
-  const relief = sceneryReliefFromArgs(args);
 
   return (
     <World frame={demoFrame} globe={args.globe}>
@@ -221,7 +222,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           <SceneryStage boundary={bounds} debug={{ hide: hide.stage }} />
           {args.pipelines && <StoryPipelines />}
         </Scenery>
-        {relief && data && (
+        {data && (
           <DataTilesRelief
             layers={relief.layers ?? []}
             base={-args.baseDepth}
@@ -244,7 +245,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
             onStats={args.tileStats ? onDataStats : undefined}
           />
         )}
-        {relief && !data && (
+        {!data && (
           <GeoRelief
             {...relief}
             depth={args.baseDepth}
@@ -291,8 +292,8 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
  * are shaded from (`detail`), how a swap between them blends (`transition`),
  * and fly from the field over the Norwegian Trench to the fjords with the debug `panel`. Drawn
  * by the tiles redesign's prototype (`tiles` DATA, documents/tiles-redesign.md), which the
- * relief is moving to; today's tiles with `tiles` TODAY. Turn the `relief` off for no seabed at
- * all: the subsurface as it looks from outside, below the water.
+ * relief is moving to; today's tiles with `tiles` TODAY. Turn the `relief` off for the flat
+ * seabed alone.
  */
 const meta = {
   title: 'Debug/Scenery/Relief tiles',

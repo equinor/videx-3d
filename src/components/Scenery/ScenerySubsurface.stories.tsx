@@ -1,4 +1,5 @@
 import type { ArgTypes, Meta, StoryObj } from '@storybook/react-vite';
+import type { ReliefLayer } from '../../sdk/geometries/relief-tiles';
 import {
   reportReliefProgress,
   reportSceneryProgress,
@@ -31,6 +32,8 @@ import type { SceneryStageBounds } from './scenery-stage';
 
 // The field's water depth: the sea's seabed, the subsurface's lid.
 const DEPTH = storyArgs.waterDepth;
+// No layers: the flat seabed alone. One array, so it compares the same each render.
+const NO_LAYERS: ReliefLayer[] = [];
 // The stage's area, scene X/Z about the field's origin: wide enough to hold its wellbores.
 const FIELD_BOUNDS: SceneryStageBounds = [-10000, -10000, 10000, 10000];
 
@@ -57,13 +60,11 @@ const SubsurfaceStory = ({ water, relief, ...look }: SubsurfaceArgs) => (
       <ScenerySubsurface {...scenerySubsurfaceLookFromArgs(look)} />
       <SceneryStage boundary={FIELD_BOUNDS} />
     </Scenery>
-    {relief && (
-      <GeoRelief
-        layers={SCENERY_DEMO_RELIEF_LAYERS}
-        depth={DEPTH}
-        onProgress={reportReliefProgress}
-      />
-    )}
+    <GeoRelief
+      layers={relief ? SCENERY_DEMO_RELIEF_LAYERS : NO_LAYERS}
+      depth={DEPTH}
+      onProgress={reportReliefProgress}
+    />
     <SceneryDemoField reservoir />
   </World>
 );
@@ -112,11 +113,11 @@ const meta = {
     ...sceneryHiddenArgTypes(sceneryProgressArgs),
     water: toggle(
       'Sea',
-      'The sea\u2019s water (`ScenerySea` `water`): the seabed is seen through it, or the subsurface where there is no seabed.',
+      'The sea\u2019s water (`ScenerySea` `water`): the seabed is seen through it.',
     ),
     relief: toggle(
       'Relief',
-      'The relief (`GeoRelief`), the sea\u2019s seabed: the demo reliefs about the field, land and seabed. Off, there is no seabed: the subsurface lies below the water.',
+      'The relief (`GeoRelief`), the sea\u2019s seabed: the demo reliefs about the field, land and seabed. Off, the flat seabed alone, at the sea\u2019s depth (a `<GeoRelief>` with no layers).',
     ),
     ...LOOK_ARG_TYPES,
   },

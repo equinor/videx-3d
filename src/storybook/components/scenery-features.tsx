@@ -20,6 +20,7 @@ import { UtmArea, UtmPosition } from '../../components/UtmArea';
 import { Trajectory } from '../../components/Wellbores/Trajectory/Trajectory';
 import { Wellbore } from '../../components/Wellbores/Wellbore/Wellbore';
 import { Wells } from '../../components/Wellbores/Wells/Wells';
+import type { ReliefLayer } from '../../sdk/geometries/relief-tiles';
 import type { GeoFrame } from '../../sdk/projection/geo-frame';
 import { demoCrs } from '../data/demo-crs';
 import { useSurfaceMeta } from '../hooks/useSurfaceMeta';
@@ -89,14 +90,23 @@ export const SceneryArgsFeatures = ({
   );
 };
 
+// No layers: the flat seabed alone. One array, so it compares the same each render.
+const NO_RELIEF_LAYERS: ReliefLayer[] = [];
+
 /**
  * The global demo relief alone (`SCENERY_GLOBAL_RELIEF`): the seabed of a story's sea, flat at
- * `depth` where it has no data, and the land the world over. In the story's `World`, inside a
- * `GeneratorsProvider` and a `DataProvider`.
+ * `depth` where it has no data, and the land the world over; with `flat`, the flat seabed alone.
+ * In the story's `World`, inside a `GeneratorsProvider` and a `DataProvider`.
  */
-export const SceneryGlobalRelief = ({ depth }: { depth?: number }) => (
+export const SceneryGlobalRelief = ({
+  depth,
+  flat = false,
+}: {
+  depth?: number;
+  flat?: boolean;
+}) => (
   <GeoRelief
-    layers={SCENERY_GLOBAL_RELIEF}
+    layers={flat ? NO_RELIEF_LAYERS : SCENERY_GLOBAL_RELIEF}
     depth={depth}
     onProgress={reportReliefProgress}
   />

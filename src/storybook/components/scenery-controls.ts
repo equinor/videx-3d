@@ -1847,7 +1847,7 @@ export const sceneryGlobalReliefArgs: SceneryGlobalReliefArgs = {
 export const sceneryGlobalReliefArgTypes: ArgTypes<SceneryGlobalReliefArgs> = {
   relief: toggle(
     RELIEF,
-    'The relief (`<GeoRelief>`), the sea\u2019s seabed: the global demo relief, land and seabed the world over, flat at the sea\u2019s depth where it has no data. Off, there is no seabed: the subsurface lies below the water.',
+    'The relief (`<GeoRelief>`), the sea\u2019s seabed: the global demo relief, land and seabed the world over, flat at the sea\u2019s depth where it has no data. Off, the flat seabed alone, at the sea\u2019s depth (a `<GeoRelief>` with no layers).',
   ),
 };
 
@@ -1923,7 +1923,7 @@ export function sceneryReliefArgTypes(
     relief: {
       ...toggle(
         RELIEF,
-        'The relief (`GeoRelief`), the sea\u2019s seabed: flat at the sea\u2019s depth where no layer has data, with the land and seabed of the demo reliefs ticked in `reliefLayers`, merged coarse to fine, drawn from tiles over everything, the stage included. Off, there is no seabed: the subsurface lies below the water.',
+        'The relief (`GeoRelief`), the sea\u2019s seabed: flat at the sea\u2019s depth where no layer has data, with the land and seabed of the demo reliefs ticked in `reliefLayers`, merged coarse to fine, drawn from tiles over everything, the stage included. Off, none of the demo reliefs: the flat seabed alone, under the story\u2019s own layers if it has any.',
       ),
       ...(shownIf ? { if: { arg: shownIf } } : {}),
     },
@@ -1943,7 +1943,7 @@ export function sceneryReliefArgTypes(
         RELIEF,
         'How much of what lies under the seabed it hides over the fields (`fieldOpacity`): below 1 the data under it shows through. Crossing 1 rebuilds the seabed\u2019s materials, which compile again.',
       ),
-      if: { arg: 'relief' },
+      ...(shownIf ? { if: { arg: shownIf } } : {}),
     },
     ...sceneryReliefLookArgTypes('relief'),
   };
@@ -1960,16 +1960,19 @@ export const sceneryReliefFrame = (args: Partial<SceneryArgs>): GeoFrame =>
   );
 
 /**
- * A `GeoRelief`'s props from {@link SceneryReliefArgs} while `relief` is on: the demo reliefs
- * ticked, then the story's own `local` layers, finest last (none: the flat seabed alone); its
- * progress reported to the story's progress display. None while it is off: no seabed.
+ * A `GeoRelief`'s props from {@link SceneryReliefArgs}: the demo reliefs ticked while `relief`
+ * is on, then the story's own `local` layers, finest last (none: the flat seabed alone); its
+ * progress reported to the story's progress display. A `Scenery` always has a relief: with
+ * `relief` off, the story's own layers alone.
  */
 export const sceneryReliefFromArgs = (
   args: Partial<SceneryReliefArgs>,
   local: ReliefLayer[] = [],
-): GeoReliefProps | undefined => {
-  if (!(args.relief ?? sceneryReliefArgs.relief)) return undefined;
-  const ticked = args.reliefLayers ?? sceneryReliefArgs.reliefLayers;
+): GeoReliefProps => {
+  const ticked =
+    (args.relief ?? sceneryReliefArgs.relief)
+      ? (args.reliefLayers ?? sceneryReliefArgs.reliefLayers)
+      : [];
   const layers = [
     ...SCENERY_DEMO_RELIEF_LAYERS.filter(layer => ticked.includes(layer.id)),
     ...local,

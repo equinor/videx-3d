@@ -240,7 +240,7 @@ const ShipsStory = ({
             </GeoTracks>
           </Scenery>
         </Annotations>
-        {relief && <SceneryGlobalRelief depth={DEPTH} />}
+        <SceneryGlobalRelief depth={DEPTH} flat={!relief} />
         {minimap && (
           <SceneryArgsMinimap frame={demoFrame}>
             {/* The same ships, and their annotations' text, on the map. */}

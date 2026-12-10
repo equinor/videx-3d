@@ -1,6 +1,7 @@
 import { useThree } from '@react-three/fiber';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useEffect, useMemo, useState } from 'react';
+import type { ReliefLayer } from '../../sdk/geometries/relief-tiles';
 import { SKY_PRESETS, type SkyPreset } from '../../sdk/weather/weather';
 import {
   reportReliefProgress,
@@ -62,6 +63,8 @@ const DEPTH = storyArgs.waterDepth;
 const FIELD_BOUNDS: SceneryStageBounds = [-10000, -10000, 10000, 10000];
 // A generated surface at the field's water depth, baked into a relief layer by the demo store.
 const GENERATED_SEABED = [sceneryBakedReliefLayer(SYNTHETIC_SEABED_ID)];
+// No layers: the flat seabed alone. One array, so it compares the same each render.
+const NO_LAYERS: ReliefLayer[] = [];
 
 const range = (
   min: number,
@@ -115,6 +118,8 @@ const BasicScenery = ({
       {clouds && clouds !== 'clear' && <SceneryClouds layers={clouds} />}
       <ScenerySubsurface />
     </Scenery>
+    {/* A Scenery always has a relief: here the flat seabed alone. */}
+    <GeoRelief />
     {backgroundGradient && <BackgroundGradient />}
     <SceneryDemoField reservoir />
   </World>
@@ -150,18 +155,18 @@ const StageStory = ({
       />
       <SceneryStage boundary={FIELD_BOUNDS} />
     </Scenery>
-    {relief && (
-      <GeoRelief
-        layers={
-          generatedSeabed
+    <GeoRelief
+      layers={
+        !relief
+          ? NO_LAYERS
+          : generatedSeabed
             ? [...SCENERY_GLOBAL_RELIEF, ...GENERATED_SEABED]
             : SCENERY_GLOBAL_RELIEF
-        }
-        depth={DEPTH}
-        fieldOpacity={fieldOpacity}
-        onProgress={reportReliefProgress}
-      />
-    )}
+      }
+      depth={DEPTH}
+      fieldOpacity={fieldOpacity}
+      onProgress={reportReliefProgress}
+    />
     <SceneryDemoField />
   </World>
 );
@@ -377,7 +382,7 @@ export const Stage: StoryObj<StageArgs> = {
     ),
     relief: toggle(
       'Relief',
-      'The relief (`<GeoRelief>`), the sea\u2019s seabed: the global demo relief, flat at the sea\u2019s `depth` where it has no data. Off, there is no seabed: the subsurface opens under the water (see the ScenerySubsurface stories).',
+      'The relief (`<GeoRelief>`), the sea\u2019s seabed: the global demo relief, flat at the sea\u2019s `depth` where it has no data. Off, the flat seabed alone, at the sea\u2019s `depth` (a `<GeoRelief>` with no layers).',
     ),
     fieldOpacity: {
       ...range(
@@ -387,7 +392,6 @@ export const Stage: StoryObj<StageArgs> = {
         'Relief',
         'How much of what lies under the seabed it hides over the stage (`fieldOpacity`): below 1 the wellbores show through it. Crossing 1 recompiles the seabed\u2019s materials.',
       ),
-      if: { arg: 'relief' },
     },
     generatedSeabed: {
       ...toggle(

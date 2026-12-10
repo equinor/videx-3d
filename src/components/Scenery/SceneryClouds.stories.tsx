@@ -65,7 +65,7 @@ const CloudsScene = ({
         <SceneryClouds quality={quality} shadows={shadows} />
       </Scenery>
     </Weather>
-    {relief && <SceneryGlobalRelief depth={DEPTH} />}
+    <SceneryGlobalRelief depth={DEPTH} flat={!relief} />
   </World>
 );
 

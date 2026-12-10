@@ -1467,7 +1467,8 @@ const FieldColumnStory = (props: FieldColumnStoryProps) => {
   // column's own sea bed baked in as its finest layer: the ground over the field is then the
   // column's top, and no unit is cut away where the bathymetry lies deeper. Its flat base is
   // given here rather than taken from the sea's depth, which waits for the column's rim: the
-  // column would be built twice. None with `relief` off: no seabed, and the column draws its own.
+  // column would be built twice. With `relief` off, the flat seabed with the column's sea bed
+  // baked in alone: the Scenery always has a relief.
   const demoRelief = sceneryReliefFromArgs(
     props,
     props.bakeSeabed && seabedMeta
@@ -1483,7 +1484,7 @@ const FieldColumnStory = (props: FieldColumnStoryProps) => {
           column.find(m => m.id !== seabedMeta.id)?.name,
         ])[0]
       : undefined;
-  const stageRelief: GeoReliefProps | undefined = demoRelief && {
+  const stageRelief: GeoReliefProps = {
     ...demoRelief,
     depth: RELIEF_BASE_DEPTH,
     // The relief's seabed in the look of the column's sea bed: its unit's colour and detail.
@@ -1492,15 +1493,14 @@ const FieldColumnStory = (props: FieldColumnStoryProps) => {
       : {}),
     onSampler: setReliefSampler,
   };
-  const columnRelief =
-    props.scenery && stageRelief
-      ? reliefSource(
-          { ...stageRelief, frame: reliefFrame },
-          { level: sceneryLevel },
-        )
-      : undefined;
+  const columnRelief = props.scenery
+    ? reliefSource(
+        { ...stageRelief, frame: reliefFrame },
+        { level: sceneryLevel },
+      )
+    : undefined;
   // The sea's depth: the column's top along the boundary, shallowest, median or deepest. The
-  // relief's flat seabed lies there where no layer has data, and without a relief the subsurface's lid.
+  // relief's flat seabed lies there where no layer has data.
   const bedHeight = rim
     ? props.stageBed === 'top'
       ? rim.heights[rim.heights.length - 1]
@@ -1691,7 +1691,7 @@ const FieldColumnStory = (props: FieldColumnStoryProps) => {
             />
           </Scenery>
           {/* The relief: the sea's seabed, which the column is built on. */}
-          {stageRelief && <GeoRelief {...stageRelief} />}
+          <GeoRelief {...stageRelief} />
         </SceneryGenerators>
       )}
       {props.minimap && (
@@ -1927,7 +1927,7 @@ export const Default: Story = {
         relief: {
           ...sceneryReliefArgTypes('scenery').relief,
           description:
-            'The seabed relief (`GeoRelief`), drawn from tiles: the demo reliefs ticked in `reliefLayers`, plus the column\u2019s own sea bed while `bakeSeabed` is on. The column\u2019s sea bed is built on it (`ZoneStack.relief`), so the ground over the field is the column\u2019s top; off, the column draws its own sea bed, and around it the subsurface lies below the water. Rebuilds the column.',
+            'The seabed relief (`GeoRelief`), drawn from tiles: the demo reliefs ticked in `reliefLayers`, plus the column\u2019s own sea bed while `bakeSeabed` is on. The column\u2019s sea bed is built on it (`ZoneStack.relief`), so the ground over the field is the column\u2019s top. Off, none of the demo reliefs: the flat seabed at the sea\u2019s depth, with the column\u2019s own sea bed baked in while `bakeSeabed` is on. Without the Scenery, or with its `background` off, the column draws its own sea bed. Rebuilds the column.',
         },
         pipeline: {
           control: { type: 'inline-radio' },
@@ -1984,14 +1984,14 @@ export const Default: Story = {
         stageMatchBed: {
           description:
             'Give the relief\u2019s seabed the look of the column\u2019s sea bed (`GeoRelief.seabed`): its unit\u2019s colour, even when the column starts below it, and its `detail`. The same goes for the column\u2019s sea bed while the stage draws it. Off, the relief uses `reliefSeabedColor`.',
-          if: { arg: 'relief' },
+          if: { arg: 'scenery' },
           table: { category: 'Relief' },
         },
         stageBed: {
           control: { type: 'inline-radio' },
           options: ['top', 'median', 'bottom'],
           description:
-            'Sets the Scenery sea\u2019s depth to the shallowest, median or deepest point of the column\u2019s top surface along its boundary. The relief\u2019s flat seabed lies at that depth where no relief layer has data; without the relief, the top of the subsurface does.',
+            'Sets the Scenery sea\u2019s depth to the shallowest, median or deepest point of the column\u2019s top surface along its boundary. The relief\u2019s flat seabed lies at that depth where no relief layer has data.',
           if: { arg: 'scenery' },
           table: { category: 'Stage' },
         },
@@ -2005,13 +2005,13 @@ export const Default: Story = {
         bakeSeabed: {
           description:
             'Bake the column\u2019s own sea bed into the relief as its finest layer (the demo store\u2019s `surface:<id>`, made with `surfaceToRelief`), faded in over 0.5 km from the survey\u2019s edge. The ground over the field is then the column\u2019s top, so no unit is cut away where the demo bathymetry lies deeper than the column\u2019s horizons. Rebuilds the column.',
-          if: { arg: 'relief' },
+          if: { arg: 'scenery' },
           table: { category: 'Relief' },
         },
         reliefCut: {
           description:
             'Let the column\u2019s section or fence cut the relief over it too, inside the boundary (the stage occupant\u2019s `keepBed` off), so the opening reaches down from the ground. Off (the default), the relief stays whole over the column.',
-          if: { arg: 'relief' },
+          if: { arg: 'scenery' },
           table: { category: 'Relief' },
         },
         reliefMarkers: {

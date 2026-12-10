@@ -76,7 +76,7 @@ const CutawayStory = ({
         />
       )}
     </Scenery>
-    {relief && <SceneryGlobalRelief depth={DEPTH} />}
+    <SceneryGlobalRelief depth={DEPTH} flat={!relief} />
     <SceneryDemoField reservoir />
   </World>
 );

@@ -164,7 +164,7 @@ type SeaBenchArgs = {
   /** the stand-alone sea's scene lit by the studio HDR too (`scene.environment`), which it then reflects */
   studioEnvironment: boolean;
   stage: boolean;
-  /** the global relief: the Scenery's seabed (off: none, the subsurface below the water) */
+  /** the global relief: the Scenery's seabed (off: the flat seabed alone) */
   relief: boolean;
   /** the waves (and clouds) held still: the enclosing `Weather`'s clock paused */
   paused: boolean;
@@ -397,7 +397,7 @@ const SceneryScene = ({
       >
         {element}
       </Weather>
-      {args.relief && <SceneryGlobalRelief depth={DEPTH} />}
+      <SceneryGlobalRelief depth={DEPTH} flat={!args.relief} />
     </World>
   );
 };
@@ -872,7 +872,7 @@ const meta = {
       table: { category: 'Bench' },
       control: { type: 'boolean' },
       description:
-        'The global demo relief (`GeoRelief`), the sea\u2019s seabed: land and seabed the world over, flat at the sea\u2019s depth where it has no data. Off, no seabed: the subsurface lies below the water.',
+        'The global demo relief (`GeoRelief`), the sea\u2019s seabed: land and seabed the world over, flat at the sea\u2019s depth where it has no data. Off, the flat seabed alone, at the sea\u2019s depth.',
       if: { arg: 'scene', eq: 'scenery' },
     },
     paused: {
