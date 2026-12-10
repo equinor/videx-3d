@@ -1328,9 +1328,12 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
    what floats, `useReliefCeiling`, `CameraNavigation` and `GeoSymbols` (the data answer: within
    the mesh's error of the drawn ground). The contour labels found on the data tiles drawn whole
    over their own squares, from their data's heights (a fill is not labelled). `GeoTubes` lie on
-   the drawn answers already. Then the drape (design point 7): a draped layer draws the relief's
-   own draws again, with its own fragment shader, each draw's tile the layer's at the draw's
-   key or its nearest ancestor in.
+   the drawn answers already. The drape (design point 7, 2026-12-10): a draped layer draws the
+   relief's own draws again (`GeoTileDataMirror`, a `BatchedMesh` over the relief batch's
+   geometry, its draw lists its own), each a relief draw's part under one of the layer's tiles,
+   which the layer still chooses by its texels on screen: the relief row read for every vertex
+   (`dataTileVertexHeight`, shared with the relief's shader), the layer tile read across it
+   (`geoTileAcross`), the rest of the relief draw discarded (layers.md, "On the relief").
 3. **The stage's part**: see-through over the fields and the stage's area (and `opacity`
    without a `Scenery`), the occupants' cuts, the ground handed to occupants, `onSampler`.
 4. **Progress and accounts**: `onProgress` (the base level first, then the tiles wanted), a

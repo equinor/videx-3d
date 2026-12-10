@@ -284,6 +284,26 @@ export class DataTileBatch {
     this.draws.needsUpdate = true;
   }
 
+  /**
+   * The draw over square `key` as last synced: its row (`draws`) and its triangles in the
+   * batch's geometry (its first index, in elements, and how many); null where there is none.
+   * For what draws the same triangles again (a draped layer, `GeoTileDataMirror`).
+   */
+  square(key: number): { row: number; start: number; count: number } | null {
+    const instance = this.instances.get(key);
+    if (!instance) return null;
+    const entry = this.geometries.get(instance.name);
+    if (!entry) return null;
+    // Indexed: its draws run over its indices.
+    const range = this.mesh.getGeometryRangeAt(entry.id);
+    if (!range) return null;
+    return {
+      row: instance.id,
+      start: range.indexStart,
+      count: range.indexCount,
+    };
+  }
+
   // The geometry of a draw's mesh (a fill's cut to its square), added if new: room made by
   // letting go of those not drawn now, the least recently drawn first, and the batch grown if
   // that is not enough.

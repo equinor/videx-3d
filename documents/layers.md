@@ -173,7 +173,22 @@ const shader: GeoTileLayerShader = {
 ### On the relief: `drape`
 
 With `drape`, the layer lies on the relief the `World`'s `GeoRelief` draws — the seabed and
-the land — exactly as drawn, through its swaps between levels of detail too. The relief
+the land — exactly as drawn, through its swaps between levels of detail too.
+
+**On the data tiles** (a `GeoRelief`, since 2026-12-10; documents/tiles-redesign.md): the
+layer draws the relief's own draws again (`GeoTileDataMirror`, a `BatchedMesh` over the relief
+batch's geometry, nothing uploaded twice, its draw lists set by the layer). Each of the layer's
+tiles is split over the relief's squares drawn under it (`tilesUnder`), and each part is one
+draw: the relief draw's triangles, reading its row (`uDataDraws`) for where every vertex lies
+(`dataTileVertexHeight`, the relief's own function), and a row of its own
+(`geo-tile-data-vertex.glsl`): the layer tile's slot and where the relief tile's grid lies across
+it (`geoTileAcross`), its blend from the tile it replaces, and the part of the relief tile's
+grid it keeps, the rest discarded after the samples. Parts that meet keep the same edge values,
+so every pixel is drawn once. Skirts collapse onto their edges: the layer is not drawn down them.
+Where no relief draw is under it, flat at `height`, as below. The layer keeps its own tiles,
+chosen by its texels on screen, its material and its options.
+
+**On today's tiles** (`TodayRelief`, the debug stories' comparison): the relief
 tells what it draws each time it chooses (`WorldReliefState.tiles`, also handed on as
 `ScenerySeaState.reliefTiles`, a `SceneryReliefHub`: the heights' texture array, and per
 tile drawn its slot, the tile it blends from and how far, and its edge mask and parent's slot,

@@ -1,0 +1,110 @@
+// A geographic tile layer (GeoTileLayer) draped on the relief's data tiles (GEO_TILE_DATA): the
+// relief's own draws drawn again (GeoTileDataMirror), the same geometry and the same row of the
+// relief's draws (`uDataDraws`, data-tile-mesh-vertex.glsl) for each, so every vertex lies where
+// the relief draws it, through its morphs and swaps (dataTileVertexHeight). A draw is the part of
+// a relief draw under one of the layer's tiles: its row in `uGeoTileDraws` says which relief row,
+// the layer's tile (its slot, where the relief tile's grid lies across it, its blend from the tile
+// it replaces) and the part of the relief tile's grid it keeps (its clip, kept by the fragment
+// shader). Skirts collapse onto their edges: the layer is not drawn down them. Never below
+// `uGeoTileFloor`, revealed as a map and lifted toward the camera as the layer's patches are
+// (geo-tile-vertex.glsl).
+// ⚠️ Assumes the default `up` (+Y).
+
+#include <common>
+#include <batching_pars_vertex>
+#include <logdepthbuf_pars_vertex>
+#include ../../../sdk/materials/shaderLib/globe.glsl
+#include ../../../sdk/materials/shaderLib/depth.glsl
+#include ../../../sdk/materials/shaderLib/geo-tile.glsl
+#include ../../Scenery/shaders/data-tile-height.glsl
+#include ./geo-reveal.glsl
+
+attribute float height;
+attribute float coarser;
+attribute float start;
+attribute float skirt;
+
+// The relief's draws, a row of 6 texels each (DataTileBatch), and the layer's, 4 each
+// (GeoTileDataMirror): 0 the relief's row, the layer tile's slot, its blend and the slot of the
+// tile it blends from; 1 where the relief tile's grid lies across the layer tile (an offset, then
+// a scale) and the scale across the tile it blends from; 2 that one's offset; 3 the part of the
+// relief tile's grid kept (west, north, east, south, 0 to 1 across it).
+uniform highp sampler2D uDataDraws;
+uniform highp sampler2D uGeoTileDraws;
+uniform float uReliefTileCells;
+uniform float uGeoTileFloor;
+uniform float uGeoTileSize;
+// How far toward the camera it is drawn: in world units, and per world unit of distance.
+uniform vec2 uGeoTileLift;
+
+// Across its tile's data, and across the data of the tile it blends from.
+varying vec2 vGeoTileUv;
+varying vec2 vGeoTileFromUv;
+flat varying float vGeoTileSlot;
+flat varying float vGeoTileBlend;
+flat varying float vGeoTileFromSlot;
+// A texel's width along a meridian, in metres: of its tile, and of the tile it blends from.
+flat varying vec2 vGeoTileTexelMetres;
+// Where it lies on the Earth, before the lift: for a sample of where a pixel is.
+varying vec3 vGeoTileWorld;
+// Across the relief tile's grid, and the part of it this draw keeps.
+varying vec2 vGeoTileLocal;
+flat varying vec4 vGeoTileClip;
+#ifdef GEO_TILE_WATER
+// Its height over the sea.
+varying float vGeoTileGround;
+#endif
+#ifdef USE_OIT
+// View-space position, which the OIT pipeline sorts by.
+varying vec3 vViewPosition;
+#endif
+
+void main() {
+  int draw = int(getIndirectIndex(gl_DrawID) + 0.5);
+  vec4 layer = texelFetch(uGeoTileDraws, ivec2(0, draw), 0);
+  vec4 across = texelFetch(uGeoTileDraws, ivec2(1, draw), 0);
+  vec4 fromAcross = texelFetch(uGeoTileDraws, ivec2(2, draw), 0);
+  vGeoTileClip = texelFetch(uGeoTileDraws, ivec2(3, draw), 0);
+  int row = int(layer.x + 0.5);
+  vec4 place = texelFetch(uDataDraws, ivec2(0, row), 0);
+  vec4 tile = texelFetch(uDataDraws, ivec2(1, row), 0);
+  vec4 blend = texelFetch(uDataDraws, ivec2(2, row), 0);
+  vec3 chi = vec3(place.zw, tile.x);
+
+  vec2 local = position.xy / uReliefTileCells;
+  vec2 offset = geoTileOffset(place.xy, chi, local);
+  // A skirt's vertex is its twin on the edge: its triangles have no area.
+  float ground = dataTileVertexHeight(offset, height, coarser, start, skirt, blend);
+  ground = max(ground, uGeoTileFloor);
+  // Revealed as a map, on the sea where it lies under it.
+  ground = geoRevealHeight(ground);
+  vec3 world = globeGeodetic(offset, ground);
+  vGeoTileWorld = world;
+  #ifdef GEO_TILE_WATER
+  vGeoTileGround = ground;
+  #endif
+  vec3 toCamera = cameraPosition - world;
+  float away = max(length(toCamera), 1e-6);
+  // Never as far as the camera: half the way at the most.
+  float lift = min(uGeoTileLift.x + uGeoTileLift.y * away, 0.5 * away);
+  world += toCamera / away * lift;
+
+  vGeoTileLocal = local;
+  vGeoTileUv = across.xy + local * across.z;
+  vGeoTileFromUv = fromAcross.xy + local * across.w;
+  vGeoTileSlot = layer.y;
+  vGeoTileBlend = layer.z;
+  vGeoTileFromSlot = layer.w;
+  // The relief tile's span along a meridian, over the part of each layer tile's data it holds.
+  float span = abs(chi.z - chi.x) * uGlobe.x;
+  vGeoTileTexelMetres = span / uGeoTileSize / vec2(across.z, max(across.w, 1e-9));
+
+  vec4 view = viewMatrix * vec4(world, 1.0);
+  #ifdef USE_OIT
+  vViewPosition = -view.xyz;
+  #endif
+  gl_Position = projectionMatrix * view;
+  // ⚠️ Far off, clip z rounds past w in fp32 and clips vertices at random (as the relief's).
+  gl_Position = depthInsideFarClip(gl_Position, 1e-7);
+  #include <logdepthbuf_vertex>
+}

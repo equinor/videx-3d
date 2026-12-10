@@ -86,6 +86,16 @@ const DRAWN_FOR = 21;
 const scratchLon = new Float32Array(2);
 const scratchChi = new Float32Array(3);
 
+// The view drawing each selection, for a layer draped on what it draws (`dataTilesViewOf`).
+const VIEWS = new WeakMap<DataTileSelection, DataTilesView>();
+
+/** The view drawing `selection` (a `GeoRelief`'s), or null: what a draped layer draws again. */
+export function dataTilesViewOf(
+  selection: DataTileSelection,
+): DataTilesView | null {
+  return VIEWS.get(selection) ?? null;
+}
+
 /**
  * The relief's data tiles drawn (`GeoRelief`), through the `World`'s tiles
  * (documents/tiles-redesign.md, "Tiles as a service"): the relief's store and its main
@@ -152,6 +162,7 @@ export class DataTilesView {
   ) {
     this.group.name = 'data-tiles';
     this.textures = slots.textures;
+    VIEWS.set(selection, this);
     this.unsubscribe = store.onChange((key, tile) => {
       if (tile) {
         this.highest = Math.max(this.highest, tile.max);
@@ -487,8 +498,14 @@ export class DataTilesView {
   }
 
   /** Its batches let go; the store, the selection and the slots are their owner's. */
+  /** the batch the faces are drawn in, once its materials are set: what a draped layer draws again */
+  get batch(): DataTileBatch | null {
+    return this.faces;
+  }
+
   dispose() {
     this.unsubscribe();
+    if (VIEWS.get(this.selection) === this) VIEWS.delete(this.selection);
     for (const batch of [this.faces, this.wire, this.belowStandIn])
       batch?.dispose();
     this.group.clear();

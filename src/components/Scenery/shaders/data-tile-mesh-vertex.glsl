@@ -31,6 +31,7 @@
 #include ../../../sdk/materials/shaderLib/globe.glsl
 #include ../../../sdk/materials/shaderLib/geo-tile.glsl
 #include ../../../sdk/materials/shaderLib/depth.glsl
+#include ./data-tile-height.glsl
 
 attribute float height;
 attribute float coarser;
@@ -84,13 +85,7 @@ void main() {
 
   vec2 coord = position.xy;
   vec2 offset = geoTileOffset(place.xy, chi, coord / uReliefTileCells);
-  float h = height;
-  bool border = skirt > 0.5;
-  if(!border) {
-    if(float(gl_VertexID) >= blend.z)
-      h = mix(h, coarser, smoothstep(blend.x, blend.y, distance(globeGeodetic(offset, h), cameraPosition)));
-    h = mix(start, h, blend.w);
-  }
+  float h = dataTileVertexHeight(offset, height, coarser, start, skirt, blend);
 
   vec3 world = globeGeodetic(offset, h);
   vReliefWorld = world;

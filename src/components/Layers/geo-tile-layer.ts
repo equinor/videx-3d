@@ -22,12 +22,14 @@ import {
   type IUniform,
 } from 'three';
 import { attachOitVariants } from '../../rendering/oit-material';
+import { DATA_TILE_CELLS } from '../../sdk/geometries/data-tile';
 import type { Globe } from '../../sdk/projection/globe';
 import { geoTileRegion } from '../../sdk/tiles/geo-tile-keys';
 import { tileAddress, tileParent } from '../../sdk/tiles/tile-keys';
 import type { SceneryMaterial } from '../Scenery/scenery-material';
 import { scenerySeaDefines } from '../Scenery/scenery-stage';
 import fragmentTemplate from './shaders/geo-tile-fragment.glsl';
+import dataVertexShader from './shaders/geo-tile-data-vertex.glsl';
 import vertexShader from './shaders/geo-tile-vertex.glsl';
 
 /** Cells along a tile's patch, flat: enough to follow the globe's curve. */
@@ -282,6 +284,9 @@ export function createGeoTilePatch(
  * meridian. It may read `uGeoTiles` (the texture array) and `uGeoTileSize`, and `uniforms`.
  *
  * - `drape` with the relief's heights: lies on the relief's tiles, as they are drawn.
+ * - `data`: draped on the relief's data tiles instead, their draws drawn again
+ *   (`GeoTileDataMirror`, geo-tile-data-vertex.glsl): set `uDataDraws` to the relief batch's
+ *   rows and `uGeoTileDraws` to the mirror's, and draw it on the mirror's mesh.
  * - `sky`: seen through the sea as its seabed is, before the sea's surface, wired for an
  *   `OITRenderPass`. Without one, drawn over everything see-through (`LAYERS.OVERLAY`).
  *
@@ -294,6 +299,7 @@ export function createGeoTileMaterial({
   uniforms,
   cells,
   relief,
+  data = false,
   scenery,
 }: {
   globe: Globe;
@@ -302,6 +308,7 @@ export function createGeoTileMaterial({
   uniforms?: Record<string, IUniform>;
   cells: number;
   relief: { heights: DataArrayTexture; cells: number; detail: number } | null;
+  data?: boolean;
   scenery: SceneryMaterial | null;
 }): ShaderMaterial {
   const defines: Record<string, unknown> = scenery
@@ -321,7 +328,12 @@ export function createGeoTileMaterial({
     // Revealed as a map (geo-reveal.glsl): not, all of it shown.
     uGeoReveal: new Uniform(new Vector2(0, 1)),
   };
-  if (relief) {
+  if (data) {
+    defines.GEO_TILE_DATA = '';
+    own.uDataDraws = new Uniform(null);
+    own.uGeoTileDraws = new Uniform(null);
+    own.uReliefTileCells = new Uniform(DATA_TILE_CELLS);
+  } else if (relief) {
     defines.GEO_TILE_DRAPE = '';
     own.uReliefTileHeights = new Uniform(relief.heights);
     own.uReliefTileCells = new Uniform(relief.cells);
@@ -341,7 +353,7 @@ export function createGeoTileMaterial({
     );
   }
   const material = new ShaderMaterial({
-    vertexShader,
+    vertexShader: data ? dataVertexShader : vertexShader,
     fragmentShader: fragmentTemplate.replace(SAMPLE_MARKER, sample),
     uniforms: all,
     defines,

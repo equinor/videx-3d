@@ -253,9 +253,9 @@ function dataMaterial(material: ShaderMaterial): ShaderMaterial {
  *
  * ⏳ Moving to the data tiles (documents/tiles-redesign.md), not yet: the ground past the
  * camera's far plane, see-through over the fields, the occupants' cuts, the ground handed to a
- * `SceneryStage`'s occupants and `onSampler`, a `GeoTileLayer`'s `drape` on it, and
- * `onProgress`. Contour labels are found on the tiles drawn; `GeoSymbols`, labels lifted over
- * land, the sea's depth and the camera's navigation read its heights (`WorldReliefHeights`).
+ * `SceneryStage`'s occupants and `onSampler`, and `onProgress`. Contour labels are found on the
+ * tiles drawn; a `GeoTileLayer` with `drape` draws its draws again; `GeoSymbols`, labels lifted
+ * over land, the sea's depth and the camera's navigation read its heights (`WorldReliefHeights`).
  *
  * One `GeoRelief` to a `World`.
  *

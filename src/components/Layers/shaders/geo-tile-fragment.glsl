@@ -35,6 +35,13 @@ varying vec3 vGeoTileWorld;
 #ifdef GEO_TILE_WATER
 varying float vGeoTileGround;
 #endif
+#ifdef GEO_TILE_DATA
+// Draped on the data tiles (geo-tile-data-vertex.glsl): across the relief tile's grid, and the
+// part of it this draw keeps (west, north, east, south). Neighbouring draws keep parts that meet
+// on the same values, so every pixel is drawn once.
+varying vec2 vGeoTileLocal;
+flat varying vec4 vGeoTileClip;
+#endif
 
 // Where `uv` across a tile lies in its texels, its border counted: a texel's middle at
 // (i + 0.5, j + 0.5).
@@ -63,6 +70,12 @@ void main() {
     vec4 from = vGeoTileFromSlot >= 0.0 ? geoTileSample(vGeoTileFromSlot, vGeoTileFromUv, vGeoTileTexelMetres.y) : vec4(0.0);
     color = mix(from, color, vGeoTileBlend);
   }
+  #ifdef GEO_TILE_DATA
+  // Outside the part this draw keeps: another draw's. Left after the samples, whose derivatives
+  // must be taken before any pixel of a quad leaves.
+  if(any(lessThan(vGeoTileLocal, vGeoTileClip.xy)) || any(greaterThanEqual(vGeoTileLocal, vGeoTileClip.zw)))
+    discard;
+  #endif
   float alpha = color.a * uGeoTileOpacity;
   if(alpha <= 0.0)
     discard;
