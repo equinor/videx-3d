@@ -11,7 +11,11 @@ import {
   surfaceGeometry,
   surfaceTextures,
 } from '../../../components/Surfaces/surface-defs';
-import { sceneryReliefTile } from '../../../components/Scenery/scenery-defs';
+import {
+  dataTile,
+  dataTileMeshes,
+  sceneryReliefTile,
+} from '../../../components/Scenery/scenery-defs';
 import {
   geoTubeNodes,
   overlayTile,
@@ -40,6 +44,8 @@ import {
   generateCasings,
   generateCompletionToolAnnotations,
   generateCompletionTools,
+  generateDataTile,
+  generateDataTileMeshes,
   generateDepthMarkers,
   generateFormationMarkers,
   generatePerforations,
@@ -84,6 +90,8 @@ registry.add(wellboreLabel, generateWellboreLabel);
 registry.add(surfaceGeometry, generateSurfaceGeometry);
 registry.add(surfaceTextures, generateSurfaceTexturesData);
 registry.add(sceneryReliefTile, generateSceneryReliefTile);
+registry.add(dataTile, generateDataTile);
+registry.add(dataTileMeshes, generateDataTileMeshes);
 registry.add(overlayTile, generateOverlayTile);
 registry.add(geoTubeNodes, generateGeoTubeNodes);
 registry.add(surfaceZone, generateSurfaceZone);

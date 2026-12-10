@@ -1,5 +1,8 @@
 # Tiles redesign: data tiles, meshes per tile
 
+> **Status (2026-12-10): migrating.** `GeoRelief` draws the data tiles; today's relief stays in
+> the debug stories (`TodayRelief`) until the data tiles do all it did ([the migration](#the-migration-2026-12-10)).
+>
 > **Status (2026-12-08): prototype, steps P1–P3 done ([P1–P2](#the-prototype-p1p2-2026-12-07), [P3](#the-prototype-drawn-p3-2026-12-07), [skirts and parity](#skirts-swaps-and-parity-2026-12-07)), reviewed and drawn from the tiles in ([2026-12-08](#drawn-from-the-tiles-in-2026-12-08)); how the tiles are shared by all that reads them agreed, its core built ([tiles as a service](#tiles-as-a-service-design-2026-12-08)); the seams free and skirted per draw ([2026-12-08](#seams-free-borders-skirts-sized-per-draw-2026-12-08)), the fills cut and the borders still ([2026-12-09](#static-borders-and-skirts-that-stood-up-2026-12-09)).** A redesign of the relief's tiles after the
 > stabilisation work of 2026-11 and 2026-12 ([tiles.md](./tiles.md) is the system as built). The
 > tiles become the data's: one quadtree, chosen once, shared by every kind of data on the globe,
@@ -20,6 +23,7 @@
 - [The sea, the clouds, the weather and the wind](#the-sea-the-clouds-the-weather-and-the-wind)
 - [Risks and open questions](#risks-and-open-questions)
 - [Staged plan](#staged-plan)
+- [The migration (2026-12-10)](#the-migration-2026-12-10)
 
 ## Why
 
@@ -729,8 +733,10 @@ replaced:
    ([below](#cracks-along-the-parallels-2026-12-09)). Then the meshes: their errors measured in
    space and the choice splitting by them, done 2026-12-09
    ([below](#meshes-errors-measured-in-space-2026-12-09)); the coarse tiles seeded with the globe's
-   curve, done 2026-12-09 ([below](#seeded-with-the-globes-curve-2026-12-09)). Then the void; then
-   `GeoTileLayer` onto the core, and regional surfaces once there is data for them.
+   curve, done 2026-12-09 ([below](#seeded-with-the-globes-curve-2026-12-09)). The void reworked
+   (2026-12-10, scenery.md: the subsurface). Then the migration
+   ([below](#the-migration-2026-12-10)); then `GeoTileLayer` onto the core, and regional surfaces
+   once there is data for them.
 
 ### Decided (2026-12-08)
 
@@ -1288,7 +1294,8 @@ one more kind in the shared tiles, chosen and cached with the rest.
    [above](#the-prototype-drawn-p3-2026-12-07)) in a debug story: data tiles chosen as in design point 2, their meshes drawn,
    no swaps but the geomorph, beside today's relief at the same views: GPU and main-thread time,
    triangles, tiles held, time to settle, the coast. The contracts redefined for it.
-3. **Decide**, from 2, between migrating and keeping today's system.
+3. **Decide**, from 2, between migrating and keeping today's system: decided 2026-12-10,
+   migrating ([below](#the-migration-2026-12-10)).
 4. **Migrate** through the shared parts ([Tiles as a service](#tiles-as-a-service-design-2026-12-08),
    its order): the relief, then the sea and the ground maps, then what lies on the ground, then
    the raster layers; the overview folded into the base level. The current tiles stay until each
@@ -1297,3 +1304,32 @@ one more kind in the shared tiles, chosen and cached with the rest.
 Before step 1, the fixes of 2026-12-04 (the ancestors kept in, the squares out of view and their
 rules in the swaps, the held choices, the gate taken out of the stage) are committed as the
 baseline the prototype is measured against.
+
+## The migration (2026-12-10)
+
+Decided: `GeoRelief` switched to the data tiles at once, the gaps filled after, rather than
+the data tiles brought to parity first behind a switch. Today's relief is kept, unexported, as
+`TodayRelief` (`components/Scenery/debug`), drawn by the `Debug/Scenery/Relief tiles` story's
+`tiles` TODAY for comparison, and removed with its code at the end.
+
+1. **The switch** (2026-12-10). `GeoRelief` is `DataTilesRelief`'s code, out of the debug
+   folder (`data-tiles-view.ts`, `data-tile-batch.ts`, `shaders/data-tile-mesh-vertex.glsl` in
+   `components/Scenery`), with today's no-layers case (with no `Scenery`, the flat base drawn
+   plainly; with one, no tiles: the sky draws the flat seabed), its base the sea's last depth,
+   and nothing chosen or loaded while hidden or while the sky is not drawn. Its generators
+   (`dataTile`, `dataTileMeshes`, keys in `scenery-defs.ts`) are exported, and
+   `dataTileFrameTask` is among `LIBRARY_COMPANION_TASKS`. Props: `detail`, `settleTimeout` and
+   `manualTiles` gone; `transition` 150 ms and `cellPixels` 4 by default; `maxDepth` and
+   `skirts` new; `onStats` the data tiles' (`GeoReliefStats`).
+2. **What reads the ground**: the sea's wave plane and `reliefCeiling` from the store's answers;
+   the contour labels from the store's tiles and the drawn keys; `GeoSymbols` on the drawn
+   answers, as `GeoTubes` already are; then the drape (design point 7).
+3. **The stage's part**: see-through over the fields and the stage's area (and `opacity`
+   without a `Scenery`), the occupants' cuts, the ground handed to occupants, `onSampler`.
+4. **Progress and accounts**: `onProgress` (the base level first, then the tiles wanted), a
+   tile's account (Alt+click).
+5. **The ground past a short far plane**: to be designed (today's overview's atlas does not
+   carry over).
+6. **Today's relief removed**: `SceneryStageReliefTiles`, the overview, the hub
+   (`SceneryReliefHub`), what of the tile machinery only it uses, `TodayRelief` and the story's
+   `tiles` switch; relief.md, tiles.md and layers.md rewritten for the data tiles.

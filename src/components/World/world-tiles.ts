@@ -22,7 +22,7 @@ import type { TileStoreLike } from '../../sdk/tiles/tile-store';
  */
 export const TILES_FRAME_PRIORITY = -0.25;
 
-/** The relief's store in a `World`'s tiles: the data tiles' (`DataTilesRelief`). */
+/** The relief's store in a `World`'s tiles: the data tiles' (`GeoRelief`). */
 export const RELIEF_TILES = 'relief';
 /** The relief's main selection: the camera's view of {@link RELIEF_TILES}. */
 export const RELIEF_TILES_MAIN = 'relief/main';

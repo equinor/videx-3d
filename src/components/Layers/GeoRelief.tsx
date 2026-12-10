@@ -1,44 +1,89 @@
 import { useThree } from '@react-three/fiber';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Group } from 'three';
-import type { ReliefLayer } from '../../sdk/geometries/relief-tiles';
-import type { ProgressReport } from '../Progress/progress-store';
 import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  Group,
+  type PerspectiveCamera,
+  type ShaderMaterial,
+  type Vector2,
+} from 'three';
+import { GeneratorsContext } from '../../contexts/GeneratorsContext';
+import { useCameraProbe } from '../../hooks/useCameraSite';
+import { useCompanionTask } from '../../hooks/useCompanionTask';
+import { useGenerator } from '../../hooks/useGenerator';
+import { releaseMaterial } from '../../rendering/precompile';
+import {
+  DATA_TILE_PARTS,
+  dataTileBytes,
+  dataTileWithMeshes,
+  type DataTile,
+  type DataTileMeshPart,
+} from '../../sdk/geometries/data-tile';
+import {
+  geoReliefTileHeightAt,
+  plainReliefLayer,
+  type ReliefLayer,
+} from '../../sdk/geometries/relief-tiles';
+import { DATA_TILE_TRANSITION } from '../../sdk/tiles/data-tile-draws';
+import {
+  dataTileFrameTask,
+  type DataTileFrameInit,
+} from '../../sdk/tiles/data-tile-frame';
+import {
+  DATA_TILE_BASE_DEPTH,
+  DataTileSelection,
+} from '../../sdk/tiles/data-tile-selection';
+import { TileStore } from '../../sdk/tiles/tile-store';
+import {
+  CAMERA_PROBE_ORDER,
+  type CameraProbe,
+} from '../../sdk/utils/camera-site';
+import type { ProgressReport } from '../Progress/progress-store';
+import { DataTilesView, type DataTilesStats } from '../Scenery/data-tiles-view';
+import { dataTile, dataTileMeshes } from '../Scenery/scenery-defs';
+import { sceneryDefaults } from '../Scenery/scenery-model';
+import type { ReliefProgressLabels } from '../Scenery/scenery-progress';
+import type {
   ReliefColor,
   ReliefContours,
   ReliefLook,
   ReliefSeabed,
-  contourLabelStep,
-  resolveReliefContourLabels,
-  resolveReliefContours,
 } from '../Scenery/scenery-relief-look';
-import { useReliefLooks } from '../Scenery/useReliefLooks';
 import type { ReliefSampler } from '../Scenery/scenery-relief-sampler';
-import type {
-  ReliefWaterline,
-  SceneryReliefTileDebug,
+import { reliefStoreSlots } from '../Scenery/scenery-relief-store';
+import {
+  createReliefTilePlainMaterial,
+  createReliefTileWireframeMaterial,
+  createSceneryReliefTileFromBelowMaterial,
+  createSceneryReliefTileMaterial,
+  setReliefPlainSeabed,
+  type ReliefWaterline,
+  type SceneryReliefTileDebug,
 } from '../Scenery/scenery-relief-tiles';
-import {
-  createReliefProgress,
-  RELIEF_PROGRESS_LABELS,
-  ReliefProgressLabels,
-} from '../Scenery/scenery-progress';
-import { sceneryDefaults } from '../Scenery/scenery-model';
-import {
-  SceneryStageReliefTiles,
-  SceneryReliefTileStats,
-} from '../Scenery/SceneryStageReliefTiles';
+import vertexShader from '../Scenery/shaders/data-tile-mesh-vertex.glsl';
+import { useReliefLooks } from '../Scenery/useReliefLooks';
 import { useWorld } from '../World/world-context';
-import { useWorldFields } from '../World/world-fields';
 import { useWorldRelief, type WorldReliefGround } from '../World/world-relief';
 import {
-  GeoReliefContourLabels,
-  type ReliefContourLabelLook,
-} from './GeoReliefContourLabels';
-import { useReliefTileLoader } from './relief-tile-loader';
+  RELIEF_TILES,
+  RELIEF_TILES_MAIN,
+  useTilesPhase,
+  useWorldTiles,
+} from '../World/world-tiles';
+import { reliefSourceKey } from './relief-tile-loader';
 
 // No layers: the flat seabed alone. One array, so the default compares the same each render.
 const NO_LAYERS: ReliefLayer[] = [];
+
+/** What a {@link GeoRelief} drew and holds (its `onStats`), for a debug display. */
+export type GeoReliefStats = DataTilesStats;
 
 /**
  * GeoRelief props
@@ -49,12 +94,10 @@ export type GeoReliefProps = {
    * The reliefs in the store — `relief-meta` records (`ReliefMeta`) and their
    * `relief-values`. Where several have data the finest wins, then the later in the list,
    * unless a layer's `priority` ranks it higher (`ReliefLayer.priority`). Merged onto tiles
-   * by the `sceneryReliefTile` generator, so it needs a `GeneratorsProvider`; any number, of
-   * any size: only the tiles in view are read. Where the ground in view reaches past the
-   * camera's far plane, the same tiles, coarser, are also drawn past it as an overview, from
-   * anywhere on the Earth; a layer in longitude and latitude all the way round (a world
-   * relief) covers it everywhere. None (the default): the flat seabed at `depth` alone, which a
-   * `Scenery` draws itself, with no tiles.
+   * by the `dataTile` and `dataTileMeshes` generators, so it needs a `GeneratorsProvider`; any
+   * number, of any size: only the tiles in view are read. None (the default): the flat seabed at
+   * `depth` alone, which a `Scenery` draws itself, with no tiles.
+   * ⏳ Not yet drawn past the camera's far plane (documents/tiles-redesign.md).
    */
   layers?: ReliefLayer[];
   /**
@@ -64,42 +107,23 @@ export type GeoReliefProps = {
    * comes in. With no layers under a `Scenery`, the sea's own depth is the flat seabed's
    */
   depth?: number;
-  /** The most a tile's error may show on screen, in pixels. Default 2 */
+  /** The most a tile's mesh may lie off its data on screen, at its nearest point, in pixels. Default 2 */
   pixelError?: number;
   /**
-   * the most a tile's cell may span on screen, in pixels, where finer data
-   * lies under it and the ground is rough. The relief is shaded from its tiles' cells —
-   * slopes, the coast, the colour by height — so this, not the error, keeps it sharp from
-   * high up, where the ground's error shows as next to nothing. Not applied with the
-   * camera under the ground, where the tiles' tops face away. Default 8
+   * the most a cell of a tile may span on screen, in pixels, where finer data lies under it.
+   * The relief is shaded per pixel from its tiles' cells — slopes, the coast, the colour by
+   * height — so this, not the mesh's error, keeps it sharp from high up, where the error shows
+   * as next to nothing. Default 4
    */
   cellPixels?: number;
+  /** The deepest tile chosen. Default 20 */
+  maxDepth?: number;
   /**
-   * How much finer than the triangles drawn a tile's heights and slopes are, along a side: 1,
-   * 2 or 4. The coast, the contour lines, the colour by height and the light are read per
-   * pixel from them, so each is `cellPixels / detail` pixels at most, and a swap to a finer
-   * tile moves the coast and the lines by at most about half of that: under a pixel at 4.
-   * Narrow land and water (an isthmus, a strait) a few of them wide stays drawn at every
-   * level. The tiles drawn are as many; each takes about `detail²` the memory and building,
-   * so fewer are held at 4 (434 instead of 1024). A change loads every tile again. Default 2
-   */
-  detail?: 1 | 2 | 4;
-  /**
-   * ms a swap between levels of detail takes. What is shown changes a region at a time, once
-   * every tile chosen there is in and none is still wanted, so the levels the choice passes
-   * through as tiles load are never shown; each region's tiles blend together from the ones
-   * they replace — heights (a geomorph), slopes and colour — and children merging back into
-   * their parent blend toward it first. Not over the ground handed to a column, which must
-   * meet what is drawn exactly. 0 swaps at once. Default 300
+   * ms a swap takes: each square is drawn from the finest tile in over it, and a finer tile is
+   * swapped in as soon as it is in, its vertices moving from the ground it replaces to their own
+   * (its shading, the coast with it, its own at once). 0 swaps at once. Default 150
    */
   transition?: number;
-  /**
-   * ms a region may wait for the rest of its tiles before it shows those in so far (the rest
-   * drawn from their parents meanwhile), and swaps again as more come in: a coarse view that
-   * sharpens in steps while loading is slow. 0 (the default): it shows the final tiles once
-   * all are in, the coarse ground until then
-   */
-  settleTimeout?: number;
   /**
    * How the land and seabed are coloured: one colour for the land, the seabed in its own
    * (`seabed`); or by height through a colour ramp — a terrain ramp, or any other, such as
@@ -114,8 +138,8 @@ export type GeoReliefProps = {
    */
   seabed?: ReliefSeabed;
   /**
-   * contour lines over it (see {@link ReliefContours}); `true` for the defaults. With
-   * `labels`, their heights written along them on the ground. Default none
+   * contour lines over it (see {@link ReliefContours}); `true` for the defaults.
+   * ⏳ Their `labels` are not yet written along them with the data tiles
    */
   contours?: boolean | ReliefContours;
   /**
@@ -126,37 +150,35 @@ export type GeoReliefProps = {
   layerLooks?: Record<string, ReliefLook>;
   /**
    * draw it. Default true. Hidden — or with a `Scenery`, while the sky is not drawn (its
-   * `background` off) — it chooses and loads no tiles and costs next to nothing: those in
-   * stay in, so it shows again at once, and what lies on it keeps the ground it last drew.
-   * Hidden, a `Scenery`'s sea has no seabed (the subsurface lies below the water)
+   * `background` off) — it chooses and loads no tiles: those in stay in, so it shows again at
+   * once. Hidden, a `Scenery`'s sea has no seabed (the subsurface lies below the water)
    */
   visible?: boolean;
   /**
    * Without a `Scenery`, how much of what lies beneath the relief it hides, everywhere, 0 to
-   * 1: below 1 all of it is drawn see-through. With one, the sky decides. Default 1
+   * 1. With one, the sky decides. Default 1.
+   * ⏳ Not yet drawn see-through with the data tiles
    */
   opacity?: number;
   /**
    * How much of what lies beneath the seabed it hides over the fields — the anchored stage's
    * area (the `World`'s `boundary`) and each field loaded in the `World` (a `UtmArea` with a
-   * `boundary`), in its own frame, each of its own shape — 0 to 1, so the data under it there
-   * shows through: without a `Scenery` the lower of this and `opacity` there; with one, the
-   * sea's seabed, and a `SceneryStage`'s, at this too. Default 1
+   * `boundary`) — 0 to 1: with a `Scenery`, the sea's seabed, and a `SceneryStage`'s, at this.
+   * Default 1.
+   * ⏳ The data tiles themselves are not yet drawn see-through over the fields
    */
   fieldOpacity?: number;
   /**
    * `'tiles'` tints each tile by its depth and outlines it, in red where its data says it is a
    * leaf (nothing finer lies under it); `'layers'` colours each node by the layer that gave it
-   * (grey for the flat base). Recompiles its material. Either way, Alt+click a tile for its
-   * account in the browser's console: its data, each layer under it, and why the view's
-   * choice splits it or not
+   * (grey for the flat base). Recompiles its material
    */
   debug?: SceneryReliefTileDebug;
   /**
    * Draw the tiles' triangles as lines over them, a debugging aid: where the triangles lie
    * (the silhouettes, the depth the water and what enters the ground meet), apart from the
-   * finer heights each pixel is shaded from (detail). From above the ground; under the
-   * sea the seabed's lines lie behind the water's depth (turn the sea off to see them)
+   * cells each pixel is shaded from. From above the ground; under the sea the seabed's lines
+   * lie behind the water's depth (turn the sea off to see them)
    */
   wireframe?: boolean;
   /**
@@ -165,55 +187,67 @@ export type GeoReliefProps = {
    */
   waterline?: ReliefWaterline | boolean;
   /**
-   * Draw the tiles by hand, a debugging aid: from when it is set, the tiles drawn stay as they
-   * are whatever the view, none chosen. Ctrl+click one to draw its four children instead (a
-   * leaf's too, to compare), Ctrl+right-click to draw its parent in place of it and its
-   * siblings; Alt+click accounts for it in the console, as with `debug`. Unset, the view
-   * chooses again
+   * The skirts hung below the tiles' edges, closing the cracks between neighbours drawn at
+   * different depths or meshes, a debugging aid: false collapses them (the cracks seen),
+   * 'highlight' paints them magenta. Default true
    */
-  manualTiles?: boolean;
-  /** Told what the tiles draw and hold, every few frames, and the tile last clicked */
-  onStats?: (stats: SceneryReliefTileStats) => void;
+  skirts?: boolean | 'highlight';
+  /** Told what the tiles draw and hold, every few frames */
+  onStats?: (stats: GeoReliefStats) => void;
   /**
-   * told the relief's sampler (see `ReliefSampler`), for what is placed on
-   * the relief: hand it on through `SurfaceSamplerContext`, and to a `ZoneStack` built
-   * on the relief (`reliefSampler`). A new one whenever the ground under a pin comes in;
-   * null once gone
+   * told the relief's sampler (see `ReliefSampler`), for what is placed on the relief.
+   * ⏳ Not yet told with the data tiles
    */
   onSampler?: (sampler: ReliefSampler | null) => void;
   /**
-   * Told how its tiles load whenever that changes, for a progress display (see
-   * `ProgressStore.source`): a run from when a tile with nothing drawn in its place is waited
-   * for until none is (tiles that only sharpen what is drawn are not waited for); under a
-   * `Scenery`, also its overview's shaders past the tiles, compiled once the background is
-   * drawn; once more with no items when it goes away.
+   * Told how its tiles load, for a progress display (see `ProgressStore.source`).
+   * ⏳ Not yet told with the data tiles
    */
   onProgress?: (report: ProgressReport) => void;
-  /** the texts of its progress (see {@link RELIEF_PROGRESS_LABELS}) */
+  /** the texts of its progress (see `RELIEF_PROGRESS_LABELS`) */
   progressLabels?: Partial<ReliefProgressLabels>;
 };
+
+// Today's relief materials for the data tiles: their vertex shader the data meshes'.
+function dataMaterial(material: ShaderMaterial): ShaderMaterial {
+  material.vertexShader = vertexShader;
+  material.defines.RELIEF_DATA_TILES = '';
+  material.uniforms.uDataDraws = { value: null };
+  material.uniforms.uDataSkirts = { value: 1 };
+  material.uniforms.uDataSkirtHighlight = { value: 0 };
+  return material;
+}
 
 /**
  * The ground — land and seabed — from the store, drawn from tiles: Earth data, as the
  * geographic layers are, placed on the enclosing `World`'s globe by latitude and longitude.
- * Its layers are merged — global, regional, local — as fine as the data where the camera is
- * and no finer anywhere else, covering everything out to the horizon; where none has data the
- * seabed lies flat at `depth`. With no layers it is that flat seabed alone. See
+ * Its layers are merged — global, regional, local — onto data tiles of one geographic quadtree,
+ * each drawn as a mesh of its own data (documents/tiles-redesign.md): as fine as the data where
+ * the camera is and no finer anywhere else, covering everything out to the horizon; where none
+ * has data the seabed lies flat at `depth`. The globe's coarse tiles are loaded first and kept
+ * (the base level): nothing is drawn before they are in, and each square of the ground is then
+ * drawn from the finest tile in over it. With no layers it is that flat seabed alone. See
  * `documents/relief.md`.
+ *
+ * Its tiles are the `World`'s (a store and the camera's selection of it, `RELIEF_TILES` and
+ * `RELIEF_TILES_MAIN`): what to load is chosen on the companion (`dataTileFrameTask`, among the
+ * library's companion tasks), the tiles built by the `dataTile` and `dataTileMeshes` generators,
+ * which the host's generators' worker registers. A `Scenery`'s sea and clouds read the ground
+ * from the same tiles, and a `Minimap` draws them.
  *
  * Place it anywhere inside a `World`, beside the `Scenery` or in it. It is the `Scenery`'s
  * seabed: without one (or hidden) the subsurface lies below the sea's water. With a `Scenery` and
  * its sea it is drawn with the sky: land where it rises above the sea, lit and fading into the
  * air as the far sea does, and seabed below it, seen through the water; from under it, the
- * subsurface's lid; past the camera's far plane, an overview out to the horizon. With no layers the
- * sky and a `SceneryStage` draw the flat seabed themselves, no tiles loaded. A `SceneryStage`
- * has it for its seabed, the ground its occupants are built on (`onGround`). Over the fields —
- * the anchored stage's area and each field loaded in the `World` (a `UtmArea` with a
- * `boundary`) — it is see-through at its `fieldOpacity`. Without a `Scenery` it is drawn
- * plainly: its looks lit by the scene's lights, out to the far plane, nothing of it from under
- * the ground, at its own `opacity` (and `fieldOpacity` over the fields). Its tiles stay in as
- * the `Scenery` comes and goes, and through a `Suspense`. Layers inside the `World` lie on
- * what it draws (`drape`).
+ * subsurface's lid. With no layers the sky and a `SceneryStage` draw the flat seabed themselves,
+ * no tiles loaded. Without a `Scenery` it is drawn plainly: its looks lit by the scene's lights,
+ * out to the far plane, nothing of it from under the ground. Its tiles stay in as the `Scenery`
+ * comes and goes.
+ *
+ * ⏳ Moving to the data tiles (documents/tiles-redesign.md), not yet: the ground past the
+ * camera's far plane, see-through over the fields, the occupants' cuts, the ground handed to a
+ * `SceneryStage`'s occupants and `onSampler`, what lies on it meeting it (a `GeoTileLayer`'s
+ * `drape`, `GeoSymbols` on the ground, contour labels), and `onProgress`.
  *
  * One `GeoRelief` to a `World`.
  *
@@ -235,10 +269,9 @@ export const GeoRelief = ({
   layers = NO_LAYERS,
   depth,
   pixelError = 2,
-  cellPixels = 8,
-  detail = 2,
-  transition = 300,
-  settleTimeout = 0,
+  cellPixels = 4,
+  maxDepth = 20,
+  transition = DATA_TILE_TRANSITION,
   color,
   contours,
   layerLooks,
@@ -249,17 +282,18 @@ export const GeoRelief = ({
   debug,
   wireframe = false,
   waterline,
-  manualTiles = false,
+  skirts = true,
   onStats,
-  onSampler,
-  onProgress,
-  progressLabels,
 }: GeoReliefProps) => {
   const world = useWorld();
   const relief = useWorldRelief();
-  // The fields loaded in the World: it is see-through over each, as over the anchored stage.
-  const fields = useWorldFields()?.fields;
-  const far = useThree(state => state.camera.far);
+  const registry = useWorldTiles();
+  const provided = useContext(GeneratorsContext) !== null;
+  const generate = useGenerator<DataTile>(dataTile);
+  const generateMeshes = useGenerator<DataTileMeshPart>(dataTileMeshes);
+  const gl = useThree(state => state.gl);
+  const camera = useThree(state => state.camera) as PerspectiveCamera;
+  const globe = world?.globe ?? null;
   const hasLayers = layers.length > 0;
 
   useEffect(() => {
@@ -273,51 +307,13 @@ export const GeoRelief = ({
   // contours is an upload, never a new program. Compared by value.
   const idsKey = JSON.stringify(layers.map(layer => layer.id));
   const layerIds = useMemo(() => JSON.parse(idsKey) as string[], [idsKey]);
-  const { looks, key: lookKey } = useReliefLooks(
-    { color, contours, layerLooks },
-    layerIds,
-  );
-
-  // What each look's contour labels label (`ReliefContours.labels`): by its place in the
-  // looks, as its tiles mark their nodes — the relief's, then each layer's (its own look's
-  // contours, else the relief's).
-  const contourLabels = useMemo(() => {
-    const [, base, own, ids] = JSON.parse(lookKey) as [
-      unknown,
-      boolean | ReliefContours | null,
-      Record<string, ReliefLook> | null,
-      string[],
-    ];
-    const resolve = (
-      given: boolean | ReliefContours | null | undefined,
-    ): ReliefContourLabelLook | null => {
-      const lines = resolveReliefContours(given ?? undefined);
-      const labels = resolveReliefContourLabels(lines);
-      if (!lines || !labels) return null;
-      return {
-        step: contourLabelStep(lines, labels),
-        seabed: lines.seabed,
-        labels,
-      };
-    };
-    const first = resolve(base);
-    return [
-      first,
-      ...ids.map(id => {
-        const look = own?.[id];
-        return look && look.contours !== undefined
-          ? resolve(look.contours)
-          : first;
-      }),
-    ];
-  }, [lookKey]);
-  const labelled = contourLabels.some(Boolean);
+  const { looks } = useReliefLooks({ color, contours, layerLooks }, layerIds);
 
   // The World knows it draws tiles: a stage draws no seabed of its own then, and lies on it.
   // Tiles with layers; with none, only without a Scenery, which draws the flat seabed itself.
   const scenery = relief?.scenery ?? null;
-  const stage = relief?.stage ?? null;
-  const mounted = !!world && !!relief && (hasLayers || !scenery);
+  const mounted =
+    !!world && !!relief && !!registry && provided && (hasLayers || !scenery);
   const addRelief = relief?.addRelief;
   useLayoutEffect(
     () => (mounted ? addRelief?.() : undefined),
@@ -325,8 +321,8 @@ export const GeoRelief = ({
   );
 
   // Its ground, the Scenery's seabed: the seabed's look and the opacity over the fields,
-  // compared by value (an inline look is new every render). None while hidden: then the subsurface
-  // lies below the sea's water.
+  // compared by value (an inline look is new every render). None while hidden: then the
+  // subsurface lies below the sea's water.
   const groundKey = JSON.stringify([seabed ?? null, fieldOpacity]);
   const ground = useMemo<WorldReliefGround>(() => {
     const [look, opacityOver] = JSON.parse(groundKey) as [
@@ -341,33 +337,6 @@ export const GeoRelief = ({
     [world, visible, provideGround, ground],
   );
 
-  // How its tiles load, for a progress display.
-  const reportRef = useRef(onProgress);
-  const labelsRef = useRef(progressLabels);
-  useEffect(() => {
-    reportRef.current = onProgress;
-    labelsRef.current = progressLabels;
-  });
-  const [progress] = useState(() =>
-    createReliefProgress(
-      report => reportRef.current?.(report),
-      () => ({ ...RELIEF_PROGRESS_LABELS, ...labelsRef.current }),
-    ),
-  );
-  // Told again on mounting: a remount (React's strict mode) follows a report of none.
-  useEffect(() => {
-    progress.emit();
-    return () => progress.close();
-  }, [progress]);
-
-  // Mounted whenever it draws tiles in a World, so they stay in as the sky comes and
-  // goes, and through a Suspense, which tears down layout effects (the World's knowing it
-  // is there among them) while what suspended loads. Drawn once the World knows it is there,
-  // as a stage then turns to it in the same render: what both compile with changes once.
-  // With a sky, by it, and only where the sea has a seabed (without one the subsurface lies below
-  // the water); without one, plainly.
-  const drawn = mounted && !!relief?.present;
-  const shown = drawn && (scenery ? scenery.seabed : true);
   // The sea's depth where no layer has data, as the sky last gave it: the tiles' base, which
   // would load them all again were it to change as the sky goes.
   const [seaDepth, setSeaDepth] = useState<number>(sceneryDefaults.sea.depth);
@@ -376,88 +345,262 @@ export const GeoRelief = ({
     if (sceneryDepth !== undefined) setSeaDepth(sceneryDepth);
   }, [sceneryDepth]);
   const base = -(depth ?? sceneryDepth ?? seaDepth);
-  // Its tiles on demand, for what samples the same ground elsewhere (the clouds' terrain).
-  const loader = useReliefTileLoader(layers, base);
-  const provideLoader = relief?.provideLoader;
+  const sourceKey = reliefSourceKey(layers, base);
+  const layerKey = JSON.stringify(layers.map(plainReliefLayer));
+
+  // What is loaded is chosen by these on the companion: started over when any changes, or what
+  // it loads from. The room it has comes with each run (the store's, within the World's budget).
+  const init = useMemo<DataTileFrameInit>(
+    () => ({
+      pixelError,
+      cellPixels,
+      maxDepth,
+      source: sourceKey,
+    }),
+    [pixelError, cellPixels, maxDepth, sourceKey],
+  );
+  // The World's relief store, the camera's selection of it, and their drawing: anew for new tiles.
+  const tiles = useMemo(() => {
+    if (!globe || !mounted || !registry) return null;
+    const source = { layers: JSON.parse(layerKey) as ReliefLayer[], base };
+    const store = new TileStore<DataTile>(
+      {
+        key: sourceKey,
+        // Its relief alone for a map; its meshes built onto a relief in, from its heights.
+        load: (key, parts = DATA_TILE_PARTS, have) =>
+          have
+            ? (
+                generateMeshes(
+                  source,
+                  key,
+                  have.final,
+                  have.relief.heights,
+                ) as Promise<DataTileMeshPart | null>
+              ).then(meshes => meshes && dataTileWithMeshes(have, meshes))
+            : (generate(source, key, parts) as Promise<DataTile | null>),
+        bytes: dataTileBytes,
+        parts: { all: DATA_TILE_PARTS, of: tile => tile.parts },
+        baseDepth: DATA_TILE_BASE_DEPTH,
+        heightAt: (tile, longitude, latitude) =>
+          geoReliefTileHeightAt(tile.relief, longitude, latitude, true),
+      },
+      { room: registry.budgetBytes },
+    );
+    const selection = new DataTileSelection(store);
+    return {
+      store,
+      selection,
+      view: new DataTilesView(
+        globe,
+        store,
+        selection,
+        reliefStoreSlots(store, gl),
+      ),
+    };
+  }, [
+    globe,
+    mounted,
+    registry,
+    generate,
+    generateMeshes,
+    layerKey,
+    base,
+    sourceKey,
+    gl,
+  ]);
+  useEffect(() => {
+    if (!tiles || !registry) return;
+    const releases = [
+      registry.addStore(RELIEF_TILES, tiles.store),
+      registry.addSelection(RELIEF_TILES_MAIN, tiles.selection),
+    ];
+    return () => {
+      for (const release of releases) release();
+      tiles.view.dispose();
+      tiles.selection.dispose();
+      tiles.store.dispose();
+    };
+  }, [tiles, registry]);
+  const view = tiles?.view ?? null;
+  // What is drawn is chosen by the same, here: the next frame draws by them.
   useEffect(
-    () => (mounted && loader ? provideLoader?.(loader) : undefined),
-    [mounted, loader, provideLoader],
+    () => view?.configure({ pixelError, cellPixels, maxDepth, transition }),
+    [view, pixelError, cellPixels, maxDepth, transition],
   );
 
-  // Compiled with the sky's own before either is drawn; again when its parts may have changed.
+  // Today's relief materials, their vertex shader the data meshes': with a sky, its own (and
+  // from below, the lid); without, the plain one.
+  const sceneryMaterial = scenery?.material ?? null;
+  const waterlineKey = JSON.stringify(waterline ?? false);
+  const material = useMemo(() => {
+    if (!view || !globe) return null;
+    const line = JSON.parse(waterlineKey) as ReliefWaterline | boolean;
+    return dataMaterial(
+      sceneryMaterial
+        ? createSceneryReliefTileMaterial(
+            sceneryMaterial,
+            view.textures,
+            looks.texture,
+            undefined,
+            debug,
+            undefined,
+            line,
+          )
+        : createReliefTilePlainMaterial(globe, view.textures, looks.texture, {
+            debug,
+            waterline: line,
+          }),
+    );
+    // The sky's defines are compiled in: new ones need a new material.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    view,
+    globe,
+    sceneryMaterial,
+    scenery?.definesKey,
+    looks,
+    debug,
+    waterlineKey,
+  ]);
+  useEffect(
+    () => () => {
+      if (material) releaseMaterial(gl, material);
+    },
+    [gl, material],
+  );
+  const below = useMemo(
+    () =>
+      material && sceneryMaterial
+        ? createSceneryReliefTileFromBelowMaterial(material)
+        : null,
+    [material, sceneryMaterial],
+  );
+  useEffect(
+    () => () => {
+      if (below) releaseMaterial(gl, below);
+    },
+    [gl, below],
+  );
+  const wire = useMemo(
+    () =>
+      material && wireframe
+        ? createReliefTileWireframeMaterial(material)
+        : null,
+    [material, wireframe],
+  );
+  useEffect(
+    () => () => {
+      if (wire) releaseMaterial(gl, wire);
+    },
+    [gl, wire],
+  );
+  const reach = camera.far;
+  useEffect(() => {
+    if (!material) return;
+    const { uniforms } = material;
+    uniforms.uReliefReach.value = reach;
+    // Shared by the undersides' material, and the wireframe's through its prototype.
+    uniforms.uDataSkirts.value = skirts ? 1 : 0;
+    uniforms.uDataSkirtHighlight.value = skirts === 'highlight' ? 1 : 0;
+    setReliefPlainSeabed(material, seabed);
+    // Without a sky, its own opacities, and where its seabed darkens from: its base.
+    (uniforms.uReliefOpacity?.value as Vector2 | undefined)?.set(
+      opacity,
+      fieldOpacity,
+    );
+    if (uniforms.uReliefBedDepth)
+      uniforms.uReliefBedDepth.value = Math.max(-base, 0);
+  }, [material, reach, seabed, base, skirts, opacity, fieldOpacity]);
+  useLayoutEffect(() => {
+    if (view && material)
+      view.setMaterials(
+        { above: material, below, wire },
+        sceneryMaterial?.onBeforeDraw,
+      );
+  }, [view, material, below, wire, sceneryMaterial]);
+  // Where the tiles draw the seabed, the sea hides what lies below it (scenerySeaCover).
+  useEffect(() => {
+    if (!sceneryMaterial || !material) return;
+    sceneryMaterial.seaReliefReach = visible ? reach : 0;
+    sceneryMaterial.seaReliefLooks = looks.texture;
+    return () => {
+      sceneryMaterial.seaReliefReach = 0;
+      sceneryMaterial.seaReliefLooks = null;
+    };
+  }, [sceneryMaterial, material, reach, visible, looks]);
+
+  // With a sky, drawn only where the sea has a seabed (without one the subsurface lies below the
+  // water), and chosen and loaded only while the sky is drawn (its `background`).
+  const shown = scenery ? scenery.seabed : true;
+  const active = visible && shown && (!scenery || scenery.visible);
+
+  // The ground under the camera, for the camera site and the sky (`underground`).
+  const level = scenery?.level ?? globe?.level ?? 0;
+  const groundAt = useMemo(() => ({ latitude: 0, longitude: 0 }), []);
+  const groundProbe = useCallback<CameraProbe>(
+    site => {
+      if (!view || !globe?.frame) return;
+      const at = globe.geographic(site.position, groundAt);
+      const height = view.heightAt(at.longitude, at.latitude);
+      if (height === null) return;
+      site.ground = level + height;
+      site.underground = globe.altitude(site.position) < height;
+    },
+    [view, globe, level, groundAt],
+  );
+  const cameraSite = useCameraProbe(
+    mounted && visible ? groundProbe : null,
+    CAMERA_PROBE_ORDER.ground,
+  );
+
+  // Compiled with the sky's own; again when its parts may have changed.
   const root = useRef<Group>(null);
   const register = scenery?.stage;
   useLayoutEffect(() => {
-    if (!register || !root.current) return;
+    if (!register || !root.current || !material) return;
     return register(root.current);
-  }, [
-    register,
-    mounted,
-    scenery?.definesKey,
-    scenery?.seabedOpacity,
-    stage?.occupants,
-    debug,
-  ]);
+  }, [register, material, below, wire, scenery?.definesKey]);
 
-  if (!mounted || !relief || !world) return null;
+  const generation = useRef(0);
+  const instance = useCompanionTask(dataTileFrameTask, init, () =>
+    view!.input(generation.current),
+  );
+  generation.current = instance?.generation ?? 0;
+
+  const frames = useRef(0);
+  // In the World's tiles' frame: what to load and draw chosen in `select`, drawn in `read`.
+  useTilesPhase(
+    'select',
+    view && active
+      ? state => {
+          camera.updateMatrixWorld();
+          view.select(
+            camera,
+            state.size.height * state.viewport.dpr,
+            camera.far,
+            instance,
+          );
+        }
+      : null,
+  );
+  useTilesPhase(
+    'read',
+    view
+      ? () => {
+          view.read(cameraSite.get(camera).underground, visible && shown);
+          if (onStats && view.stats && frames.current++ % 10 === 0)
+            onStats(view.stats);
+        }
+      : null,
+  );
+
+  if (!view || !material) return null;
   return (
     <group
       ref={root}
       visible={scenery ? scenery.visible && scenery.ready : true}
     >
-      {/* Its tiles, and with a sky past them the overview: the same tiles, coarser, drawn
-          per pixel where the ground in view reaches past the far plane. */}
-      <SceneryStageReliefTiles
-        scenery={scenery?.material ?? null}
-        globe={world.globe}
-        source={{ layers, base }}
-        looks={looks.texture}
-        reach={far}
-        level={scenery?.level ?? world.globe.level}
-        pixelError={pixelError}
-        cellPixels={cellPixels}
-        detail={detail}
-        transition={transition}
-        settleTimeout={settleTimeout}
-        definesKey={scenery?.definesKey}
-        // Shown, and with a sky, while the sky is drawn (its `background`): else it idles.
-        visible={visible && shown && (!scenery || scenery.visible)}
-        onStats={onStats}
-        onLoading={progress.loading}
-        trackCompile={progress.compiles.track}
-        cameraGround={shown}
-        stage={stage?.boundary ?? world.boundary}
-        fields={fields}
-        seeThrough={scenery ? scenery.seabedOpacity < 1 : fieldOpacity < 1}
-        opacity={scenery ? 1 : opacity}
-        fieldOpacity={fieldOpacity}
-        seabed={ground.seabed}
-        debug={debug}
-        wireframe={wireframe}
-        waterline={waterline}
-        manualTiles={manualTiles}
-        grounds={stage?.grounds}
-        groundLive={stage?.groundLive ?? false}
-        occupants={stage?.occupants}
-        onSampler={onSampler}
-        sceneryOrder={scenery ? scenery.renderOrder : 0}
-        hub={relief.tiles}
-      />
-      {labelled && (
-        <GeoReliefContourLabels
-          hub={relief.tiles}
-          globe={world.globe}
-          looks={contourLabels}
-          water={!!scenery?.water}
-          visible={
-            visible &&
-            shown &&
-            (scenery ? scenery.visible && scenery.ready : true)
-          }
-          // On screen, a tile's rows (its own nodes') are at most this tall.
-          cellPixels={cellPixels / detail}
-        />
-      )}
+      <primitive object={view.group} />
     </group>
   );
 };

@@ -53,8 +53,8 @@ its own with no 3D view; `Components/Html/Overlay`, a full-view map over the 3D 
   `ReliefLookProps`): give one object to both and the map shows the scene's ground as the scene
   colours it. Both draw from `useReliefLooks`, which writes the looks texture by value. Without
   `layers`, or without a `GeneratorsProvider`, no relief is drawn: the `background` shows. In a
-  `World` whose data tiles (the tiles redesign's prototype, `DataTilesRelief`) hold the same
-  relief — the same layers and depth — it draws from their store instead, beside the 3D view
+  `World` whose `GeoRelief` holds the same relief — the same layers and depth — it draws from
+  its data tiles' store instead, beside the 3D view
   ([tiles-redesign.md](./tiles-redesign.md#the-minimaps-selection-and-parts-on-demand-2026-12-08)).
 - **The tiles it reads** (`selectGeoMapTiles`): over what it shows, down to the depth whose
   cells span at most `cellPixels` device pixels (default 2; `geoTileDepthFor`) — no finer than

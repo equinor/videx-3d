@@ -1,7 +1,9 @@
 # Tiles: streamed relief, and the bridge between the relief and the zone stack
 
-> **Redesign proposed (2026-12-07):** tiles made the data's, shared by every kind of data, each
-> drawn with a mesh from its data: [tiles-redesign.md](./tiles-redesign.md).
+> **Replaced (2026-12-10):** `GeoRelief` draws the data tiles of the redesign
+> ([tiles-redesign.md](./tiles-redesign.md)): tiles made the data's, shared by every kind of
+> data, each drawn with a mesh from its data. What follows is today's tiles' design and record,
+> drawn by `TodayRelief` in the debug stories for comparison until it is removed.
 
 > **Status (2026-10-26): built, steps 1–7; [world.md step 2](./world.md#9-step-2-in-detail-the-sky-on-a-fixed-globe)
 > (the sky on a fixed globe), then [overlays](#8-overlays-shapes-on-the-relief-the-sea-and-the-seabed),

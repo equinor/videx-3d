@@ -14,13 +14,8 @@ import {
   type ReliefLayersSource,
 } from '../sdk/geometries/relief-tiles';
 
-// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md): not exported from the
-// generators' index; the stories' worker registers it (`dataTile`, `dataTileMeshes`).
-
-/** The data tiles prototype's generator key: a tile, with the parts asked for. */
-export const dataTile = 'dataTile';
-/** The data tiles prototype's generator key: a tile's meshes, onto its relief already in. */
-export const dataTileMeshes = 'dataTileMeshes';
+// The relief's data tiles (documents/tiles-redesign.md): register `generateDataTile` under
+// `dataTile` and `generateDataTileMeshes` under `dataTileMeshes` (scenery-defs) for a `GeoRelief`.
 
 // One reader per store, as `generateSceneryReliefTile`'s: it keeps the blocks between tiles.
 const readers = new WeakMap<ReadonlyStore, ReliefReader>();

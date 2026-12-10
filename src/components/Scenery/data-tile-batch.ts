@@ -1,4 +1,4 @@
-// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md): a debug view, not exported.
+// The relief's data tiles in one batched draw (`GeoRelief`, documents/tiles-redesign.md). Internal.
 
 import {
   BatchedMesh,
@@ -14,7 +14,7 @@ import {
   DATA_TILE_CELLS,
   dataTileMeshClip,
   type DataTile,
-} from '../../../sdk/geometries/data-tile';
+} from '../../sdk/geometries/data-tile';
 
 /** Texels a draw's row holds in a batch's draws texture (data-tile-mesh-vertex.glsl). */
 export const DATA_DRAW_TEXELS = 6;

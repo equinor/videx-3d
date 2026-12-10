@@ -25,9 +25,9 @@ The generator functions can be imported from `@equinor/videx-3d/generators` (def
 | **Perimeter** | perimeterGeometry | generatePerimeterGeometry | - position-logs |
 | **FormationMarkers** | formationSymbols | generateFormationMarkers | - position-logs<br/>- formations |
 | **Shoes** | shoeSymbols | generateShoes | - position-logs<br/>- casings |
-| **SceneryStage** _(`relief`: its tiles, and its overview past a short far plane)_ | sceneryReliefTile | generateSceneryReliefTile | - relief-meta<br/>- relief-values |
-| **Scenery** _(its ground map, for the sea and the clouds: grids of the relief's tiles, stitched in the generator)_ | sceneryReliefTile | generateSceneryReliefTile | - relief-meta<br/>- relief-values |
-| **Minimap** _(its relief, from the same tiles)_ | sceneryReliefTile | generateSceneryReliefTile | - relief-meta<br/>- relief-values |
+| **GeoRelief** _(its data tiles: a `Scenery`'s sea and clouds and a `Minimap` in the same `World` read the same)_ | dataTile | generateDataTile | - relief-meta<br/>- relief-values |
+| **GeoRelief** _(a data tile's meshes, built onto its heights already in: a tile a map loaded first)_ | dataTileMeshes | generateDataTileMeshes | - relief-meta<br/>- relief-values |
+| **Minimap** / **GeoMap** _(its relief, where no `GeoRelief` in its `World` holds the same: tiles of its own)_ | sceneryReliefTile | generateSceneryReliefTile | - relief-meta<br/>- relief-values |
 | **Surface** | surfaceGeometry | generateSurfaceGeometry | - surface-meta<br/>- surface-values |
 | **Surface** | surfaceTextures | generateSurfaceTextureData | - surface-meta<br/>- surface-values |
 | **Trajectory** | trajectory | generateTrajectory | - position-logs |
@@ -36,8 +36,9 @@ The generator functions can be imported from `@equinor/videx-3d/generators` (def
 | **WellboreLabel** | wellboreLabel | generateWellboreLabel | - position-logs<br/>- wellbore-headers |
 | **WellboreSeismicSection** | wellboreSeismicSection | generateWellboreSeismicSection | - wellbore-seismic-section |
 
-For work done every frame, with state kept between runs (the relief's choice of tiles), see the
-[companion](./companion.md) worker instead.
+For work done every frame, with state kept between runs (the relief's choice of tiles,
+`dataTileFrameTask`, among `LIBRARY_COMPANION_TASKS`), see the [companion](./companion.md) worker
+instead.
 
 ## Generator function
 A generator function is simply an async function that will have a all the read methods from the `store` interface available in its scope (accessed using the `this` keyword):
@@ -136,7 +137,7 @@ Each provider connects to the store on its own port:
 ```tsx
 <GeneratorsProvider registry={registry}>
   <ZoneStack /* builds on the first worker */ />
-  <GeneratorsProvider registry={sceneryRegistry /* sceneryReliefTile */}>
+  <GeneratorsProvider registry={sceneryRegistry /* dataTile, dataTileMeshes */}>
     <Scenery>
       <SceneryStage /* ... */ />
     </Scenery>

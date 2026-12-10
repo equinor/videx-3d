@@ -1,5 +1,17 @@
 # Relief: land and seabed from your own elevation data
 
+> **Moving to the data tiles (2026-12-10):** `GeoRelief` draws data tiles, each a mesh of its
+> own data, chosen on the companion (`dataTileFrameTask`) and built by the `dataTile` and
+> `dataTileMeshes` generators ([tiles-redesign.md](./tiles-redesign.md),
+> [generators.md](./generators.md)). Parts of this document still describe today's tiles. Not
+> yet with the data tiles: the ground past a short far plane (the overview), see-through over
+> the fields and `opacity`, the occupants' cuts, the ground handed to a stage's occupants and
+> `onSampler`, what lies on it meeting it (a `GeoTileLayer`'s `drape`, `GeoSymbols` on the
+> ground, contour labels), `onProgress`, a tile's account (Alt+click) and `manualTiles`. Gone:
+> `detail` and `settleTimeout`; by default `transition` is 150 ms and `cellPixels` 4; new:
+> `maxDepth` and `skirts`. Today's tiles stay in the debug stories (`TodayRelief`) for comparison
+> until the data tiles do all they did.
+
 A `GeoRelief` puts land and seabed from your own elevation data on the Earth: merged from
 several data sets at once — global, regional, local — and drawn from tiles, as fine as the
 data where the camera is and no finer anywhere else. It is Earth data, as the geographic

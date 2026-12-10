@@ -1,5 +1,5 @@
-// The relief drawn from data tiles (the tiles redesign's prototype, documents/tiles-redesign.md;
-// DataTilesRelief), in place of relief-tiles-vertex.glsl under the same fragment shaders: every
+// The relief drawn from data tiles (GeoRelief, documents/tiles-redesign.md), in place of
+// relief-tiles-vertex.glsl under the same fragment shaders: every
 // varying they read is written as that shader writes it, so the look, the sky's air and water
 // and the subsurface's lid are the same; only the triangles differ. One batched draw (three's
 // BatchedMesh): per draw, its parameters in `uDataDraws` (DataTileBatch), a row of 6 texels:
@@ -28,9 +28,9 @@
 #include <common>
 #include <batching_pars_vertex>
 #include <logdepthbuf_pars_vertex>
-#include ../../../../sdk/materials/shaderLib/globe.glsl
-#include ../../../../sdk/materials/shaderLib/geo-tile.glsl
-#include ../../../../sdk/materials/shaderLib/depth.glsl
+#include ../../../sdk/materials/shaderLib/globe.glsl
+#include ../../../sdk/materials/shaderLib/geo-tile.glsl
+#include ../../../sdk/materials/shaderLib/depth.glsl
 
 attribute float height;
 attribute float coarser;

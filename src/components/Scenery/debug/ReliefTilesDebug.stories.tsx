@@ -42,9 +42,8 @@ import {
 import { SceneryGenerators } from '../../../storybook/decorators/scenery-generators';
 import { setHudText } from '../../Html/hud';
 import { DATA_TILE_TRANSITION } from '../../../sdk/tiles/data-tile-draws';
-import { DataTilesRelief } from './DataTilesRelief';
-import type { DataTilesStats } from './data-tiles-view';
-import { GeoRelief } from '../../Layers/GeoRelief';
+import { TodayRelief } from './TodayRelief';
+import { GeoRelief, type GeoReliefStats } from '../../Layers/GeoRelief';
 import { GeoTubes } from '../../Layers/GeoTubes';
 import { World } from '../../World/World';
 import { Scenery } from '../Scenery';
@@ -125,11 +124,11 @@ function useTileStats(shown: boolean) {
   );
 }
 
-// What the data tiles (the redesign's prototype) draw and hold (`DataTilesRelief`'s `onStats`).
+// What the data tiles draw and hold (`GeoRelief`'s `onStats`).
 function useDataTileStats(shown: boolean) {
   const element = useHud(shown);
   return useCallback(
-    (stats: DataTilesStats) => {
+    (stats: GeoReliefStats) => {
       if (!element.current) return;
       setHudText(
         element.current,
@@ -188,8 +187,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
   const half = args.stageWidth * 500;
   const bounds: SceneryStageBounds = [-half, -half, half, half];
   const relief = sceneryReliefFromArgs(args);
-  // With no layers (the relief off), the flat seabed alone, which the data tiles do not draw.
-  const data = args.tiles === 'data' && !!relief.layers?.length;
+  const data = args.tiles === 'data';
   const onStats = useTileStats(args.tileStats && !data);
   const onDataStats = useDataTileStats(args.tileStats && data);
 
@@ -223,9 +221,9 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           {args.pipelines && <StoryPipelines />}
         </Scenery>
         {data && (
-          <DataTilesRelief
-            layers={relief.layers ?? []}
-            base={-args.baseDepth}
+          <GeoRelief
+            {...relief}
+            depth={args.baseDepth}
             pixelError={args.pixelError}
             cellPixels={args.dataCellPixels}
             maxDepth={args.dataMaxDepth}
@@ -235,10 +233,6 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
                 ? 'highlight'
                 : args.dataSkirts === 'on'
             }
-            color={relief.color}
-            contours={relief.contours}
-            layerLooks={relief.layerLooks}
-            seabed={relief.seabed}
             debug={args.tileDebug === 'none' ? undefined : args.tileDebug}
             wireframe={args.tileWireframe}
             waterline={args.waterline}
@@ -246,7 +240,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           />
         )}
         {!data && (
-          <GeoRelief
+          <TodayRelief
             {...relief}
             depth={args.baseDepth}
             pixelError={args.pixelError}
@@ -291,9 +285,9 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
  * levels of detail (`pixelError`, `cellPixels`), how much finer than the triangles the heights
  * are shaded from (`detail`), how a swap between them blends (`transition`),
  * and fly from the field over the Norwegian Trench to the fjords with the debug `panel`. Drawn
- * by the tiles redesign's prototype (`tiles` DATA, documents/tiles-redesign.md), which the
- * relief is moving to; today's tiles with `tiles` TODAY. Turn the `relief` off for the flat
- * seabed alone.
+ * by the data tiles, `GeoRelief`'s (`tiles` DATA, documents/tiles-redesign.md); today's tiles,
+ * kept for comparison until the data tiles do all they did, with `tiles` TODAY (`TodayRelief`).
+ * Turn the `relief` off for the flat seabed alone.
  */
 const meta = {
   title: 'Debug/Scenery/Relief tiles',
@@ -358,7 +352,7 @@ const meta = {
           control: { type: 'inline-radio' },
           options: ['today', 'data'],
           description:
-            'Which tiles draw the relief: TODAY\u2019s (`GeoRelief`), or DATA, the tiles redesign\u2019s prototype (`DataTilesRelief`, documents/tiles-redesign.md): one Delatin mesh per tile of its data, chosen on the companion and drawn in one batched draw with today\u2019s materials, so it looks as today\u2019s tiles do: only the triangles and the choice differ. Not drawn: the overview past the far plane, see-through fields. `pixelError`, `tileDebug`, `tileWireframe` and `waterline` apply to both; `transition` is today\u2019s, `dataTransition` DATA\u2019s.',
+            'Which tiles draw the relief: DATA, `GeoRelief`\u2019s (documents/tiles-redesign.md): one Delatin mesh per tile of its data, chosen on the companion and drawn in one batched draw with today\u2019s materials, so it looks as today\u2019s tiles do: only the triangles and the choice differ; or TODAY\u2019s, as `GeoRelief` drew it before (`TodayRelief`), kept for comparison until the data tiles do all it did. Not yet with DATA: the overview past the far plane, see-through fields. `pixelError`, `tileDebug`, `tileWireframe` and `waterline` apply to both; `transition` is TODAY\u2019s, `dataTransition` DATA\u2019s.',
           table: { category: 'Relief' },
         },
         dataCellPixels: {

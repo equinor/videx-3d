@@ -5,6 +5,7 @@ export * from './basic-trajectory-generator';
 export * from './casing-annotations-generator';
 export * from './casings-generator';
 export * from './companion-tasks';
+export * from './data-tile-generator';
 export * from './completion-annotations-generator';
 export * from './completion-tools-generator';
 export * from './depth-markers-generator';

@@ -12,7 +12,7 @@ export { useScenery, useScenerySea } from './scenery-context';
 export type { ScenerySeaState, SceneryState } from './scenery-context';
 export { CLOUDS_LEVELS, CLOUDS_LOOKS, CLOUDS_QUALITY } from './scenery-clouds';
 export type { CloudsLook, CloudsQualityLevel } from './scenery-clouds';
-export { sceneryReliefTile } from './scenery-defs';
+export { dataTile, dataTileMeshes, sceneryReliefTile } from './scenery-defs';
 export type {
   SceneryReliefGridResponse,
   SceneryReliefTileResponse,
@@ -71,7 +71,3 @@ export type {
   ReliefWaterline,
   SceneryReliefTileDebug,
 } from './scenery-relief-tiles';
-export type {
-  SceneryReliefTilePick,
-  SceneryReliefTileStats,
-} from './SceneryStageReliefTiles';

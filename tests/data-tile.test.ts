@@ -28,7 +28,7 @@ import {
 import { dataTileSkirts } from '../src/sdk/tiles/data-tile-skirts';
 import { geoTileKeyAt, geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
 import { tileDepth } from '../src/sdk/tiles/tile-keys';
-import { dataTileLevelGeometry } from '../src/components/Scenery/debug/data-tile-batch';
+import { dataTileLevelGeometry } from '../src/components/Scenery/data-tile-batch';
 
 const DATA = join(__dirname, '..', 'public', 'relief');
 const R = 6_371_000;

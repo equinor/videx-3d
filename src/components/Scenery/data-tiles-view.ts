@@ -1,4 +1,4 @@
-// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md): a debug view, not exported.
+// The relief drawn from data tiles (`GeoRelief`, documents/tiles-redesign.md). Internal.
 
 import {
   Group,
@@ -7,34 +7,31 @@ import {
   type PerspectiveCamera,
   type ShaderMaterial,
 } from 'three';
-import type { CompanionInstance } from '../../../sdk/companion/companion';
-import {
-  DATA_TILE_CELLS,
-  type DataTile,
-} from '../../../sdk/geometries/data-tile';
-import type { Globe } from '../../../sdk/projection/globe';
+import type { CompanionInstance } from '../../sdk/companion/companion';
+import { DATA_TILE_CELLS, type DataTile } from '../../sdk/geometries/data-tile';
+import type { Globe } from '../../sdk/projection/globe';
 import type {
   DataTileDraw,
   DataTileDrawOptions,
-} from '../../../sdk/tiles/data-tile-draws';
+} from '../../sdk/tiles/data-tile-draws';
 import type {
   DataTileFrameInit,
   DataTileFrameInput,
   DataTileFrameOutput,
-} from '../../../sdk/tiles/data-tile-frame';
-import type { DataTileSelection } from '../../../sdk/tiles/data-tile-selection';
+} from '../../sdk/tiles/data-tile-frame';
+import type { DataTileSelection } from '../../sdk/tiles/data-tile-selection';
 import {
   dataTileSkirts,
   type DataTileSkirtDraw,
-} from '../../../sdk/tiles/data-tile-skirts';
-import { geoTileOffsets } from '../../../sdk/tiles/geo-tile-globe';
-import { tileAddress, tileDepth } from '../../../sdk/tiles/tile-keys';
-import type { TileStore } from '../../../sdk/tiles/tile-store';
-import { isReversedDepth } from '../../../sdk/utils/depth-buffer';
-import { pixelsPerUnit } from '../../../sdk/utils/lod';
-import { ReliefChoiceGate } from '../scenery-relief-gate';
-import type { ReliefStoreSlots } from '../scenery-relief-store';
-import type { SceneryReliefTileTextures } from '../scenery-relief-tiles';
+} from '../../sdk/tiles/data-tile-skirts';
+import { geoTileOffsets } from '../../sdk/tiles/geo-tile-globe';
+import { tileAddress, tileDepth } from '../../sdk/tiles/tile-keys';
+import type { TileStore } from '../../sdk/tiles/tile-store';
+import { isReversedDepth } from '../../sdk/utils/depth-buffer';
+import { pixelsPerUnit } from '../../sdk/utils/lod';
+import { ReliefChoiceGate } from './scenery-relief-gate';
+import type { ReliefStoreSlots } from './scenery-relief-store';
+import type { SceneryReliefTileTextures } from './scenery-relief-tiles';
 import {
   DATA_DRAW_TEXELS,
   DataTileBatch,
@@ -90,7 +87,7 @@ const scratchLon = new Float32Array(2);
 const scratchChi = new Float32Array(3);
 
 /**
- * The data tiles prototype drawn (DataTilesRelief), through the `World`'s tiles
+ * The relief's data tiles drawn (`GeoRelief`), through the `World`'s tiles
  * (documents/tiles-redesign.md, "Tiles as a service"): the relief's store and its main
  * selection, driven here, and the drawing of what it selects. Two phases a frame:
  * {@link select} takes the companion's answer (what to load, chosen there for a view wider than
