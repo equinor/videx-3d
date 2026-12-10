@@ -7,6 +7,12 @@
 #include <fog_pars_vertex>
 #include ../../../sdk/materials/shaderLib/depth.glsl
 
+#ifdef USE_FOG
+// The background's depth for the scene's fog (SceneryMaterial.backgroundFogged): far beyond any
+// fog range, or 0 to leave it out of the void's.
+uniform float uSceneryFogDepth;
+#endif
+
 varying vec3 vSceneryDirection;
 #ifdef SCENERY_INSIDE_FAR
 // How far inside the far plane, in window depth: one step of the depth buffer drawn into.
@@ -22,8 +28,10 @@ void main() {
   vSceneryDirection = mat3(inverse(viewMatrix)) * (view.xyz / view.w);
 
   #ifdef USE_FOG
-    // Far beyond any fog range, so the sky turns to the fog colour once fog has density.
-    vFogDepth = 1e5;
+    // Far beyond any fog range, so the sky turns to the fog colour once fog has density (a
+    // medium's); 0 under the void's fog, which the void's background is left out of, as it
+    // darkens by its own light.
+    vFogDepth = uSceneryFogDepth;
   #endif
 
   #if defined(SCENERY_INSIDE_FAR)

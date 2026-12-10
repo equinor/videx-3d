@@ -7,6 +7,11 @@ field, rather than the plain void (an even lid over the void's gradient). It sho
 you are under the seabed, and the hollow should frame the data without competing with it:
 dark, dull rock that gives scale and depth.
 
+> ⏳ 2026-12-10: hidden in the stories (`hollow` off, its controls hidden) while the void is
+> reworked step by step. The plain void's lid is now the inside of a sphere lit near the camera
+> ([scenery.md](./scenery.md#the-void-sceneryvoid)); whether the hollow (its floor) and its
+> opening stay is open.
+
 ```tsx
 <World frame={frame}>
   <Scenery>

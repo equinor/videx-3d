@@ -36,6 +36,7 @@ import {
   type SceneryCloudsProps,
   type SceneryCloudsQuality,
   type SceneryHollowStyle,
+  type SceneryVoidLightShape,
   type ScenerySeaProps,
   type ScenerySeaWater,
   type SceneryMoon,
@@ -203,6 +204,24 @@ export type SceneryArgs = {
   voidDetail: number;
   voidDetailScale: number;
   voidFalloff: number;
+  /** km (the prop's `reach` is in world units), as the two after it */
+  voidReach: number;
+  voidLightShape: SceneryVoidLightShape;
+  voidLightFade: number;
+  voidLightExponent: number;
+  voidRockFade: number;
+  voidTintFade: number;
+  voidLid: string;
+  voidLidTint: string;
+  /** the void's fog (`fog`); its distances in km */
+  voidFog: boolean;
+  voidFogColor: string;
+  voidFogStart: number;
+  voidFogEnd: number;
+  /** the void's eye adaptation (`adaptation`), its times in seconds */
+  voidAdaptation: boolean;
+  voidAdaptationSpread: number;
+  voidAdaptationBrighten: number;
   /** the void as a hollow under the field (`SceneryVoid`'s `hollow`) */
   hollow: boolean;
   /** the seabed over it peeled (`hollow.open`) */
@@ -300,7 +319,7 @@ export const sceneryArgs: SceneryArgs = {
   seaFoamLife: 'auto',
   seaDetailFadeStart: 15000,
   seaDetailFadeEnd: 60000,
-  hollow: true,
+  hollow: false,
   hollowOpen: false,
   hollowStyle: sceneryDefaults.void.hollow.style,
   hollowRadius: sceneryDefaults.void.hollow.radius,
@@ -317,6 +336,21 @@ export const sceneryArgs: SceneryArgs = {
   voidDetail: sceneryDefaults.void.detail,
   voidDetailScale: sceneryDefaults.void.detailScale,
   voidFalloff: sceneryDefaults.void.falloff,
+  voidReach: sceneryDefaults.void.reach / 1000,
+  voidLightShape: sceneryDefaults.void.lightShape,
+  voidLightFade: sceneryDefaults.void.lightFade / 1000,
+  voidLightExponent: sceneryDefaults.void.lightExponent,
+  voidRockFade: sceneryDefaults.void.rockFade / 1000,
+  voidTintFade: sceneryDefaults.void.tintFade / 1000,
+  voidLid: sceneryDefaults.void.colors.lid,
+  voidLidTint: sceneryDefaults.void.colors.lidTint,
+  voidFog: true,
+  voidFogColor: sceneryDefaults.void.fog.color,
+  voidFogStart: sceneryDefaults.void.fog.start / 1000,
+  voidFogEnd: sceneryDefaults.void.fog.end / 1000,
+  voidAdaptation: true,
+  voidAdaptationSpread: sceneryDefaults.void.adaptation.spread,
+  voidAdaptationBrighten: sceneryDefaults.void.adaptation.brighten,
   subsurfaceFollowSun: sceneryDefaults.subsurface.light.followSun,
   subsurfaceLightAzimuth: sceneryDefaults.subsurface.light.azimuth,
   subsurfaceLightElevation: sceneryDefaults.subsurface.light.elevation,
@@ -645,17 +679,69 @@ export const scenerySeaFromArgs = (
   quality: args.scenerySeaQuality,
 });
 
+/**
+ * The args that set how the void looks from under the seabed: the plain void's lid on the globe,
+ * the fog and the eye adaptation ({@link sceneryVoidLookFromArgs}).
+ */
+export const SCENERY_VOID_LOOK_ARGS = [
+  'voidReach',
+  'voidLightShape',
+  'voidLightFade',
+  'voidLightExponent',
+  'voidTintFade',
+  'voidRockFade',
+  'voidLid',
+  'voidLidTint',
+  'voidFog',
+  'voidFogColor',
+  'voidFogStart',
+  'voidFogEnd',
+  'voidAdaptation',
+  'voidAdaptationSpread',
+  'voidAdaptationBrighten',
+] as const;
+export type SceneryVoidLookArgs = Pick<
+  SceneryArgs,
+  (typeof SCENERY_VOID_LOOK_ARGS)[number]
+>;
+
+/**
+ * The `SceneryVoid` props {@link SceneryVoidLookArgs} set, its distances in km, but for the lid's
+ * colours, which are among the void's `colors`.
+ */
+export const sceneryVoidLookFromArgs = (args: SceneryVoidLookArgs) => ({
+  reach: args.voidReach * 1000,
+  lightShape: args.voidLightShape,
+  lightFade: args.voidLightFade * 1000,
+  lightExponent: args.voidLightExponent,
+  rockFade: args.voidRockFade * 1000,
+  tintFade: args.voidTintFade * 1000,
+  // Storybook leaves a hidden control's arg out: the fog's while it is off, and so on.
+  fog: args.voidFog && {
+    color: args.voidFogColor,
+    start: args.voidFogStart * 1000,
+    end: args.voidFogEnd * 1000,
+  },
+  adaptation: args.voidAdaptation && {
+    spread: args.voidAdaptationSpread,
+    brighten: args.voidAdaptationBrighten,
+  },
+});
+
 /** A `SceneryVoid`' props from {@link SceneryArgs}, but for its level, which is the story's. */
 export const sceneryVoidFromArgs = (args: SceneryArgs): SceneryVoidProps => ({
   colors: {
     ceiling: args.voidCeiling,
     horizon: args.voidHorizon,
     depth: args.voidDepth,
+    lid: args.voidLid,
+    lidTint: args.voidLidTint,
   },
   transition: args.voidTransition,
   detail: args.voidDetail,
   detailScale: args.voidDetailScale,
   falloff: args.voidFalloff,
+  ...sceneryVoidLookFromArgs(args),
   hollow: args.hollow && {
     open: args.hollowOpen,
     style: args.hollowStyle,
@@ -1168,10 +1254,14 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
     ...range(1000, 400000, 1000, SEA, 'Distance at which they are gone.'),
     if: { arg: 'sea' },
   },
-  hollow: toggle(
-    VOID,
-    'The void as a hollow in the crust under the field (`SceneryVoid`\u2019s `hollow`): a floor deep under the seabed and walls about it. Off, the bottomless gradient.',
-  ),
+  // Hidden while the void is reworked (documents/void.md), and with it every hollow control.
+  hollow: {
+    ...toggle(
+      VOID,
+      'The void as a hollow in the crust under the field (`SceneryVoid`\u2019s `hollow`): a floor deep under the seabed and walls about it. Off, the plain void.',
+    ),
+    table: { category: VOID, disable: true },
+  },
   hollowOpen: {
     ...toggle(
       VOID,
@@ -1312,13 +1402,10 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
     ),
     if: { arg: 'hollowStyle', eq: 'simple' },
   },
-  voidCeiling: color(
-    VOID,
-    'The void\u2019s gradient straight up, and the plain void\u2019s lid (hollow off).',
-  ),
+  voidCeiling: color(VOID, 'The void\u2019s gradient straight up.'),
   voidHorizon: color(
     VOID,
-    'The void\u2019s gradient at the horizon, where the plain void\u2019s lid recedes to.',
+    'The void\u2019s gradient at the horizon. On a flat world the plain void\u2019s lid recedes to it far off; on the globe it darkens to black instead (`voidReach`).',
   ),
   voidDepth: color(VOID, 'The void\u2019s gradient straight down.'),
   voidTransition: range(
@@ -1349,6 +1436,115 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
     VOID,
     'How the void\u2019s gradient darkens below the horizon, its exponent. Smaller reaches the depth colour sooner.',
   ),
+  voidReach: range(
+    10,
+    20000,
+    10,
+    VOID,
+    'How far the plain void\u2019s lid is lit, in km (`reach`, in metres): on the globe, under the seabed, it is the inside of a sphere all round, lit near, black from this distance on.',
+  ),
+  voidLightShape: {
+    control: { type: 'select' },
+    options: [
+      'linear',
+      'smooth',
+      'power',
+      'exponential',
+      'logarithmic',
+      'inverse-square',
+    ],
+    description:
+      'How the plain void\u2019s lid\u2019s light falls to black at `voidReach` (`lightShape`), x the distance as a share of it, raised to `voidLightExponent`, k `voidReach` / `voidLightFade`: LINEAR 1 \u2212 x; SMOOTH an S, 1 \u2212 smoothstep(x); POWER (1 \u2212 x)^k; EXPONENTIAL e^(\u2212k\u00b7x), eased to 0; LOGARITHMIC 1 \u2212 ln(1 + k\u00b7x) / ln(1 + k); INVERSE-SQUARE a lamp\u2019s, 1 / (1 + (k\u00b7x)\u00b2), eased to 0.',
+    table: { category: VOID },
+  },
+  voidLightFade: range(
+    1,
+    5000,
+    1,
+    VOID,
+    'How steep the POWER, EXPONENTIAL, LOGARITHMIC and INVERSE-SQUARE falls are near the camera, in km (`lightFade`, in metres): POWER and EXPONENTIAL fall by e over about this distance, INVERSE-SQUARE to half. As long as `voidReach` or longer, they are almost even.',
+  ),
+  voidLightExponent: range(
+    0.1,
+    2,
+    0.05,
+    VOID,
+    'Shapes any fall (`lightExponent`): it is taken over the distance as a share of `voidReach`, raised to this. Below 1 everything comes sooner, the light falling fast near the camera and lingering far off; above 1 later, held near and falling late.',
+  ),
+  voidRockFade: range(
+    1,
+    500,
+    1,
+    VOID,
+    'Distance over which the plain void\u2019s lid\u2019s rock fades by e, in km (`rockFade`, in metres): close to the lid rough rock, farther off its plain colour.',
+  ),
+  voidTintFade: range(
+    1,
+    5000,
+    1,
+    VOID,
+    'Distance over which the plain void\u2019s lid takes on its tint (`voidLidTint`) by all but 1/e, in km (`tintFade`, in metres): as light scattered between, its light still falling to black at `voidReach`.',
+  ),
+  voidLid: color(
+    VOID,
+    'The plain void\u2019s lid, on average (`colors.lid`): the hollow\u2019s rock varies about it.',
+  ),
+  voidLidTint: color(
+    VOID,
+    'The tint the plain void\u2019s lid takes on with distance on the globe (`colors.lidTint`, over `voidTintFade`); the lid\u2019s own colour for no tint.',
+  ),
+  voidFog: toggle(
+    VOID,
+    'Fog under the seabed (`fog`): it dims what lies far off toward `voidFogColor`, from `voidFogStart` to `voidFogEnd`. The scene\u2019s fog, so it reaches every material that takes fog; the void\u2019s background is left out of it. Turning it on or off recompiles every material.',
+  ),
+  voidFogColor: {
+    ...color(VOID, 'What the fog dims toward (`fog.color`).'),
+    if: { arg: 'voidFog' },
+  },
+  voidFogStart: {
+    ...range(
+      1,
+      1000,
+      1,
+      VOID,
+      'Distance from the camera nearer than which nothing is fogged, in km (`fog.start`, in metres).',
+    ),
+    if: { arg: 'voidFog' },
+  },
+  voidFogEnd: {
+    ...range(
+      1,
+      2000,
+      1,
+      VOID,
+      'Distance from the camera from which everything is the fog\u2019s colour, in km (`fog.end`, in metres). Hide what lies past it with a `Distance`.',
+    ),
+    if: { arg: 'voidFog' },
+  },
+  voidAdaptation: toggle(
+    VOID,
+    'Eye adaptation on going under the seabed (`adaptation`): the view rises from black, and the void\u2019s light and its fog reach out from the camera, so what is near shows first. Coming up, it is gone at once.',
+  ),
+  voidAdaptationSpread: {
+    ...range(
+      0,
+      10,
+      0.1,
+      VOID,
+      'Seconds the void\u2019s light and its fog take to reach out from the camera to their full distances (`adaptation.spread`); 0 at once.',
+    ),
+    if: { arg: 'voidAdaptation' },
+  },
+  voidAdaptationBrighten: {
+    ...range(
+      0,
+      10,
+      0.1,
+      VOID,
+      'Seconds the view takes to rise from black to full strength (`adaptation.brighten`); 0 at once. Data is dimmed through the fog, so this needs `voidFog` on to reach it.',
+    ),
+    if: { arg: 'voidAdaptation' },
+  },
   subsurfaceFollowSun: toggle(
     SUBSURFACE,
     'The directional light below the seabed turns with the sun\u2019s compass bearing, its elevation held between the lowest and the highest. Off, it is fixed.',

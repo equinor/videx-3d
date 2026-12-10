@@ -1,8 +1,8 @@
 // The hollow's look (scenery-hollow.ts): its rock, its light and its crust's top layer, shared
 // by its walls and floor (hollow-fragment.glsl) and by the void's lid everywhere while it is on
 // (scenery.glsl's sceneryVoidCeilingOver), so the lid is the underside of the layer the walls' top is
-// cut in; the simple style's even lid (hollowPlainLid) is the plain void's too. Needs globe.glsl
-// and hollow.glsl.
+// cut in. The plain void's lid reads the same rock (hollowLidRock), baked with the hollow off as
+// well. Needs globe.glsl and hollow.glsl.
 
 // The rock (createRockTexture): slope along u and v, shade, fissures; and the slope r and g span.
 uniform sampler2D uHollowRock;
@@ -165,10 +165,25 @@ float hollowLidNear(float reach) {
 }
 
 // An even underside in `color` seen `reach` away, receding far off into `far`: the simple
-// style's lid (hollowLid), and the plain void's (scenery.glsl's sceneryVoidCeilingOver). No
-// texture: it is drawn with the hollow off too.
+// style's lid (hollowLid), and the plain void's on a flat world (scenery.glsl's
+// sceneryVoidCeilingOver), its rock in `color`.
 vec3 hollowPlainLid(vec3 color, vec3 far, float reach) {
   return mix(far, color, hollowLidNear(reach));
+}
+
+// The lid's rock at `hit`, where a pixel spans `pixel` world units: x its mottle (about 0.9 on
+// average), its roughness lit from along `toward` (true east and north), so it reads as a rough
+// underside; y its large blotches (0 to 1). Three sizes, each turned its own way, so close up and
+// far off it is rough rock; the slopes average out in the mips, so it smooths away far off. The
+// hollow's lid's (hollowLid) and the plain void's (scenery.glsl). No derivatives.
+vec2 hollowLidRock(vec3 hit, float pixel, vec2 toward) {
+  vec2 plane = hollowPlane(hit);
+  vec4 a = hollowRockLod(plane / 40000.0 + vec2(0.31, 0.77), vec2(0.8, 0.6), hollowRockLevel(40000.0, pixel));
+  vec4 b = hollowRockLod(plane / 6000.0 + vec2(0.11, 0.53), vec2(-0.5, 0.866), hollowRockLevel(6000.0, pixel));
+  vec4 c = hollowRockLod(plane / 1000.0 + vec2(0.67, 0.29), vec2(0.6, -0.8), hollowRockLevel(1000.0, pixel));
+  float mottle = 0.62 + 0.55 * a.z + 0.3 * (b.z - 0.5) + 0.18 * (c.z - 0.5);
+  float relief = (0.25 * dot(a.xy, toward) + 0.35 * dot(b.xy, toward) + 0.3 * dot(c.xy, toward)) / uHollowRockSlope;
+  return vec2(mottle * clamp(1.0 + relief, 0.4, 1.6), a.z);
 }
 
 // The lid seen from below at `hit`, `reach` away, `inside` the hollow's rim (hollowInside),
@@ -191,26 +206,17 @@ vec3 hollowLid(vec3 hit, float reach, float inside, float pixel) {
     float grain = hollowRockLod(plane / 20000.0 + vec2(0.31, 0.77), vec2(0.8, 0.6), hollowRockLevel(20000.0, pixel)).z;
     lid = hollowPlainLid(uHollowLidColor, uHollowLidColor * HOLLOW_LID_FADE.y, reach) * mix(HOLLOW_SIMPLE_LID_EDGE, 1.0, s) * (1.0 + 1.33 * HOLLOW_SIMPLE_GRAIN * (grain - 0.5));
   } else {
-    vec3 v = hit - uGlobeDisc.xyz;
-    vec2 plane = vec2(dot(v, uGlobeEast), dot(v, uGlobeNorth));
-    // Three sizes, each turned its own way, so close up and far off it is rough rock.
-    vec4 a = hollowRockLod(plane / 40000.0 + vec2(0.31, 0.77), vec2(0.8, 0.6), hollowRockLevel(40000.0, pixel));
-    vec4 b = hollowRockLod(plane / 6000.0 + vec2(0.11, 0.53), vec2(-0.5, 0.866), hollowRockLevel(6000.0, pixel));
-    vec4 c = hollowRockLod(plane / 1000.0 + vec2(0.67, 0.29), vec2(0.6, -0.8), hollowRockLevel(1000.0, pixel));
-    float mottle = 0.62 + 0.55 * a.z + 0.3 * (b.z - 0.5) + 0.18 * (c.z - 0.5);
-    // Its roughness in a light from the hollow's middle, the glow and the opening's, so it
-    // reads as a rough underside: slopes facing in lit, facing out shaded. The slopes average
-    // out in the mips, so it smooths away far off.
-    vec2 toward = -plane * inversesqrt(max(dot(plane, plane), 1.0));
-    float relief = (0.25 * dot(a.xy, toward) + 0.35 * dot(b.xy, toward) + 0.3 * dot(c.xy, toward)) / uHollowRockSlope;
-    mottle *= clamp(1.0 + relief, 0.4, 1.6);
+    vec2 plane = hollowPlane(hit);
+    // Its rock in a light from the hollow's middle, the glow and the opening's: slopes facing
+    // in lit, facing out shaded.
+    vec2 rock = hollowLidRock(hit, pixel, -plane * inversesqrt(max(dot(plane, plane), 1.0)));
     float shade = mix(HOLLOW_LID_EDGE.y, 1.0, s * s);
-    vec3 sand = uHollowWallColor * HOLLOW_SAND * (HOLLOW_LID * mottle * fade);
+    vec3 sand = uHollowWallColor * HOLLOW_SAND * (HOLLOW_LID * rock.x * fade);
     // The floor's glow on it: faint, half greyed, fading as its own light does, so far off it
     // never takes the lid over; gone past the rim, over no floor.
     vec3 ember = mix(vec3(dot(uHollowEmberColor, vec3(0.2126, 0.7152, 0.0722))), uHollowEmberColor, HOLLOW_LID_WARM.y);
     float over = smoothstep(-HOLLOW_LID_PAST, 0.0, inside);
-    lid = (sand + ember * (HOLLOW_LID_WARM.x * uHollowLook.x * hollowPulseAt(plane, a.z) * fade * over)) * shade;
+    lid = (sand + ember * (HOLLOW_LID_WARM.x * uHollowLook.x * hollowPulseAt(plane, rock.y) * fade * over)) * shade;
   }
   return lid * hollowThroughRock(reach, hit);
 }

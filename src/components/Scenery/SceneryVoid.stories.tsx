@@ -1,11 +1,16 @@
-import type { Meta, StoryObj } from '@storybook/react-vite';
+import type { ArgTypes, Meta, StoryObj } from '@storybook/react-vite';
 import {
   reportReliefProgress,
   reportSceneryProgress,
   SCENERY_DEMO_RELIEF_LAYERS,
+  SCENERY_VOID_LOOK_ARGS,
+  sceneryArgs,
+  sceneryArgTypes,
   sceneryDecorators,
   sceneryHiddenArgTypes,
   sceneryProgressArgs,
+  sceneryVoidLookFromArgs,
+  type SceneryVoidLookArgs,
 } from '../../storybook/components/scenery-controls';
 import { SceneryDemoField } from '../../storybook/components/scenery-features';
 import { demoFrame } from '../../storybook/data/demo-crs';
@@ -30,6 +35,16 @@ const DEPTH = storyArgs.waterDepth;
 // The stage's area, scene X/Z about the field's origin: wide enough to hold its wellbores.
 const FIELD_BOUNDS: SceneryStageBounds = [-10000, -10000, 10000, 10000];
 
+// How the void looks from under the seabed (its lid, fog and eye adaptation), with the controls
+// every scenery story has.
+const LOOK_ARGS = Object.fromEntries(
+  SCENERY_VOID_LOOK_ARGS.map(key => [key, sceneryArgs[key]]),
+) as SceneryVoidLookArgs;
+const sharedArgTypes = sceneryArgTypes();
+const LOOK_ARG_TYPES = Object.fromEntries(
+  SCENERY_VOID_LOOK_ARGS.map(key => [key, sharedArgTypes[key]]),
+) as ArgTypes<SceneryVoidLookArgs>;
+
 type VoidArgs = {
   water: boolean;
   relief: boolean;
@@ -40,7 +55,8 @@ type VoidArgs = {
   hollowFloorDepth: number;
   hollowRimWander: number;
   hollowTerraces: number;
-} & ProgressArgs;
+} & SceneryVoidLookArgs &
+  ProgressArgs;
 
 const VoidStory = ({
   water,
@@ -52,11 +68,14 @@ const VoidStory = ({
   hollowFloorDepth,
   hollowRimWander,
   hollowTerraces,
+  ...look
 }: VoidArgs) => (
   <World frame={demoFrame}>
     <Scenery onProgress={reportSceneryProgress}>
       <ScenerySea level={0} depth={DEPTH} water={water} />
       <SceneryVoid
+        {...sceneryVoidLookFromArgs(look)}
+        colors={{ lid: look.voidLid, lidTint: look.voidLidTint }}
         hollow={
           hollow && {
             open,
@@ -100,13 +119,16 @@ const range = (
 });
 
 /**
- * The void under a `Scenery`'s seabed (`<SceneryVoid>`). By default it is a hollow in the crust
- * about the field: crater walls down to a floor some 35 km under the seabed. Opening it
- * (`hollow.open`) peels the seabed away inside its rim, with no sea over it, so the data under
- * the field is seen against the crater.
+ * The void under a `Scenery`'s seabed (`<SceneryVoid>`). On the globe its lid, the seabed's
+ * underside, is the inside of a sphere all round the camera: rock near, washing out to its plain
+ * colour (`voidRockFade`), tinted with distance (`voidLidTint`, `voidTintFade`), its light
+ * falling to black at `voidReach` in the shape `voidLightShape` gives. On a flat world it is an
+ * endless lid overhead and a bottomless gradient below the horizon. Changing any of it
+ * recompiles and bakes nothing.
  *
- * With `hollow={false}` it is the plain void: an endless lid overhead and a bottomless gradient
- * below the horizon. Changing any of it recompiles and bakes nothing.
+ * The hollow (`hollow`: crater walls about the field down to a floor some 35 km under the
+ * seabed, the seabed over it peeled with `hollow.open`) is hidden here while the void is
+ * reworked.
  */
 const meta = {
   title: 'Components/Scenery/SceneryVoid',
@@ -132,7 +154,8 @@ const meta = {
     // Peeled: no water, the seabed open over the hollow.
     water: false,
     relief: true,
-    hollow: true,
+    ...LOOK_ARGS,
+    hollow: false,
     open: true,
     hollowStyle: sceneryDefaults.void.hollow.style,
     hollowRadius: sceneryDefaults.void.hollow.radius,
@@ -150,10 +173,15 @@ const meta = {
       'Relief',
       'The relief (`GeoRelief`), the sea\u2019s seabed: the demo reliefs about the field, land and seabed, cut away over the open hollow. Off, there is no seabed, and the hollow lies open, with no sea over it.',
     ),
-    hollow: toggle(
-      'Void',
-      'The void as a hollow in the crust under the field (`hollow`). Off, the plain void: an endless lid and a bottomless gradient.',
-    ),
+    ...LOOK_ARG_TYPES,
+    // Hidden while the void is reworked (documents/void.md), and with it every hollow control.
+    hollow: {
+      ...toggle(
+        'Void',
+        'The void as a hollow in the crust under the field (`hollow`). Off, the plain void.',
+      ),
+      table: { category: 'Void', disable: true },
+    },
     open: {
       ...toggle(
         'Void',
@@ -200,10 +228,8 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * Over the demo field from some 6 km, the hollow open and the sea drained: the field's
- * wellbores and reservoir against the crater below. Try each `hollowStyle`, shape the hollow
- * (`hollowRadius`, `hollowFloorDepth`, `hollowRimWander`, `hollowTerraces`), or close it
- * (`open`) and fly under the seabed.
+ * Over the demo field from some 6 km, the sea drained. Fly under the seabed to see the void's
+ * lid, and shape how its light falls (`voidReach`, `voidLightShape` and the rest).
  */
 export const Default: Story = {};
 

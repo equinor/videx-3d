@@ -812,17 +812,43 @@ cost of a box.
 
 ## The void (`SceneryVoid`)
 
-`<SceneryVoid>` puts an endless lid overhead below a `level` and the void's gradient below the
-horizon, so a camera under the ground does not see the sky. It is part of the
-background, so it never hides anything in the scene, including objects above the level.
-The plain void's lid is an even underside in the gradient's `ceiling` colour, receding far
-off into its `horizon` colour (the hollow's simple lid, `hollowPlainLid`), so lid and depths
-meet at the horizon without a seam; below the horizon the gradient darkens to its `depth`
-colour (`falloff`). The gradient is the stand-in's too, and with `sky={false}` the light the
-scene takes. A noise relief on the lid (`detail`, `detailScale`) is off by default. A `<ScenerySea>` turns the void on below its seabed by itself (then the
-void's `level` is the seabed's, and `<SceneryVoid>` only sets its look), and with
-or without a seabed its lid is a roof from below. Its gradient and its lid are laid
-out by the camera's own up (the look frame), so the void is the same under any field.
+`<SceneryVoid>` puts a lid overhead below a `level`, so a camera under the ground does not see
+the sky. It is part of the background, so it never hides anything in the scene, including
+objects above the level. A `<ScenerySea>` turns the void on below its seabed by itself (then
+the void's `level` is the seabed's, and `<SceneryVoid>` only sets its look), and with or without
+a seabed its lid is a roof from below. It is laid out by the camera's own up (the look frame),
+so the void is the same under any field.
+
+On the globe the plain void's lid is the inside of a sphere all round the camera: the seabed's
+underside a gigantic hollow sphere, lit near the camera, black far off and across (2026-12-10).
+Its colour (`colors.lid`) is the average the hollow's rock varies about (`hollowLidRock`); the
+rock washes out with distance to that plain colour (`rockFade`, by e; past 4.6 times it, not
+read), so far off nothing repeats. With distance the lid takes on a tint (`colors.lidTint`, all
+but 1/e of it over `tintFade`), as by light scattered between, and its light falls to black at
+`reach` in the shape `lightShape` gives: linear, smooth, power, exponential, logarithmic or
+inverse-square, `lightFade` how steep and `lightExponent` reshaping any of them. The relief's
+underside, the background and a stage's flat seabed from below are all shaded by the one
+function (`sceneryVoidCeilingOver`), so they meet without a seam. On a flat world the lid lies
+level, receding far off into the gradient's `horizon` colour, the gradient below the horizon
+darkening to its `depth` colour (`falloff`). The gradient is the stand-in's too, and with
+`sky={false}` the light the scene takes. A noise relief on the lid (`detail`, `detailScale`) is
+off by default.
+
+Under the seabed a fog dims what lies far off (`fog`: black by default, nothing nearer than
+`start`, all of it from `end`). It is a claim on the scene's shared fog (`SceneFog`,
+`sdk/utils/scene-fog.ts`), so it reaches every material that takes fog, the host's too, and a
+zone stack's interior fog wins over it inside its water or rock. The background is left out of
+it (`SceneryMaterial.backgroundFogged`: its fog depth 0), as the lid darkens by its own light.
+It hides nothing: the host stops drawing what lies far off, with a `Distance`. Going under, the
+eyes adapt (`adaptation`): the view rises from black over `brighten` while the lid's light and
+the fog reach out from the camera over `spread`; coming up, it is gone at once. What lies in the
+scene is dimmed through the fog: while it brightens, the fog's near edge lies behind the camera,
+where what is at the camera is dimmed as the lid is, and its clear zone comes back over the
+last tenth (`sceneryVoidFogRange`). So without the fog only the void adapts. ⚠️ Not through the
+light: trajectories, tubes and much host content are unlit.
+
+The hollow (below) is hidden in the stories while the void is reworked step by step.
+⏳ Seen from above through a cutaway, the void is still the old gradient.
 
 Under the `World`'s relief the void starts under the relief, at whatever depth: over
 it, down a trench below the sea's `depth`, the camera is still in the water. From the void
@@ -836,6 +862,14 @@ carries on, the two in one colour where the relief lies level (see
 The void had walls, cliffs about the anchored stage to show scale, until 2026-11-03: they
 belonged to one field, fitted badly with several, cost 0.5–2.5 ms a frame and tied the stage to
 an axis-aligned rectangle. Removed, and parked on the branch `parked/abyss-walls`.
+
+- ⏳ Open (2026-12-10): fog of our own. The void's fog and a zone stack's interior fog share
+  one linear three `Fog` (`SceneFog`, `sdk/utils/scene-fog.ts`), as three compiles a
+  material for whether the scene has a fog and of which kind: swapping linear for
+  exponential recompiles every program. Our own fog shader code, with helpers for hosts to
+  use in their own shaders or to patch three's materials with, would let claims choose
+  their curves (linear, exponential, a clear zone, a tint by direction) side by side
+  without recompiles. Not now.
 
 ### The hollow
 
@@ -1208,6 +1242,11 @@ a stage's flat seabed shades no sea floor (only seen from above). Measured with 
 walls, since removed (2026-11-03), on StageDebug, the sea and seabed on, 210 spheres, Iris Xe
 at 1.92 megapixels, they cost 0.5–2.5 ms a frame below the lid: their mesh, which wrote its
 depth and so had no early depth test, and their haze's sampling on the seabed (about 1.3 ms).
+
+The plain lid's rock is three texture reads where it shows, none past 4.6 times `rockFade`. The
+fog is a few arithmetic operations in every material that takes fog; installing or removing a
+scene's fog recompiles every program, so `SceneFog` holds it while any claim is held and
+changes only its uniforms.
 
 ## Debugging
 

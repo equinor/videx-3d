@@ -455,6 +455,29 @@ uniform float uSceneryVoidLevel; // height of the lid along uSceneryUp, world un
 uniform float uSceneryVoidTransition;
 uniform float uSceneryVoidDetail; // the lid's noise relief: strength, 0 for none
 uniform float uSceneryVoidDetailScale; // world units
+// The plain void's lid's light on the globe (SceneryVoidProps): black from uSceneryVoidReach
+// (world units) on, falling there in the shape uSceneryVoidLightShape (its index,
+// SCENERY_VOID_LIGHT_SHAPE_INDEX), as steep near the camera as uSceneryVoidLightFade (world
+// units) makes it, over the distance as a share of the reach raised to
+// uSceneryVoidLightExponent (sceneryVoidLight). Its rock fades by e to its plain colour over
+// uSceneryVoidRockFade (world units).
+uniform float uSceneryVoidReach;
+uniform float uSceneryVoidLightShape;
+uniform float uSceneryVoidLightFade;
+uniform float uSceneryVoidLightExponent;
+uniform float uSceneryVoidRockFade;
+// How far the eyes have adapted since the camera went under the seabed, each 0 to 1 (the eye
+// adaptation, SceneryVoidProps.adaptation): x the share of its distances the lid's light reaches,
+// y how near full strength it is.
+uniform vec2 uSceneryVoidAdapt;
+// The plain void's lid's colour, on average (SceneryVoidProps.colors.lid), and the tint it takes
+// on with distance on the globe (colors.lidTint), all but 1/e of it over uSceneryVoidTintFade
+// (world units).
+uniform vec3 uSceneryVoidLidColor;
+uniform vec3 uSceneryVoidLidTintColor;
+uniform float uSceneryVoidTintFade;
+// 1 once the lid's rock (hollow-look.glsl's hollowLidRock) is baked: until then it is even.
+uniform float uSceneryVoidRock;
 // Toward the light raking the lid (world): the subsurface light's bearing
 // (SceneryMaterial.setVoidLight).
 uniform vec3 uSceneryVoidLight;
@@ -482,21 +505,84 @@ float sceneryVoidLidFootprint(vec3 hit) {
   return max(d.x, d.y);
 }
 
-// The lid seen at `hit`, `reach` away. The plain void's: an even underside in the ceiling's
-// colour, receding far off into the horizon's (hollowPlainLid, as the hollow's simple style's
-// recedes), so it meets the gradient below the horizon there. With the hollow drawn, the
+// Whether the void's lid goes on below the horizon, the inside of the sphere through it, or the
+// depths lie there. On the globe the plain void's lid is that sphere all round the camera; the
+// hollow's inside its rim, curving down with the globe to meet its walls, while outside the rim,
+// past the walls, the camera is in solid rock. Flat, the lid lies level and the depths below.
+// The same for every pixel.
+bool sceneryVoidLidCurves() {
+  return globeOn() && (uSceneryHollow.x < 0.5 || uHollowView.x > 0.5);
+}
+
+// The plain void's lid's light `dist` from the camera, on the globe: 1 at the camera, 0 from
+// uSceneryVoidReach on, in the shape uSceneryVoidLightShape picks (SceneryVoidLightShape): `x`
+// the distance as a share of the reach, raised to uSceneryVoidLightExponent; `k` the reach over
+// uSceneryVoidLightFade.
+float sceneryVoidLight(float dist) {
+  float x = pow(clamp(dist / uSceneryVoidReach, 0.0, 1.0), uSceneryVoidLightExponent);
+  float k = uSceneryVoidReach / uSceneryVoidLightFade;
+  float shape = uSceneryVoidLightShape;
+  float light;
+  if(shape < 0.5) {
+    light = 1.0 - x;
+  } else if(shape < 1.5) {
+    light = 1.0 - x * x * (3.0 - 2.0 * x);
+  } else if(shape < 2.5) {
+    light = pow(1.0 - x, k);
+  } else if(shape < 3.5) {
+    float end = exp(-k);
+    light = (exp(-k * x) - end) / max(1.0 - end, 1e-6);
+  } else if(shape < 4.5) {
+    light = 1.0 - log(1.0 + k * x) / log(1.0 + k);
+  } else {
+    float end = 1.0 / (1.0 + k * k);
+    light = (1.0 / (1.0 + k * k * x * x) - end) / max(1.0 - end, 1e-6);
+  }
+  return clamp(light, 0.0, 1.0);
+}
+
+// The lid seen at `hit`, `reach` away. The plain void's: the hollow's lid's rock (hollowLidRock)
+// about its own colour (uSceneryVoidLidColor), its roughness lit from the subsurface light's
+// bearing, as the relief's lid is raked (sceneryVoidLidRake), washing out with distance to the
+// plain colour (uSceneryVoidRockFade). On the globe, the inside of a sphere all round the camera
+// (sceneryVoidLidCurves): lit where it is near, tinted with distance (uSceneryVoidLidTintColor)
+// and falling to black at uSceneryVoidReach (sceneryVoidLight); while the eyes adapt
+// (uSceneryVoidAdapt), its light reaches out from the camera and brightens. Flat, it recedes far off into
+// the horizon's colour
+// (hollowPlainLid), so it meets the gradient below the horizon there. With the hollow drawn, the
 // hollow's lid (hollowLid) everywhere, over its rim or past it, from inside it or out, so
 // nothing overhead changes as the camera crosses the rim. A noise relief over either
-// (uSceneryVoidDetail; not over the simple style's), smoothed over the `footprint` a pixel
-// spans there (sceneryVoidLidFootprint): it takes no derivatives.
+// (uSceneryVoidDetail; not over the simple style's), smoothed over the `footprint` a pixel spans
+// there (sceneryVoidLidFootprint): it takes no derivatives.
 vec3 sceneryVoidCeilingOver(vec3 hit, float reach, float footprint) {
   // Pinned to the lid, so it slides and scales as the camera moves; far hits fade out.
   float ripple = 1.0;
   if(uSceneryVoidDetail > 0.0)
     ripple += pnFbmSigned2FilteredOver(sceneryVoidLidCells(hit), 5, footprint) * 2.0 * uSceneryVoidDetail * hollowLidNear(reach);
-  vec3 ceiling = hollowPlainLid(uSceneryVoidCeilingColor, uSceneryVoidHorizonColor, reach) * ripple;
-  if(uSceneryHollow.x > 0.5)
+  vec3 ceiling;
+  if(uSceneryHollow.x > 0.5) {
     ceiling = hollowLid(hit, reach, hollowInside(hit), footprint * uSceneryVoidDetailScale) * (hollowStyleSimple() ? 1.0 : ripple);
+  } else {
+    // The rock's mottle over its mean (about 0.9), so the lid's colour is its average; even
+    // until baked, and where it has washed out (not read past 1%).
+    float rock = 1.0;
+    float shows = exp(-reach / uSceneryVoidRockFade);
+    if(uSceneryVoidRock > 0.5 && shows > 0.01) {
+      vec2 toward = vec2(dot(uSceneryVoidLight, uGlobeEast), dot(uSceneryVoidLight, uGlobeNorth));
+      rock = mix(1.0, hollowLidRock(hit, footprint * uSceneryVoidDetailScale, toward * inversesqrt(max(dot(toward, toward), 1e-6))).x / 0.9, shows);
+    }
+    vec3 lid = uSceneryVoidLidColor * rock;
+    if(sceneryVoidLidCurves()) {
+      // Tinted by distance, as by light scattered between, and falling to black at the reach;
+      // while the eyes adapt, as if it were farther off, and dimmer.
+      float seen = reach / max(uSceneryVoidAdapt.x, 1e-4);
+      float tint = 1.0 - exp(-seen / uSceneryVoidTintFade);
+      ceiling = mix(lid, uSceneryVoidLidTintColor, tint) * sceneryVoidLight(seen) * uSceneryVoidAdapt.y;
+    } else {
+      ceiling = hollowPlainLid(lid, uSceneryVoidHorizonColor, reach) * uSceneryVoidAdapt.y;
+    }
+    ceiling *= ripple;
+  }
   return ceiling;
 }
 
@@ -531,20 +617,14 @@ float sceneryVoidLidCurved(vec3 dir, float depth) {
   return b > 0.0 ? -c / (b + root) : root - b;
 }
 
-// Whether the void's lid goes on below the horizon, curving down with the globe to meet the
-// hollow's walls (inside its rim, the hollow drawn), or the depths lie there: outside the rim,
-// past the walls, the camera is in solid rock. The same for every pixel.
-bool sceneryVoidLidCurves() {
-  return uSceneryHollow.x > 0.5 && globeOn() && uHollowView.x > 0.5;
-}
-
 // Below the level, an endless lid overhead hides the sky and a bottomless gradient fills
 // the view below the horizon (`depths`, sceneryVoidDepths), as a layer over everything else
 // (premultiplied), as much as it has faded in (sceneryVoidUnder). The lid lies level over the
 // camera, by its look up (globeCameraLook), as deep over it as the camera is under the seabed
-// on the globe: far from the stage too, it is where that seabed is. Inside the hollow's rim
-// it curves down with the globe to meet the hollow's walls (sceneryVoidLidCurved), and every
-// view the walls and floor leave is the lid's. Background only, so it never hides data.
+// on the globe: far from the stage too, it is where that seabed is. On the globe it is the
+// inside of the sphere through it (sceneryVoidLidCurved): the plain void's all round the
+// camera, the hollow's inside its rim, curving down to meet its walls, every view the walls
+// and floor leave the lid's (sceneryVoidLidCurves). Background only, so it never hides data.
 vec4 sceneryVoid(vec3 dir, vec3 origin, vec3 depths) {
   float depth = uSceneryVoidLevel - globeViewHeight(origin);
   float under = sceneryVoidUnder(origin);

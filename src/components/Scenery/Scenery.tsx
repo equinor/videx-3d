@@ -37,6 +37,11 @@ import {
 } from '../../sdk/projection/geo-frame';
 import { Vec3 } from '../../sdk/types/common';
 import { directionFromCompass } from '../../sdk/utils/vector-operations';
+import {
+  SCENE_FOG_PRIORITY,
+  SceneFog,
+  type SceneFogClaim,
+} from '../../sdk/utils/scene-fog';
 import { sceneWaterBody } from '../../sdk/materials/water-body';
 import { sceneSky, type SceneSkySource } from '../../sdk/materials/scene-sky';
 import { setSceneGroundMap } from '../../sdk/materials/ground-map';
@@ -138,6 +143,7 @@ import {
   SceneryZone,
   sceneryZone,
   sceneryLidOverCamera,
+  sceneryVoidFogRange,
 } from './scenery-model';
 import { useCameraProbe } from '../../hooks/useCameraSite';
 import {
@@ -549,10 +555,21 @@ export const Scenery = ({
   const voidDepth = toHex(
     voidOptions?.colors?.depth ?? voidDefaults.colors.depth,
   );
+  const voidLid = toHex(voidOptions?.colors?.lid ?? voidDefaults.colors.lid);
+  const voidLidTint = toHex(
+    voidOptions?.colors?.lidTint ?? voidDefaults.colors.lidTint,
+  );
+  const voidTintFade = voidOptions?.tintFade ?? voidDefaults.tintFade;
   const voidTransition = voidOptions?.transition ?? voidDefaults.transition;
   const voidDetail = voidOptions?.detail ?? voidDefaults.detail;
   const voidDetailScale = voidOptions?.detailScale ?? voidDefaults.detailScale;
   const voidFalloff = voidOptions?.falloff ?? voidDefaults.falloff;
+  const voidReach = voidOptions?.reach ?? voidDefaults.reach;
+  const voidLightShape = voidOptions?.lightShape ?? voidDefaults.lightShape;
+  const voidLightFade = voidOptions?.lightFade ?? voidDefaults.lightFade;
+  const voidLightExponent =
+    voidOptions?.lightExponent ?? voidDefaults.lightExponent;
+  const voidRockFade = voidOptions?.rockFade ?? voidDefaults.rockFade;
   // The void as a hollow in the crust about the field: on by default. Compared by value, as
   // the props are an inline object; without `open`, which peels the seabed over it and changes
   // nothing of its look.
@@ -665,7 +682,8 @@ export const Scenery = ({
   // A layout effect, as its bake's below: when both run again (React's Fast Refresh), every
   // cleanup comes before every setup, so what this lets go is baked again, not after.
   useLayoutEffect(() => () => hollow.dispose(), [hollow]);
-  // Its rock and cliffs are baked (SceneryHollowParts.makeTextures).
+  // Its rock and cliffs are baked (SceneryHollowParts.makeTextures), the rock the plain void's
+  // lid's too: with the hollow off as well.
   const [hollowBaked, setHollowBaked] = useState(false);
   // The radius the rim grip left (SceneryHollow.handle), kept until `radius` changes.
   const hollowDragged = useRef<number | null>(null);
@@ -1035,6 +1053,54 @@ export const Scenery = ({
   // 0 the sky's light, 1 the subsurface's; null until the first frame, which takes the zone's.
   const subsurfaceShare = useRef<number | null>(null);
 
+  // The void's fog (SceneryVoidProps.fog), with a sea's void too: a claim on the scene's shared
+  // fog (SceneFog), below a medium's (a zone stack's water or rock about the camera). Held
+  // while it is on, as installing or removing a scene's fog recompiles every program; set
+  // under the seabed (each frame), cleared over it.
+  const fogGiven = voidOptions?.fog;
+  const fogOptions = typeof fogGiven === 'object' ? fogGiven : undefined;
+  const voidFogOn = (hasVoid || hasSea) && fogGiven !== false;
+  const voidFogColorHex = toHex(fogOptions?.color ?? voidDefaults.fog.color);
+  const voidFogStart = fogOptions?.start ?? voidDefaults.fog.start;
+  const voidFogEnd = fogOptions?.end ?? voidDefaults.fog.end;
+  const [voidFogColor] = useState(() => new Color());
+  useLayoutEffect(() => {
+    voidFogColor.set(voidFogColorHex);
+  }, [voidFogColor, voidFogColorHex]);
+  const voidFog = useRef<SceneFogClaim | null>(null);
+  useLayoutEffect(() => {
+    if (!voidFogOn) return;
+    const claim = SceneFog.of(scene).claim(SCENE_FOG_PRIORITY.void);
+    voidFog.current = claim;
+    return () => {
+      claim.release();
+      voidFog.current = null;
+      material.backgroundFogged = true;
+    };
+  }, [scene, voidFogOn, material]);
+  // The void's eye adaptation (SceneryVoidProps.adaptation), in seconds, 0 for at once: its
+  // light reaching out (spread) and brightening. How far each has come since the camera went
+  // under the seabed, 0 to 1: all the way at first.
+  const adaptationGiven = voidOptions?.adaptation;
+  const adaptationOptions =
+    typeof adaptationGiven === 'object' ? adaptationGiven : undefined;
+  const voidSpreadTime =
+    adaptationGiven === false
+      ? 0
+      : Math.max(
+          adaptationOptions?.spread ?? voidDefaults.adaptation.spread,
+          0,
+        );
+  const voidBrightenTime =
+    adaptationGiven === false
+      ? 0
+      : Math.max(
+          adaptationOptions?.brighten ?? voidDefaults.adaptation.brighten,
+          0,
+        );
+  const voidSpread = useRef(1);
+  const voidBrighten = useRef(1);
+
   // Whether what the sky draws is compiled; until then the stand-in is drawn instead.
   const [ready, setReady] = useState(false);
   // The hollow can be drawn: its rock and cliffs baked and the sky's programs, its own among
@@ -1045,6 +1111,10 @@ export const Scenery = ({
   useLayoutEffect(() => {
     material.hollow = hollowDrawn;
   }, [material, hollowDrawn]);
+  // The plain void's lid is the hollow's rock too, once baked; even until then.
+  useLayoutEffect(() => {
+    material.voidRock = hollowBaked;
+  }, [material, hollowBaked]);
   // Stages hand over their parts, compiled with the sky's own (see ScenerySeaState.stage).
   const stages = useRef(new Set<Object3D>());
   const [stageVersion, setStageVersion] = useState(0);
@@ -1371,10 +1441,18 @@ export const Scenery = ({
     material.voidCeilingColor = voidCeiling;
     material.voidHorizonColor = voidHorizon;
     material.voidDepthColor = voidDepth;
+    material.voidLidColor = voidLid;
+    material.voidLidTintColor = voidLidTint;
+    material.voidTintFade = voidTintFade;
     material.voidTransition = voidTransition;
     material.voidDetail = voidDetail;
     material.voidDetailScale = voidDetailScale;
     material.voidFalloff = voidFalloff;
+    material.voidReach = voidReach;
+    material.voidLightShape = voidLightShape;
+    material.voidLightFade = voidLightFade;
+    material.voidLightExponent = voidLightExponent;
+    material.voidRockFade = voidRockFade;
     dirty.current = true;
   }, [
     material,
@@ -1386,10 +1464,18 @@ export const Scenery = ({
     voidCeiling,
     voidHorizon,
     voidDepth,
+    voidLid,
+    voidLidTint,
+    voidTintFade,
     voidTransition,
     voidDetail,
     voidDetailScale,
     voidFalloff,
+    voidReach,
+    voidLightShape,
+    voidLightFade,
+    voidLightExponent,
+    voidRockFade,
   ]);
 
   // Not baked: the bakes keep a level horizon. Inside a World, the World's `globe` says.
@@ -1871,6 +1957,32 @@ export const Scenery = ({
       background: drawn,
     });
     zoneInView.current = zone;
+
+    // Under the seabed the eyes adapt: the view rises from black and the void's light and its
+    // fog reach out from the camera; coming up, reset at once, and nothing fogged.
+    const underVoid = drawn && zone === 'subsurface';
+    const adapt = (done: number, time: number) =>
+      !underVoid ? 0 : time > 0 ? Math.min(done + delta / time, 1) : 1;
+    voidSpread.current = adapt(voidSpread.current, voidSpreadTime);
+    voidBrighten.current = adapt(voidBrighten.current, voidBrightenTime);
+    const spread = MathUtils.smoothstep(voidSpread.current, 0, 1);
+    const brightness = MathUtils.smoothstep(voidBrighten.current, 0, 1);
+    if (underVoid) material.setVoidAdaptation(spread, brightness);
+    else material.setVoidAdaptation(1, 1);
+    const fogClaim = voidFog.current;
+    if (fogClaim) {
+      if (underVoid) {
+        const [near, far] = sceneryVoidFogRange(
+          voidFogStart,
+          voidFogEnd,
+          spread,
+          brightness,
+        );
+        fogClaim.set(voidFogColor, near, far);
+      } else fogClaim.clear();
+    }
+    // The void's background darkens by its own light: out of its fog, not a medium's.
+    material.backgroundFogged = !fogClaim?.shown;
 
     // The subsurface's own light below the seabed, eased into over `transition`.
     const below = zone === 'subsurface' ? 1 : 0;

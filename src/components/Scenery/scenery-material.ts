@@ -63,6 +63,7 @@ import {
   SCENERY_EARTH_RADIUS,
   SCENERY_HOLLOW_RIM,
   SCENERY_HOLLOW_RIM_WEIGHT,
+  SCENERY_VOID_LIGHT_SHAPE_INDEX,
   skyDaylight,
   sceneryDefaults,
   skyMoonlight,
@@ -73,12 +74,17 @@ import type {
   ScenerySkyReflection,
   ScenerySkyShadow,
 } from './scenery-registry';
+import type { SceneryVoidLightShape } from './scenery-model';
 
 // The naked-eye planets (`PLANETS`); scenery.glsl's `uSkyPlanets` has as many.
 const SKY_PLANET_COUNT = 5;
 
 // An empty rectangle: nothing is on a stage.
 const NO_STAGE = [1, 1, -1, -1] as const;
+
+// The background's depth for the scene's fog while it takes it: far beyond any fog range, so it
+// turns to the fog's colour once the fog has density (a medium's, useMediumFog).
+const SCENERY_FOG_FAR = 1e5;
 
 // No clouds' shadows: a reach of 0 (cloud-shadow.glsl). Read, never written: the uniforms take
 // a shadow's own vectors by reference (setCloudShadow).
@@ -314,10 +320,30 @@ export class SceneryMaterial extends ShaderMaterial {
         uSceneryVoidDepthColor: new Uniform(
           new Color(voidDefaults.colors.depth),
         ),
+        uSceneryVoidLidColor: new Uniform(new Color(voidDefaults.colors.lid)),
+        uSceneryVoidLidTintColor: new Uniform(
+          new Color(voidDefaults.colors.lidTint),
+        ),
+        uSceneryVoidTintFade: new Uniform(voidDefaults.tintFade),
         uSceneryVoidTransition: new Uniform(voidDefaults.transition),
         uSceneryVoidDetail: new Uniform(voidDefaults.detail),
         uSceneryVoidDetailScale: new Uniform(voidDefaults.detailScale),
         uSceneryVoidFalloff: new Uniform(voidDefaults.falloff),
+        uSceneryVoidReach: new Uniform(voidDefaults.reach),
+        uSceneryVoidLightShape: new Uniform(
+          SCENERY_VOID_LIGHT_SHAPE_INDEX[voidDefaults.lightShape],
+        ),
+        uSceneryVoidLightFade: new Uniform(voidDefaults.lightFade),
+        uSceneryVoidLightExponent: new Uniform(voidDefaults.lightExponent),
+        uSceneryVoidRockFade: new Uniform(voidDefaults.rockFade),
+        // How far the eyes have adapted since the camera went under the seabed: x the void's
+        // light's distances reached out, y its brightness (setVoidAdaptation).
+        uSceneryVoidAdapt: new Uniform(new Vector2(1, 1)),
+        // The background's depth for the scene's fog (scenery-vertex.glsl): far beyond any fog,
+        // or 0 to leave it out of it (backgroundFogged).
+        uSceneryFogDepth: new Uniform(SCENERY_FOG_FAR),
+        // 1 once the lid's rock is baked (voidRock).
+        uSceneryVoidRock: new Uniform(0),
         // 1 while the sky is drawn; 0 with none, its light the void's gradient (sky).
         uScenerySky: new Uniform(1),
         // Toward the subsurface's light raking the lid (setVoidLight).
@@ -1043,6 +1069,30 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidDepthColor.value.set(value);
   }
 
+  /** the plain void's lid, on average */
+  get voidLidColor(): Color {
+    return this.uniforms.uSceneryVoidLidColor.value;
+  }
+  set voidLidColor(value: ColorRepresentation) {
+    this.uniforms.uSceneryVoidLidColor.value.set(value);
+  }
+
+  /** the tint the plain void's lid takes on with distance, on the globe */
+  get voidLidTintColor(): Color {
+    return this.uniforms.uSceneryVoidLidTintColor.value;
+  }
+  set voidLidTintColor(value: ColorRepresentation) {
+    this.uniforms.uSceneryVoidLidTintColor.value.set(value);
+  }
+
+  /** world units over which the plain void's lid takes on all but 1/e of its tint */
+  get voidTintFade(): number {
+    return this.uniforms.uSceneryVoidTintFade.value;
+  }
+  set voidTintFade(value: number) {
+    this.uniforms.uSceneryVoidTintFade.value = Math.max(value, 1);
+  }
+
   /** depth below the level over which the void fades in */
   get voidTransition(): number {
     return this.uniforms.uSceneryVoidTransition.value;
@@ -1073,6 +1123,81 @@ export class SceneryMaterial extends ShaderMaterial {
   }
   set voidFalloff(value: number) {
     this.uniforms.uSceneryVoidFalloff.value = Math.max(value, 0.01);
+  }
+
+  /** world units from which the plain void's lid, seen from below on the globe, is black */
+  get voidReach(): number {
+    return this.uniforms.uSceneryVoidReach.value;
+  }
+  set voidReach(value: number) {
+    this.uniforms.uSceneryVoidReach.value = Math.max(value, 1);
+  }
+
+  /** how the plain void's lid's light falls to black at the reach */
+  get voidLightShape(): SceneryVoidLightShape {
+    const index = this.uniforms.uSceneryVoidLightShape.value;
+    return (
+      Object.keys(SCENERY_VOID_LIGHT_SHAPE_INDEX) as SceneryVoidLightShape[]
+    ).find(shape => SCENERY_VOID_LIGHT_SHAPE_INDEX[shape] === index)!;
+  }
+  set voidLightShape(value: SceneryVoidLightShape) {
+    this.uniforms.uSceneryVoidLightShape.value =
+      SCENERY_VOID_LIGHT_SHAPE_INDEX[value];
+  }
+
+  /** world units over which the power and exponential falls drop by e near the camera */
+  get voidLightFade(): number {
+    return this.uniforms.uSceneryVoidLightFade.value;
+  }
+  set voidLightFade(value: number) {
+    this.uniforms.uSceneryVoidLightFade.value = Math.max(value, 1);
+  }
+
+  /** the exponent the distance is raised to, as a share of the reach, before any fall */
+  get voidLightExponent(): number {
+    return this.uniforms.uSceneryVoidLightExponent.value;
+  }
+  set voidLightExponent(value: number) {
+    this.uniforms.uSceneryVoidLightExponent.value = Math.max(value, 0.01);
+  }
+
+  /** world units over which the plain void's lid's rock fades by e, to its plain colour */
+  get voidRockFade(): number {
+    return this.uniforms.uSceneryVoidRockFade.value;
+  }
+  set voidRockFade(value: number) {
+    this.uniforms.uSceneryVoidRockFade.value = Math.max(value, 1);
+  }
+
+  /**
+   * How far the eyes have adapted since the camera went under the seabed, each 0 to 1 (the
+   * void's eye adaptation): `spread`, how far the plain void's lid's light distances have
+   * reached out from the camera; `brightness`, how near full strength it is.
+   */
+  setVoidAdaptation(spread: number, brightness: number) {
+    (this.uniforms.uSceneryVoidAdapt.value as Vector2).set(
+      MathUtils.clamp(spread, 0, 1),
+      MathUtils.clamp(brightness, 0, 1),
+    );
+  }
+
+  /**
+   * Whether the background takes the scene's fog (a medium's, turning it to the fog's colour);
+   * off while the fog is the void's, as the void's background darkens by its own light.
+   */
+  get backgroundFogged(): boolean {
+    return this.uniforms.uSceneryFogDepth.value > 0;
+  }
+  set backgroundFogged(value: boolean) {
+    this.uniforms.uSceneryFogDepth.value = value ? SCENERY_FOG_FAR : 0;
+  }
+
+  /** whether the lid's rock (the hollow's, baked with it off too) is in: until then the lid is even */
+  get voidRock(): boolean {
+    return this.uniforms.uSceneryVoidRock.value > 0.5;
+  }
+  set voidRock(value: boolean) {
+    this.uniforms.uSceneryVoidRock.value = value ? 1 : 0;
   }
 
   /**

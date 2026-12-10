@@ -283,16 +283,23 @@ export type SceneryVoidProps = {
   /**
    * The void's gradient ({@link VoidGradient}): the stand-in draws it while the sky compiles,
    * the plain void below its horizon, and with the `Scenery`'s `sky={false}` it lights the
-   * scene and its seas reflect it. The plain void's lid is `ceiling`, receding far off into
-   * `horizon`. Past the hollow's walls the void is black.
+   * scene and its seas reflect it. Past the hollow's walls the void is black.
    */
   colors?: {
-    /** straight up, and the plain void's lid */
+    /** straight up */
     ceiling?: ColorRepresentation;
-    /** where ceiling and depths meet */
+    /** where ceiling and depths meet; on a flat world the plain void's lid recedes into it far off */
     horizon?: ColorRepresentation;
-    /** straight down */
+    /** straight down. Default black */
     depth?: ColorRepresentation;
+    /** the plain void's lid, on average: its rock varies about it. Default '#3e3c38' */
+    lid?: ColorRepresentation;
+    /**
+     * The tint the plain void's lid takes on with distance on the globe, as scattered light
+     * between (`tintFade`); its light still falls to black at `reach`. The lid's own colour for
+     * no tint. Default '#222222'
+     */
+    lidTint?: ColorRepresentation;
   };
   /** depth below `level` over which the void fades in, in world units; without a sea only, as under one it begins at the seabed. Default 200 */
   transition?: number;
@@ -302,6 +309,56 @@ export type SceneryVoidProps = {
   detailScale?: number;
   /** how the gradient darkens below the horizon: its exponent; smaller reaches the depth colour sooner. Default 0.5 */
   falloff?: VoidGradient['falloff'];
+  /**
+   * How far the plain void's lid is lit, in world units: on the globe, from below, the lid is
+   * the inside of a sphere all round the camera, `colors.lid` where it is near and darkening
+   * with the distance from the camera (`lightShape`), black from this distance on. Default 17820000
+   */
+  reach?: number;
+  /** how the plain void's lid's light falls from the camera to black at `reach` (see {@link SceneryVoidLightShape}). Default 'inverse-square' */
+  lightShape?: SceneryVoidLightShape;
+  /**
+   * How steep the power, exponential, logarithmic and inverse-square falls are near the camera,
+   * in world units: the power and exponential fall by e over about this distance, the inverse
+   * square to half. As long as `reach` or longer, they are almost even. Default 1600000
+   */
+  lightFade?: number;
+  /**
+   * Shapes any fall: it is taken over the distance raised to this, as a share of `reach`. Below 1
+   * everything comes sooner, the light falling fast near the camera and lingering far off;
+   * above 1 later, the light held near and falling late. Default 1
+   */
+  lightExponent?: number;
+  /**
+   * Distance from the camera over which the plain void's lid takes on its tint (`colors.lidTint`)
+   * by all but 1/e, in world units: 1 − e^(−distance / this) of it. Default 10000
+   */
+  tintFade?: number;
+  /**
+   * Distance from the camera over which the plain void's lid's rock fades by e, in world units:
+   * close to the lid it is rough rock; farther off it washes out to the lid's plain colour, and
+   * past some 4.6 times this it is not read at all. Default 60000
+   */
+  rockFade?: number;
+  /**
+   * Fog over the scene while the camera is under the seabed: it dims what lies far off, toward
+   * `color`, from `start` to `end`. It is a claim on the scene's shared fog (`SceneFog`, a linear
+   * `Fog` as `scene.fog`), so it reaches every material that takes fog, the host's too; inside a
+   * medium (a zone stack's water or rock) that one's fog is drawn instead. The void's background
+   * is left out of it, as it darkens by its own light (`reach`). Over the seabed nothing is
+   * fogged. Held while it is on, as installing or removing a scene's fog recompiles every
+   * program; a fog the host set on the scene itself is left alone. It hides nothing: to stop
+   * drawing what lies far off, use the `Distance` component. `false` for none. Default on
+   */
+  fog?: boolean | SceneryVoidFog;
+  /**
+   * Eye adaptation on going under the seabed: the view rises from black to full strength over
+   * `brighten`, while the void's light and its fog reach out from the camera over `spread`, so
+   * what is near shows first. What lies in the scene is dimmed through the void's fog (`fog`):
+   * without it, only the void itself adapts. Coming up, it is gone at once. `false` for none.
+   * Default on
+   */
+  adaptation?: boolean | SceneryVoidAdaptation;
   /**
    * The void as a hollow in the crust under the field (see {@link SceneryHollow}): a floor
    * deep under the seabed and walls about it, which the seabed is the lid of. Opening it
@@ -313,6 +370,83 @@ export type SceneryVoidProps = {
    * documents/void.md. Default on
    */
   hollow?: boolean | SceneryHollow;
+};
+
+/** The void's fog ({@link SceneryVoidProps.fog}). */
+export type SceneryVoidFog = {
+  /** what it dims toward. Default black */
+  color?: ColorRepresentation;
+  /** distance from the camera, in world units, nearer than which nothing is fogged. Default 50000 */
+  start?: number;
+  /** distance from the camera, in world units, from which everything is `color`. Default 100000 */
+  end?: number;
+};
+
+/** The void's eye adaptation ({@link SceneryVoidProps.adaptation}); 0 for at once. */
+export type SceneryVoidAdaptation = {
+  /** seconds the void's light and its fog take to reach out from the camera to their full distances. Default 1.5 */
+  spread?: number;
+  /** seconds the view takes to rise from black to full strength. Default 1.5 */
+  brighten?: number;
+};
+
+/**
+ * The void's fog's edges, `[near, far]`, its own `start` to `end` as the eyes adapt: reached
+ * out to `spread` of them (0 to 1), and `brightness` (0 to 1) of full strength. The fog is
+ * three's linear one, smoothstep(near, far, d), which cannot both dim everything evenly and
+ * leave what is nearer than `start` untouched. So while brightening its near edge lies behind
+ * the camera, where what is at the camera is dimmed by 1 − `brightness`, as the void itself
+ * is, and what is farther more; the clear zone (`start · spread`) comes back only over the
+ * last tenth, continuously, what is near leading the void by a few percent at most.
+ */
+export function sceneryVoidFogRange(
+  start: number,
+  end: number,
+  spread: number,
+  brightness: number,
+): [number, number] {
+  const far = Math.max(end, start) * spread;
+  // How far along the fog the camera then lies, s, where smoothstep(s) = 1 − brightness.
+  const b = MathUtils.clamp(brightness, 0, 1);
+  const s = Math.min(0.5 - Math.sin(Math.asin(2 * b - 1) / 3), 0.999999);
+  const dimmed = -(s / (1 - s)) * far;
+  return [
+    MathUtils.lerp(dimmed, start * spread, MathUtils.smoothstep(b, 0.9, 1)),
+    far,
+  ];
+}
+
+/**
+ * How the plain void's lid's light falls with the distance from the camera
+ * ({@link SceneryVoidProps.lightShape}), from its full colour at the camera to black at `reach`;
+ * `x` the distance as a share of `reach`, raised to `lightExponent`, `k` `reach / lightFade`:
+ * - `'linear'`: evenly, 1 − x.
+ * - `'smooth'`: an S, held near, falling fastest halfway, easing into black: 1 − smoothstep(x).
+ * - `'power'`: fast near, slowing into black: (1 − x)^k.
+ * - `'exponential'`: fast near, ever slower, a long faint tail: e^(−k·x), eased to 0 at `reach`.
+ * - `'logarithmic'`: faster still near, then slowly: 1 − ln(1 + k·x) / ln(1 + k).
+ * - `'inverse-square'`: as a lamp's light, held over the first `lightFade`, then falling with
+ *   the square of the distance: 1 / (1 + (k·x)²), eased to 0 at `reach`.
+ */
+export type SceneryVoidLightShape =
+  | 'linear'
+  | 'smooth'
+  | 'power'
+  | 'exponential'
+  | 'logarithmic'
+  | 'inverse-square';
+
+/** The index each {@link SceneryVoidLightShape} has in the shader (scenery.glsl). */
+export const SCENERY_VOID_LIGHT_SHAPE_INDEX: Record<
+  SceneryVoidLightShape,
+  number
+> = {
+  linear: 0,
+  smooth: 1,
+  power: 2,
+  exponential: 3,
+  logarithmic: 4,
+  'inverse-square': 5,
 };
 
 /**
@@ -688,12 +822,24 @@ export const sceneryDefaults = {
     colors: {
       ceiling: VOID_GRADIENT_DEFAULTS.ceiling,
       horizon: VOID_GRADIENT_DEFAULTS.horizon,
-      depth: VOID_GRADIENT_DEFAULTS.depth,
+      // Black straight down, where the cutaway and a flat world's void show the gradient.
+      depth: '#000000',
+      // The lid's colour on average, under its rock, and the tint it takes on far off.
+      lid: '#3e3c38',
+      lidTint: '#222222',
     },
     transition: 200,
     detail: 0,
     detailScale: 1000,
     falloff: VOID_GRADIENT_DEFAULTS.falloff,
+    reach: 17820000,
+    lightShape: 'inverse-square' as SceneryVoidLightShape,
+    lightFade: 1600000,
+    lightExponent: 1,
+    tintFade: 10000,
+    rockFade: 60000,
+    fog: { color: '#000000', start: 50000, end: 100000 },
+    adaptation: { spread: 1.5, brighten: 1.5 },
     hollow: {
       style: 'calm' as SceneryHollowStyle,
       radius: 100000,
