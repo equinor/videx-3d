@@ -546,10 +546,9 @@ export type ZoneStackInteriorFog = {
    * leaves wellbores and other geometry readable is more useful than the blackout
    * physical realism would ask for.
    *
-   * ⚠️ Three's `FogExp2` is `exp(−(d / visibility)²)`, so it saturates
-   * QUADRATICALLY: ~63% fogged at this distance and ~98% at twice it. There is no
-   * way to bound it short of patching the fog zone in every shader, so the only
-   * control over how much you can see is this number.
+   * ⚠️ The fog follows `exp(−(d / visibility)²)` (the scene's shared linear fog
+   * drawn to match it, `SceneFog`): ~62% fogged at this distance and all of it at
+   * twice it. So the only control over how much you can see is this number.
    */
   visibility?: number;
   /**
@@ -565,12 +564,14 @@ export type ZoneStackInteriorFog = {
   /** metres over which a medium fades in at its boundaries. Default 5 */
   transition?: number;
   /**
-   * Seconds for the fog to catch up with a step change. Default 0.12.
+   * Seconds for the fog to thin after a step change: leaving a medium, or into a
+   * thinner one. It thickens at once. Default 0.12.
    *
    * ⚠️ Needed at all because a medium's own boundaries ramp smoothly but leaving
    * one SIDEWAYS — past the edge of the drawn footprint, or through a section plane
    * — has no distance to ramp over. Keep it short: this is a cue, and a slow one
-   * reads as a bug.
+   * reads as a bug. Not on the way in: eased in through a zone's side wall, the
+   * interior flashed unfogged for a few frames.
    */
   settle?: number;
 };

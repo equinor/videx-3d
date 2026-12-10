@@ -644,14 +644,15 @@ far walls and the background melt into it rather than standing out as a band.
 > changes every material's program cache key, so there is no free "disabled" state.
 > Absent, nothing subscribes to the frame loop and no shader differs.
 
-> ⚠️ Three's `FogExp2` is `exp(−(d / visibility)²)`, so it saturates
-> **quadratically**: ~63% fogged at `visibility` and ~98% at twice it. There is no
-> way to bound it short of patching the fog zone in every shader.
+> ⚠️ The fog follows `exp(−(d / visibility)²)` (the scene's shared linear fog, `SceneFog`,
+> drawn to match it): ~62% fogged at `visibility` and all of it at twice it.
 
 > ⚠️ `settle` is needed at all because a medium's own boundaries ramp smoothly but
 > leaving one **sideways** — past the edge of the drawn footprint, or through a
 > section plane — has no distance to ramp over. Keep it short: this is a positional
-> *cue*, and a slow one reads as a bug.
+> *cue*, and a slow one reads as a bug. It eases the fog only as it **thins**: it
+> thickens at once, as eased in through a zone's side wall the interior flashed
+> unfogged for a few frames.
 
 The block's base is **derived**, not sampled: a carrier floor is deliberately not
 sampleable (see [sampling-and-perf.md](./sampling-and-perf.md)).

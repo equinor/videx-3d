@@ -69,17 +69,17 @@ export const StackInteriorFog = ({
 }: StackInteriorFogProps) => {
   const level = -(sea?.depth ?? 0);
   // The water's look (its optics): the fog in it closes in as what lies in the water fades,
-  // 5% of it left at the clarity. `FogExp2` is exp(-(d * density)^2), so that is sqrt(ln 20)
-  // over the clarity. Its colour is the water's as its walls draw it from inside, looking
-  // level at the camera's depth, so the far walls melt into it.
+  // 5% of it left at the clarity. The fog follows exp(-(d * density)^2) (useMediumFog), so
+  // that is sqrt(ln 20) over the clarity. Its colour is the water's as its walls draw it from
+  // inside, looking level at the camera's depth, so the far walls melt into it.
   const waterOptics = waterOpticsOf(sea?.optics, sea ?? {});
   const opticsColor = waterOptics.color;
   const opticsClarity = waterOptics.clarity;
   const waterDensity = Math.sqrt(WATER_FADE) / Math.max(opticsClarity, 1e-3);
   const rockColor = interiorFog.rockColor ?? '#0b0a08';
-  // ⚠️ `FogExp2` is exp(-(d * density)^2), so 1 / visibility puts ~63% fog at that
-  // distance. Expressed as a distance because a useful density at field scale is a
-  // number like 0.0025, which nobody can reason about.
+  // ⚠️ The fog follows exp(-(d * density)^2) (useMediumFog), so 1 / visibility puts ~63%
+  // fog at that distance. Expressed as a distance because a useful density at field scale
+  // is a number like 0.0025, which nobody can reason about.
   const rockDensity = 1 / Math.max(interiorFog.visibility ?? 400, 1e-3);
   const span = Math.max(interiorFog.transition ?? 5, 1e-3);
   const wantsWater = interiorFog.water !== false && !!sea;

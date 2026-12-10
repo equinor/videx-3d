@@ -224,6 +224,8 @@ export type {
   CameraSiteStore,
   CameraWater,
 } from './utils/camera-site';
+export { SCENE_FOG_PRIORITY, SceneFog } from './utils/scene-fog';
+export type { SceneFogClaim } from './utils/scene-fog';
 export type { FenceSideName } from './utils/one-sided-offset';
 export type { SeaSwell } from './weather/sea-spectrum';
 export type { WaterQuality } from './weather/sea-state';

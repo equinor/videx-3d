@@ -2479,7 +2479,7 @@ export const Default: Story = {
         interiorFogVisibility: {
           control: { type: 'range', min: 10, max: 3000, step: 10 },
           description:
-            'Roughly how far you can see inside the medium, in metres. The fog (`FogExp2`) thickens quickly: about 63% at this distance, 98% at twice it.',
+            'Roughly how far you can see inside the medium, in metres. The fog (the scene\u2019s shared fog, `SceneFog`) thickens quickly: about 62% at this distance, all of it at twice it.',
           table: { category: 'Interior fog' },
         },
         interiorFogTransition: {
@@ -2491,7 +2491,7 @@ export const Default: Story = {
         interiorFogSettle: {
           control: { type: 'range', min: 0, max: 1, step: 0.02 },
           description:
-            'Seconds for the fog to catch up with a sudden change. Keep it short: leaving a medium sideways has no distance to fade over, and a slow settle looks like a fault.',
+            'Seconds for the fog to thin after a sudden change (it thickens at once). Keep it short: leaving a medium sideways has no distance to fade over, and a slow settle looks like a fault.',
           table: { category: 'Interior fog' },
         },
         interiorFogBackground: {

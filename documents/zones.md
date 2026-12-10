@@ -1168,8 +1168,9 @@ from outside.
 
 ⭐ **Scene fog is the cheap answer**, because it attenuates by DISTANCE FROM THE
 CAMERA — the quantity that matters underwater and the one nothing else here
-measures. `useUnderwaterFog` installs a `FogExp2` while the camera is inside the
-water, at the water body's own `bodyFogDensity` so the two agree by construction.
+measures. `useMediumFog` holds a claim on the scene's shared fog (`SceneFog`, a linear
+three `Fog`) while the camera is inside the water, at the water body's own
+`bodyFogDensity`, drawn to follow `exp(−(density·d)²)`, so the two agree by construction.
 
 ⚠️⚠️ **"Below sea level" is NOT the test, and using it is a show-stopper.** Water
 occupies the volume between the surface and the bed, over the footprint the bed is
@@ -1187,7 +1188,12 @@ here", and the test is one sample per frame against an index that already exists
   the water plane and the camera in different spaces.
 - ⚠️ The fog ramps over `transition` metres below the surface AND above the bed, so
   both boundaries fade. The FOOTPRINT edge has no distance to ramp over, so the
-  amount is additionally damped over ~0.25 s — otherwise crossing it pops.
+  amount is additionally damped (`settle`, 0.12 s) as it THINS — otherwise leaving
+  sideways pops. ⚠️ Only as it thins: it THICKENS at once. Damped both ways, entering
+  through a hard boundary — a zone's side wall, deep under its top where `transition`
+  never applies — showed the interior almost unfogged for a few frames before the fog
+  closed in, a flash brighter than the wall just passed (measured 2026-12-10, at HEAD
+  too). Entering, a step into the fog reads as having gone in.
 
 ⭐⭐ It also **reaches host geometry**. A vessel, a facility, a pipeline or a
 wellbore is fogged for free, because stock three materials support fog — which is
@@ -1203,10 +1209,18 @@ this section used to call for.
   water in the way. ⚠️ The water BODY is deliberately NOT: its walls already fog
   themselves by view distance (`bodyFogDensity`), and scene fog on top would count
   the same water twice.
-- ⭐ **The fog is installed once and its DENSITY ramped to zero out of water**,
-  rather than being attached and detached. Adding or removing `scene.fog` changes
-  every material's program cache key, so toggling would recompile the scene's
-  shaders each time the camera left the water.
+- ⭐ **The fog is installed once and its claim cleared out of water**, rather than
+  being attached and detached. Adding or removing `scene.fog` changes every
+  material's program cache key, so toggling would recompile the scene's shaders
+  each time the camera left the water.
+- ⭐ **The fog is shared** (`SceneFog`, `sdk/utils/scene-fog.ts`) with the void's
+  under a `Scenery`'s seabed (`SceneryVoidProps.fog`): one linear `Fog` for the
+  scene, each user a claim with a priority, the highest wanting fog drawn. Inside a
+  medium its claim wins; out of one it lets go as soon as it has faded, leaving the
+  fog to the void's. Since the fog never changes kind, handing it over recompiles
+  nothing. It used to be a `FogExp2` of its own, which shut the void's out for as
+  long as `interiorFog` was declared. A linear fog from 0 to √(ln 20) / density
+  follows `exp(−(density·d)²)` within a few percent, all of it where that reached 95%.
 - ⚠️ `scene.fog` and `scene.background` are HOST state. Both are saved and handed
   back on unmount.
 - ⚠⚠ **There is no free "disabled" state, which is why `interiorFog` is absent by
@@ -1227,7 +1241,7 @@ this section used to call for.
   breaks that unless the host sets its own. It is worse on a BRIGHT background than
   a dark one: fog toward deep blue against a white sky reads as a haze hanging in a
   room rather than as a medium.
-- ⚠️ Three's `FogExp2` is `exp(−(density·d)²)` while the water body is
+- ⚠️ The scene fog follows `exp(−(density·d)²)` while the water body is
   `1 − exp(−d·k)`, so the same density does not give the same curve on both sides
   of a wall. They agree in magnitude, not in shape.
 
@@ -1244,13 +1258,12 @@ have. Physical realism says you should see nothing inside rock — but a blackou
 adds to the disorientation rather than resolving it, and it hides the wellbores
 that are the reason to be down there. Dimming is the useful reading.
 
-⚠️ Which is why the knob is `visibility` IN METRES rather than a density. Three's
-`FogExp2` is `exp(−(d / visibility)²)` — it saturates QUADRATICALLY, ~63% at that
-distance and ~98% at twice it — and there is no way to bound fog short of patching
-the fog zone in every shader. So the amount you can see is chosen entirely by this
-one number, and a useful density at field scale is something like 0.0025, which
-nobody can reason about. ⚠️ The sea keeps `bodyFogDensity`, because that one also
-feeds the water body's wall shader and the two must agree.
+⚠️ Which is why the knob is `visibility` IN METRES rather than a density. The fog
+follows `exp(−(d / visibility)²)` — ~62% at that distance and all of it at twice
+it — so the amount you can see is chosen entirely by this one number, and a useful
+density at field scale is something like 0.0025, which nobody can reason about.
+⚠️ The sea keeps `bodyFogDensity`, because that one also feeds the water body's
+wall shader and the two must agree.
 
 ⭐ **Wellbores need nothing.** `tube-material` and the trajectory and ribbon
 materials have carried `fog: true` all along, so they are fogged automatically and

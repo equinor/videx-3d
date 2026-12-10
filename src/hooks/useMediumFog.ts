@@ -1,8 +1,17 @@
 import { RefObject, useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { Color, FogExp2, Group, Matrix4, type Scene, Vector3 } from 'three';
+import { Color, Group, Matrix4, type Scene, Vector3 } from 'three';
 import { useCameraSite } from './useCameraSite';
 import type { CameraMedium } from '../sdk/utils/camera-site';
+import {
+  SCENE_FOG_PRIORITY,
+  SceneFog,
+  type SceneFogClaim,
+} from '../sdk/utils/scene-fog';
+
+// A medium's fog follows exp(−(density·d)²): the shared linear fog (smoothstep from 0) follows it
+// within a few percent out to √(ln 20) / density, where that reaches 95% and this all of it.
+const MEDIUM_FOG_REACH = Math.sqrt(Math.log(20));
 
 /** What the camera is standing in, as {@link useMediumFog} needs it. */
 export type FogMedium = CameraMedium;
@@ -33,7 +42,10 @@ export type MediumFogOptions = {
    * hanging in the room. Turning this off means setting your background yourself.
    */
   background?: boolean;
-  /** seconds for the fog to catch up with a step change. Default 0.12 */
+  /**
+   * Seconds the fog takes to thin after a step change: leaving a medium, or into a thinner
+   * one. It thickens at once. Default 0.12
+   */
   settle?: number;
 };
 
@@ -60,6 +72,12 @@ export type MediumFogOptions = {
  * uniforms are hand-built rather than merged from a `ShaderLib` entry must add
  * `UniformsLib.fog`, or three throws inside `refreshFogUniforms`.
  *
+ * ⭐ The scene's fog is shared ({@link SceneFog}): this holds a claim on it at
+ * `SCENE_FOG_PRIORITY.medium`, so inside a medium it wins over the void's under a
+ * `Scenery`'s seabed, and outside one leaves the fog to it. The medium's density is
+ * drawn by the shared linear fog, from 0 out to √(ln 20) / density, within a few
+ * percent of `exp(−(density·d)²)`.
+ *
  * ⚠️ Mount this only while the effect is wanted. Installing `scene.fog` at all
  * changes every material's program cache key, so an always-mounted "disabled"
  * version would not be free.
@@ -73,7 +91,9 @@ export function useMediumFog({
   const scene = useThree(state => state.scene);
   const gl = useThree(state => state.gl);
   const cameraSite = useCameraSite();
-  const fog = useMemo(() => new FogExp2(0x000000, 0), []);
+  // The medium's colour, eased toward it as the fog is (the fog's own is the shared one's).
+  const color = useMemo(() => new Color(0x000000), []);
+  const claim = useRef<SceneFogClaim | null>(null);
   const eye = useMemo(() => new Vector3(), []);
   const inverse = useMemo(() => new Matrix4(), []);
   const target = useMemo(() => new Color(), []);
@@ -89,12 +109,13 @@ export function useMediumFog({
   const strength = useRef(0);
 
   useEffect(() => {
-    const previousFog = scene.fog;
+    const held = SceneFog.of(scene).claim(SCENE_FOG_PRIORITY.medium);
+    claim.current = held;
     const current: HostBackground = { background: null, lerpable: true };
     host.current = current;
-    scene.fog = fog;
     return () => {
-      scene.fog = previousFog;
+      held.release();
+      claim.current = null;
       // Unless the host has set a background of its own meanwhile.
       if (owns.current && scene.background === blended)
         scene.background = current.background;
@@ -103,10 +124,10 @@ export function useMediumFog({
       presence.current = 0;
       strength.current = 0;
     };
-  }, [scene, fog, blended]);
+  }, [scene, blended]);
 
   useFrame(({ camera }, delta) => {
-    if (!host.current) return;
+    if (!host.current || !claim.current) return;
 
     let inside: FogMedium | null;
     if (medium) {
@@ -119,17 +140,34 @@ export function useMediumFog({
       inside = medium(eye.x, eye.y, eye.z);
     } else inside = cameraSite.get(camera).medium;
 
-    // ⚠️ Damped rather than applied directly. A medium's own boundaries give smooth
-    // ramps, but leaving one sideways — past the edge of the drawn footprint, or
-    // through a section plane — is a hard boundary with no distance to ramp over.
+    // ⚠️ Thickening at once, thinning damped. Leaving a medium sideways — past the
+    // edge of the drawn footprint, or through a section plane — is a hard boundary
+    // with no distance to ramp over, and the fog snapping away there pops: it eases
+    // out over `settle`. Entering through one, eased in the same way, showed the
+    // interior almost unfogged for a few frames before the fog closed in, a flash
+    // brighter than the wall just passed (through a zone's side, deep under its top,
+    // where its `transition` ramp never applies): it comes in at once. Through a
+    // medium's own boundaries its `amount` ramps it either way.
     const k = 1 - Math.exp(-delta / Math.max(settle, 1e-3));
-    presence.current += ((inside ? inside.amount : 0) - presence.current) * k;
-    strength.current +=
-      ((inside ? inside.density * inside.amount : 0) - strength.current) * k;
-    if (inside) fog.color.lerp(target.set(inside.color), k);
+    const fresh = presence.current < 1e-3;
+    const ease = (from: number, to: number) =>
+      to >= from ? to : from + (to - from) * k;
+    presence.current = ease(presence.current, inside ? inside.amount : 0);
+    strength.current = ease(
+      strength.current,
+      inside ? inside.density * inside.amount : 0,
+    );
+    // Its colour too, entering from no medium; eased from one medium into another.
+    if (inside) {
+      if (fresh) color.set(inside.color);
+      else color.lerp(target.set(inside.color), k);
+    }
 
     const p = presence.current < 1e-3 ? 0 : presence.current;
-    fog.density = strength.current;
+    // Out of the medium, left to a lesser claim (the void's) as soon as it has faded.
+    if (p > 0 && strength.current > 0)
+      claim.current.set(color, 0, MEDIUM_FOG_REACH / strength.current);
+    else claim.current.clear();
 
     if (!background) return;
     if (p <= 0) {
@@ -152,7 +190,7 @@ export function useMediumFog({
     }
     // ⭐ Interpolated, so leaving a medium fades the background out with the fog
     // instead of snapping once the density crosses zero.
-    if (host.current.lerpable) blended.copy(base).lerp(fog.color, p);
-    else blended.copy(fog.color);
+    if (host.current.lerpable) blended.copy(base).lerp(color, p);
+    else blended.copy(color);
   });
 }
