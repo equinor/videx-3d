@@ -24,6 +24,7 @@ import {
 import {
   SceneryArgsFeatures,
   SceneryArgsMinimap,
+  SceneryDemoField,
 } from '../../../storybook/components/scenery-features';
 import {
   demoPipelineStyle,
@@ -158,6 +159,7 @@ type ReliefTilesArgs = {
   tileWireframe: boolean;
   tileStats: boolean;
   pipelines: boolean;
+  field: boolean;
   minimap: boolean;
   hide: string[];
   panel: boolean;
@@ -258,6 +260,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           />
         )}
       </SceneryGenerators>
+      {args.field && <SceneryDemoField reservoir reservoirRamp="rainbow" />}
       {args.minimap && (
         <SceneryArgsMinimap
           frame={demoFrame}
@@ -272,7 +275,8 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
 
 /**
  * The relief drawn from tiles (`<GeoRelief>`) under a `Scenery`, to debug them: the demo reliefs
- * merged about the field, a stage over it, and the sea, the void and the sky as the scenery's
+ * merged about the field, a stage over it, the field's wellbores and reservoir top (`field`),
+ * and the sea, the void and the sky as the scenery's
  * controls set them. See which tiles are drawn and how deep (`tileDebug` `tiles`: each tinted by
  * its depth and outlined, red where it is a leaf), which relief gave the ground (`layers`: grey
  * for the flat base), and what they draw and hold (`tileStats`, bottom left). Alt+click a tile
@@ -329,6 +333,7 @@ const meta = {
         tileWireframe: false,
         tileStats: true,
         pipelines: false,
+        field: true,
         minimap: false,
         hide: [],
         panel: true,
@@ -452,6 +457,11 @@ const meta = {
           description:
             'An inlet map (`Minimap`), bottom right, of the ticked reliefs: on TODAY\u2019s tiles from tiles of its own; on DATA\u2019s from the relief store\u2019s (`TopDownTileSelection`), what it lacks loaded with their relief alone, a load at a time beside the main view\u2019s.',
           table: { category: 'Tile consumers' },
+        },
+        field: {
+          description:
+            'The demo field (`SceneryDemoField`): its wellbores, coloured by well, and the top of its reservoir (the Hugin Fm.), some 3 km down, on a rainbow over its depths.',
+          table: { category: 'Field' },
         },
         hide: sceneryHideArgType,
         panel: {

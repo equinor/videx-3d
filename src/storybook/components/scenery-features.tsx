@@ -14,6 +14,7 @@ import type {
   SceneryVoidProps,
   ScenerySeaProps,
 } from '../../components/Scenery/scenery-model';
+import type { ColorRampRef } from '../../common/color-ramps';
 import { Surface } from '../../components/Surfaces/Surface';
 import { UtmArea, UtmPosition } from '../../components/UtmArea';
 import { Trajectory } from '../../components/Wellbores/Trajectory/Trajectory';
@@ -154,15 +155,18 @@ const wellColors = scaleOrdinal([
 /**
  * The demo field for a scenery story, in its own `UtmArea`: every wellbore, a trajectory
  * `wellSize` times as thick as a plain one (0.1 m), coloured by well; and with `reservoir`,
- * the top of its reservoir (the Hugin Fm.), some 3 km down, coloured by depth. Inside the
- * story's `World` (its frame the field's, `demoFrame`), beside the `Scenery`.
+ * the top of its reservoir (the Hugin Fm.), some 3 km down, coloured by depth along
+ * `reservoirRamp`. Inside the story's `World` (its frame the field's, `demoFrame`), beside the
+ * `Scenery`.
  */
 export const SceneryDemoField = ({
   wellSize = 50,
   reservoir = false,
+  reservoirRamp = 3,
 }: {
   wellSize?: number;
   reservoir?: boolean;
+  reservoirRamp?: ColorRampRef;
 }) => {
   const wellbores = useWellboreHeaders();
   const surfaces = useSurfaceMeta();
@@ -180,7 +184,7 @@ export const SceneryDemoField = ({
           <Surface
             meta={surface}
             useColorRamp
-            colorRamp={3}
+            colorRamp={reservoirRamp}
             rampMin={surface.displayMin}
             rampMax={surface.displayMax}
             contours={{ interval: 25, major: 0 }}
