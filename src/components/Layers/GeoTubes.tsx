@@ -62,7 +62,10 @@ import {
 export type GeoTubeStyle = {
   /** Default '#ffb000' */
   color?: ColorRepresentation;
-  /** Default 1 */
+  /**
+   * Below 1 drawn see-through, after the opaque features, which hide each other and it by
+   * depth; see-through features do not hide each other. Default 1
+   */
   opacity?: number;
   /** outer diameter as built, metres: drawn `exaggeration` times as wide, and never under `minPixels`. Default 0.5 */
   diameter?: number;
@@ -206,20 +209,30 @@ export const GeoTubes = <P,>({
   const styles = useMemo(() => new GeoTileStyles(2), []);
   useEffect(() => () => styles.dispose(), [styles]);
   const styleKey = typeof style === 'function' ? style : JSON.stringify(style);
-  const { texture: styleTexture, translucent: anyTranslucent } = useMemo(() => {
+  const {
+    texture: styleTexture,
+    translucent: anyTranslucent,
+    opaque: anyOpaque,
+  } = useMemo(() => {
     let translucent = false;
+    let opaque = false;
     const texture = styles.set(features.length, (id, out, at) => {
       const given = typeof style === 'function' ? style(features[id]) : style;
       color.set(given.color ?? '#ffb000');
       const alpha = given.opacity ?? 1;
       if (alpha < 1) translucent = true;
+      else opaque = true;
       out.set([color.r, color.g, color.b, alpha], at);
       out.set([given.diameter ?? 0.5, 0, 0, 0], at + 4);
     });
-    return { texture, translucent };
+    return { texture, translucent, opaque };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by the style's content
   }, [styles, features, styleKey]);
-  const translucent = anyTranslucent || opacity < 1;
+  // Opaque and see-through features together: drawn apart, the opaque ones writing depth so
+  // they hide each other (one see-through draw for all wrote none: every tube showed through
+  // the others), then the see-through ones over them. Else one draw, see-through if any is.
+  const split = anyTranslucent && anyOpaque && opacity >= 1;
+  const translucent = !split && (anyTranslucent || opacity < 1);
 
   const nodes = useMemo(() => new GeoTubeNodes(maxNodes), [maxNodes]);
   useEffect(() => () => nodes.dispose(), [nodes]);
@@ -269,6 +282,7 @@ export const GeoTubes = <P,>({
             drawn,
             scenery,
             translucent,
+            only: split ? 'opaque' : undefined,
           })
         : null,
     // The style's texture is set below; the sky's defines are compiled in.
@@ -281,22 +295,46 @@ export const GeoTubes = <P,>({
       drawn,
       scenery,
       translucent,
+      split,
       definesKey,
     ],
   );
   useEffect(() => () => material?.dispose(), [material]);
+  // Drawn apart: the see-through features, after the opaque ones.
+  const seeThrough = useMemo(
+    () =>
+      globe && split
+        ? createGeoTubeMaterial({
+            globe,
+            styles: styleTexture,
+            relief: hub ? reliefTextures : null,
+            groups: nodes.groups,
+            drawn,
+            scenery,
+            translucent: true,
+            only: 'translucent',
+          })
+        : null,
+    // The style's texture is set below; the sky's defines are compiled in.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [globe, hub, reliefTextures, nodes, drawn, scenery, split, definesKey],
+  );
+  useEffect(() => () => seeThrough?.dispose(), [seeThrough]);
   useEffect(() => {
-    if (!material) return;
-    const u = material.uniforms;
-    u.uTubeStyles.value = styleTexture;
-    u.uTubeExaggeration.value = exaggeration;
-    u.uTubeMinPixels.value = minPixels;
-    (u.shadingColor.value as Color).set(shadingColor);
-    u.shadingStrength.value = shadingStrength;
-    u.shadingFalloff.value = shadingFalloff;
-    (u.resolution.value as Vector2).set(size.width, size.height);
+    for (const m of [material, seeThrough]) {
+      if (!m) continue;
+      const u = m.uniforms;
+      u.uTubeStyles.value = styleTexture;
+      u.uTubeExaggeration.value = exaggeration;
+      u.uTubeMinPixels.value = minPixels;
+      (u.shadingColor.value as Color).set(shadingColor);
+      u.shadingStrength.value = shadingStrength;
+      u.shadingFalloff.value = shadingFalloff;
+      (u.resolution.value as Vector2).set(size.width, size.height);
+    }
   }, [
     material,
+    seeThrough,
     styleTexture,
     exaggeration,
     minPixels,
@@ -346,6 +384,7 @@ export const GeoTubes = <P,>({
   const revealRef = useRef(reveal);
   revealRef.current = reveal;
   const mesh = useRef<Mesh>(null);
+  const seeThroughMesh = useRef<Mesh>(null);
 
   // The nodes near the camera on the ground the relief has in, free spans over the hollows.
   const lift = () => {
@@ -407,8 +446,13 @@ export const GeoTubes = <P,>({
 
   useFrame(({ camera }) => {
     if (!mesh.current || !material) return;
+    const second = seeThrough ? seeThroughMesh.current : null;
+    const show = (on: boolean) => {
+      mesh.current!.visible = on;
+      if (second) second.visible = on;
+    };
     if (!globe || !globe.frame || routes.length === 0) {
-      mesh.current.visible = false;
+      show(false);
       return;
     }
     const altitude = globe.altitude(camera.position);
@@ -419,18 +463,22 @@ export const GeoTubes = <P,>({
       'ground',
     );
     if (shown <= 0) {
-      mesh.current.visible = false;
+      show(false);
       return;
     }
     // Revealed as a map: on the sea, over it, fading in.
     const revealed = scenery ? layerRevealAt(altitude, revealRef.current) : 0;
     drawOverSea(mesh.current, revealed > 0, 0);
-    (material.uniforms.uGeoReveal.value as Vector2).set(
-      revealed > 0 ? 1 : 0,
-      revealed > 0 ? revealed : 1,
-    );
-    material.uniforms.uTubeOpacity.value =
-      opacity * shown * (revealed > 0 ? revealed : 1);
+    if (second) drawOverSea(second, revealed > 0, 0);
+    for (const m of [material, seeThrough]) {
+      if (!m) continue;
+      (m.uniforms.uGeoReveal.value as Vector2).set(
+        revealed > 0 ? 1 : 0,
+        revealed > 0 ? revealed : 1,
+      );
+      m.uniforms.uTubeOpacity.value =
+        opacity * shown * (revealed > 0 ? revealed : 1);
+    }
     globe.geographic(camera.position, foot);
     const here: LonLat = [foot.longitude, foot.latitude];
     const relief = hub?.current ?? null;
@@ -555,18 +603,31 @@ export const GeoTubes = <P,>({
       ground();
     }
     geometry.instanceCount = Math.max(nodes.count - 1, 0);
-    mesh.current.visible = nodes.count > 1;
+    show(nodes.count > 1);
   });
   if (!material) return null;
   return (
-    <mesh
-      ref={mesh}
-      geometry={geometry}
-      material={material}
-      frustumCulled={false}
-      layers={LAYERS_TUBES}
-      visible={false}
-      onBeforeRender={scenery ? scenery.onBeforeDraw : undefined}
-    />
+    <>
+      <mesh
+        ref={mesh}
+        geometry={geometry}
+        material={material}
+        frustumCulled={false}
+        layers={LAYERS_TUBES}
+        visible={false}
+        onBeforeRender={scenery ? scenery.onBeforeDraw : undefined}
+      />
+      {seeThrough && (
+        <mesh
+          ref={seeThroughMesh}
+          geometry={geometry}
+          material={seeThrough}
+          frustumCulled={false}
+          layers={LAYERS_TUBES}
+          visible={false}
+          onBeforeRender={scenery ? scenery.onBeforeDraw : undefined}
+        />
+      )}
+    </>
   );
 };

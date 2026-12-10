@@ -89,6 +89,19 @@ void main() {
   }
   int id = int(tubeIdA + 0.5);
   vTubeColor = tubeStyle(2 * id);
+  // Opaque and see-through features apart (GeoTubes): the opaque ones first, writing depth, so
+  // they hide each other; then the see-through ones over them. Each pass leaves the other's out.
+  #if defined(GEO_TUBE_ONLY_OPAQUE)
+  bool other = vTubeColor.a < 1.0;
+  #elif defined(GEO_TUBE_ONLY_TRANSLUCENT)
+  bool other = vTubeColor.a >= 1.0;
+  #else
+  bool other = false;
+  #endif
+  if(other) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
   float diameter = tubeStyle(2 * id + 1).x;
 
   float t = vertex.y;

@@ -437,7 +437,8 @@ export function createGeoTubeGeometry(
  * and opacity, and its diameter), on the relief's heights with `relief` (through the nodes'
  * `groups`), or on the data tiles' triangles as drawn with `drawn` (a point a node, in the
  * nodes' order), seen through the sea with `sky`. Opaque unless `translucent`, wired for an
- * `OITRenderPass` either way.
+ * `OITRenderPass` either way. With `only`, the features of that kind alone (by their style's
+ * opacity): for opaque and see-through features drawn apart.
  */
 export function createGeoTubeMaterial({
   globe,
@@ -447,6 +448,7 @@ export function createGeoTubeMaterial({
   drawn = null,
   scenery,
   translucent,
+  only,
 }: {
   globe: Globe;
   styles: Texture;
@@ -455,6 +457,7 @@ export function createGeoTubeMaterial({
   drawn?: DataTileDrawnPoints | null;
   scenery: SceneryMaterial | null;
   translucent: boolean;
+  only?: 'opaque' | 'translucent';
 }): ShaderMaterial {
   const defines: Record<string, unknown> = scenery
     ? scenerySeaDefines(scenery)
@@ -489,6 +492,8 @@ export function createGeoTubeMaterial({
   }
   if (scenery) defines.GEO_TUBE_WATER = '';
   if (!translucent) defines.OPAQUE = '';
+  if (only === 'opaque') defines.GEO_TUBE_ONLY_OPAQUE = '';
+  if (only === 'translucent') defines.GEO_TUBE_ONLY_TRANSLUCENT = '';
   // The sky's own uniform objects, inherited rather than copied, as its other materials do.
   const uniforms = scenery
     ? Object.assign(
