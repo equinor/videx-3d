@@ -130,7 +130,7 @@ loaded on its own, apart from the relief, only where it can be seen.
   `geoTileLayout`), the streamer, the soft swaps (`TileTransitions`), the instances and the
   edges blended toward a coarser neighbour (`tileCoarserEdges`) are written into
   `SceneryStageReliefTiles`' frame today. Moved out first, into a core both draw with; the
-  relief keeps what is its own (the overview, the hollow, the ground handed to a column, pinned
+  relief keeps what is its own (the overview, the ground handed to a column, pinned
   tiles, see-through). That a second user works, the `GeoMap` shows: it draws the relief's
   tiles apart from the stage, with a loader, a `TileStreamer` and an atlas of its own.
 - **Its own layers, budget and worker:** a `relief-meta` per horizon, a byte budget of its

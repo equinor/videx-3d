@@ -80,7 +80,6 @@ function inputOf(
     neighbours: () => [],
     tile,
     resident: tile,
-    hidden: () => false,
     handed: [],
     pinned: [],
     overview: null,
@@ -126,13 +125,6 @@ const deepestOver = (
   );
 
 describe('chooseReliefTiles', () => {
-  it('never splits a tile that is never seen', () => {
-    expect(settle().near.draw.length).toBeGreaterThan(1);
-    const hidden = settle({ hidden: () => true });
-    expect(hidden.near.draw).toEqual([ROOT]);
-    expect(hidden.info(ROOT)?.error).toBe(0);
-  });
-
   it('splits over the ground handed out to its own, finer limit', () => {
     // A corner, far from the eye: coarse in the view's own choice.
     const square: [number, number, number, number] = [0, 0, 64, 64];

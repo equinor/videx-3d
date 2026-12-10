@@ -174,10 +174,7 @@ const SEA_GROUPS = {
   bgSurface: (o: Object3D) => named(o, 'scenery-surface'),
   bgSea: (o: Object3D) => named(o, 'scenery-sea'),
   bgWater: (o: Object3D) => named(o, 'scenery-water'),
-  sky: (o: Object3D) =>
-    named(o, 'scenery-sky') ||
-    named(o, 'scenery-void') ||
-    (materialOf(o)?.name ?? '').startsWith('scenery-hollow'),
+  sky: (o: Object3D) => named(o, 'scenery-sky') || named(o, 'scenery-void'),
 };
 
 export type SeaGroup = keyof typeof SEA_GROUPS;

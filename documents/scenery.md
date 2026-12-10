@@ -554,7 +554,7 @@ layers have data, and flat at the sea's `depth` where they have none. A `<GeoRel
 no layers is the flat seabed alone, which the sky and a stage draw themselves, no tiles
 loaded. Without one, or with it hidden (`visible={false}`), there is no seabed: the void lies
 below the water, seen through it from above, while from the void its lid is still a roof, as
-under a seabed (with a hollow, the hollow lies open; see [The void](./void.md)).
+under a seabed (see [The void](#the-void-sceneryvoid)).
 
 ```tsx
 <World frame={frame}>
@@ -819,20 +819,21 @@ the void's `level` is the seabed's, and `<SceneryVoid>` only sets its look), and
 a seabed its lid is a roof from below. It is laid out by the camera's own up (the look frame),
 so the void is the same under any field.
 
-On the globe the plain void's lid is the inside of a sphere all round the camera: the seabed's
-underside a gigantic hollow sphere, lit near the camera, black far off and across (2026-12-10).
-Its colour (`colors.lid`) is the average the hollow's rock varies about (`hollowLidRock`); the
-rock washes out with distance to that plain colour (`rockFade`, by e; past 4.6 times it, not
-read), so far off nothing repeats. With distance the lid takes on a tint (`colors.lidTint`, all
-but 1/e of it over `tintFade`), as by light scattered between, and its light falls to black at
-`reach` in the shape `lightShape` gives: linear, smooth, power, exponential, logarithmic or
-inverse-square, `lightFade` how steep and `lightExponent` reshaping any of them. The relief's
-underside, the background and a stage's flat seabed from below are all shaded by the one
-function (`sceneryVoidCeilingOver`), so they meet without a seam. On a flat world the lid lies
-level, receding far off into the gradient's `horizon` colour, the gradient below the horizon
-darkening to its `depth` colour (`falloff`). The gradient is the stand-in's too, and with
-`sky={false}` the light the scene takes. A noise relief on the lid (`detail`, `detailScale`) is
-off by default.
+On the globe the lid is the inside of a sphere all round the camera: the seabed's underside a
+gigantic hollow sphere, lit near the camera, black far off and across (2026-12-10). On a flat
+world (the globe off) the same lid lies level, black below the horizon, where the relief's
+underside recedes into the black by its distance (`SCENERY_VOID_LID_NEAR`, 60 km). Its colour
+(`colors.lid`) is the average its rock varies about (`sceneryVoidLidRock`, `void-rock.glsl`: a
+`RockTexture` baked once, `SceneryVoidRock`, the lid even until it is in); the rock washes out
+with distance to that plain colour (`rockFade`, by e; past 4.6 times it, not read), so far off
+nothing repeats. With distance the lid takes on a tint (`colors.lidTint`, all but 1/e of it over
+`tintFade`), as by light scattered between, and its light falls to black at `reach` in the
+shape `lightShape` gives: linear, smooth, power, exponential, logarithmic or inverse-square,
+`lightFade` how steep and `lightExponent` reshaping any of them. The relief's underside, the
+background and a stage's flat seabed from below are all shaded by the one function
+(`sceneryVoidCeilingOver`), so they meet without a seam. The void's gradient (`colors.ceiling`,
+`horizon`, `depth`, `falloff`) is not the void's look: it is the stand-in's, and with
+`sky={false}` the light the scene takes.
 
 Under the seabed a fog dims what lies far off (`fog`: black by default, nothing nearer than
 `start`, all of it from `end`). It is a claim on the scene's shared fog (`SceneFog`,
@@ -847,8 +848,12 @@ where what is at the camera is dimmed as the lid is, and its clear zone comes ba
 last tenth (`sceneryVoidFogRange`). So without the fog only the void adapts. ⚠️ Not through the
 light: trajectories, tubes and much host content are unlit.
 
-The hollow (below) is hidden in the stories while the void is reworked step by step.
-⏳ Seen from above through a cutaway, the void is still the old gradient.
+From above, wherever nothing at the seabed's level hides it — no seabed (the relief off), the
+cutaway taking it, a stage occupant's cut — each is a window onto the same void
+(`sceneryVoidBelow`, scenery.glsl): on the globe the view passes through the lid and meets the
+sphere's far side from inside, shaded as the lid is from below and lit by its distance from the
+camera; on a flat world, black. ⏳ Its look from outside the sphere altogether, a faint outline
+as of a hologram, is to come.
 
 Under the `World`'s relief the void starts under the relief, at whatever depth: over
 it, down a trench below the sea's `depth`, the camera is still in the water. From the void
@@ -861,7 +866,13 @@ carries on, the two in one colour where the relief lies level (see
 
 The void had walls, cliffs about the anchored stage to show scale, until 2026-11-03: they
 belonged to one field, fitted badly with several, cost 0.5–2.5 ms a frame and tied the stage to
-an axis-aligned rectangle. Removed, and parked on the branch `parked/abyss-walls`.
+an axis-aligned rectangle. Removed, and parked on the branch `parked/abyss-walls`. Until
+2026-12-10 the void was by default a hollow, a crater in the crust about the field (walls of
+rock down to a floor 35 km under the seabed, the seabed peeled over it with `hollow.open`), the
+lid-only void an option, with a diagram-like `simple` style, grips on its rim and noise ripples
+on the lid (`detail`). Removed for the lid sphere alone: its floor may come back as a sphere of
+cooled embers deep under the lid, its walls for a crater mode. The last commit with it:
+`git log -1 -- src/components/Scenery/scenery-hollow.ts`.
 
 - ⏳ Open (2026-12-10): fog of our own. The void's fog and a zone stack's interior fog share
   one linear three `Fog` (`SceneFog`, `sdk/utils/scene-fog.ts`), as three compiles a
@@ -870,20 +881,6 @@ an axis-aligned rectangle. Removed, and parked on the branch `parked/abyss-walls
   use in their own shaders or to patch three's materials with, would let claims choose
   their curves (linear, exponential, a clear zone, a tint by direction) side by side
   without recompiles. Not now.
-
-### The hollow
-
-By default the void is a hollow in the crust about the field (`SceneryVoid`'s `hollow`): a
-crater 100 km in radius at the rim, its walls of rock down to a floor 35 km under the seabed, the
-seabed its lid. Opening it (`<SceneryVoid hollow={{ open: true }} />`) peels the seabed over
-it: the relief is cut away inside its rim and kept whole around it, and the data under the
-field is seen against the crater. Without a seabed (no `GeoRelief`) it lies open. Either way
-there is no sea over the opening: it comes back over a band outside the rim. Past its walls and
-under its floor the void is black, with
-the lid overhead. It is real geometry with baked textures, drawn with the background, and
-opening, moving or flying into it re-bakes and recompiles nothing. `hollow={false}` keeps the
-plain void above: the plain lid over the gradient. Its design, look, light and cost:
-[void.md](./void.md).
 
 ## Cutaway
 
@@ -958,8 +955,7 @@ at all, while the ground hides it from the camera:
 
 - **When.** The ground hides a side while it is closed: the `Scenery` drawn and ready,
   with a sea whose seabed is on and opaque (`seabedOpacity` 1), and nothing opening it: no
-  `SceneryCutaway` taking the seabed, no stage occupant's cut through it, no open hollow,
-  no `debug.hide`. Then from above the seabed what lies below it is left out, and from below
+  `SceneryCutaway` taking the seabed, no stage occupant's cut through it, no `debug.hide`. Then from above the seabed what lies below it is left out, and from below
   it (in the void, in rock) what lies above it. Near the seabed, through any opening, and
   without a `Scenery`, both sides are drawn.
 - **Why.** The seabed hides what lies under it by depth, but with a logarithmic depth
@@ -1125,7 +1121,7 @@ ShaderChunk.logdepthbuf_pars_fragment = ShaderChunk.logdepthbuf_pars_fragment.re
   programs, and no copies of them. Until 2026-11-18 they filmed the background's layers,
   sharing their programs only within a `RenderingPipeline` and with the same lights, and
   otherwise compiling copies after what was drawn.
-- The textures and volumes drawn once on the GPU (the hollow's rock and cliffs, the clouds'
+- The textures and volumes drawn once on the GPU (the void's lid's rock, the clouds'
   cover volume) call their heavy function from one loop (the five taps of a gradient, the
   masses' warp) and take their loop counts times a uniform `uLoops` / `uCoverLoops` of 1
   (`bakeTexture` sets `uLoops`), so Direct3D keeps them as loops. Same arithmetic, so the

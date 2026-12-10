@@ -12,7 +12,6 @@ export type SeamGroup =
   | 'water'
   | 'surface'
   | 'standIn'
-  | 'hollow'
   | 'stageBed'
   | 'stageSurface'
   | 'tiles'
@@ -69,11 +68,6 @@ export function seamGroupOf(object: Object3D): SeamGroup | null {
   if (name === 'scenery-sea') return 'sea';
   if (name === 'scenery-water') return 'water';
   if (name === 'scenery-surface') return 'surface';
-  if (
-    name.startsWith('scenery-hollow') ||
-    object.name.startsWith('scenery-hollow')
-  )
-    return 'hollow';
   if ('STAGE_BED' in defines) return 'stageBed';
   if ('STAGE_SURFACE' in defines) return 'stageSurface';
   if ('RELIEF_FAR' in defines) return 'overview';

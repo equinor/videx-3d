@@ -99,15 +99,7 @@ import {
   ScenerySkyOverlay,
 } from './scenery-registry';
 import { createSceneryGeometry, SceneryMaterial } from './scenery-material';
-import {
-  SceneryHollowParts,
-  sceneryHollowAirGone,
-  sceneryHollowInside,
-  sceneryHollowRadiusRange,
-  sceneryHollowLook,
-  sceneryHollowWaterAt,
-} from './scenery-hollow';
-import { SceneryHollowGrip } from './scenery-hollow-grip';
+import { SceneryVoidRock } from './scenery-void-rock';
 import { SceneryReliefHub } from './scenery-relief-hub';
 import type { ReliefSeabed } from './scenery-relief-look';
 import { SceneryGround } from './scenery-ground';
@@ -561,8 +553,6 @@ export const Scenery = ({
   );
   const voidTintFade = voidOptions?.tintFade ?? voidDefaults.tintFade;
   const voidTransition = voidOptions?.transition ?? voidDefaults.transition;
-  const voidDetail = voidOptions?.detail ?? voidDefaults.detail;
-  const voidDetailScale = voidOptions?.detailScale ?? voidDefaults.detailScale;
   const voidFalloff = voidOptions?.falloff ?? voidDefaults.falloff;
   const voidReach = voidOptions?.reach ?? voidDefaults.reach;
   const voidLightShape = voidOptions?.lightShape ?? voidDefaults.lightShape;
@@ -570,20 +560,6 @@ export const Scenery = ({
   const voidLightExponent =
     voidOptions?.lightExponent ?? voidDefaults.lightExponent;
   const voidRockFade = voidOptions?.rockFade ?? voidDefaults.rockFade;
-  // The void as a hollow in the crust about the field: on by default. Compared by value, as
-  // the props are an inline object; without `open`, which peels the seabed over it and changes
-  // nothing of its look.
-  const hollowGiven = voidOptions?.hollow;
-  const hollowOpenAsked = typeof hollowGiven === 'object' && !!hollowGiven.open;
-  const hollowKey = JSON.stringify(
-    typeof hollowGiven === 'object'
-      ? { ...hollowGiven, open: undefined }
-      : (hollowGiven ?? null),
-  );
-  const hollowLook = useMemo(
-    () => sceneryHollowLook(JSON.parse(hollowKey) ?? undefined),
-    [hollowKey],
-  );
   // The background drawn at all; the sky in it.
   const drawn = background !== false;
   const skyOn = sky !== false;
@@ -613,11 +589,11 @@ export const Scenery = ({
   // The air's ground: the sea's surface, or the void's lid.
   const airLevel = hasSea ? seaLevel : hasVoid ? voidLevel : 0;
   // The seabed is the World's relief's ground, flat at its depth where it has no data; none
-  // without a shown `GeoRelief` (the void below the water), or peeled over an open hollow.
+  // without a shown `GeoRelief` (the void below the water).
   const reliefGround = worldRelief?.ground ?? null;
   const seaDepth = seaOptions?.depth ?? seaDefaults.depth;
   const seaWater = seaOptions?.water ?? true;
-  const seabed = !!reliefGround && !(hollowOpenAsked && hollowLook !== null);
+  const seabed = !!reliefGround;
   const seabedOpacity = MathUtils.clamp(reliefGround?.fieldOpacity ?? 1, 0, 1);
   const seabedOptions: ReliefSeabed | null = reliefGround?.seabed ?? null;
   const bedDefaults = sceneryDefaults.relief.seabed;
@@ -674,79 +650,12 @@ export const Scenery = ({
   const [standIn] = useState(() => createSceneryStandInMaterial(material));
   const [geometry] = useState(createSceneryGeometry);
   const [baker] = useState(() => new SceneryBaker(material));
-  // The hollow under the seabed: on with the void, unless turned off. Open where there is no
-  // seabed, or it is peeled (`SceneryHollow.open`).
-  const hollowOn = (hasVoid || hasSea) && hollowLook !== null;
-  const hollowOpen = hollowOn && hasSea && !seabed;
-  const [hollow] = useState(() => new SceneryHollowParts(material));
-  // A layout effect, as its bake's below: when both run again (React's Fast Refresh), every
-  // cleanup comes before every setup, so what this lets go is baked again, not after.
-  useLayoutEffect(() => () => hollow.dispose(), [hollow]);
-  // Its rock and cliffs are baked (SceneryHollowParts.makeTextures), the rock the plain void's
-  // lid's too: with the hollow off as well.
-  const [hollowBaked, setHollowBaked] = useState(false);
-  // The radius the rim grip left (SceneryHollow.handle), kept until `radius` changes.
-  const hollowDragged = useRef<number | null>(null);
-  const hollowRadius = () => hollowDragged.current ?? hollowLook?.radius ?? 0;
-  const onHollowRadius = useRef<((radius: number) => void) | undefined>(
-    undefined,
-  );
-  useLayoutEffect(() => {
-    const given = voidOptions?.hollow;
-    onHollowRadius.current =
-      typeof given === 'object' ? given.onRadiusChange : undefined;
-  });
-  const hollowGrip = useRef<SceneryHollowGrip | null>(null);
-  useEffect(() => {
-    if (!hollowGrip.current?.active) hollowDragged.current = null;
-    if (hollowLook) material.hollowRadius = hollowRadius();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on a new radius
-  }, [hollowLook?.radius]);
-  const getThree = useThree(state => state.get);
-  const hollowHandleOn = !!hollowLook?.handle && hollowOn;
-  useEffect(() => {
-    if (!hollowHandleOn) return;
-    const grip = new SceneryHollowGrip(
-      material.globe,
-      gl.domElement,
-      () => getThree().camera,
-      {
-        drop: radius => {
-          hollowDragged.current = radius;
-          material.hollowRadius = radius;
-          onHollowRadius.current?.(radius);
-        },
-        reset: () => {
-          const radius = sceneryDefaults.void.hollow.radius;
-          hollowDragged.current = radius;
-          material.hollowRadius = radius;
-          onHollowRadius.current?.(radius);
-        },
-      },
-    );
-    hollowGrip.current = grip;
-    scene.add(grip.object);
-    return () => {
-      scene.remove(grip.object);
-      grip.dispose();
-      hollowGrip.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the radius is read when used
-  }, [hollowHandleOn, material, gl, scene, getThree]);
-  // Uniforms only: nothing recompiles, and the bakes take the seabed whole, so nothing bakes.
-  useLayoutEffect(() => {
-    material.hollowOpen = hollowOpen;
-    if (!hollowLook) return;
-    material.hollowRadius = hollowDragged.current ?? hollowLook.radius;
-    material.hollowRimWander = hollowLook.rimWander;
-    hollow.setLook(hollowLook);
-  }, [material, hollow, hollowOpen, hollowLook]);
-  // Whether a camera `inside` the hollow's rim (sceneryHollowInside) is over its open opening,
-  // where less than half of the sea is left (sceneryHollowWaterAt, as the shaders'
-  // scenerySeaWaterAt): there it is in no water, at any height.
-  const overOpening = (inside: number) =>
-    material.hollowOpen &&
-    sceneryHollowWaterAt(inside, material.hollowRadius) < 0.5;
+  // The lid's rock, read through the sky's uniforms (SceneryVoidRock), baked below. A layout
+  // effect, as its bake's: when both run again (React's Fast Refresh), every cleanup comes
+  // before every setup, so what this lets go is baked again, not after.
+  const [voidRock] = useState(() => new SceneryVoidRock(material));
+  useLayoutEffect(() => () => voidRock.dispose(), [voidRock]);
+  const [voidRockBaked, setVoidRockBaked] = useState(false);
   const [probe] = useState(() => new LightProbe());
   const [lightTarget] = useState(() => new Object3D());
   // The sea's water: never drawn, the sky's sea shares its uniforms.
@@ -917,17 +826,17 @@ export const Scenery = ({
     return () => progress.close();
   }, [progress]);
 
-  // The hollow's rock and cliffs, baked once their programs compile.
+  // The lid's rock, baked once its program compiles.
   useLayoutEffect(() => {
     let current = true;
-    hollow.makeTextures(gl, progress.compiles.track()).then(baked => {
-      if (current) setHollowBaked(baked);
+    voidRock.bake(gl, progress.compiles.track()).then(baked => {
+      if (current) setVoidRockBaked(baked);
     });
     return () => {
       current = false;
-      setHollowBaked(false);
+      setVoidRockBaked(false);
     };
-  }, [hollow, gl, progress]);
+  }, [voidRock, gl, progress]);
 
   const [standInReady, setStandInReady] = useState(false);
   useLayoutEffect(() => {
@@ -1103,18 +1012,10 @@ export const Scenery = ({
 
   // Whether what the sky draws is compiled; until then the stand-in is drawn instead.
   const [ready, setReady] = useState(false);
-  // The hollow can be drawn: its rock and cliffs baked and the sky's programs, its own among
-  // them, compiled. Until then the void is the plain void, in its own grey, which the stand-in
-  // draws too; then the hollow's lid, curved inside the rim, and the rock black past its walls.
-  // Uniforms only: nothing recompiles.
-  const hollowDrawn = hollowOn && hollowBaked && ready;
+  // The lid's rock once baked; even until then.
   useLayoutEffect(() => {
-    material.hollow = hollowDrawn;
-  }, [material, hollowDrawn]);
-  // The plain void's lid is the hollow's rock too, once baked; even until then.
-  useLayoutEffect(() => {
-    material.voidRock = hollowBaked;
-  }, [material, hollowBaked]);
+    material.voidRock = voidRockBaked;
+  }, [material, voidRockBaked]);
   // Stages hand over their parts, compiled with the sky's own (see ScenerySeaState.stage).
   const stages = useRef(new Set<Object3D>());
   const [stageVersion, setStageVersion] = useState(0);
@@ -1133,10 +1034,9 @@ export const Scenery = ({
 
   // The waves floating children ride (wavePlane above) shoal and break by the depth there, as
   // the drawn ones do by the scene's ground (its map is the GPU's alone): the relief's ground
-  // under them where its tiles are in, else the sea's own depth. None over the hollow's open
-  // opening, where the scene lies and there is no sea.
+  // under them where its tiles are in, else the sea's own depth.
   const sampler = useMemo(() => {
-    if (!water || !seaWater || hollowOpen) return null;
+    if (!water || !seaWater) return null;
     const point = new Vector3();
     const at = { latitude: 0, longitude: 0 };
     // The still water's depth under a world point on the sea.
@@ -1161,16 +1061,7 @@ export const Scenery = ({
         depthAt: depthUnder,
       }),
     );
-  }, [
-    water,
-    seaWater,
-    hollowOpen,
-    seaLevel,
-    seaDepth,
-    wavePlane,
-    material,
-    reliefHub,
-  ]);
+  }, [water, seaWater, seaLevel, seaDepth, wavePlane, material, reliefHub]);
 
   const seaContext = useMemo<ScenerySeaState | null>(
     () =>
@@ -1183,8 +1074,6 @@ export const Scenery = ({
             water: seaWater,
             seabed: seabed,
             seabedOpacity: seabedOpacity,
-            hollow: hollowOn,
-            hollowOpen,
             definesKey,
             visible: drawn,
             ready,
@@ -1201,8 +1090,6 @@ export const Scenery = ({
       seaWater,
       seabed,
       seabedOpacity,
-      hollowOn,
-      hollowOpen,
       definesKey,
       drawn,
       ready,
@@ -1436,8 +1323,7 @@ export const Scenery = ({
   useLayoutEffect(() => {
     material.void = hasVoid || hasSea;
     material.voidLevel = hasSea ? seaLevel - seaDepth : voidLevel;
-    // The gradient (scenery-void.glsl): the stand-in's, the plain void's and, with no sky, the
-    // sky's light. Past the hollow's walls the void is black (sceneryVoidDepths).
+    // The gradient (scenery-void.glsl): the stand-in's and, with no sky, the sky's light.
     material.voidCeilingColor = voidCeiling;
     material.voidHorizonColor = voidHorizon;
     material.voidDepthColor = voidDepth;
@@ -1445,8 +1331,6 @@ export const Scenery = ({
     material.voidLidTintColor = voidLidTint;
     material.voidTintFade = voidTintFade;
     material.voidTransition = voidTransition;
-    material.voidDetail = voidDetail;
-    material.voidDetailScale = voidDetailScale;
     material.voidFalloff = voidFalloff;
     material.voidReach = voidReach;
     material.voidLightShape = voidLightShape;
@@ -1468,8 +1352,6 @@ export const Scenery = ({
     voidLidTint,
     voidTintFade,
     voidTransition,
-    voidDetail,
-    voidDetailScale,
     voidFalloff,
     voidReach,
     voidLightShape,
@@ -1523,7 +1405,7 @@ export const Scenery = ({
     bedDetailKey,
   ]);
   // Uniforms the bakes never read (scenery-bake-fragment.glsl takes the seabed whole): the
-  // seabed peeled over the open hollow, or a see-through one, bakes nothing again.
+  // seabed off, or a see-through one, bakes nothing again.
   useLayoutEffect(() => {
     material.seabed = seabed;
     material.seabedOpacity = seabedOpacity;
@@ -1654,7 +1536,6 @@ export const Scenery = ({
       stageVersion,
       sunLight,
       hasProbe,
-      hollowOn,
     ].join('|');
     if (key === compiling.current) return;
     compiling.current = key;
@@ -1723,7 +1604,6 @@ export const Scenery = ({
     hasSea,
     definesKey,
     progress,
-    hollowOn,
   ]);
 
   // The scene's water (sceneWaterBody), for what lies in the sea wherever it is in the tree:
@@ -1736,9 +1616,8 @@ export const Scenery = ({
 
   // Where the camera is under this Scenery (the camera site's, `CAMERA_PROBE_ORDER.scenery`): its
   // height and altitude over the sea; the ground of the relief this sky shades under it, and
-  // from that whether it is in the ground (the void's lid over it) or in a trench; how far
-  // inside the hollow's rim; and its sea's water. The latest closure, as the hollow's radius
-  // is read through refs.
+  // from that whether it is in the ground (the void's lid over it) or in a trench; and its
+  // sea's water. The latest closure, as it reads this render's relief (sceneryGroundOf).
   const sceneryProbeLatest = useRef<CameraProbe | null>(null);
   useLayoutEffect(() => {
     sceneryProbeLatest.current = site => {
@@ -1763,20 +1642,8 @@ export const Scenery = ({
         seaDepth: material.seaDepth,
         seaGround: under,
       });
-      // How far inside the hollow's rim: its walls about the camera and its lid over it, at
-      // any depth; under its floor, seen through the rock.
-      site.hollow =
-        hollowLook && hollowOn
-          ? sceneryHollowInside(
-              material.globe,
-              hollowRadius(),
-              site.position,
-              hollowLook.rimWander,
-            )
-          : -Infinity;
-      // Its sea has no edge: under it, over the ground (or the seabed) under it, is in it; but
-      // not over the hollow's open opening, where there is none.
-      if (material.sea && material.seaWater && !overOpening(site.hollow)) {
+      // Its sea has no edge: under it, over the ground (or the seabed) under it, is in it.
+      if (material.sea && material.seaWater) {
         const floor = under ?? bed;
         reportCameraWater(site, {
           depth: level - height,
@@ -1809,11 +1676,8 @@ export const Scenery = ({
     sceneWater.depth = material.seaDepth;
     sceneWater.daylight = material.daylight;
     sceneWater.extent = null;
-    // None over the hollow's open opening, where all of the scene lies.
     sceneWater.optics =
-      water && seaWater && !hollowOpen
-        ? { color: seaOpticsColor, clarity: seaClarity }
-        : null;
+      water && seaWater ? { color: seaOpticsColor, clarity: seaClarity } : null;
     if (sceneWater.owner !== material) {
       sceneWater.setBed(null);
       sceneWater.owner = material;
@@ -1906,7 +1770,7 @@ export const Scenery = ({
 
     // Where the camera is (the camera site's, worked out once a frame): its altitude over the
     // globe along up as it is measured over the field, the relief's ground under it (the void
-    // starts under it, at whatever depth), in it or in a trench, and inside the hollow.
+    // starts under it, at whatever depth), in it or in a trench.
     const site = cameraSite.get(camera);
     const height = site.height ?? material.heightOf(camera.position);
     // Camera controls move the camera before this runs but leave its matrices to the render:
@@ -1915,10 +1779,8 @@ export const Scenery = ({
     material.seaGround = sceneryGroundOf(site);
     material.seaBuried = site.buried;
     material.seaTrench = site.trench;
-    const cameraInside = site.hollow;
-    const inHollow = !!hollowLook && cameraInside > 0;
-    // The camera in its sea's water where there is water: not over the hollow's open opening.
-    const cameraWet = material.seaWater && !overOpening(cameraInside);
+    // The camera in its sea's water where there is water.
+    const cameraWet = material.seaWater;
     // From the sea surface down the layer is clear everywhere (scenerySeaSurfaceLayer), and
     // in rock there is no sea to see.
     if (surfaceMesh.current)
@@ -2036,13 +1898,13 @@ export const Scenery = ({
     const view = layerView(height, voidOpen, cameraWet);
     const shown = sceneryLayersShown(view);
     // What lies wholly on one side of the ground, where the ground hides it: the seabed drawn
-    // whole, opaque and unopened (`voidOpen`, the open hollow), with nothing hiding it in a
+    // whole, opaque and unopened (`voidOpen`), with nothing hiding it in a
     // debug view (SceneryBelowGround, SceneryAboveGround). In this frame, as it is drawn.
     const sides = sceneryGroundSides(scene);
     if (sides.size > 0) {
       const groundShown = sceneryGroundShown(
         view,
-        drawn && ready && !hollowOpen && !debug?.hide?.length,
+        drawn && ready && !debug?.hide?.length,
       );
       for (const [group, side] of sides) group.visible = groundShown[side];
     }
@@ -2069,53 +1931,6 @@ export const Scenery = ({
     // With no sky, what is behind the scene shows in its place.
     if (skyMesh.current && !skyOn) skyMesh.current.visible = false;
     showLayer(voidMesh.current, 'void');
-    // The hollow, where it can show: through an opening in the seabed, or from below it inside
-    // its rim. Below it outside the rim the camera is in solid crust: the void's own layer.
-    if (hollowLook) {
-      hollow.update({
-        radius: hollowRadius(),
-        floorDepth: hollowLook.floorDepth,
-        rimWander: hollowLook.rimWander,
-        terraces: hollowLook.terraces,
-        bed: material.voidLevel - material.globe.level,
-        simple: hollowLook.style === 'simple',
-      });
-      const belowBed = height < material.voidLevel || material.seaBuried;
-      const hollowShown =
-        hollowDrawn &&
-        drawn &&
-        (voidOpen || belowBed) &&
-        (inHollow || !belowBed) &&
-        !debug?.hide?.includes('void') &&
-        !debug?.hide?.includes('background');
-      hollow.floor.visible = hollowShown;
-      hollow.walls.visible = hollowShown;
-      if (hollowShown) hollow.cull(camera);
-      // The rim grips over the open hollow, seen from over the seabed.
-      hollowGrip.current?.update(
-        hollowRadius(),
-        sceneryHollowRadiusRange(hollowLook.floorDepth),
-        hollowShown && voidOpen && !belowBed,
-      );
-      hollow.setView(
-        inHollow,
-        !voidOpen || belowBed,
-        hollowOpen
-          ? sceneryHollowAirGone(
-              cameraInside,
-              hollowRadius(),
-              height - material.globe.level,
-              hollowLook.air,
-            )
-          : 0,
-        material.voidLevel - hollowLook.floorDepth - height,
-        delta,
-      );
-      hollow.setOrder(renderOrder);
-    } else {
-      hollow.floor.visible = false;
-      hollow.walls.visible = false;
-    }
     showLayer(seaMesh.current, 'sea');
     showLayer(waterMesh.current, 'water');
     // For the clouds, which draw themselves (SceneryClouds): where the sky shows.
@@ -2259,13 +2074,6 @@ export const Scenery = ({
             onBeforeRender={material.onBeforeDraw}
             dispose={null}
           />
-        )}
-        {/* The hollow under the seabed, just before the background, which skips it by depth. */}
-        {hollowOn && (
-          <>
-            <primitive object={hollow.walls} dispose={null} />
-            <primitive object={hollow.floor} dispose={null} />
-          </>
         )}
         {seaLayer && (
           <mesh

@@ -11,7 +11,7 @@
 // The worker is one thread: a tile builds when the worker is free, taking as long as its
 // build takes here, plus a message's delay; it is in at the first frame after that. What
 // the stage's frame loop does is done as it does it, without the overview past the reach,
-// pins, the ground handed out and the hollow (none of which the poses here reach).
+// pins and the ground handed out (neither of which the poses here reach).
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -418,8 +418,8 @@ async function run(
     layoutView.eyeAt = eyeAt;
     layoutView.altitude = altitude;
     layoutView.seen = Math.min(REACH, horizon);
-    // The stage's own choice (`chooseReliefTiles`), with no overview past the reach, no pins,
-    // no hollow and no ground handed out; within the same budget.
+    // The stage's own choice (`chooseReliefTiles`), with no overview past the reach, no pins
+    // and no ground handed out; within the same budget.
     const keep = new Set<number>(swaps.keep);
     for (const key of streamer.keys())
       if (tileDepth(key) <= streamer.keptDepth) keep.add(key);
@@ -439,7 +439,6 @@ async function run(
       neighbours: geoTileNeighbours,
       tile: key => streamer.get(key),
       resident: key => streamer.get(key),
-      hidden: () => false,
       handed: [],
       pinned: [],
       overview: null,

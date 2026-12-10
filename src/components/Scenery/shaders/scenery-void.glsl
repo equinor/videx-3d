@@ -1,6 +1,6 @@
 // The void's gradient all round (VoidGradient, sdk/materials/void-gradient.ts, which draws the
 // same into a texture): the ceiling's colour overhead fading to the horizon's, and the depths'
-// below. The stand-in draws it while the sky compiles, the plain void below its horizon, and
+// below. The stand-in draws it while the sky compiles, and
 // with no sky (uScenerySky 0) it is what the sky's surface is read as: the seas' reflections
 // and the bakes.
 

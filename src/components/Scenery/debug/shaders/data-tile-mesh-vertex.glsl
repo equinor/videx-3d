@@ -1,7 +1,7 @@
 // The relief drawn from data tiles (the tiles redesign's prototype, documents/tiles-redesign.md;
 // DataTilesRelief), in place of relief-tiles-vertex.glsl under the same fragment shaders: every
-// varying they read is written as that shader writes it, so the look, the sky's air and water,
-// the hollow and the lid are the same; only the triangles differ. One batched draw (three's
+// varying they read is written as that shader writes it, so the look, the sky's air and water
+// and the void's lid are the same; only the triangles differ. One batched draw (three's
 // BatchedMesh): per draw, its parameters in `uDataDraws` (DataTileBatch), a row of 6 texels:
 //   0: the tile's west and east longitude, north and middle latitude on the conformal sphere
 //   1: its south latitude, its slot, its depth (+ 0.5 holding all the data), its cell in metres

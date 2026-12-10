@@ -46,7 +46,7 @@ export const SCENERY_LAYER_ORDER: Record<SceneryBackgroundLayer, number> = {
 
 /**
  * A relief's overview's `renderOrder` after the scenery's (`SceneryStageReliefOverview`): before
- * the hollow and the background's layers. Just inside the far plane, writing its depth, it
+ * the background's layers. Just inside the far plane, writing its depth, it
  * leaves those on the far plane to the depth test where it is drawn.
  */
 export const SCENERY_RELIEF_OVERVIEW_ORDER = -0.5;

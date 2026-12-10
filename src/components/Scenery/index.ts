@@ -25,8 +25,6 @@ export type {
   SceneryCloudsProps,
   SceneryCloudsQuality,
   SceneryCloudsTemporal,
-  SceneryHollow,
-  SceneryHollowStyle,
   SceneryVoidAdaptation,
   SceneryVoidFog,
   SceneryVoidLightShape,

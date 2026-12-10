@@ -1972,8 +1972,7 @@ void main() {
   // camera (its projection's sub-pixel jitter aside, as a temporal pass sets it on a still
   // view), the image's size, the clock, what is drawn into its maps (the ground's, the weather
   // systems'), and the values of the uniforms its program reads. Only those: it shares the sky's
-  // uniforms, some of which change every frame (the hollow's embers). Until its program is
-  // linked, all of them.
+  // uniforms, some of which may change every frame. Until its program is linked, all of them.
   private marchUnchanged(renderer: WebGLRenderer, camera: Camera): boolean {
     const material = this.marchMaterial;
     const program =

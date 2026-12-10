@@ -217,7 +217,6 @@ const benchSceneryArgs = (args: SeaBenchArgs): SceneryArgs => ({
   pipeline: args.pipeline,
   sunFromTime: true,
   sunHour: args.sunHour,
-  hollow: false,
   windSpeed: args.windSpeed,
   windDirection: args.windDirection,
   swellHeight: args.swellHeight,

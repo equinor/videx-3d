@@ -40,7 +40,7 @@ void stageSurfaceDepth(vec3 dir, float reach) {
 // The tint pass, drawn before the surface with a multiply: what lies under the surface takes the
 // water's colour shift and its wetness (scenerySeaTintUnder), which the surface's alpha, by the
 // water's clearest channel, cannot carry. From above the water only; as much as the surface
-// covers (none over the open hollow's opening, nor where the cutaway takes the water), eased
+// covers (none where the cutaway takes the water), eased
 // with its fringe at the horizon. Where the water lets almost nothing through the surface hides
 // what lies under it whatever its tint: left alone, which spares the blend (0.73 ms of a 2440 x
 // 2050 view of a coast, RTX A1000; the plane's blend alone 0.30). Its own short path: the
@@ -53,7 +53,7 @@ void stageSurfaceTint() {
   stageSurfaceDepth(dir, reach.x);
   float fringe = reach.z < 0.5 ? 1.0 : uScenerySky < 0.5 ? smoothstep(-SCENERY_SEA_HORIZON_EDGE * sceneryPixelAngle(), 0.0, globeBelowHorizon(cameraPosition, dir, 0.0)) : 0.0;
   bool staged = scenerySeaStagedAlong(dir, cameraPosition, reach.x, 1.0, false);
-  float left = fringe * hollowWater(world) * (1.0 - scenerySeaCutawayCovered(world));
+  float left = fringe * (1.0 - scenerySeaCutawayCovered(world));
   vec3 up = globeUpAt(world);
   float depth = scenerySeaDepthAt(world);
   vec3 shown = waterTransmittance(waterPathDown(depth, dot(dir, up)), uScenerySeaExtinction);
@@ -150,13 +150,11 @@ void main() {
   vec3 delta = dir * reach.x;
   float texel = scenerySeaTexel(delta);
   ScenerySeaWave wave = scenerySeaWave(delta, globeUpAt(world), texel, dist);
-  // None over the open hollow's opening, coming back about it (hollowWater).
-  float seaLeft = hollowWater(world);
   bool cutThrough = false;
   if(altitude > 0.0) {
     vec4 surface = scenerySeaThroughAir(scenerySeaSurfaceOf(wave, p, texel, dir, blend, world), cameraPosition, dir, dist);
     gl_FragColor = scenerySeaCutawayMark(surface, world, rimAt);
-    gl_FragColor.a *= fringe * seaLeft;
+    gl_FragColor.a *= fringe;
   } else {
     vec3 underside = scenerySeaUndersideOf(-wave.normal, dir, blend, -altitude);
     float wall = scenerySeaCutawayWall(cameraPosition, dir);
@@ -165,9 +163,9 @@ void main() {
     cutThrough = kept < 1e-3;
     float path = scenerySeaCutawayPath(scenerySeaWaterPath(cameraPosition, world), wall, 1.0);
     vec3 seen = scenerySeaFog(underside, path, scenerySeaLightAlong(-altitude, 0.0, path), dir);
-    gl_FragColor = vec4(seen, kept * seaLeft);
+    gl_FragColor = vec4(seen, kept);
   }
-  if(backgroundDraws || underLid || cutThrough || overCurve || fromBehind || seaLeft <= 0.0)
+  if(backgroundDraws || underLid || cutThrough || overCurve || fromBehind)
     discard;
   #else
   // Beyond the disc the seabed lies on the globe, as the background's does.
@@ -201,7 +199,7 @@ void main() {
         #ifndef STAGE_SEE_THROUGH
           // Bitten through: the void, as the background draws it through the gap.
       if(seabed < 1.0)
-        color = mix(scenerySeaThroughCutaway(sceneryVoidDepths(dir), dir, cameraPosition), color, seabed);
+        color = mix(scenerySeaThroughCutaway(sceneryVoidBelow(dir, cameraPosition), dir, cameraPosition), color, seabed);
         #endif
     } else {
       // Hidden: the water down to it lets nothing of it through, only its own light, as

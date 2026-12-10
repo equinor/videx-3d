@@ -288,18 +288,15 @@ export const SceneryStage = ({
   const worldRelief = useWorldRelief();
   const cameraSite = useCameraSite();
   const tiled = !!worldRelief?.present && hasBed;
-  // Drawn at all: with the seabed peeled too while the void is a hollow, around its opening.
-  const reliefDrawn =
-    !!worldRelief?.present && (hasBed || !!scenerySea?.hollow);
 
   const materials = useMemo(
     () =>
       scenery && {
         surface: createSceneryStageMaterial(scenery, 'surface', {
-          curvedDepth: reliefDrawn,
+          curvedDepth: tiled,
         }),
         tint: createSceneryStageMaterial(scenery, 'surface', {
-          curvedDepth: reliefDrawn,
+          curvedDepth: tiled,
           tint: true,
         }),
         bed: createSceneryStageMaterial(scenery, 'bed', {
@@ -314,7 +311,7 @@ export const SceneryStage = ({
       },
     // The sky's defines are compiled in (the seabed's detail): new ones need new materials.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scenery, definesKey, seeThrough, reliefDrawn],
+    [scenery, definesKey, seeThrough, tiled],
   );
 
   // The occupants' outlines, for the relief: over them the cutaway takes
@@ -484,10 +481,9 @@ export const SceneryStage = ({
   });
 
   // Told on every change: the occupant draws its own seabed whenever the stage does not,
-  // and its own water only while the stage does not own it: nor over the hollow's open
-  // opening, where the sky's sea has none. The relief is the occupant's seabed.
+  // and its own water only while the stage does not own it. The relief is the occupant's seabed.
   const seabedDrawn = tiled && !!scenerySea?.visible && !!scenerySea.ready;
-  const ownsWater = !!scenerySea?.visible && !scenerySea.hollowOpen;
+  const ownsWater = !!scenerySea?.visible;
   const listeners = useStableList(claims.map(claim => claim.onStage ?? null));
   const onStage = useRef(listeners);
   useLayoutEffect(() => {

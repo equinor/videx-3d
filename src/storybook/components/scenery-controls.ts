@@ -35,7 +35,6 @@ import {
   type SceneryVoidProps,
   type SceneryCloudsProps,
   type SceneryCloudsQuality,
-  type SceneryHollowStyle,
   type SceneryVoidLightShape,
   type ScenerySeaProps,
   type ScenerySeaWater,
@@ -201,8 +200,6 @@ export type SceneryArgs = {
   voidHorizon: string;
   voidDepth: string;
   voidTransition: number;
-  voidDetail: number;
-  voidDetailScale: number;
   voidFalloff: number;
   /** km (the prop's `reach` is in world units), as the two after it */
   voidReach: number;
@@ -222,27 +219,6 @@ export type SceneryArgs = {
   voidAdaptation: boolean;
   voidAdaptationSpread: number;
   voidAdaptationBrighten: number;
-  /** the void as a hollow under the field (`SceneryVoid`'s `hollow`) */
-  hollow: boolean;
-  /** the seabed over it peeled (`hollow.open`) */
-  hollowOpen: boolean;
-  hollowStyle: SceneryHollowStyle;
-  hollowRadius: number;
-  hollowFloorDepth: number;
-  hollowRimWander: number;
-  hollowTerraces: number;
-  hollowWalls?: string;
-  hollowFloor?: string;
-  hollowEmberColor?: string;
-  hollowLidColor?: string;
-  hollowEmbers?: number;
-  hollowLightFalloff: number;
-  hollowMurk: number;
-  hollowPulse?: number;
-  hollowAir?: number;
-  hollowHandle: boolean;
-  /** set by {@link sceneryHollowDecorator}: the radius the rim grip left */
-  onHollowRadius?: (radius: number) => void;
   // Environment
   globe: boolean;
   environment: boolean;
@@ -319,22 +295,10 @@ export const sceneryArgs: SceneryArgs = {
   seaFoamLife: 'auto',
   seaDetailFadeStart: 15000,
   seaDetailFadeEnd: 60000,
-  hollow: false,
-  hollowOpen: false,
-  hollowStyle: sceneryDefaults.void.hollow.style,
-  hollowRadius: sceneryDefaults.void.hollow.radius,
-  hollowFloorDepth: sceneryDefaults.void.hollow.floorDepth,
-  hollowRimWander: sceneryDefaults.void.hollow.rimWander,
-  hollowTerraces: sceneryDefaults.void.hollow.terraces,
-  hollowLightFalloff: sceneryDefaults.void.hollow.lightFalloff,
-  hollowMurk: sceneryDefaults.void.hollow.murk,
-  hollowHandle: false,
   voidCeiling: sceneryDefaults.void.colors.ceiling,
   voidHorizon: sceneryDefaults.void.colors.horizon,
   voidDepth: sceneryDefaults.void.colors.depth,
   voidTransition: sceneryDefaults.void.transition,
-  voidDetail: sceneryDefaults.void.detail,
-  voidDetailScale: sceneryDefaults.void.detailScale,
   voidFalloff: sceneryDefaults.void.falloff,
   voidReach: sceneryDefaults.void.reach / 1000,
   voidLightShape: sceneryDefaults.void.lightShape,
@@ -460,18 +424,6 @@ function scenerySunArgsAt(
   };
 }
 
-/** Writes a radius dragged with the hollow's rim grip back into `hollowRadius`. */
-const sceneryHollowDecorator: Decorator = (Story, context) => {
-  const [, updateArgs] = useArgs<SceneryArgs>();
-  return Story({
-    args: {
-      ...context.args,
-      onHollowRadius: (radius: number) =>
-        updateArgs({ hollowRadius: Math.round(radius / 1000) * 1000 }),
-    },
-  });
-};
-
 /** Ticking `observerNow` sets the time to now and the place to the browser's (if it may tell), then clears it. */
 const sceneryObserverNowDecorator: Decorator = Story => {
   const [args, updateArgs] = useArgs<SceneryArgs>();
@@ -504,7 +456,6 @@ const sceneryObserverNowDecorator: Decorator = Story => {
  */
 export const sceneryDecorators: Decorator[] = [
   sceneryCutawayDecorator,
-  sceneryHollowDecorator,
   sceneryObserverNowDecorator,
   progressDecorator,
 ];
@@ -680,8 +631,8 @@ export const scenerySeaFromArgs = (
 });
 
 /**
- * The args that set how the void looks from under the seabed: the plain void's lid on the globe,
- * the fog and the eye adaptation ({@link sceneryVoidLookFromArgs}).
+ * The args that set how the void looks from under the seabed: its lid, the fog and the eye
+ * adaptation ({@link sceneryVoidLookFromArgs}).
  */
 export const SCENERY_VOID_LOOK_ARGS = [
   'voidReach',
@@ -738,31 +689,8 @@ export const sceneryVoidFromArgs = (args: SceneryArgs): SceneryVoidProps => ({
     lidTint: args.voidLidTint,
   },
   transition: args.voidTransition,
-  detail: args.voidDetail,
-  detailScale: args.voidDetailScale,
   falloff: args.voidFalloff,
   ...sceneryVoidLookFromArgs(args),
-  hollow: args.hollow && {
-    open: args.hollowOpen,
-    style: args.hollowStyle,
-    radius: args.hollowRadius,
-    floorDepth: args.hollowFloorDepth,
-    rimWander: args.hollowRimWander,
-    terraces: args.hollowTerraces,
-    colors: {
-      walls: args.hollowWalls,
-      floor: args.hollowFloor,
-      embers: args.hollowEmberColor,
-      lid: args.hollowLidColor,
-    },
-    embers: args.hollowEmbers,
-    lightFalloff: args.hollowLightFalloff,
-    murk: args.hollowMurk,
-    pulse: args.hollowPulse,
-    air: args.hollowAir,
-    handle: args.hollowHandle,
-    onRadiusChange: args.onHollowRadius,
-  },
 });
 
 /**
@@ -894,20 +822,7 @@ const ADVANCED = new Set<string>([
   'voidHorizon',
   'voidDepth',
   'voidTransition',
-  'voidDetail',
-  'voidDetailScale',
   'voidFalloff',
-  'hollowRimWander',
-  'hollowTerraces',
-  'hollowWalls',
-  'hollowFloor',
-  'hollowEmberColor',
-  'hollowLidColor',
-  'hollowLightFalloff',
-  'hollowMurk',
-  'hollowPulse',
-  'hollowAir',
-  'hollowHandle',
   'subsurfaceIntensity',
   'subsurfacePanelColor',
   'subsurfaceBelow',
@@ -1254,159 +1169,8 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
     ...range(1000, 400000, 1000, SEA, 'Distance at which they are gone.'),
     if: { arg: 'sea' },
   },
-  // Hidden while the void is reworked (documents/void.md), and with it every hollow control.
-  hollow: {
-    ...toggle(
-      VOID,
-      'The void as a hollow in the crust under the field (`SceneryVoid`\u2019s `hollow`): a floor deep under the seabed and walls about it. Off, the plain void.',
-    ),
-    table: { category: VOID, disable: true },
-  },
-  hollowOpen: {
-    ...toggle(
-      VOID,
-      'Peel the seabed over the hollow (`hollow.open`): the relief is cut away inside its rim and stays whole around it, and the field\u2019s data shows down to the floor. Without a seabed (the relief off) it lies open anyway.',
-    ),
-    if: { arg: 'hollow' },
-  },
-  hollowStyle: {
-    control: { type: 'inline-radio' },
-    options: ['calm', 'molten', 'simple'],
-    description:
-      'How the hollow looks (`hollow.style`): `calm`, grey rock and dark cracks, a sober backdrop; `molten`, a warm floor, its cracks glowing and pulsing; `simple`, a diagram, an even slope with depth lines, floor rings and a ring along the rim. Its colours, embers, pulse and air follow it unless set.',
-    if: { arg: 'hollow' },
-    table: { category: VOID },
-  },
-  hollowRadius: {
-    ...range(
-      50000,
-      1500000,
-      10000,
-      VOID,
-      'The hollow\u2019s rim, along the sea from the field, in metres: at 100 km (the default) it lies at the horizon from some 800 m over the field.',
-    ),
-    if: { arg: 'hollow' },
-  },
-  hollowFloorDepth: {
-    ...range(
-      5000,
-      100000,
-      1000,
-      VOID,
-      'Depth of the hollow\u2019s floor under the seabed, in metres: about where the mantle begins.',
-    ),
-    if: { arg: 'hollow' },
-  },
-  hollowRimWander: {
-    ...range(
-      0,
-      0.2,
-      0.002,
-      VOID,
-      'How far the hollow\u2019s rim wanders in and out of its radius, at most, as a share of it (`hollow.rimWander`); 0 for a round rim. The simple style\u2019s is always round.',
-    ),
-    if: { arg: 'hollow' },
-  },
-  hollowTerraces: {
-    ...range(
-      0,
-      1,
-      0.05,
-      VOID,
-      'How strongly the hollow\u2019s walls step down in terraces (`hollow.terraces`): 0 an even face, 1 flat benches between sheer faces. Not the simple style\u2019s.',
-    ),
-    if: { arg: 'hollow' },
-  },
-  hollowWalls: {
-    ...color(
-      VOID,
-      'The hollow\u2019s walls\u2019 rock; unset, the style\u2019s.',
-    ),
-    if: { arg: 'hollow' },
-  },
-  hollowFloor: {
-    ...color(
-      VOID,
-      'The hollow\u2019s floor\u2019s rock; unset, the style\u2019s.',
-    ),
-    if: { arg: 'hollow' },
-  },
-  hollowEmberColor: {
-    ...color(
-      VOID,
-      'The glow in the floor\u2019s cracks; unset, the style\u2019s.',
-    ),
-    if: { arg: 'hollow' },
-  },
-  hollowLidColor: {
-    ...color(
-      VOID,
-      'The simple style\u2019s lid, seen from inside; unset, the style\u2019s.',
-    ),
-    if: { arg: 'hollow' },
-  },
-  hollowEmbers: {
-    ...range(
-      0,
-      3,
-      0.05,
-      VOID,
-      'How much the floor\u2019s cracks glow; 0 for none. Unset, the style\u2019s.',
-    ),
-    if: { arg: 'hollow' },
-  },
-  hollowLightFalloff: {
-    ...range(
-      1000,
-      50000,
-      500,
-      VOID,
-      'Depth under the seabed over which the light from the opening falls by e, in metres.',
-    ),
-    if: { arg: 'hollow' },
-  },
-  hollowMurk: {
-    ...range(
-      0,
-      4,
-      0.05,
-      VOID,
-      'How much the void\u2019s air darkens with depth; 0 for none.',
-    ),
-    if: { arg: 'hollow' },
-  },
-  hollowPulse: {
-    ...range(
-      0,
-      1,
-      0.05,
-      VOID,
-      'How far the embers\u2019 glow dims as it slowly pulses (a share of it); 0 holds it steady. Unset, the style\u2019s.',
-    ),
-    if: { arg: 'hollow' },
-  },
-  hollowAir: {
-    ...range(
-      0,
-      1,
-      0.05,
-      VOID,
-      'How much of the air is left over the open hollow; the rest drains into it, darkening the sky over it. Unset, the style\u2019s.',
-    ),
-    if: { arg: 'hollow' },
-  },
-  hollowHandle: {
-    ...toggle(
-      VOID,
-      'A grip on the rim that drags the radius (`hollow.handle`), in the simple style only: a ghost ring follows, and the hollow takes the radius on release. A double click puts it back.',
-    ),
-    if: { arg: 'hollowStyle', eq: 'simple' },
-  },
   voidCeiling: color(VOID, 'The void\u2019s gradient straight up.'),
-  voidHorizon: color(
-    VOID,
-    'The void\u2019s gradient at the horizon. On a flat world the plain void\u2019s lid recedes to it far off; on the globe it darkens to black instead (`voidReach`).',
-  ),
+  voidHorizon: color(VOID, 'The void\u2019s gradient at the horizon.'),
   voidDepth: color(VOID, 'The void\u2019s gradient straight down.'),
   voidTransition: range(
     1,
@@ -1414,20 +1178,6 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
     1,
     VOID,
     'Depth below the level over which the void fades in, in metres. Without a sea only: under one, it begins at the seabed.',
-  ),
-  voidDetail: range(
-    0,
-    1,
-    0.01,
-    VOID,
-    'Noise ripples on the void\u2019s lid (not the simple hollow\u2019s); 0 for none.',
-  ),
-  voidDetailScale: range(
-    50,
-    10000,
-    50,
-    VOID,
-    'Size of those ripples, in metres.',
   ),
   voidFalloff: range(
     0.1,
@@ -1441,7 +1191,7 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
     20000,
     10,
     VOID,
-    'How far the plain void\u2019s lid is lit, in km (`reach`, in metres): on the globe, under the seabed, it is the inside of a sphere all round, lit near, black from this distance on.',
+    'How far the void\u2019s lid is lit, in km (`reach`, in metres): under the seabed it is the inside of a sphere all round (on a flat world, a level lid), lit near, black from this distance on.',
   ),
   voidLightShape: {
     control: { type: 'select' },
@@ -1454,7 +1204,7 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
       'inverse-square',
     ],
     description:
-      'How the plain void\u2019s lid\u2019s light falls to black at `voidReach` (`lightShape`), x the distance as a share of it, raised to `voidLightExponent`, k `voidReach` / `voidLightFade`: LINEAR 1 \u2212 x; SMOOTH an S, 1 \u2212 smoothstep(x); POWER (1 \u2212 x)^k; EXPONENTIAL e^(\u2212k\u00b7x), eased to 0; LOGARITHMIC 1 \u2212 ln(1 + k\u00b7x) / ln(1 + k); INVERSE-SQUARE a lamp\u2019s, 1 / (1 + (k\u00b7x)\u00b2), eased to 0.',
+      'How the void\u2019s lid\u2019s light falls to black at `voidReach` (`lightShape`), x the distance as a share of it, raised to `voidLightExponent`, k `voidReach` / `voidLightFade`: LINEAR 1 \u2212 x; SMOOTH an S, 1 \u2212 smoothstep(x); POWER (1 \u2212 x)^k; EXPONENTIAL e^(\u2212k\u00b7x), eased to 0; LOGARITHMIC 1 \u2212 ln(1 + k\u00b7x) / ln(1 + k); INVERSE-SQUARE a lamp\u2019s, 1 / (1 + (k\u00b7x)\u00b2), eased to 0.',
     table: { category: VOID },
   },
   voidLightFade: range(
@@ -1476,22 +1226,22 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
     500,
     1,
     VOID,
-    'Distance over which the plain void\u2019s lid\u2019s rock fades by e, in km (`rockFade`, in metres): close to the lid rough rock, farther off its plain colour.',
+    'Distance over which the void\u2019s lid\u2019s rock fades by e, in km (`rockFade`, in metres): close to the lid rough rock, farther off its plain colour.',
   ),
   voidTintFade: range(
     1,
     5000,
     1,
     VOID,
-    'Distance over which the plain void\u2019s lid takes on its tint (`voidLidTint`) by all but 1/e, in km (`tintFade`, in metres): as light scattered between, its light still falling to black at `voidReach`.',
+    'Distance over which the void\u2019s lid takes on its tint (`voidLidTint`) by all but 1/e, in km (`tintFade`, in metres): as light scattered between, its light still falling to black at `voidReach`.',
   ),
   voidLid: color(
     VOID,
-    'The plain void\u2019s lid, on average (`colors.lid`): the hollow\u2019s rock varies about it.',
+    'The void\u2019s lid, on average (`colors.lid`): its rock varies about it.',
   ),
   voidLidTint: color(
     VOID,
-    'The tint the plain void\u2019s lid takes on with distance on the globe (`colors.lidTint`, over `voidTintFade`); the lid\u2019s own colour for no tint.',
+    'The tint the void\u2019s lid takes on with distance (`colors.lidTint`, over `voidTintFade`); the lid\u2019s own colour for no tint.',
   ),
   voidFog: toggle(
     VOID,
@@ -2169,7 +1919,7 @@ export const sceneryHideArgType = {
   control: { type: 'check' },
   options: Object.keys(SCENERY_HIDE),
   description:
-    'Parts not to draw, for debugging: their pixels are left out, the rest drawn and lit as with them there, and nothing is rebuilt. SKY: the air behind the scene, its light and haze on the ground kept. CLOUDS: the 3D clouds, their shadows and light kept. SEA: its surface and the view in its water; the seabed is drawn as under the sea. VOID: its depths, its lid and the hollow, so what lies below the ground shows.',
+    'Parts not to draw, for debugging: their pixels are left out, the rest drawn and lit as with them there, and nothing is rebuilt. SKY: the air behind the scene, its light and haze on the ground kept. CLOUDS: the 3D clouds, their shadows and light kept. SEA: its surface and the view in its water; the seabed is drawn as under the sea. VOID: its lid, and what shows of it from above, so what lies below the ground shows.',
   table: { category: 'Debug' },
 } as const;
 

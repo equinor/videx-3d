@@ -41,7 +41,7 @@ import type {
 } from '../scenery-model';
 
 // The 3D clouds alone, to time them (documents/clouds.md, "Measuring"): a bare Scenery (no sky
-// drawn behind them, no sea, stage, hollow, bakes or relief unless asked for) and its
+// drawn behind them, no sea, stage, bakes or relief unless asked for) and its
 // SceneryClouds, in a canvas of a fixed size at a fixed pixel ratio, from named poses. The
 // panel (top right) runs `window.videx3d.cloudBench` (src/storybook/debug/cloud-bench.ts) and
 // shows what it measured, with the conditions it measured under.
@@ -161,7 +161,6 @@ const CloudBenchStory = (args: CloudBenchArgs) => {
   const scenery = {
     ...sceneryArgs,
     sunFromTime: true,
-    hollow: false,
     environment: args.bakes,
     lightProbe: args.bakes,
   };

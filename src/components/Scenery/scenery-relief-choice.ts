@@ -150,8 +150,6 @@ export type ReliefChoiceInput = {
   tile: (key: number) => ReliefTileInfo | undefined;
   /** a tile in, slot or not */
   resident: (key: number) => ReliefTileInfo | undefined;
-  /** never seen (inside the open hollow, from over it): never split, as if no finer lay under it */
-  hidden: (key: number) => boolean;
   /** the ground handed out, whose limit is `RELIEF_GROUND_PIXEL_ERROR` (in the layout's coordinates) */
   handed: readonly [number, number, number, number][];
   /** the squares pinned down to the finest tiles (in the layout's coordinates) */
@@ -199,16 +197,15 @@ export type ReliefChoiceRules = {
   cellLimit: ((distance: number) => number) | null;
 };
 
-// A tile's info, as the choice reads it: no finer tiles loaded where it is never seen.
+// A tile's info, as the choice reads it.
 const baseInfo = (input: ReliefChoiceInput) => (key: number) => {
   const tile = input.tile(key);
   if (!tile) return undefined;
-  const hidden = input.hidden(key);
   return {
-    error: hidden ? 0 : tile.error,
+    error: tile.error,
     minY: input.level + tile.min,
     maxY: input.level + tile.max,
-    leaf: tile.leaf || hidden,
+    leaf: tile.leaf,
     // Its own nodes hold all the data under it: its cells' size does not split it.
     sharp: tile.sharp ?? tile.leaf,
     // Across the coast, land and sea are shaded apart however flat the tile; and across

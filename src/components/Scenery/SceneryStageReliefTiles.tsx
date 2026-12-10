@@ -64,7 +64,6 @@ import { pixelsPerUnit } from '../../sdk/utils/lod';
 import type { Globe } from '../../sdk/projection/globe';
 import { sceneryReliefTile, SceneryReliefTileResponse } from './scenery-defs';
 import type { SceneryMaterial } from './scenery-material';
-import { sceneryHollowHoldsTile } from './scenery-hollow';
 import type { SceneryReliefLoading } from './scenery-progress';
 import type { SceneryReliefHub } from './scenery-relief-hub';
 import { geoWarp } from './scenery-relief-geo';
@@ -866,10 +865,6 @@ export const SceneryStageReliefTiles = ({
       next: null as ReliefFrameInput | null,
       sentGeneration: -1,
       sentGlobe: -1,
-      // Which tiles the hollow's open opening holds wholly (see the frame loop), per tile
-      // while the globe and the hollow's radius hold.
-      hollowHolds: new Map<number, boolean>(),
-      hollowHoldsKey: '',
       // The budget's last fit (`fitTileBudget`): its step, and the tiles held and in all.
       budget: { step: 0, held: 0, used: 0, over: false },
       // How the view chose last (see the frame loop), for a click's account of a tile.
@@ -1035,35 +1030,6 @@ export const SceneryStageReliefTiles = ({
       ? OVERVIEW_HANDOVER_MIN
       : OVERVIEW_HANDOVER_MIN_DRY;
 
-    // Over the ground handed out, which must meet what is drawn exactly.
-    const overHanded = (key: number) => {
-      if (handed.length === 0) return false;
-      const [a, b, width] = geoTileSquare(key);
-      return handed.some(
-        ({ square: [a0, b0, a1, b1] }) =>
-          a < a1 && b < b1 && a + width > a0 && b + width > b0,
-      );
-    };
-    // Seen from over it, the hollow's open opening peels the ground away (relief-fragment): a
-    // tile wholly inside is never seen. From under the ground it is the lid, seen as any.
-    // Per tile while the globe and the opening hold.
-    const opening = scenery?.hollowOpen ? scenery.hollowRadius : 0;
-    const wander = scenery?.hollowRimWander ?? 0;
-    const holdsKey = `${globe.version},${opening},${wander}`;
-    if (view.hollowHoldsKey !== holdsKey) {
-      view.hollowHoldsKey = holdsKey;
-      view.hollowHolds.clear();
-    }
-    const inOpening = (key: number) => {
-      if (opening <= 0) return false;
-      let inside = view.hollowHolds.get(key);
-      if (inside === undefined) {
-        inside = sceneryHollowHoldsTile(globe, opening, wander, key);
-        view.hollowHolds.set(key, inside);
-      }
-      return inside;
-    };
-
     // Where the tiles lie: on the globe by their latitudes and longitudes.
     view.layout.globe = globe;
     view.layout.eye = camera.position;
@@ -1090,7 +1056,7 @@ export const SceneryStageReliefTiles = ({
     // By hand: none chosen, the set kept; off, the view chooses again.
     if (!manualTiles) manual.current.tiles = null;
     const manualSet = manual.current.tiles;
-    const chosenKey = `${camera.projectionMatrix.elements.join(',')}|${size.width}x${size.height}x${viewport.dpr}|${pixelError}|${cellPixels}|${transition}|${settleTimeout}|${under}|${globe.version}|${groundsKey}|${groundLive}|${visible}|${!!seeThroughMaterial}|${seeAll}|${regionKey}|${wet}|${!!scenery}|${opening}|${manualTiles ? manual.current.version : -1}`;
+    const chosenKey = `${camera.projectionMatrix.elements.join(',')}|${size.width}x${size.height}x${viewport.dpr}|${pixelError}|${cellPixels}|${transition}|${settleTimeout}|${under}|${globe.version}|${groundsKey}|${groundLive}|${visible}|${!!seeThroughMaterial}|${seeAll}|${regionKey}|${wet}|${!!scenery}|${manualTiles ? manual.current.version : -1}`;
     const chosen = view.chosen;
     const chosenWith = [pinnedNow, streaming, handed];
     const now = performance.now();
@@ -1152,7 +1118,6 @@ export const SceneryStageReliefTiles = ({
               tile: key =>
                 (slotOf.get(key) ?? -1) >= 0 ? streamer.get(key) : undefined,
               resident: key => streamer.get(key),
-              hidden: key => !under && inOpening(key) && !overHanded(key),
               handed: handed.map(({ square }) => square),
               pinned: pinnedNow,
               overview: null,
@@ -1206,7 +1171,6 @@ export const SceneryStageReliefTiles = ({
         handed: handed.map(({ square }) => square),
         pinned: [...pinnedNow],
         seeThrough: regionsSeeThrough ? view.regions.squares : null,
-        hollow: opening > 0 ? { radius: opening, wander } : null,
         manual: manualSet ? [...manualSet] : null,
         capture: manualTiles && !manualSet,
       };
@@ -1641,18 +1605,15 @@ export const SceneryStageReliefTiles = ({
           !known.leaf &&
           sloped &&
           cellShown > cellLimit;
-        const hidden = known.leaf && !tile?.leaf;
         splits = depth < RELIEF_MAX_DEPTH && (byError || byCells);
         why =
           depth >= RELIEF_MAX_DEPTH
             ? 'the deepest level'
-            : hidden
-              ? 'inside the open hollow, seen from over it'
-              : byError
-                ? `its error shows ${errorPixels.toFixed(1)} px, over ${pixelError}${known.leaf ? ' (a leaf: split by its error alone)' : ''}`
-                : byCells
-                  ? `its cells span ${cellShown.toFixed(1)} px, over ${cellLimit!.toFixed(1)}`
-                  : `under both limits: error ${errorPixels.toFixed(2)} px of ${pixelError}, cells ${cellShown.toFixed(1)} px of ${cellLimit === null ? 'none (from below)' : cellLimit.toFixed(1)}${known.leaf ? ', a leaf: no layer under it is finer than its cells, nor crosses the sea there too coarse for them, the cell limit does not apply' : known.sharp ? ', sharp: its own nodes hold all the data, the cell limit does not apply' : sloped || cellLimit === null ? '' : ', flat: the cell limit does not apply'}`;
+            : byError
+              ? `its error shows ${errorPixels.toFixed(1)} px, over ${pixelError}${known.leaf ? ' (a leaf: split by its error alone)' : ''}`
+              : byCells
+                ? `its cells span ${cellShown.toFixed(1)} px, over ${cellLimit!.toFixed(1)}`
+                : `under both limits: error ${errorPixels.toFixed(2)} px of ${pixelError}, cells ${cellShown.toFixed(1)} px of ${cellLimit === null ? 'none (from below)' : cellLimit.toFixed(1)}${known.leaf ? ', a leaf: no layer under it is finer than its cells, nor crosses the sea there too coarse for them, the cell limit does not apply' : known.sharp ? ', sharp: its own nodes hold all the data, the cell limit does not apply' : sloped || cellLimit === null ? '' : ', flat: the cell limit does not apply'}`;
         verdict = {
           distance,
           pixelsPerMetre: scale,

@@ -246,8 +246,8 @@ describe('Globe, uniforms', () => {
 });
 
 describe('Globe, version', () => {
-  // What is keyed on the version is rebuilt when it moves (the stage's hollow, ~250 ms): a
-  // caller setting the globe again on every render, as the Scenery's sky does, must not move it.
+  // What is keyed on the version is rebuilt when it moves: a caller setting the globe again
+  // on every render, as the Scenery's sky does, must not move it.
   it('holds while the globe is set to what it already is', () => {
     const g = globe();
     const frame = {

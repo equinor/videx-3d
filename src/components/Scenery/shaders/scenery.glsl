@@ -5,15 +5,7 @@
 // are computed on the CPU (sky-model.ts) and shared with the directional light.
 
 #include ./sky-gradient.glsl
-#include ./hollow.glsl
 #include ./cloud-shadow.glsl
-
-// The void below the horizon along `dir`, by the camera's look up (globeCameraLook), so it is
-// the same under any field: the gradient's depths (sceneryVoidDepthsGradient, scenery-void.glsl)
-// for the plain void; black while the hollow is drawn, past whose walls the crust is solid rock.
-vec3 sceneryVoidDepths(vec3 dir) {
-  return uSceneryHollow.x > 0.5 ? vec3(0.0) : sceneryVoidDepthsGradient(dot(dir, globeCameraLook()));
-}
 
 uniform mat4 uSceneryStageInverseProjection; // the camera drawing: its projection's inverse (SceneryMaterial.prepareDraw)
 uniform vec4 uSceneryStageViewport; // the pixels being drawn: x, y, width, height
@@ -313,15 +305,14 @@ vec3 skyMoonThroughAir(float height) {
   return through * (peak * skyMoonDimmed(through) / max(max(seen.r, max(seen.g, seen.b)), 1e-12));
 }
 
-// The moon and the stars over `color`, as night falls, and by day where the sky is space, or
-// its air `gone` (over the open hollow, hollowAirGone); the moon by day too, while it can be
-// up. ⚠️ Derivatives.
-vec3 skyNight(vec3 color, vec3 dir, float blend, float gone) {
+// The moon and the stars over `color`, as night falls, and by day where the sky is space; the
+// moon by day too, while it can be up. ⚠️ Derivatives.
+vec3 skyNight(vec3 color, vec3 dir, float blend) {
   float height = skyCameraHeight();
-  if(uSkyNight <= 0.0 && uSkyMoonDay <= 0.0 && !skyNearSpace(height) && gone <= 0.0)
+  if(uSkyNight <= 0.0 && uSkyMoonDay <= 0.0 && !skyNearSpace(height))
     return color;
   // By day too where the sky has gone all but black, under a twentieth of its light.
-  float space = max(skySpace(dir, height), gone);
+  float space = skySpace(dir, height);
   float black = smoothstep(0.95, 1.0, space);
   // From high up, by the sun over the lowered horizon, where it can still be up.
   float share = skyLightShare(dir, height);
@@ -450,17 +441,14 @@ uniform vec2 uScenerySeaCutawayCuts; // how much of the water it cuts (1 all, 0 
 #endif
 
 #ifdef SCENERY_VOID
-#include ./hollow-look.glsl
+#include ./void-rock.glsl
 uniform float uSceneryVoidLevel; // height of the lid along uSceneryUp, world units
 uniform float uSceneryVoidTransition;
-uniform float uSceneryVoidDetail; // the lid's noise relief: strength, 0 for none
-uniform float uSceneryVoidDetailScale; // world units
-// The plain void's lid's light on the globe (SceneryVoidProps): black from uSceneryVoidReach
-// (world units) on, falling there in the shape uSceneryVoidLightShape (its index,
-// SCENERY_VOID_LIGHT_SHAPE_INDEX), as steep near the camera as uSceneryVoidLightFade (world
-// units) makes it, over the distance as a share of the reach raised to
-// uSceneryVoidLightExponent (sceneryVoidLight). Its rock fades by e to its plain colour over
-// uSceneryVoidRockFade (world units).
+// The lid's light (SceneryVoidProps): black from uSceneryVoidReach (world units) on, falling
+// there in the shape uSceneryVoidLightShape (its index, SCENERY_VOID_LIGHT_SHAPE_INDEX), as
+// steep near the camera as uSceneryVoidLightFade (world units) makes it, over the distance as a
+// share of the reach raised to uSceneryVoidLightExponent (sceneryVoidLight). Its rock fades by e
+// to its plain colour over uSceneryVoidRockFade (world units).
 uniform float uSceneryVoidReach;
 uniform float uSceneryVoidLightShape;
 uniform float uSceneryVoidLightFade;
@@ -470,21 +458,23 @@ uniform float uSceneryVoidRockFade;
 // adaptation, SceneryVoidProps.adaptation): x the share of its distances the lid's light reaches,
 // y how near full strength it is.
 uniform vec2 uSceneryVoidAdapt;
-// The plain void's lid's colour, on average (SceneryVoidProps.colors.lid), and the tint it takes
-// on with distance on the globe (colors.lidTint), all but 1/e of it over uSceneryVoidTintFade
-// (world units).
+// The lid's colour, on average (SceneryVoidProps.colors.lid), and the tint it takes on with
+// distance (colors.lidTint), all but 1/e of it over uSceneryVoidTintFade (world units).
 uniform vec3 uSceneryVoidLidColor;
 uniform vec3 uSceneryVoidLidTintColor;
 uniform float uSceneryVoidTintFade;
-// 1 once the lid's rock (hollow-look.glsl's hollowLidRock) is baked: until then it is even.
+// 1 once the lid's rock (void-rock.glsl) is baked: until then it is even.
 uniform float uSceneryVoidRock;
 // Toward the light raking the lid (world): the subsurface light's bearing
 // (SceneryMaterial.setVoidLight).
 uniform vec3 uSceneryVoidLight;
-// Its colours and the depths' falloff: scenery-void.glsl.
 
 // How strongly a relief's lid shows its shape in the raking light (sceneryVoidLidRake).
 #define SCENERY_VOID_LID_RAKE 0.6
+// The distance from the camera over which a relief's lid's shape in the raking light fades by
+// e (sceneryVoidLidNear), and, on a flat world, its ground below the horizon into the black
+// there.
+#define SCENERY_VOID_LID_NEAR 60000.0
 
 // How a lid facing `surface` (-`up` where it lies level) is lit, against a level lid, by
 // the subsurface's raking light: 1 where level, so a relief's lid meets the flat one without
@@ -493,31 +483,28 @@ float sceneryVoidLidRake(vec3 surface, vec3 up) {
   return max(1.0 + SCENERY_VOID_LID_RAKE * dot(surface + up, uSceneryVoidLight), 0.2);
 }
 
-// The lid's ripples' cells (uSceneryVoidDetailScale) at `hit` on the lid.
-vec2 sceneryVoidLidCells(vec3 hit) {
-  return vec2(dot(hit, uSceneryEast), dot(hit, uSceneryNorth)) / uSceneryVoidDetailScale;
+// How near a lid seen `reach` away is (SCENERY_VOID_LID_NEAR): 1 overhead, toward 0 far off.
+float sceneryVoidLidNear(float reach) {
+  return exp(-reach / SCENERY_VOID_LID_NEAR);
 }
 
-// How many of the ripples' cells a pixel spans at `hit` on the lid, for sceneryVoidCeilingOver.
+// How far a pixel spans at `hit` on the lid, world units, for sceneryVoidCeilingOver.
 // ⚠️ Derivatives: taken before any pixel discards or branches its own way.
 float sceneryVoidLidFootprint(vec3 hit) {
-  vec2 d = fwidth(sceneryVoidLidCells(hit));
+  vec2 d = fwidth(vec2(dot(hit, uSceneryEast), dot(hit, uSceneryNorth)));
   return max(d.x, d.y);
 }
 
-// Whether the void's lid goes on below the horizon, the inside of the sphere through it, or the
-// depths lie there. On the globe the plain void's lid is that sphere all round the camera; the
-// hollow's inside its rim, curving down with the globe to meet its walls, while outside the rim,
-// past the walls, the camera is in solid rock. Flat, the lid lies level and the depths below.
-// The same for every pixel.
+// Whether the void's lid goes on below the horizon: on the globe it is the inside of the sphere
+// through it, all round the camera; flat, it lies level, black below the horizon. The same for
+// every pixel.
 bool sceneryVoidLidCurves() {
-  return globeOn() && (uSceneryHollow.x < 0.5 || uHollowView.x > 0.5);
+  return globeOn();
 }
 
-// The plain void's lid's light `dist` from the camera, on the globe: 1 at the camera, 0 from
-// uSceneryVoidReach on, in the shape uSceneryVoidLightShape picks (SceneryVoidLightShape): `x`
-// the distance as a share of the reach, raised to uSceneryVoidLightExponent; `k` the reach over
-// uSceneryVoidLightFade.
+// The lid's light `dist` from the camera: 1 at the camera, 0 from uSceneryVoidReach on, in the
+// shape uSceneryVoidLightShape picks (SceneryVoidLightShape): `x` the distance as a share of the
+// reach, raised to uSceneryVoidLightExponent; `k` the reach over uSceneryVoidLightFade.
 float sceneryVoidLight(float dist) {
   float x = pow(clamp(dist / uSceneryVoidReach, 0.0, 1.0), uSceneryVoidLightExponent);
   float k = uSceneryVoidReach / uSceneryVoidLightFade;
@@ -541,49 +528,26 @@ float sceneryVoidLight(float dist) {
   return clamp(light, 0.0, 1.0);
 }
 
-// The lid seen at `hit`, `reach` away. The plain void's: the hollow's lid's rock (hollowLidRock)
-// about its own colour (uSceneryVoidLidColor), its roughness lit from the subsurface light's
-// bearing, as the relief's lid is raked (sceneryVoidLidRake), washing out with distance to the
-// plain colour (uSceneryVoidRockFade). On the globe, the inside of a sphere all round the camera
-// (sceneryVoidLidCurves): lit where it is near, tinted with distance (uSceneryVoidLidTintColor)
-// and falling to black at uSceneryVoidReach (sceneryVoidLight); while the eyes adapt
-// (uSceneryVoidAdapt), its light reaches out from the camera and brightens. Flat, it recedes far off into
-// the horizon's colour
-// (hollowPlainLid), so it meets the gradient below the horizon there. With the hollow drawn, the
-// hollow's lid (hollowLid) everywhere, over its rim or past it, from inside it or out, so
-// nothing overhead changes as the camera crosses the rim. A noise relief over either
-// (uSceneryVoidDetail; not over the simple style's), smoothed over the `footprint` a pixel spans
-// there (sceneryVoidLidFootprint): it takes no derivatives.
+// The lid seen at `hit`, `reach` away: its rock (sceneryVoidLidRock) about its own colour
+// (uSceneryVoidLidColor), its roughness lit from the subsurface light's bearing, as the relief's
+// lid is raked (sceneryVoidLidRake), washing out with distance to the plain colour
+// (uSceneryVoidRockFade); tinted with distance (uSceneryVoidLidTintColor), as by light scattered
+// between, and falling to black at uSceneryVoidReach (sceneryVoidLight). While the eyes adapt
+// (uSceneryVoidAdapt), its light reaches out from the camera and brightens. The `footprint` a
+// pixel spans there is given (sceneryVoidLidFootprint): it takes no derivatives.
 vec3 sceneryVoidCeilingOver(vec3 hit, float reach, float footprint) {
-  // Pinned to the lid, so it slides and scales as the camera moves; far hits fade out.
-  float ripple = 1.0;
-  if(uSceneryVoidDetail > 0.0)
-    ripple += pnFbmSigned2FilteredOver(sceneryVoidLidCells(hit), 5, footprint) * 2.0 * uSceneryVoidDetail * hollowLidNear(reach);
-  vec3 ceiling;
-  if(uSceneryHollow.x > 0.5) {
-    ceiling = hollowLid(hit, reach, hollowInside(hit), footprint * uSceneryVoidDetailScale) * (hollowStyleSimple() ? 1.0 : ripple);
-  } else {
-    // The rock's mottle over its mean (about 0.9), so the lid's colour is its average; even
-    // until baked, and where it has washed out (not read past 1%).
-    float rock = 1.0;
-    float shows = exp(-reach / uSceneryVoidRockFade);
-    if(uSceneryVoidRock > 0.5 && shows > 0.01) {
-      vec2 toward = vec2(dot(uSceneryVoidLight, uGlobeEast), dot(uSceneryVoidLight, uGlobeNorth));
-      rock = mix(1.0, hollowLidRock(hit, footprint * uSceneryVoidDetailScale, toward * inversesqrt(max(dot(toward, toward), 1e-6))).x / 0.9, shows);
-    }
-    vec3 lid = uSceneryVoidLidColor * rock;
-    if(sceneryVoidLidCurves()) {
-      // Tinted by distance, as by light scattered between, and falling to black at the reach;
-      // while the eyes adapt, as if it were farther off, and dimmer.
-      float seen = reach / max(uSceneryVoidAdapt.x, 1e-4);
-      float tint = 1.0 - exp(-seen / uSceneryVoidTintFade);
-      ceiling = mix(lid, uSceneryVoidLidTintColor, tint) * sceneryVoidLight(seen) * uSceneryVoidAdapt.y;
-    } else {
-      ceiling = hollowPlainLid(lid, uSceneryVoidHorizonColor, reach) * uSceneryVoidAdapt.y;
-    }
-    ceiling *= ripple;
+  // The rock's mottle over its mean (about 0.9), so the lid's colour is its average; even
+  // until baked, and where it has washed out (not read past 1%).
+  float rock = 1.0;
+  float shows = exp(-reach / uSceneryVoidRockFade);
+  if(uSceneryVoidRock > 0.5 && shows > 0.01) {
+    vec2 toward = vec2(dot(uSceneryVoidLight, uGlobeEast), dot(uSceneryVoidLight, uGlobeNorth));
+    rock = mix(1.0, sceneryVoidLidRock(hit, footprint, toward * inversesqrt(max(dot(toward, toward), 1e-6))) / 0.9, shows);
   }
-  return ceiling;
+  // While the eyes adapt, as if it were farther off, and dimmer.
+  float seen = reach / max(uSceneryVoidAdapt.x, 1e-4);
+  float tint = 1.0 - exp(-seen / uSceneryVoidTintFade);
+  return mix(uSceneryVoidLidColor * rock, uSceneryVoidLidTintColor, tint) * sceneryVoidLight(seen) * uSceneryVoidAdapt.y;
 }
 
 // The lid seen at `hit`, `reach` away (sceneryVoidCeilingOver). ⚠️ Derivatives.
@@ -604,9 +568,8 @@ float sceneryVoidUnder(vec3 origin) {
 }
 
 // How far along `dir` a view from `origin`, `depth` under the lid, meets the lid as it lies on
-// the globe, seen from below: the sphere through it, from inside, so it curves down to meet
-// the hollow's walls where they stand on it. Its radial at the camera's (globeCameraUp), and
-// |origin − C|² − ρ² as −depth (2R + …): nothing near-equal subtracted.
+// the globe, seen from below: the sphere through it, from inside. Its radial at the camera's
+// (globeCameraUp), and |origin − C|² − ρ² as −depth (2R + …): nothing near-equal subtracted.
 float sceneryVoidLidCurved(vec3 dir, float depth) {
   float R = uGlobe.x;
   float lid = uSceneryVoidLevel - globeLevel();
@@ -617,15 +580,13 @@ float sceneryVoidLidCurved(vec3 dir, float depth) {
   return b > 0.0 ? -c / (b + root) : root - b;
 }
 
-// Below the level, an endless lid overhead hides the sky and a bottomless gradient fills
-// the view below the horizon (`depths`, sceneryVoidDepths), as a layer over everything else
-// (premultiplied), as much as it has faded in (sceneryVoidUnder). The lid lies level over the
-// camera, by its look up (globeCameraLook), as deep over it as the camera is under the seabed
-// on the globe: far from the stage too, it is where that seabed is. On the globe it is the
-// inside of the sphere through it (sceneryVoidLidCurved): the plain void's all round the
-// camera, the hollow's inside its rim, curving down to meet its walls, every view the walls
-// and floor leave the lid's (sceneryVoidLidCurves). Background only, so it never hides data.
-vec4 sceneryVoid(vec3 dir, vec3 origin, vec3 depths) {
+// Below the level, the lid hides the sky, as a layer over everything else (premultiplied), as
+// much as it has faded in (sceneryVoidUnder), as deep over the camera as the camera is under
+// the seabed on the globe: far from the stage too, it is where that seabed is. On the globe it
+// is the inside of the sphere through it all round the camera (sceneryVoidLidCurved); flat, it
+// lies level over the camera, by its look up (globeCameraLook), and black below the horizon.
+// Background only, so it never hides data.
+vec4 sceneryVoid(vec3 dir, vec3 origin) {
   float depth = uSceneryVoidLevel - globeViewHeight(origin);
   float under = sceneryVoidUnder(origin);
   if(under <= 0.0)
@@ -640,8 +601,26 @@ vec4 sceneryVoid(vec3 dir, vec3 origin, vec3 depths) {
     reach = sceneryVoidLidCurved(dir, depth);
   vec3 ceiling = sceneryVoidCeiling(origin + dir * reach, reach);
 
-  vec3 voidColor = y > 0.0 || curved ? ceiling : depths;
+  vec3 voidColor = y > 0.0 || curved ? ceiling : vec3(0.0);
   return vec4(voidColor * under, under);
+}
+
+// The void seen from above its lid along `dir` from `origin`, wherever nothing at the seabed's
+// level hides it — no seabed under the sea, or the cutaway or a stage occupant's cut taking it —
+// so each is a window onto the same void. On the globe the view passes through the lid into the
+// sphere and meets its far side from inside, shaded as the lid is from below
+// (sceneryVoidCeilingOver), lit by its distance from the camera. Flat, a view down never meets
+// the level lid again: black. No derivatives: the lid's footprint from the pixel's angle
+// (sceneryPixelAngle).
+vec3 sceneryVoidBelow(vec3 dir, vec3 origin) {
+  if(!sceneryVoidLidCurves())
+    return vec3(0.0);
+  float reach = sceneryVoidLidCurved(dir, uSceneryVoidLevel - globeViewHeight(origin));
+  return sceneryVoidCeilingOver(origin + dir * reach, reach, reach * sceneryPixelAngle());
+}
+#else
+vec3 sceneryVoidBelow(vec3 dir, vec3 origin) {
+  return vec3(0.0);
 }
 #endif
 
@@ -681,26 +660,7 @@ float skyBlendAt(vec3 dir) {
 vec3 skyAir(vec3 dir, float blend) {
   float y = dot(dir, globeCameraLook());
   float horizon = skyHorizon(dir);
-  // Below the horizon into the hollow's open opening: the view dips into the hollow and out
-  // again over the globe at the angle it went in, meeting nothing but the air beyond, not the
-  // ground the sky paints there: the sky as far over the horizon as it looks under it, along
-  // its bearing, so the sky runs on mirrored down to the far rim.
-  vec3 sees = dir;
-  if(uSceneryHollow.y > 0.5 && y < horizon) {
-    vec2 hit = globeReach(cameraPosition, dir, 0.0);
-    // From at or under the sea's level, inside the rim, every view down is into the opening:
-    // there is no level for it to meet first.
-    bool into = globeCameraHeight() - globeLevel() <= 0.0 ? hollowInside(cameraPosition) > 0.0 : hit.y < 0.5 && hollowOpenAt(cameraPosition + dir * hit.x);
-    if(into) {
-      vec3 level = dir - globeCameraLook() * y;
-      float over = horizon - skyOverHorizon(y, horizon) * (1.0 - horizon);
-      sees = level * inversesqrt(max(dot(level, level), 1e-12)) * sqrt(max(1.0 - over * over, 0.0)) + globeCameraLook() * over;
-    }
-  }
-  vec3 color = scenerySurface(sees, blend);
-  // Over the open hollow its air is drained (hollowAirGone): the sky there darkens toward space's.
-  float gone = hollowAirGone();
-  color *= 1.0 - gone;
+  vec3 color = scenerySurface(dir, blend);
   if(uSkySunDisc > 0.0) {
     float cosSun = dot(dir, uSkySunDirection);
     // atan2 keeps the angle precise for the small radii a disc uses.
@@ -721,16 +681,16 @@ vec3 skyAir(vec3 dir, float blend) {
     // Full while warm (to ~15° up), a quarter once white (~20°).
     float white = min(light.r, min(light.g, light.b)) / max(max(light.r, max(light.g, light.b)), 1e-4);
     float glare = uSkySunRadiance > 1.0 ? 1.0 : mix(1.0, SKY_SUN_DAY_GLARE, smoothstep(0.3, 0.7, white));
-    color += light * skySunGlare(dir, angle, aa) * glare * up * uSkySunDisc * (1.0 - gone);
+    color += light * skySunGlare(dir, angle, aa) * glare * up * uSkySunDisc;
   }
-  return skyNight(color, dir, blend, gone);
+  return skyNight(color, dir, blend);
 }
 
 #ifdef SCENERY_VOID
-// The void: for a camera below its level, the lid overhead and the depths below the horizon,
-// over everything, as much as it has faded in (sceneryVoid). From above it, with a sea, the
-// depths where the sea's layers leave them showing (scenerySeaShowsVoid), under those layers:
-// nothing elsewhere. ⚠️ Derivatives.
+// The void: for a camera below its level, the lid, over everything, as much as it has faded in
+// (sceneryVoid). From above it, with a sea, the void seen from above (sceneryVoidBelow) where the
+// sea's layers leave it showing (scenerySeaShowsVoid), under those layers: nothing elsewhere.
+// ⚠️ Derivatives.
 vec4 sceneryVoidLayer(vec3 dir, vec3 origin) {
   #ifdef SCENERY_SEA
   ScenerySeaStagedView staged = scenerySeaStagedView(dir, origin);
@@ -742,15 +702,12 @@ vec4 sceneryVoidLayer(vec3 dir, vec3 origin) {
     shown = scenerySeaShowsVoid(dir, origin, staged);
   #endif
 
-  // The void below the horizon (sceneryVoidDepths).
-  vec3 depths = sceneryVoidDepths(dir);
-
   vec4 layer = vec4(0.0);
   // The same for every pixel: the lid's derivatives stay sound.
   if(under > 0.0)
-    layer = sceneryVoid(dir, origin, depths);
+    layer = sceneryVoid(dir, origin);
   else if(shown)
-    layer = vec4(depths, 1.0);
+    layer = vec4(sceneryVoidBelow(dir, origin), 1.0);
   return sceneryDebugTintOver(layer, SCENERY_DEBUG_SEA);
 }
 #endif
@@ -795,8 +752,7 @@ vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
     float bedDepth = uScenerySeaDepth;
     float edge = 1.0;
     // How much of the water's colour shift, and of its wetness, the seabed takes, as the surface
-    // layer over it lets it through (scenerySeaTintUnder); none where the cutaway or the open
-    // hollow takes the water.
+    // layer over it lets it through (scenerySeaTintUnder); none where the cutaway takes the water.
     vec3 tint = vec3(1.0);
     // From the air over water, the seabed the water in front of it reads (scenerySeaWaterUnder):
     // as deep as the ground lies there (scenerySeaDepthAt), on the line of sight, lit as that
@@ -809,7 +765,7 @@ vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
       bedUp = globeUpAt(at);
       bedDepth = scenerySeaDepthAt(at);
       bedPoint = at + dir * (bedDepth / max(-dot(dir, bedUp), 1e-3));
-      tint = mix(vec3(1.0), scenerySeaTintUnder(bedDepth, bedUp, dir), hollowWater(at) * (1.0 - scenerySeaCutawayCovered(at)));
+      tint = mix(vec3(1.0), scenerySeaTintUnder(bedDepth, bedUp, dir), 1.0 - scenerySeaCutawayCovered(at));
     } else if(uScenerySeaWater < 0.5) {
       // Dry, as deep as the ground lies where the view meets the sea's own seabed
       // (scenerySeaDepthAt: the scene's ground where its maps cover, else that depth), met again
@@ -840,7 +796,7 @@ vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
     sea = scenerySeaFromAir(dir, origin, blend, reach, bed, reached);
     #ifndef SCENERY_VOID
     if(reached)
-      sea = scenerySeaOverVoid(sea, dir);
+      sea = scenerySeaOverVoid(sea, dir, origin);
     #endif
     sea *= edge;
   }
@@ -866,7 +822,7 @@ vec4 sceneryWaterLayer(vec3 dir, vec3 origin, float blend) {
     vec3 bed = scenerySeabed(bedPoint, globeUpAt(bedPoint), uScenerySeaDepth);
     view = scenerySeaInWaterOver(origin, dir, blend, reach.x, bed);
     #ifndef SCENERY_VOID
-    view = scenerySeaOverVoid(view, dir);
+    view = scenerySeaOverVoid(view, dir, origin);
     #endif
     float rise = dot(dir, globeCameraUp());
     bool through = rise > 0.0 && scenerySeaCutawayWall(origin, dir) * rise > -scenerySeaViewAltitude(origin);

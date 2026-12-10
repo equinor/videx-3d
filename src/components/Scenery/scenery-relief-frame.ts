@@ -22,7 +22,6 @@ import { TILE_STITCH, TILE_STITCH_DEPTHS } from '../../sdk/tiles/tile-edges';
 import { tileDepth, tileParent } from '../../sdk/tiles/tile-keys';
 import type { TileWant } from '../../sdk/tiles/tile-streamer';
 import type { TileTransitionDraw } from '../../sdk/tiles/tile-transitions';
-import { sceneryHollowHoldsTile } from './scenery-hollow-shape';
 import {
   chooseReliefTiles,
   RELIEF_OVERVIEW_CELL_PIXELS,
@@ -123,8 +122,6 @@ export type ReliefFrameInput = {
   pinned: Square[];
   /** the see-through regions' squares, drawn with the full patch; null: none */
   seeThrough: Square[] | null;
-  /** the hollow's open opening (its radius and wander); null: shut */
-  hollow: { radius: number; wander: number } | null;
   /** the tiles drawn by hand; null: as the view chooses */
   manual: number[] | null;
   /** tell what the view chooses (`chosen`), to draw it by hand from then on */
@@ -137,7 +134,6 @@ export type ReliefFrameInput = {
  */
 export type ReliefFrameOutput = {
   count: number;
-  drawn: number;
   patchStart: number[];
   patchCount: number[];
   tiles: Float32Array;
@@ -281,8 +277,6 @@ export class ReliefFrame {
   private deferred = false;
   // What the swaps showed last (TileCommits.update).
   private lastShown: TileTransitionDraw[] | null = null;
-  private readonly hollowHolds = new Map<number, boolean>();
-  private hollowKey = '';
   private readonly arrays: {
     tiles: Float32Array;
     chis: Float32Array;
@@ -347,7 +341,6 @@ export class ReliefFrame {
       this.globe = Globe.fromState(input.globe);
       this.view.globe = this.globe;
       overview.view.globe = this.globe;
-      this.hollowHolds.clear();
       this.makeLayouts();
     }
     const globe = this.globe;
@@ -372,28 +365,6 @@ export class ReliefFrame {
       );
     };
     const overHanded = (key: number) => overSquares(input.handed, key);
-    // Seen from over it, the hollow's open opening peels the ground away (relief-fragment): a
-    // tile wholly inside is never seen. Per tile while the globe and the opening hold.
-    const hollow = input.hollow;
-    const hollowKey = hollow ? `${hollow.radius},${hollow.wander}` : '';
-    if (hollowKey !== this.hollowKey) {
-      this.hollowKey = hollowKey;
-      this.hollowHolds.clear();
-    }
-    const inOpening = (key: number) => {
-      if (!hollow) return false;
-      let inside = this.hollowHolds.get(key);
-      if (inside === undefined) {
-        inside = sceneryHollowHoldsTile(
-          globe,
-          hollow.radius,
-          hollow.wander,
-          key,
-        );
-        this.hollowHolds.set(key, inside);
-      }
-      return inside;
-    };
     const perUnit = input.perUnit.perspective
       ? (distance: number) => input.perUnit.scale / Math.max(distance, 1e-6)
       : () => input.perUnit.scale;
@@ -425,7 +396,7 @@ export class ReliefFrame {
       }
     }
     if (choose) {
-      const chosen = this.choose(input, tileOf, inOpening, perUnit);
+      const chosen = this.choose(input, tileOf, perUnit);
       if (!this.last || input.manual || input.capture) this.adopt(chosen);
       else this.held = chosen;
     }
@@ -470,7 +441,6 @@ export class ReliefFrame {
         shown,
         tile: key => tiles.get(key),
         slot: key => tiles.get(key)?.slot ?? -1,
-        hidden: hollow && !input.under ? inOpening : undefined,
         fixed: onHanded,
         neighbour: geoTileNeighbour,
         place: (key, into, at, chiInto, chiAt) =>
@@ -525,7 +495,6 @@ export class ReliefFrame {
     }
     return {
       count,
-      drawn: display.drawn,
       patchStart: [...display.patchStart],
       patchCount: [...display.patchCount],
       tiles: arrays.tiles.slice(0, 4 * count),
@@ -572,7 +541,6 @@ export class ReliefFrame {
   private choose(
     input: ReliefFrameInput,
     tileOf: (key: number) => ReliefFrameTile | undefined,
-    inOpening: (key: number) => boolean,
     perUnit: (distance: number) => number,
   ): Chosen {
     const { tiles, overview } = this;
@@ -587,14 +555,6 @@ export class ReliefFrame {
       WebGLCoordinateSystem,
       input.reversedDepth,
     );
-    const handedOver = (key: number) => {
-      if (input.handed.length === 0) return false;
-      const [a, b, width] = geoTileSquare(key);
-      return input.handed.some(
-        ([a0, b0, a1, b1]) =>
-          a < a1 && b < b1 && a + width > a0 && b + width > b0,
-      );
-    };
     // What is shown (and blended from), pinned and never let go stays.
     const keep = new Set<number>(this.commits.keep);
     for (const key of tiles.keys())
@@ -615,7 +575,6 @@ export class ReliefFrame {
       neighbours: geoTileNeighbours,
       tile: tileOf,
       resident: key => tiles.get(key),
-      hidden: key => !input.under && inOpening(key) && !handedOver(key),
       handed: input.handed,
       pinned: input.pinned,
       overview: input.overview

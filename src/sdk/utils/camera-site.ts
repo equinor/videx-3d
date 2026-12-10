@@ -60,8 +60,6 @@ export type CameraSite = {
   buried: boolean;
   /** over the relief's ground below the sea's own seabed, as in a trench */
   trench: boolean;
-  /** how far inside a `Scenery`'s hollow's rim (`sceneryHollowInside`); -Infinity none */
-  hollow: number;
   /** the water it is at; the one it is in first */
   water: CameraWater | null;
   /** what it is inside of, to fade by; `null` open air */
@@ -99,7 +97,6 @@ function emptySite(site: CameraSite, camera: Camera | null) {
   site.lid = null;
   site.buried = false;
   site.trench = false;
-  site.hollow = -Infinity;
   site.water = null;
   site.medium = null;
 }

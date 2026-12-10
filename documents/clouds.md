@@ -946,7 +946,7 @@ the zone, `background`, `debug.hide`).
 
 **Measuring (the bench, 2026-11-10).** Time the clouds on `debug/Scenery/Cloud Bench`
 (`src/components/Scenery/debug/CloudBench.stories.tsx`): the clouds alone (the sky's own layers
-hidden; the sea, the stage, the hollow, the bakes and the relief off unless asked for), in a
+hidden; the sea, the stage, the bakes and the relief off unless asked for), in a
 canvas of a fixed size at a fixed pixel ratio (1280 × 720 at 1 by default), from named poses. Its
 panel and `window.videx3d.cloudBench` (`src/storybook/debug/cloud-bench.ts`) time each pass alone
 (`pass`), frames as they run with each step of the clouds' frame apart (`frames`), the march's

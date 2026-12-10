@@ -191,13 +191,13 @@ stories add them over the demo reliefs as their own finest layers (`reliefLayers
   sea, and in land above it too — and over it in the water, however deep (a trench below
   the sea's `depth`: `SceneryMaterial.seaTrench`). Under it the relief is the void's lid:
   its undersides are drawn, shaded as the void's lid, and nothing above them is. Below the
-  horizon it recedes into the void's depths by its distance, or, inside the hollow's rim,
-  leaves the ground the globe curves away to the hollow's lid, which goes on there. In it
+  horizon it leaves the ground the globe curves away to the background's lid, which goes on
+  there all round; on a flat world it recedes by its distance into the black there. In it
   above the sea's own seabed (`SceneryMaterial.seaBuried`) none of the sea or the
   overview is drawn: the sky shows the void as from just below the sea's seabed and the
   scene is lit as the subsurface, so from inside a hill the data is seen in rock rather
-  than the sea through it. The void is the same under any field: its gradient and its lid
-  are laid out by the camera's own up (the look frame), the lid as deep over the camera as
+  than the sea through it. The void is the same under any field: its lid is laid out by the
+  camera's own up (the look frame), the lid as deep over the camera as
   it is under the seabed on the globe. The lid leaves pixels to the background
   (toward the horizon), so what lies above it is hidden by not being
   drawn, not by depth: the sea surface hides itself, and the geographic layers do the same

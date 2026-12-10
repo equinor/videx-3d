@@ -87,7 +87,6 @@ function inputFor(over: Partial<ReliefFrameInput> = {}): ReliefFrameInput {
     handed: [],
     pinned: [],
     seeThrough: null,
-    hollow: null,
     manual: null,
     capture: false,
     ...over,

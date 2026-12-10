@@ -124,17 +124,6 @@ describe('reliefTileDisplay', () => {
     ).toBe(0);
   });
 
-  it('draws the hidden tiles last, past the instances drawn', () => {
-    const { out } = draw(
-      [shown(nw), shown(ne), shown(sw), shown(se)],
-      [nw, ne, sw, se],
-      { hidden: key => key === ne },
-    );
-    expect(out.keys).toEqual([nw, sw, se, ne]);
-    expect(out.count).toBe(4);
-    expect(out.drawn).toBe(3);
-  });
-
   it('leaves out and counts a tile shown with no data in', () => {
     const { out } = draw(
       [shown(nw), shown(ne), shown(sw), shown(se)],

@@ -75,8 +75,8 @@ const GroundSide = ({
  * model. Hidden, and so not drawn at all, while the ground hides it from the camera: the
  * camera above the seabed, and the seabed drawn whole and opaque — the Scenery drawn and
  * ready, with a sea whose seabed is on at full opacity (`seabedOpacity`), and nothing opening
- * it: no `SceneryCutaway` taking it, no stage occupant's cut through it, no open hollow
- * (`SceneryHollow.open`), no `debug.hide`. Shown wherever it can be seen: from below the
+ * it: no `SceneryCutaway` taking it, no stage occupant's cut through it, no `debug.hide`.
+ * Shown wherever it can be seen: from below the
  * seabed, near it, through any opening, and without a Scenery in the scene.
  *
  * Decided by the Scenery each frame, as it draws, for the camera it draws with. It can sit

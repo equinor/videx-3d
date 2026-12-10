@@ -1017,16 +1017,16 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
   level, the two lids meet in one colour. Nothing above the lid is drawn from there — not the
   water, the land, nor a trench's floor deeper than the camera — and the tiles meet
   stitched, so no crack shows the void through the lid. Where the tiles end at their reach,
-  near the horizon from below, the void's own depths go on: a few pixels of it (71 of 2.35 M,
+  near the horizon from below, the background's lid goes on: a few pixels of it (71 of 2.35 M,
   1.5 km under Lysefjorden) where the skirts used to hang. Both materials are compiled with the
   stage; the frame shows one pair of meshes or the other (opaque and see-through).
   - **Below the horizon (2026-11-27):** ground met below the camera's level is the lid
-    sloping down, or the globe curving it away. Outside the hollow's rim the background draws
-    the void's depths there, and all of it recedes into them by its distance (`hollowLidNear`),
-    eased in over three pixels under the horizon so the horizon shows no step: a deep basin's
-    floor tens of kilometres off is gone before its tiles end. Inside the rim the background's
-    lid goes on below the horizon, curving down to the walls (`sceneryVoidLidCurves`), and
-    ground higher than the camera met there only as the globe curves it away is left to it.
+    sloping down, or the globe curving it away. On the globe the background's lid goes on
+    below the horizon, curving down all round (`sceneryVoidLidCurves`), and ground higher than
+    the camera met there only as the globe curves it away is left to it. On a flat world the
+    background is black there, and all of it recedes into the black by its distance
+    (`sceneryVoidLidNear`), eased in over three pixels under the horizon so the horizon shows no
+    step: a deep basin's floor tens of kilometres off is gone before its tiles end.
     The debug tint (amber relief, red background) shows the line, and `GeoRelief`'s `debug` its tiles
     from below too. Leaving out of the choice tiles wholly below the camera's level changed no
     count (the few at the horizon are the ones overhead), so the choice is as above the ground.
@@ -1229,8 +1229,7 @@ Measured as above (`RELIEF_PROBE_SWAPS=transitions` swaps tile by tile as before
 What is shown is then drawn by `reliefTileDisplay` (`components/Scenery/scenery-relief-display.ts`,
 free of React and three.js; 2026-12-03): each tile shown as an instance — its slot,
 the tile it blends from and how much, its edge mask (`tileCoarserEdges`, none for a fill or
-over the ground handed out) — the tiles inside the hollow's open opening last, past those
-drawn. The stage and the ladder probe share it, so the probe's depths (`coarse`,
+over the ground handed out). The stage and the ladder probe share it, so the probe's depths (`coarse`,
 `framesApart`) are those drawn. A tile shown whose data is not in, or has no slot, was left
 out silently, a hole; it is now counted (`missing` in the stats, shown when above 0, and the
 probe's `missingMax`): 0 in the probe's four zooms. Moved there unchanged: the probe's zooms

@@ -61,8 +61,6 @@ import vertexShader from './shaders/scenery-vertex.glsl';
 import { SkyAirColors } from './scenery-air-colors';
 import {
   SCENERY_EARTH_RADIUS,
-  SCENERY_HOLLOW_RIM,
-  SCENERY_HOLLOW_RIM_WEIGHT,
   SCENERY_VOID_LIGHT_SHAPE_INDEX,
   skyDaylight,
   sceneryDefaults,
@@ -243,8 +241,6 @@ export class SceneryMaterial extends ShaderMaterial {
   // The stage's reach as set (setSeaStage); the uniform holds it only while the stage
   // can draw what it claims (claimStage).
   private stageReach = 0;
-  // How far the hollow's rim wanders (hollowRimWander); the uniform holds its waves.
-  private rimWander: number = sceneryDefaults.void.hollow.rimWander;
 
   /**
    * @param globe the Earth to draw on: a `World`'s, which sets its frame, disc and curvature
@@ -326,8 +322,6 @@ export class SceneryMaterial extends ShaderMaterial {
         ),
         uSceneryVoidTintFade: new Uniform(voidDefaults.tintFade),
         uSceneryVoidTransition: new Uniform(voidDefaults.transition),
-        uSceneryVoidDetail: new Uniform(voidDefaults.detail),
-        uSceneryVoidDetailScale: new Uniform(voidDefaults.detailScale),
         uSceneryVoidFalloff: new Uniform(voidDefaults.falloff),
         uSceneryVoidReach: new Uniform(voidDefaults.reach),
         uSceneryVoidLightShape: new Uniform(
@@ -342,71 +336,15 @@ export class SceneryMaterial extends ShaderMaterial {
         // The background's depth for the scene's fog (scenery-vertex.glsl): far beyond any fog,
         // or 0 to leave it out of it (backgroundFogged).
         uSceneryFogDepth: new Uniform(SCENERY_FOG_FAR),
-        // 1 once the lid's rock is baked (voidRock).
+        // The lid's rock (void-rock.glsl, SceneryVoidRock): a RockTexture and the slope its r and
+        // g span; and 1 once it is baked (voidRock).
+        uSceneryVoidRockMap: new Uniform<Texture | null>(null),
+        uSceneryVoidRockSlope: new Uniform(1),
         uSceneryVoidRock: new Uniform(0),
         // 1 while the sky is drawn; 0 with none, its light the void's gradient (sky).
         uScenerySky: new Uniform(1),
         // Toward the subsurface's light raking the lid (setVoidLight).
         uSceneryVoidLight: new Uniform(new Vector3(0, 1, 0)),
-        // The hollow under the seabed (hollow.glsl): on, open, its rim's angle, its radius;
-        // and how its rim wanders round it.
-        uSceneryHollow: new Uniform(
-          new Vector4(0, 0, 0, voidDefaults.hollow.radius),
-        ),
-        uSceneryHollowRim: new Uniform(
-          SCENERY_HOLLOW_RIM.map(
-            ([k, weight, p]) =>
-              new Vector3(
-                k,
-                (voidDefaults.hollow.rimWander * weight) /
-                  SCENERY_HOLLOW_RIM_WEIGHT,
-                p,
-              ),
-          ),
-        ),
-        // The hollow's look (hollow-look.glsl), set by the Scenery: its rock (a RockTexture),
-        // its shape (floor depth, radius, cooling band, light falloff), its colours, and how
-        // much its fissures glow and its air darkens. Its walls and floor read them, and so
-        // does the void's lid over it.
-        uHollowRock: new Uniform<Texture | null>(null),
-        uHollowRockSlope: new Uniform(1),
-        uHollowCliff: new Uniform<Texture | null>(null),
-        uHollowShape: new Uniform(
-          new Vector4(
-            voidDefaults.hollow.floorDepth,
-            voidDefaults.hollow.radius,
-            Math.max(40000, 0.35 * voidDefaults.hollow.radius),
-            voidDefaults.hollow.lightFalloff,
-          ),
-        ),
-        uHollowWallColor: new Uniform(
-          new Color(voidDefaults.hollow.styles.calm.colors.walls),
-        ),
-        uHollowFloorColor: new Uniform(
-          new Color(voidDefaults.hollow.styles.calm.colors.floor),
-        ),
-        uHollowEmberColor: new Uniform(
-          new Color(voidDefaults.hollow.styles.calm.colors.embers),
-        ),
-        uHollowLidColor: new Uniform(
-          new Color(voidDefaults.hollow.styles.calm.colors.lid),
-        ),
-        // How much its fissures glow, how much its air darkens, 1 for the calm style, and how
-        // much of the air is left over it while open.
-        uHollowLook: new Uniform(
-          new Vector4(
-            voidDefaults.hollow.styles.calm.embers,
-            voidDefaults.hollow.murk,
-            1,
-            voidDefaults.hollow.styles.calm.air,
-          ),
-        ),
-        // Where the camera is, set each frame (SceneryHollowParts.setView): x 1 inside the
-        // hollow's rim, at any depth; y how shut it is, 1 under the lid, eased; z how much of
-        // the air about it has drained into the open hollow; w how far under the floor it is.
-        uHollowView: new Uniform(new Vector4()),
-        // The embers' pulse: its two waves' phases, and how far it dims (sceneryHollowPulse).
-        uHollowPulse: new Uniform(new Vector3()),
         uSkyAir: new Uniform(new Vector3()),
         uSkyHaze: new Uniform(
           new Vector2(sceneryDefaults.air.hazeHeight, sceneryDefaults.air.haze),
@@ -1069,7 +1007,7 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidDepthColor.value.set(value);
   }
 
-  /** the plain void's lid, on average */
+  /** the void's lid, on average */
   get voidLidColor(): Color {
     return this.uniforms.uSceneryVoidLidColor.value;
   }
@@ -1077,7 +1015,7 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidLidColor.value.set(value);
   }
 
-  /** the tint the plain void's lid takes on with distance, on the globe */
+  /** the tint the void's lid takes on with distance */
   get voidLidTintColor(): Color {
     return this.uniforms.uSceneryVoidLidTintColor.value;
   }
@@ -1085,7 +1023,7 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidLidTintColor.value.set(value);
   }
 
-  /** world units over which the plain void's lid takes on all but 1/e of its tint */
+  /** world units over which the void's lid takes on all but 1/e of its tint */
   get voidTintFade(): number {
     return this.uniforms.uSceneryVoidTintFade.value;
   }
@@ -1101,22 +1039,6 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidTransition.value = Math.max(value, 1e-3);
   }
 
-  /** strength of the noise relief on the lid */
-  get voidDetail(): number {
-    return this.uniforms.uSceneryVoidDetail.value;
-  }
-  set voidDetail(value: number) {
-    this.uniforms.uSceneryVoidDetail.value = Math.max(value, 0);
-  }
-
-  /** size of the noise relief, in world units */
-  get voidDetailScale(): number {
-    return this.uniforms.uSceneryVoidDetailScale.value;
-  }
-  set voidDetailScale(value: number) {
-    this.uniforms.uSceneryVoidDetailScale.value = Math.max(value, 1e-3);
-  }
-
   /** exponent of the depths' gradient below the horizon */
   get voidFalloff(): number {
     return this.uniforms.uSceneryVoidFalloff.value;
@@ -1125,7 +1047,7 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidFalloff.value = Math.max(value, 0.01);
   }
 
-  /** world units from which the plain void's lid, seen from below on the globe, is black */
+  /** world units from which the void's lid is black */
   get voidReach(): number {
     return this.uniforms.uSceneryVoidReach.value;
   }
@@ -1133,7 +1055,7 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidReach.value = Math.max(value, 1);
   }
 
-  /** how the plain void's lid's light falls to black at the reach */
+  /** how the void's lid's light falls to black at the reach */
   get voidLightShape(): SceneryVoidLightShape {
     const index = this.uniforms.uSceneryVoidLightShape.value;
     return (
@@ -1161,7 +1083,7 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidLightExponent.value = Math.max(value, 0.01);
   }
 
-  /** world units over which the plain void's lid's rock fades by e, to its plain colour */
+  /** world units over which the void's lid's rock fades by e, to its plain colour */
   get voidRockFade(): number {
     return this.uniforms.uSceneryVoidRockFade.value;
   }
@@ -1171,7 +1093,7 @@ export class SceneryMaterial extends ShaderMaterial {
 
   /**
    * How far the eyes have adapted since the camera went under the seabed, each 0 to 1 (the
-   * void's eye adaptation): `spread`, how far the plain void's lid's light distances have
+   * void's eye adaptation): `spread`, how far the void's lid's light distances have
    * reached out from the camera; `brightness`, how near full strength it is.
    */
   setVoidAdaptation(spread: number, brightness: number) {
@@ -1192,7 +1114,7 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryFogDepth.value = value ? SCENERY_FOG_FAR : 0;
   }
 
-  /** whether the lid's rock (the hollow's, baked with it off too) is in: until then the lid is even */
+  /** whether the lid's rock (SceneryVoidRock) is baked: until then the lid is even */
   get voidRock(): boolean {
     return this.uniforms.uSceneryVoidRock.value > 0.5;
   }
@@ -1228,61 +1150,6 @@ export class SceneryMaterial extends ShaderMaterial {
   /** the light raking the void's lid from below, to show a relief's shape: `direction` toward it */
   setVoidLight(direction: Vector3) {
     this.uniforms.uSceneryVoidLight.value.copy(direction).normalize();
-  }
-
-  /**
-   * The hollow under the seabed is drawn (`SceneryVoidProps.hollow`): the void confined to a
-   * gap in the crust about the field, its lid the hollow's, curved down inside the rim. Set once
-   * the hollow can be drawn, its textures baked and the sky's programs compiled: until then the
-   * void is the plain void. A uniform: nothing recompiles.
-   */
-  get hollow(): boolean {
-    return this.uniforms.uSceneryHollow.value.x > 0.5;
-  }
-  set hollow(value: boolean) {
-    this.uniforms.uSceneryHollow.value.x = value ? 1 : 0;
-  }
-
-  /**
-   * The hollow's opening is open: the seabed is peeled, so the relief and the sea's seabed are
-   * cut inside its rim, and stay whole around it. Only while {@link hollow}.
-   */
-  get hollowOpen(): boolean {
-    return this.uniforms.uSceneryHollow.value.y > 0.5;
-  }
-  set hollowOpen(value: boolean) {
-    this.uniforms.uSceneryHollow.value.y = value ? 1 : 0;
-  }
-
-  /** the hollow's radius along the sea, about the globe's disc centre, in world units */
-  get hollowRadius(): number {
-    return this.uniforms.uSceneryHollow.value.w;
-  }
-  set hollowRadius(value: number) {
-    this.uniforms.uSceneryHollow.value.w = Math.max(value, 0);
-    this.syncHollow();
-  }
-
-  /**
-   * how far the hollow's rim wanders in and out of its radius, at most, as a share of it
-   * (`SceneryHollow.rimWander`; 0 round): its waves' shares (SCENERY_HOLLOW_RIM). A uniform
-   */
-  get hollowRimWander(): number {
-    return this.rimWander;
-  }
-  set hollowRimWander(value: number) {
-    this.rimWander = Math.max(value, 0);
-    const waves = this.uniforms.uSceneryHollowRim.value as Vector3[];
-    SCENERY_HOLLOW_RIM.forEach(([, weight], i) => {
-      waves[i].y = (this.rimWander * weight) / SCENERY_HOLLOW_RIM_WEIGHT;
-    });
-  }
-
-  // The rim's angle about the globe's centre, as hollow.glsl takes it: the globe's radius may
-  // have changed since (a World's frame).
-  private syncHollow() {
-    const hollow = this.uniforms.uSceneryHollow.value as Vector4;
-    hollow.z = Math.min(hollow.w / this.globe.radius, 1.5);
   }
 
   /** the endless sea (see {@link ScenerySeaProps}); link its water first ({@link linkWater}). Changing it recompiles the layers that draw it */
@@ -1624,7 +1491,6 @@ export class SceneryMaterial extends ShaderMaterial {
     // Out to where the sea's detail has faded (WaterMaterial.detailFadeDistance).
     const fade = this.uniforms.uDetailFade?.value as Vector2 | undefined;
     this.seaCharts.setCamera(cameraAt, fade ? fade.y : Infinity);
-    this.syncHollow();
     this.claimStage(cameraAt);
   }
 

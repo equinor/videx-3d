@@ -5,7 +5,7 @@
 // texture slots as the stage's (a tile in without one is not seen by the choice). The tiles
 // are the demo reliefs' (`npm run generate-relief`), built for real once per test file, each
 // taking BUILD_MS of simulated time on one worker. Without the overview (past the earth
-// story's reach of 50 000 km, which the horizon never is), pins, ground handed out or hollow.
+// story's reach of 50 000 km, which the horizon never is), pins or ground handed out.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -468,7 +468,6 @@ export class ReliefFrameHarness {
         handed: [],
         pinned: [],
         seeThrough: null,
-        hollow: null,
         manual: null,
         capture: false,
       };

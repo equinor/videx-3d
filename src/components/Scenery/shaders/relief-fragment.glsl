@@ -98,12 +98,9 @@ float reliefDepthAt(vec3 dir, float t) {
 // into the sky's blue over short paths and the horizon's colour over long ones. Looking
 // down, into the sky overhead as seen from the sea, as the sea's haze does
 // (scenerySeaThroughAir), so the sun's side cannot show as a wedge below. The colours from the
-// air's lookup (sky-air-colors.glsl). As much of the air as is left there (`air`,
-// hollowAirAt): toward the open hollow's rim it drains into it, and the ground loses the
-// sky's light, and its haze.
-vec3 reliefThroughAir(vec3 color, vec3 dir, float dist, float air) {
-  color *= mix(HOLLOW_AIR_GROUND, 1.0, air);
-  float haze = skyAirHaze(cameraPosition, dir, dist) * air;
+// air's lookup (sky-air-colors.glsl).
+vec3 reliefThroughAir(vec3 color, vec3 dir, float dist) {
+  float haze = skyAirHaze(cameraPosition, dir, dist);
   if(haze <= 0.0)
     return color;
   vec3 look = globeCameraLook();
@@ -129,9 +126,9 @@ vec3 reliefThroughAir(vec3 color, vec3 dir, float dist, float air) {
 #ifdef RELIEF_FROM_BELOW
 // The void's lid (sceneryVoidCeilingOver) as the underside facing `surface` shows it, `dist`
 // away at `world`: its shape in the raking light about the ground's own `up`, as much as the
-// lid has not receded (hollowLidNear). No derivatives: the lid's `footprint` is given.
+// lid has not receded (sceneryVoidLidNear). No derivatives: the lid's `footprint` is given.
 vec3 reliefVoidPlain(vec3 world, float dist, float footprint, vec3 surface, vec3 up) {
-  return sceneryVoidCeilingOver(world, dist, footprint) * mix(1.0, sceneryVoidLidRake(surface, up), hollowLidNear(dist));
+  return sceneryVoidCeilingOver(world, dist, footprint) * mix(1.0, sceneryVoidLidRake(surface, up), sceneryVoidLidNear(dist));
 }
 
 // From under the ground, the relief is the void's lid: what the camera sees of it is its
@@ -139,8 +136,8 @@ vec3 reliefVoidPlain(vec3 world, float dist, float footprint, vec3 surface, vec3
 // than the camera, which its walls' undersides stand in front of. Shaded as the lid the
 // background and a stage's flat seabed draw from below, facing the way it faces, so its
 // shape shows in the subsurface's raking light: where it lies level, the relief and the flat
-// lid past it meet in one colour. Below the horizon it recedes into what the background draws
-// there.
+// lid past it meet in one colour. On a flat world, below the horizon it recedes into the black
+// the background draws there.
 void main() {
   #include <logdepthbuf_fragment>
   vec3 world = vReliefWorld;
@@ -162,12 +159,12 @@ void main() {
   if(reliefOnOccupant(vReliefPlane))
     seabed = 1.0;
   #endif
-  // Below the horizon. Inside the hollow's rim the background's lid goes on there, curving down
-  // to the walls: ground higher than the camera, met below its level only as the globe curves
-  // it away, is left to it. Elsewhere the background draws the depths there, and all of the
-  // lid below the horizon recedes into them by its distance, eased in over a few pixels under
-  // the horizon. No cut by height: a slope down through the camera's level is one surface, and
-  // a cut at the camera's height left a seam along it as wide as the globe's drop there.
+  // Below the horizon. On the globe the background's lid goes on there, curving down all round:
+  // ground higher than the camera, met below its level only as the globe curves it away, is
+  // left to it. Flat, the background is black there, and all of the lid below the horizon
+  // recedes into it by its distance, eased in over a few pixels under the horizon. No cut by
+  // height: a slope down through the camera's level is one surface, and a cut at the camera's
+  // height left a seam along it as wide as the globe's drop there.
   bool lidCurves = sceneryVoidLidCurves();
   bool curvedAway = lidCurves && dot(dir, globeCameraUp()) <= 0.0 && height > scenerySeaCameraAltitude();
   if(seabed < 1e-3 || curvedAway || reliefTileLeftToOther(vReliefWorld) || reliefCutAway())
@@ -175,7 +172,7 @@ void main() {
   vec3 color = reliefVoidPlain(world, dist, lidFootprint, surface, up);
   if(!lidCurves) {
     float below = clamp(-dot(dir, globeCameraLook()) / max(3.0 * pixelAngle, 1e-9), 0.0, 1.0);
-    color = mix(color, sceneryVoidDepths(dir), (1.0 - hollowLidNear(dist)) * below);
+    color *= 1.0 - (1.0 - sceneryVoidLidNear(dist)) * below;
   }
   #if defined(RELIEF_DEBUG_TILES) || defined(RELIEF_DEBUG_LAYERS)
   color = reliefTileDebug(color);
@@ -222,16 +219,9 @@ void main() {
   vec3 dir = sceneryViewRay();
   vec2 xz = vReliefPlane;
   #endif
-  // Well inside the hollow's open opening the ground is peeled away: there a whole quad
-  // leaves at once, before any shading, so no pixel left takes a derivative across the gap.
-  // Near the rim each pixel is cut exactly, at the end. How far inside, once for all of it.
-  float hollowIn = uSceneryHollow.y > 0.5 ? hollowInside(world) : -1e30;
-  // How far a pixel spans here, for the cut's edge; and how far the cut's distance changes
-  // across one, for the simple style's ring along it.
-  float hollowPixel = length(fwidth(world));
-  float hollowInPixel = fwidth(hollowIn);
-  if(hollowIn > 2.0 * hollowPixel)
-    discard;
+  // How far a pixel spans here, for the clouds' shadow over its footprint: before any pixel
+  // leaves.
+  float pixel = length(fwidth(world));
 
   #ifdef RELIEF_FAR
   // The ground from the tiles (the index's coordinates: east and south), and the slope as
@@ -256,11 +246,11 @@ void main() {
   vec3 deepest = scenerySeaReach(cameraPosition, dir, max(altitude, 1e-3) - min(uReliefLowest, 0.0));
   // No nearer than uReliefHandoverMin of the reach along the sea, where its tiles start.
   float handover = min(deepest.z > 0.5 ? 1e30 : deepest.x, dist / uReliefHandoverMin);
-  // Only where the sea is met past the tiles, and a tile is in, outside the hollow's open
-  // opening. Every derivative is taken above. From below the sea's level only over a dry sea,
+  // Only where the sea is met past the tiles, and a tile is in. Every derivative is taken
+  // above. From below the sea's level only over a dry sea,
   // whose air reaches down to its bed: seen as from the level (`hit`, `deepest` above), which
   // from a few hundred metres down puts the far ground a fraction of a degree off where it lies.
-  if((altitude <= 0.0 && uScenerySeaWater > 0.5) || hit.z > 0.5 || handover < uReliefReach || merged.w <= 0.0 || hollowIn > 0.0)
+  if((altitude <= 0.0 && uScenerySeaWater > 0.5) || hit.z > 0.5 || handover < uReliefReach || merged.w <= 0.0)
     discard;
   float west = reliefAtlasGround(atlasAt - vec2(span.x, 0.0)).x;
   float east = reliefAtlasGround(atlasAt + vec2(span.x, 0.0)).x;
@@ -333,8 +323,8 @@ void main() {
   #endif
   bool under = height < 0.0;
   #ifndef RELIEF_FAR
-  // The camera in the water, where there is water: not over the open hollow's opening.
-  bool cameraWet = scenerySeaWaterAt(cameraPosition);
+  // The camera in the water, where there is water.
+  bool cameraWet = uScenerySeaWater > 0.5;
   // Seen through the water: the seabed, and from in the water everything, land included.
   bool seenInWater = water && (under || (altitude <= 0.0 && cameraWet));
   #endif
@@ -357,7 +347,7 @@ void main() {
   float shininess = under ? uScenerySeabedShininess : RELIEF_LAND_SHININESS;
   // The sun's light as much as the clouds let through here (skyCloudShadow): on land, read over
   // the pixel's footprint.
-  float shade = under ? 1.0 : skyCloudShadow(world, hollowPixel);
+  float shade = under ? 1.0 : skyCloudShadow(world, pixel);
   vec3 color = sceneBlinnPhongShaded(albedo, specular, shininess, uScenerySeabedAmbient, position, normalize(mat3(viewMatrix) * normal), shade);
   // The scene's lights are the field's: far round the Earth, where the sun has set, the
   // ground is dark as by night (skyDayFrom).
@@ -379,7 +369,7 @@ void main() {
 
   #ifdef RELIEF_FAR
   // From high up, as lit where it lies (skyFromSpaceOver): dark over the Earth's night side.
-  color = skyFromSpaceOver(reliefThroughAir(color, dir, dist, hollowAirAt(hollowIn)), lit, world);
+  color = skyFromSpaceOver(reliefThroughAir(color, dir, dist), lit, world);
   #else
   // The triangles' chords sag under the globe's sea, by up to tens of metres on the coarse
   // tiles far off. So the ground's height decides which of the two shows: the seabed stays
@@ -402,17 +392,11 @@ void main() {
     // Dimmed by the daylight its depth leaves it. From the air the sea's surface carries the
     // water in front of it (scenerySeaWaterUnder); from in the water, through the water between,
     // and land through the water the view crosses before it leaves the sea.
-    vec3 inAir = color;
     color *= scenerySeaDim(-height);
     if(altitude <= 0.0 && cameraWet) {
       float path = scenerySeaCutawayPath(scenerySeaPathBelowSurface(cameraPosition, world), scenerySeaCutawayWall(cameraPosition, dir), scenerySeaCutawayWater(cutaway));
       color = scenerySeaFog(color, path, scenerySeaLightAlong(-altitude, max(-height, 0.0), path), dir);
     }
-    // About the open hollow the sea thins out to none over its band (hollowWaterAt): there the
-    // seabed is seen more and more as the land is, through the air, which drains into it.
-    float waterLeft = hollowWaterAt(hollowIn);
-    if(altitude > 0.0 && waterLeft < 1.0)
-      color = mix(skyFromSpaceOver(reliefThroughAir(inAir, dir, dist, hollowAirAt(hollowIn)), lit, world), color, waterLeft);
     // Seabed met in front of the sea, or behind it by less than 1e-4 of the distance (shallow
     // water at the coast), writes the depth of the point 1e-4 behind where the view meets the
     // sea: only its depth, not where it is drawn nor its colour. Behind it by less than the
@@ -429,7 +413,7 @@ void main() {
     // anything (relief.md: a dry seabed fades through the air). Until 2026-11-27 only from above
     // the sea's level: below it the seabed showed unhazed, a step darker as the camera crossed
     // the level.
-    color = skyFromSpaceOver(reliefThroughAir(color, dir, dist, hollowAirAt(hollowIn)), lit, world);
+    color = skyFromSpaceOver(reliefThroughAir(color, dir, dist), lit, world);
     // Also where the land only just clears the sea: there the two depths tie, and the sea
     // won. Land met in front of the sea clears it, however near: its own depth lay within the
     // depth buffer's grain of the sea's, and the two fought along every coast, speckled as tiles
@@ -468,15 +452,8 @@ void main() {
   }
   // Bitten through: the void, as the background draws it through the gap.
   if(seabed < 1.0)
-    color = mix(scenerySeaThroughCutaway(sceneryVoidDepths(dir), dir, cameraPosition), color, seabed);
+    color = mix(scenerySeaThroughCutaway(sceneryVoidBelow(dir, cameraPosition), dir, cameraPosition), color, seabed);
   #endif
-  // The simple style's ring along the open hollow's rim, a few pixels wide, as the cutaway's:
-  // by how far outside the rim the pixel is, in pixels (the cut's distance's own change).
-  if(hollowStyleSimple() && hollowIn > -1e29) {
-    float outside = -hollowIn / max(hollowInPixel, 1e-3);
-    float ring = 1.0 - smoothstep(HOLLOW_SIMPLE_RIM, HOLLOW_SIMPLE_RIM + 1.0, abs(outside - HOLLOW_SIMPLE_RIM));
-    color = mix(color, HOLLOW_SIMPLE_RIM_COLOR / max(uSceneryIntensity, 1e-4), ring);
-  }
 
   #if defined(RELIEF_DEBUG_TILES) || defined(RELIEF_DEBUG_LAYERS)
   color = reliefTileDebug(color);
@@ -495,10 +472,9 @@ void main() {
 
   #ifndef RELIEF_FAR
   // Once the derivatives above are taken. Seabed under water only where the stage's sea
-  // covers it: past it the background's sea lies behind. Inside the hollow's open opening
-  // the ground is peeled away, the void's walls and floor seen through it.
+  // covers it: past it the background's sea lies behind.
   bool past = under && water && altitude > 0.0 ? !staged : dist > uReliefReach;
-  if(seabed < 1e-3 || past || beyond || reliefTileLeftToOther(world) || reliefCutAway() || hollowIn > 0.0)
+  if(seabed < 1e-3 || past || beyond || reliefTileLeftToOther(world) || reliefCutAway())
     discard;
   #endif
 

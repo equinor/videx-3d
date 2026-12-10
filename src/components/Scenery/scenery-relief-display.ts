@@ -82,11 +82,6 @@ export type ReliefDisplayInput = {
   tile: (key: number) => ReliefTileInfo | undefined;
   /** a tile's texture slot, or -1 for none */
   slot: (key: number) => number;
-  /**
-   * never seen (inside the hollow's open opening, from over it): drawn last, past the
-   * instances drawn, still told with the rest. Omitted, none is
-   */
-  hidden?: (key: number) => boolean;
   /** over the ground handed out, which must meet what is drawn exactly: no edges blended */
   fixed?: (key: number) => boolean;
   /** the tile at a tile's depth `columns` east and `rows` south of it, or null */
@@ -132,7 +127,7 @@ export type ReliefDisplayArrays = {
 
 /** What {@link reliefTileDisplay} drew, reused frame to frame. */
 export type ReliefDisplay = {
-  /** the tiles written, in the order of their instances: by patch, the hidden last */
+  /** the tiles written, in the order of their instances: by patch */
   keys: number[];
   /** per tile written, the tile whose data is drawn over it (a fill's source) */
   data: Map<number, number>;
@@ -140,9 +135,8 @@ export type ReliefDisplay = {
   depth: Map<number, number>;
   /** per tile shown with its data in, its patch (an index into `[1, ...RELIEF_PATCH_COARSER]`) */
   patch: Map<number, number>;
-  /** instances written, and of them drawn (the first; the hidden follow) */
+  /** instances written */
   count: number;
-  drawn: number;
   /** the instances blending from a tile (their `blends` change frame to frame) */
   blending: number[];
   /** every tile with tiles shown under it */
@@ -166,7 +160,6 @@ export type ReliefDisplay = {
   known: Map<number, number>;
   order: TileTransitionDraw[];
   byPatch: TileTransitionDraw[][];
-  cut: TileTransitionDraw[];
 };
 
 /** An empty {@link ReliefDisplay}, to reuse. */
@@ -177,7 +170,6 @@ export function createReliefDisplay(): ReliefDisplay {
     depth: new Map(),
     patch: new Map(),
     count: 0,
-    drawn: 0,
     blending: [],
     above: new Set(),
     patchStart: RELIEF_PATCH_STEPS.map(() => 0),
@@ -190,7 +182,6 @@ export function createReliefDisplay(): ReliefDisplay {
     known: new Map(),
     order: [],
     byPatch: RELIEF_PATCH_STEPS.map(() => []),
-    cut: [],
   };
 }
 
@@ -203,8 +194,8 @@ export function createReliefDisplay(): ReliefDisplay {
  * drawn with the coarsest patch whose triangles stay within `pixelError` ({@link
  * reliefTilePatch}, kept within LOD_COARSEN_MARGIN of the last), but fills, fixed ground and
  * `full` tiles; on an edge where the tile across is drawn coarser its vertices lie on that
- * tile's edge (`reliefTileVertexHeight`). The instances are written by patch, the full first,
- * the hidden last. A tile whose data is not in, or has no slot, is left out and counted
+ * tile's edge (`reliefTileVertexHeight`). The instances are written by patch, the full first.
+ * A tile whose data is not in, or has no slot, is left out and counted
  * (`missing`).
  */
 export function reliefTileDisplay(
@@ -212,7 +203,7 @@ export function reliefTileDisplay(
   arrays: ReliefDisplayArrays,
   out: ReliefDisplay,
 ): ReliefDisplay {
-  const { shown, tile: tileOf, slot: slotOf, hidden, fixed } = input;
+  const { shown, tile: tileOf, slot: slotOf, fixed } = input;
   const { tiles, chis, froms, blends, edges, stitch } = arrays;
   const { keys, data: dataOf, depth: drawnDepth, blending } = out;
   keys.length = 0;
@@ -362,15 +353,12 @@ export function reliefTileDisplay(
     return { up, step: up === null ? 0 : meet, pin };
   };
 
-  // By patch, the full first; the hidden last, not drawn.
-  const { byPatch, cut, order } = out;
+  // By patch, the full first.
+  const { byPatch, order } = out;
   for (const list of byPatch) list.length = 0;
-  cut.length = 0;
   for (const entry of shown) {
     const patch = patchOf.get(entry.key);
-    if (patch === undefined) continue;
-    if (hidden?.(entry.key)) cut.push(entry);
-    else byPatch[patch].push(entry);
+    if (patch !== undefined) byPatch[patch].push(entry);
   }
   order.length = 0;
   let start = 0;
@@ -383,8 +371,6 @@ export function reliefTileDisplay(
     start += byPatch[p].length;
     for (const entry of byPatch[p]) order.push(entry);
   }
-  const kept = order.length;
-  for (const entry of cut) order.push(entry);
 
   let count = 0;
   let deepest = 0;
@@ -472,7 +458,6 @@ export function reliefTileDisplay(
 
   for (const [key, patch] of patchOf) known.set(key, patch);
   out.count = count;
-  out.drawn = Math.min(kept, count);
   out.deepest = deepest;
   out.leaves = leaves;
   out.coarse = coarse;
