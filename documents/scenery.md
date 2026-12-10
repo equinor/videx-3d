@@ -1305,21 +1305,42 @@ the shared preset out.
   With 4 segments the Timelapse story's camera (x = 0, looking along z, 1975 px wide) drew
   it down the middle; a millimetre off the edge, or a near plane of 1 m, drew none
   (measured 2026-11-20, RTX A1000). A camera exactly over another edge still would.
-- ⚠️ Open (2026-12-09): dashed lines along the stage's edges far off. From 25 km over the
-  Wadden Sea looking north (the `Earth` story of `debug-scenery-relief-tiles`, data tiles,
+- ⚠️ Open, parked (2026-12-09): dashed lines along the stage's edges far off. From 25 km over
+  the Wadden Sea looking north (the `Earth` story of `debug-scenery-relief-tiles`, data tiles,
   sea and sky on, sun 75° / 10°; azimuth 105.02, polar 66.23, distance 61 645 m, target
-  [300 262, −34 819, 575 582]), where the stage claims the sea out to 3 000 km, its surface
-  showed 1-px dashes along its triangles' edges over the North Sea, some 25 levels darker and
-  bluer than the water about them; they moved with the stage's size and flickered as the view
-  moved. There the surface fails its depth test against the relief's seabed under it on some
-  of a pixel's samples, and the bare seabed blends in: with the surface's depth test off none
-  was left (0 of 212 pixels), nor with the tiles hidden. Not the sea's charts, the ground maps'
-  depth, the background's surface, nor the surface's alpha. A near tie: they showed in about
-  three of four loads of the same view, and recompiling the stage's shader, or hiding draws
-  that write no depth, cleared them. Untested: at an edge pixel the triangle covering only
-  some samples is shaded at the pixel's centre, outside it, its varyings extrapolated, and
-  `stageSurfaceDepth` picks its depth by the interpolated `vStageWorld` (with the logarithmic
-  depth buffer, the plane's own interpolated depth in one branch).
+  [300 262, −34 819, 575 582]), where the stage claims the sea out to 3 000 km, the water
+  showed 1-px dashes along the stage's triangles' edges over the North Sea, some 25 levels
+  darker and bluer than the water about them, moving with the stage's size and as the view
+  moved. The camera sits over the rings' triangles there, some 400 km across, which reach from
+  behind it to hundreds of km ahead and are clipped at the near plane (0.1 m).
+  - **What shows**: about a fifth of each such pixel is the relief's seabed times the tint
+    pass's factor (`scenery-stage-tint`), where the opaque surface should cover it. With the
+    tint hidden, or its colour writes off, none; with the surface hidden, the tint alone is
+    even. Depth plays no part: the surface's depth test off, the tint's, the sea point's depth
+    always (no varyings), `centroid` varyings, a near plane of 10 m: unchanged. Nor the sea's
+    charts, the ground maps' depth, the background's surface, the surface's alpha (1 there).
+    They show only where the tint draws at all, which it skips over water too deep to see
+    through: from one load to another they came and went over seconds, which misled single
+    shots (an earlier reading of this note blamed the surface's depth).
+  - **MSAA, and only the canvas's**: the same view with the canvas's `antialias` off
+    (`msaaDisabled`), 0 edge-dash pixels in each of 4 loads; on, 348 in each, the tint drawing
+    over the same 565 000 pixels. Rendered by hand into targets of 1 and of 4 samples, none.
+  - **Smaller triangles end it**: the plane's triangles split in the page, measured as edge
+    dashes (line-like pixels with the tint drawn less with it hidden) where the tint draws:
+
+    | Where (25 km up) | From the field | As built (450) | Split 3 a side | Split 9 a side |
+    | --- | --- | --- | --- | --- |
+    | Wadden Sea | 640 km | 348 | 0 | 0 |
+    | Gulf of Bothnia | 1 100 km | 166 | 0 | 0 |
+    | Northern Adriatic | 1 600 km | 48 | 44 | 0 |
+
+    But split 9 a side (36 450 triangles) took the stage's draws from 3.2 to 4.9 ms low over
+    the field and from 3.0 to 4.4–5.5 ms 54 km up (RTX A1000, 1860 × 1265, interleaved): the sea
+    shader shaded along every edge. A fixed density only moves the threshold out, the rings
+    doubling in width.
+  - **To fix**: grow the rings from the camera's foot rather than from the field, so no large
+    triangle passes under the camera (a few hundred triangles, as now, and the camera never
+    over an edge, the case above); or draw the far stage without such triangles.
 - Below a `fieldOpacity` of 1 the seabed parts compile with `STAGE_SEE_THROUGH`:
   transparent, without depth writes, and with the seabed's opacity as their alpha rather
   than mixed toward the void behind them.

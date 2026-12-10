@@ -1275,9 +1275,9 @@ one more kind in the shared tiles, chosen and cached with the rest.
 - **The overview** past the near tiles' reach becomes the coarse depths of the same tiles.
 - **Precision** on the globe: each mesh about its tile's own origin, as tiles are placed today.
 - **The stage's water over the tiles' seabed**: far off, where a stage claims the sea (out to
-  3 000 km in the `Earth` story), its surface loses its depth test to the tiles' seabed along its
-  own triangles' edges, dashed lines over the sea (open, 2026-12-09: scenery.md, the stage's
-  notes).
+  3 000 km in the `Earth` story), its huge ring triangles clipped under the camera show the tint
+  through the water along their edges under MSAA, dashed lines over the sea (parked 2026-12-09:
+  scenery.md, the stage's notes, with the cause, measurements and two ways to fix it).
 
 ## Staged plan
 
