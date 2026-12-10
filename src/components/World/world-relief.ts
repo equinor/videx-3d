@@ -5,6 +5,7 @@ import type { ReliefTileLoader } from '../Layers/relief-tile-loader';
 import type { ScenerySeaState } from '../Scenery/scenery-context';
 import type { SceneryReliefHub } from '../Scenery/scenery-relief-hub';
 import type { ReliefSeabed } from '../Scenery/scenery-relief-look';
+import type { WorldReliefHeights } from './world-relief-heights';
 import type { SceneryReliefTileOccupants } from '../Scenery/scenery-relief-tiles';
 
 /**
@@ -51,6 +52,8 @@ export type WorldReliefGround = {
 export type WorldReliefState = {
   /** the relief tiles drawn, as drawn: what a layer lying on the ground meets (a `GeoTileLayer`'s `drape`). Stable */
   tiles: SceneryReliefHub;
+  /** the relief's heights where its tiles are in, for what reads the ground (see `WorldReliefHeights`). Stable */
+  heights: WorldReliefHeights;
   /** a `GeoRelief` draws tiles in the world: it has layers, or no `Scenery` draws its flat seabed */
   present: boolean;
   /** the ground of the world's `GeoRelief` while it is shown, null without one */

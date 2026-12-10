@@ -177,10 +177,10 @@ export const GeoSymbols = <P,>({
   const globe = placed?.globe ?? null;
   const scenerySea = useScenerySea();
   const cameraSite = useCameraSite();
-  // The relief's tiles drawn: the World's, else the sky's.
-  const reliefTiles =
-    useWorldRelief()?.tiles ?? scenerySea?.reliefTiles ?? null;
-  const hub = onGround ? reliefTiles : null;
+  // The relief's heights where its tiles are in: the World's, else the sky's.
+  const reliefHeights =
+    useWorldRelief()?.heights ?? scenerySea?.reliefHeights ?? null;
+  const heights = onGround ? reliefHeights : null;
   const size = useThree(state => state.size);
   const features = useGeoFeatures(data);
 
@@ -262,7 +262,7 @@ export const GeoSymbols = <P,>({
       cameraSite.get(camera),
       globe,
       visibility.current,
-      hub ? 'ground' : lifted ? Math.max(height, 0) : height,
+      heights ? 'ground' : lifted ? Math.max(height, 0) : height,
     );
     group.current.visible = shown > 0;
     if (shown <= 0) return;
@@ -276,9 +276,8 @@ export const GeoSymbols = <P,>({
     mesh.frustumCulled = false;
     // Drawn with the sky's shaders: their camera uniforms set for the camera drawing it.
     if (scenery && !material) mesh.onBeforeRender = scenery.onBeforeDraw;
-    const relief = hub?.current ?? null;
     const now = performance.now();
-    const resident = relief ? relief.resident : -1;
+    const resident = heights ? heights.version : -1;
     const { at, sizes, ground } = symbols;
     let changed = false;
     if (
@@ -287,7 +286,7 @@ export const GeoSymbols = <P,>({
     ) {
       state.current = { ...state.current, resident, time: now, symbols };
       for (let i = 0; i < at.length; i++)
-        ground[i] = relief?.heightAt(at[i][0], at[i][1]) ?? height;
+        ground[i] = heights?.heightAt(at[i][0], at[i][1]) ?? height;
       changed = true;
     }
     // Nothing moved and nothing changed: the symbols stand as they are. With its own

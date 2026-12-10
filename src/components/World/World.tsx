@@ -37,6 +37,7 @@ import {
   WorldReliefState,
 } from './world-relief';
 import { registerSceneWorld } from './world-scene';
+import { WorldReliefHeights } from './world-relief-heights';
 import { useWorldTilesFrame, WorldTilesContext } from './world-tiles';
 
 // The World's tiles' frame, run each frame: inside a canvas only.
@@ -251,6 +252,8 @@ export const World = ({
   // The tiles' stores and selections, shared by all in it (documents/tiles-redesign.md, "Tiles as
   // a service"): the data tiles' only, for now.
   const [tileRegistry] = useState(() => new TileRegistry<RootState>());
+  // Its relief's heights where its tiles are in: from its relief store, else from the hub.
+  const [heights] = useState(() => new WorldReliefHeights(tileRegistry, tiles));
 
   // The scene it is drawn in hears of it (`sceneWorld`), for what lies outside it there. None
   // outside a canvas.
@@ -260,8 +263,8 @@ export const World = ({
   useLayoutEffect(() => {
     const scene = fiber?.getState().scene;
     if (!scene) return;
-    return registerSceneWorld(scene, { globe, tiles });
-  }, [fiber, globe, tiles]);
+    return registerSceneWorld(scene, { globe, heights });
+  }, [fiber, globe, heights]);
   const [reliefs, setReliefs] = useState(0);
   const [ground, setGround] = useState<WorldReliefGround | null>(null);
   const [scenery, setScenery] = useState<ScenerySeaState | null>(null);
@@ -290,6 +293,7 @@ export const World = ({
   const relief = useMemo<WorldReliefState>(
     () => ({
       tiles,
+      heights,
       present: reliefs > 0,
       ground,
       scenery,
@@ -303,6 +307,7 @@ export const World = ({
     }),
     [
       tiles,
+      heights,
       reliefs,
       ground,
       scenery,

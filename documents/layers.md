@@ -500,7 +500,7 @@ done): all 598 in about 0.7 s, no frame waiting on them.
 ground of the relief under it where that is higher (`useReliefCeiling`), placed again as the
 relief's tiles come in, and is depth tested: ground between it and the camera hides it, the
 ground under it never buries it. The highest ground is `reliefCeiling`'s: the most of the
-relief hub's `rangeAt` over the geographic tiles about as large as the label's footprint (a
+relief's heights' `rangeAt` (`WorldReliefHeights`) over the geographic tiles about as large as the label's footprint (a
 polygon place's room, or `labelReachEstimate` from a point's text and size), each from the
 finest relief tile in there — never lower than the ground as drawn, as a tile's range holds
 its nodes and a coarser tile's nodes average its children's. Over the sea it changes

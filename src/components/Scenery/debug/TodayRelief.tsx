@@ -42,9 +42,18 @@ import {
   type ReliefContourLabelLook,
 } from '../../Layers/GeoReliefContourLabels';
 import { useReliefTileLoader } from '../../Layers/relief-tile-loader';
+import type { SceneryReliefHub } from '../scenery-relief-hub';
 
 // No layers: the flat seabed alone. One array, so the default compares the same each render.
 const NO_LAYERS: ReliefLayer[] = [];
+
+// Its hub as the contour labels take it: one object per hub, so they keep their source.
+const HUB_TILES = new WeakMap<SceneryReliefHub, { hub: SceneryReliefHub }>();
+function hubTiles(hub: SceneryReliefHub) {
+  let tiles = HUB_TILES.get(hub);
+  if (!tiles) HUB_TILES.set(hub, (tiles = { hub }));
+  return tiles;
+}
 
 /** {@link TodayRelief} props: today's `GeoRelief`'s, before the data tiles. */
 export type TodayReliefProps = {
@@ -371,6 +380,7 @@ export const TodayRelief = ({
   ]);
 
   if (!mounted || !relief || !world) return null;
+  const labelTiles = hubTiles(relief.tiles);
   return (
     <group
       ref={root}
@@ -416,7 +426,7 @@ export const TodayRelief = ({
       />
       {labelled && (
         <GeoReliefContourLabels
-          hub={relief.tiles}
+          tiles={labelTiles}
           globe={world.globe}
           looks={contourLabels}
           water={!!scenery?.water}

@@ -50,11 +50,14 @@ import { DataTilesView, type DataTilesStats } from '../Scenery/data-tiles-view';
 import { dataTile, dataTileMeshes } from '../Scenery/scenery-defs';
 import { sceneryDefaults } from '../Scenery/scenery-model';
 import type { ReliefProgressLabels } from '../Scenery/scenery-progress';
-import type {
-  ReliefColor,
-  ReliefContours,
-  ReliefLook,
-  ReliefSeabed,
+import {
+  contourLabelStep,
+  resolveReliefContourLabels,
+  resolveReliefContours,
+  type ReliefColor,
+  type ReliefContours,
+  type ReliefLook,
+  type ReliefSeabed,
 } from '../Scenery/scenery-relief-look';
 import type { ReliefSampler } from '../Scenery/scenery-relief-sampler';
 import { reliefStoreSlots } from '../Scenery/scenery-relief-store';
@@ -77,6 +80,10 @@ import {
   useTilesPhase,
   useWorldTiles,
 } from '../World/world-tiles';
+import {
+  GeoReliefContourLabels,
+  type ReliefContourLabelLook,
+} from './GeoReliefContourLabels';
 import { reliefSourceKey } from './relief-tile-loader';
 
 // No layers: the flat seabed alone. One array, so the default compares the same each render.
@@ -138,8 +145,8 @@ export type GeoReliefProps = {
    */
   seabed?: ReliefSeabed;
   /**
-   * contour lines over it (see {@link ReliefContours}); `true` for the defaults.
-   * ⏳ Their `labels` are not yet written along them with the data tiles
+   * contour lines over it (see {@link ReliefContours}); `true` for the defaults. With
+   * `labels`, their heights written along them on the ground. Default none
    */
   contours?: boolean | ReliefContours;
   /**
@@ -246,8 +253,9 @@ function dataMaterial(material: ShaderMaterial): ShaderMaterial {
  *
  * ⏳ Moving to the data tiles (documents/tiles-redesign.md), not yet: the ground past the
  * camera's far plane, see-through over the fields, the occupants' cuts, the ground handed to a
- * `SceneryStage`'s occupants and `onSampler`, what lies on it meeting it (a `GeoTileLayer`'s
- * `drape`, `GeoSymbols` on the ground, contour labels), and `onProgress`.
+ * `SceneryStage`'s occupants and `onSampler`, a `GeoTileLayer`'s `drape` on it, and
+ * `onProgress`. Contour labels are found on the tiles drawn; `GeoSymbols`, labels lifted over
+ * land, the sea's depth and the camera's navigation read its heights (`WorldReliefHeights`).
  *
  * One `GeoRelief` to a `World`.
  *
@@ -307,7 +315,45 @@ export const GeoRelief = ({
   // contours is an upload, never a new program. Compared by value.
   const idsKey = JSON.stringify(layers.map(layer => layer.id));
   const layerIds = useMemo(() => JSON.parse(idsKey) as string[], [idsKey]);
-  const { looks } = useReliefLooks({ color, contours, layerLooks }, layerIds);
+  const { looks, key: lookKey } = useReliefLooks(
+    { color, contours, layerLooks },
+    layerIds,
+  );
+
+  // What each look's contour labels label (`ReliefContours.labels`): by its place in the
+  // looks, as its tiles mark their nodes — the relief's, then each layer's (its own look's
+  // contours, else the relief's).
+  const contourLabels = useMemo(() => {
+    const [, base, own, ids] = JSON.parse(lookKey) as [
+      unknown,
+      boolean | ReliefContours | null,
+      Record<string, ReliefLook> | null,
+      string[],
+    ];
+    const resolve = (
+      given: boolean | ReliefContours | null | undefined,
+    ): ReliefContourLabelLook | null => {
+      const lines = resolveReliefContours(given ?? undefined);
+      const labels = resolveReliefContourLabels(lines);
+      if (!lines || !labels) return null;
+      return {
+        step: contourLabelStep(lines, labels),
+        seabed: lines.seabed,
+        labels,
+      };
+    };
+    const first = resolve(base);
+    return [
+      first,
+      ...ids.map(id => {
+        const look = own?.[id];
+        return look && look.contours !== undefined
+          ? resolve(look.contours)
+          : first;
+      }),
+    ];
+  }, [lookKey]);
+  const labelled = contourLabels.some(Boolean);
 
   // The World knows it draws tiles: a stage draws no seabed of its own then, and lies on it.
   // Tiles with layers; with none, only without a Scenery, which draws the flat seabed itself.
@@ -594,13 +640,28 @@ export const GeoRelief = ({
       : null,
   );
 
-  if (!view || !material) return null;
+  if (!tiles || !view || !material || !globe) return null;
   return (
     <group
       ref={root}
       visible={scenery ? scenery.visible && scenery.ready : true}
     >
       <primitive object={view.group} />
+      {labelled && (
+        <GeoReliefContourLabels
+          tiles={tiles}
+          globe={globe}
+          looks={contourLabels}
+          water={!!scenery?.water}
+          visible={
+            visible &&
+            shown &&
+            (scenery ? scenery.visible && scenery.ready : true)
+          }
+          // On screen, a tile's rows (its own nodes') are at most this tall.
+          cellPixels={cellPixels}
+        />
+      )}
     </group>
   );
 };

@@ -1,6 +1,7 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { type Camera, Vector3 } from 'three';
 import type { ReliefContourLabelPoint } from '../../sdk/geometries/relief-contour-labels';
+import type { ReliefTile } from '../../sdk/geometries/relief-tiles';
 import type { Globe } from '../../sdk/projection/globe';
 import {
   GEO_TILE_ROOT_SPAN,
@@ -18,6 +19,9 @@ import {
 import type { Label } from '../Labels/types';
 import { useCameraSite } from '../../hooks/useCameraSite';
 import type { SceneryReliefHub } from '../Scenery/scenery-relief-hub';
+import { DATA_TILE_CELLS, type DataTile } from '../../sdk/geometries/data-tile';
+import type { DataTileSelection } from '../../sdk/tiles/data-tile-selection';
+import type { TileStore } from '../../sdk/tiles/tile-store';
 import { layerShownAt } from './layer-globe';
 
 /** The contour lines one of a relief's looks labels (`ReliefContours.labels`): `step` metres apart from the sea's level. */
@@ -95,29 +99,37 @@ function contourLabel(
  * @internal
  */
 type GeoReliefContourLabelsProps = {
-  /** the relief's tiles as drawn */
-  hub: SceneryReliefHub;
+  /**
+   * the relief's tiles as drawn: the data tiles' store and the camera's selection of it (a
+   * `GeoRelief`'s), or today's relief's hub (`TodayRelief`)
+   */
+  tiles:
+    | { store: TileStore<DataTile>; selection: DataTileSelection }
+    | { hub: SceneryReliefHub };
   globe: Globe;
   /** per look (0 the relief's, 1 + i its layer i's, as its tiles mark their nodes): what it labels, or null */
   looks: (ReliefContourLabelLook | null)[];
   /** the sea's water over the seabed: no labels under the sea's level */
   water: boolean;
   visible: boolean;
-  /** the most a relief tile's own row (its nodes', `ReliefTile.cells`) spans on screen before it is split: `GeoRelief`'s `cellPixels / detail` */
+  /** the most a relief tile's own row (its nodes', `ReliefTile.cells`) spans on screen before it is split: `GeoRelief`'s `cellPixels` (today's, `cellPixels / detail`) */
   cellPixels: number;
 };
 
 /**
  * A relief's contour lines' labels (`ReliefContours.labels`), found on each relief tile
- * drawn from its heights as drawn (`ContourLabels`): toward the edges a coarser tile
- * touches, its parent's surface (`SceneryReliefDrawn.edges`); laid on the globe; none on
- * the coastline, nor under the sea's level without seabed lines or while the sea has water.
+ * drawn from its heights (`ContourLabels`): a data tile drawn whole over its own square, from
+ * its data's heights (its mesh lies within its error of them; one drawn over a finer square
+ * while that square's own loads is not labelled); today's tiles as drawn, toward the edges a
+ * coarser tile touches its parent's surface (`SceneryReliefDrawn.edges`). Laid on the globe;
+ * none on the coastline, nor under the sea's level without seabed lines or while the sea has
+ * water.
  * Shown on the ground below each style's `maxHeight` (`layerShownAt`).
  *
  * @internal
  */
 export const GeoReliefContourLabels = ({
-  hub,
+  tiles,
   globe,
   looks,
   water,
@@ -126,10 +138,77 @@ export const GeoReliefContourLabels = ({
 }: GeoReliefContourLabelsProps) => {
   const cameraSite = useCameraSite();
 
+  // A tile to label: its nearest to the camera (from its middle, less half its diagonal and its
+  // rise), and its ground, toward the edges a coarser tile touches its `parent`'s (`edges`).
+  const labelTile = useCallback(
+    (
+      key: number,
+      tile: ReliefTile,
+      camera: Camera,
+      parent: ReliefTile | null,
+      edges: number,
+    ): ContourLabelTile => {
+      const [west, north, span] = geoTileRegion(key);
+      const rowM = rowMetres(span, tile.cells);
+      const middle = north - span / 2;
+      globe.geodetic(middle, west + span / 2, (tile.min + tile.max) / 2, here);
+      const across = tile.cells * rowM;
+      const half =
+        Math.hypot(across, across * Math.cos(middle * DEG)) / 2 +
+        (tile.max - tile.min) / 2;
+      return {
+        key,
+        from: [tile, edges, parent],
+        away: Math.max(here.distanceTo(camera.position) - half, 0),
+        rowMetres: rowM,
+        aspect: Math.cos(middle * DEG),
+        depth: depthOf(span),
+        ground: () => ({
+          cells: tile.cells,
+          heights: parent
+            ? blendTileEdgeHeights(
+                tile.heights,
+                parent.heights,
+                tile.cells,
+                edges,
+                tile.detail,
+              )
+            : tile.heights,
+          looks: tile.layers,
+          low: Math.min(tile.min, parent?.min ?? Infinity),
+          high: Math.max(tile.max, parent?.max ?? -Infinity),
+        }),
+      };
+    },
+    [globe],
+  );
+  // The data tiles drawn whole over their own squares, found again as the squares drawn change.
+  const drawnKeys = useRef({ version: -1, keys: [] as number[] });
   const source = useCallback(
     (camera: Camera): ContourLabelFrame | null => {
-      const drawn = hub.current;
-      if (!drawn || !globe.frame) return null;
+      if (!globe.frame) return null;
+      if ('store' in tiles) {
+        const { store, selection } = tiles;
+        if (drawnKeys.current.version !== selection.keysVersion) {
+          const keys: number[] = [];
+          for (const draw of selection.draws)
+            if (draw.data === draw.key) keys.push(draw.key);
+          drawnKeys.current = { version: selection.keysVersion, keys };
+        }
+        const { keys } = drawnKeys.current;
+        return {
+          version: selection.keysVersion,
+          count: keys.length,
+          rootRow: rowMetres(GEO_TILE_ROOT_SPAN, DATA_TILE_CELLS),
+          keys: () => keys.values(),
+          tile: key => {
+            const tile = store.get(key)?.relief;
+            return tile ? labelTile(key, tile, camera, null, 0) : null;
+          },
+        };
+      }
+      const drawn = tiles.hub.current;
+      if (!drawn) return null;
       return {
         version: drawn.keysVersion,
         count: drawn.index.size,
@@ -138,20 +217,6 @@ export const GeoReliefContourLabels = ({
         tile: key => {
           const tile = drawn.tileAt(key);
           if (!tile) return null;
-          // Its nearest to the camera: from its middle, less half its diagonal and its rise.
-          const [west, north, span] = geoTileRegion(key);
-          const rowM = rowMetres(span, tile.cells);
-          const middle = north - span / 2;
-          globe.geodetic(
-            middle,
-            west + span / 2,
-            (tile.min + tile.max) / 2,
-            here,
-          );
-          const across = tile.cells * rowM;
-          const half =
-            Math.hypot(across, across * Math.cos(middle * DEG)) / 2 +
-            (tile.max - tile.min) / 2;
           // Its edges toward a coarser tile, blended toward its parent as the relief draws it.
           const instance = drawn.index.get(key)!;
           const parent =
@@ -159,33 +224,11 @@ export const GeoReliefContourLabels = ({
               ? drawn.tileAt(tileParent(key))
               : null;
           const edges = parent ? drawn.edges[2 * instance] : 0;
-          return {
-            key,
-            from: [tile, edges, parent],
-            away: Math.max(here.distanceTo(camera.position) - half, 0),
-            rowMetres: rowM,
-            aspect: Math.cos(middle * DEG),
-            depth: depthOf(span),
-            ground: () => ({
-              cells: tile.cells,
-              heights: parent
-                ? blendTileEdgeHeights(
-                    tile.heights,
-                    parent.heights,
-                    tile.cells,
-                    edges,
-                    tile.detail,
-                  )
-                : tile.heights,
-              looks: tile.layers,
-              low: Math.min(tile.min, parent?.min ?? Infinity),
-              high: Math.max(tile.max, parent?.max ?? -Infinity),
-            }),
-          };
+          return labelTile(key, tile, camera, parent, edges);
         },
       };
     },
-    [hub, globe],
+    [tiles, globe, labelTile],
   );
   const place = useCallback(
     (tile: ContourLabelTile, cells: number, point: ReliefContourLabelPoint) =>

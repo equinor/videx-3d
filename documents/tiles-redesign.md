@@ -1321,9 +1321,16 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
    `dataTileFrameTask` is among `LIBRARY_COMPANION_TASKS`. Props: `detail`, `settleTimeout` and
    `manualTiles` gone; `transition` 150 ms and `cellPixels` 4 by default; `maxDepth` and
    `skirts` new; `onStats` the data tiles' (`GeoReliefStats`).
-2. **What reads the ground**: the sea's wave plane and `reliefCeiling` from the store's answers;
-   the contour labels from the store's tiles and the drawn keys; `GeoSymbols` on the drawn
-   answers, as `GeoTubes` already are; then the drape (design point 7).
+2. **What reads the ground** (2026-12-10). The data answer through `WorldReliefHeights`
+   (`components/World`): `heightAt`, `rangeAt` (a key's own tile or its nearest ancestor in, its
+   `min` and `max`), `highest`, a version and a subscription, from the `World`'s relief store,
+   else from the hub (`TodayRelief`, a `Scenery` outside a `World`). Read by the sea's depth under
+   what floats, `useReliefCeiling`, `CameraNavigation` and `GeoSymbols` (the data answer: within
+   the mesh's error of the drawn ground). The contour labels found on the data tiles drawn whole
+   over their own squares, from their data's heights (a fill is not labelled). `GeoTubes` lie on
+   the drawn answers already. Then the drape (design point 7): a draped layer draws the relief's
+   own draws again, with its own fragment shader, each draw's tile the layer's at the draw's
+   key or its nearest ancestor in.
 3. **The stage's part**: see-through over the fields and the stage's area (and `opacity`
    without a `Scenery`), the occupants' cuts, the ground handed to occupants, `onSampler`.
 4. **Progress and accounts**: `onProgress` (the base level first, then the tiles wanted), a

@@ -97,6 +97,7 @@ import {
 import { createSceneryGeometry, SceneryMaterial } from './scenery-material';
 import { SceneryVoidRock } from './scenery-void-rock';
 import { SceneryReliefHub } from './scenery-relief-hub';
+import { WorldReliefHeights } from '../World/world-relief-heights';
 import type { ReliefSeabed } from './scenery-relief-look';
 import { SceneryGround } from './scenery-ground';
 import { reliefGroundTiles, reliefStoreSlots } from './scenery-relief-store';
@@ -966,6 +967,13 @@ export const Scenery = ({
   // The relief tiles drawn, for layers lying on them: the World's, inside one.
   const ownReliefHub = useMemo(() => new SceneryReliefHub(), []);
   const reliefHub = worldRelief?.tiles ?? ownReliefHub;
+  // The relief's heights where its tiles are in, for what reads the ground: the World's, else
+  // from its own hub.
+  const ownReliefHeights = useMemo(
+    () => new WorldReliefHeights(null, ownReliefHub),
+    [ownReliefHub],
+  );
+  const reliefHeights = worldRelief?.heights ?? ownReliefHeights;
 
   // The waves floating children ride (wavePlane above) shoal and break by the depth there, as
   // the drawn ones do by the scene's ground (its map is the GPU's alone): the relief's ground
@@ -979,7 +987,7 @@ export const Scenery = ({
       const earth = material.globe;
       if (!earth.frame) return seaDepth;
       earth.geographic(sea, at);
-      const height = reliefHub.current?.heightAt(at.longitude, at.latitude);
+      const height = reliefHeights.heightAt(at.longitude, at.latitude);
       return height == null ? seaDepth : Math.max(-height, 0);
     };
     const depthAt = (x: number, z: number) =>
@@ -996,7 +1004,7 @@ export const Scenery = ({
         depthAt: depthUnder,
       }),
     );
-  }, [water, seaWater, seaLevel, seaDepth, wavePlane, material, reliefHub]);
+  }, [water, seaWater, seaLevel, seaDepth, wavePlane, material, reliefHeights]);
 
   const seaContext = useMemo<ScenerySeaState | null>(
     () =>
@@ -1014,6 +1022,7 @@ export const Scenery = ({
             ready,
             stage: addStage,
             reliefTiles: reliefHub,
+            reliefHeights,
           }
         : null,
     [
@@ -1030,6 +1039,7 @@ export const Scenery = ({
       ready,
       addStage,
       reliefHub,
+      reliefHeights,
     ],
   );
   // The World's relief is shaded with this sky's sea.

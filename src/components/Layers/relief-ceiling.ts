@@ -86,26 +86,27 @@ export type ReliefCeiling = {
 };
 
 /**
- * The highest ground of the relief drawn in the enclosing `World` (or `Scenery`), for what
- * is placed over it — labels lying flat over land, say, which the ground would bury — and a
- * version that changes as its tiles come in and go, at most once every `interval`
- * milliseconds (default 250), for them to be placed again. Null without a relief hub.
+ * The highest ground of the relief in the enclosing `World` (or `Scenery`), for what is placed
+ * over it — labels lying flat over land, say, which the ground would bury — and a version that
+ * changes as its tiles come in and go, at most once every `interval` milliseconds (default 250),
+ * for them to be placed again. From the relief's heights where its tiles are in
+ * (`WorldReliefHeights`); null outside a `World` or `Scenery`.
  *
  * @group Layers
  */
 export function useReliefCeiling(interval = 250): ReliefCeiling | null {
   const world = useWorldRelief();
   const sea = useScenerySea();
-  const hub = world?.tiles ?? sea?.reliefTiles ?? null;
+  const heights = world?.heights ?? sea?.reliefHeights ?? null;
   const [version, setVersion] = useState(0);
   useEffect(() => {
-    if (!hub) return;
-    let resident = -1;
+    if (!heights) return;
+    let seen = -1;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const take = () => {
-      const now = hub.current ? hub.current.resident : -1;
-      if (now === resident) return;
-      resident = now;
+      const now = heights.version;
+      if (now === seen) return;
+      seen = now;
       if (timer) return;
       timer = setTimeout(() => {
         timer = null;
@@ -113,25 +114,26 @@ export function useReliefCeiling(interval = 250): ReliefCeiling | null {
       }, interval);
     };
     take();
-    const release = hub.subscribe(take);
+    const release = heights.subscribe(take);
     return () => {
       release();
       if (timer) clearTimeout(timer);
     };
-  }, [hub, interval]);
+  }, [heights, interval]);
   return useMemo(
     () =>
-      hub
+      heights
         ? {
             version,
-            around: (longitude: number, latitude: number, reach: number) => {
-              const drawn = hub.current;
-              return drawn
-                ? reliefCeilingAround(drawn.rangeAt, longitude, latitude, reach)
-                : null;
-            },
+            around: (longitude: number, latitude: number, reach: number) =>
+              reliefCeilingAround(
+                key => heights.rangeAt(key),
+                longitude,
+                latitude,
+                reach,
+              ),
           }
         : null,
-    [hub, version],
+    [heights, version],
   );
 }

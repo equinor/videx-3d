@@ -6,8 +6,10 @@
 > [generators.md](./generators.md)). Parts of this document still describe today's tiles. Not
 > yet with the data tiles: the ground past a short far plane (the overview), see-through over
 > the fields and `opacity`, the occupants' cuts, the ground handed to a stage's occupants and
-> `onSampler`, what lies on it meeting it (a `GeoTileLayer`'s `drape`, `GeoSymbols` on the
-> ground, contour labels), `onProgress`, a tile's account (Alt+click) and `manualTiles`. Gone:
+> `onSampler`, a `GeoTileLayer`'s `drape` on it, `onProgress`, a tile's account (Alt+click) and
+> `manualTiles`. What reads its heights — `GeoSymbols` on the ground, labels lifted over land,
+> the sea's depth under what floats, `CameraNavigation` — reads them where its tiles are in
+> (`WorldReliefHeights`); contour labels are found on the tiles drawn. Gone:
 > `detail` and `settleTimeout`; by default `transition` is 150 ms and `cellPixels` 4; new:
 > `maxDepth` and `skirts`. Today's tiles stay in the debug stories (`TodayRelief`) for comparison
 > until the data tiles do all they did.

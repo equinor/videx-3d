@@ -1,13 +1,13 @@
 import type { Globe } from '../../sdk/projection/globe';
-import type { SceneryReliefHub } from '../Scenery/scenery-relief-hub';
+import type { WorldReliefHeights } from './world-relief-heights';
 
 /**
  * What a {@link World} drawn in a scene shares with what lies outside it there (a
- * `CameraNavigation` set up beside the story, say): its globe, and its relief's tiles as drawn.
+ * `CameraNavigation` set up beside the story, say): its globe, and its relief's heights.
  */
 export type SceneWorld = {
   globe: Globe;
-  tiles: SceneryReliefHub;
+  heights: WorldReliefHeights;
 };
 
 const WORLDS = new WeakMap<object, SceneWorld>();

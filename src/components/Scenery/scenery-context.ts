@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import { Color, Object3D, Vector3 } from 'three';
 import type { SceneryMaterial } from './scenery-material';
 import type { SceneryReliefHub } from './scenery-relief-hub';
+import type { WorldReliefHeights } from '../World/world-relief-heights';
 
 /**
  * What a {@link Scenery} shares with its children.
@@ -72,6 +73,11 @@ export type ScenerySeaState = {
    * Stable.
    */
   reliefTiles: SceneryReliefHub;
+  /**
+   * the relief's heights where its tiles are in, for what reads the ground (see
+   * `WorldReliefHeights`) — inside a `World`, the World's (`WorldReliefState.heights`). Stable.
+   */
+  reliefHeights: WorldReliefHeights;
 };
 
 export const ScenerySeaContext = createContext<ScenerySeaState | null>(null);

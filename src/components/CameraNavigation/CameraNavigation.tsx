@@ -14,6 +14,7 @@ import {
   northAt,
   overlookView,
   traceGlobeSurface,
+  type GroundHeightAt,
 } from '../../sdk/projection/globe-views';
 import { cameraPixelSize, type CameraView } from '../../sdk/utils/camera';
 import { sceneEmitter } from '../EventEmitter/scene-emitter';
@@ -149,13 +150,15 @@ export const CameraNavigation = ({
         if (sceneEmitter(scene)?.pointerOverClickable()) return null;
         const world = sceneWorld(scene);
         if (!world) return null;
-        const drawn = world.tiles.current;
-        const heightAt = drawn?.heightAt ?? null;
+        const { heights } = world;
+        const heightAt: GroundHeightAt | null = heights.present
+          ? (longitude, latitude) => heights.heightAt(longitude, latitude)
+          : null;
         const point = traceGlobeSurface(
           world.globe,
           ray,
           heightAt,
-          drawn?.highest ?? 0,
+          heights.highest,
         );
         if (!point) return null;
         // Facing the way the click looks; looking steeply down, the way the top of the view
