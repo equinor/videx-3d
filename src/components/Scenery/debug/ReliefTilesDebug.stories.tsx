@@ -289,8 +289,10 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
  * for its account in the browser's console; draw the tiles by hand with `tileManual`. Set the
  * levels of detail (`pixelError`, `cellPixels`), how much finer than the triangles the heights
  * are shaded from (`detail`), how a swap between them blends (`transition`),
- * and fly from the field over the Norwegian Trench to the fjords with the debug `panel`. Switch to
- * the tiles redesign's prototype with `tiles` DATA (documents/tiles-redesign.md).
+ * and fly from the field over the Norwegian Trench to the fjords with the debug `panel`. Drawn
+ * by the tiles redesign's prototype (`tiles` DATA, documents/tiles-redesign.md), which the
+ * relief is moving to; today's tiles with `tiles` TODAY. Turn the `relief` off for no seabed at
+ * all: the void as it looks from outside, below the water.
  */
 const meta = {
   title: 'Debug/Scenery/Relief tiles',
@@ -321,7 +323,7 @@ const meta = {
         ...sceneryProgressArgs,
         reliefLayers: SCENERY_DEMO_RELIEF_LAYERS.map(layer => layer.id),
         reliefColor: 'ramp',
-        tiles: 'today',
+        tiles: 'data',
         dataCellPixels: 4,
         dataMaxDepth: 20,
         waterline: false,
@@ -349,8 +351,7 @@ const meta = {
         ...sceneryArgTypes({ debug: true }),
         ...progressArgTypes,
         ...sceneryReliefArgTypes(),
-        // Always drawn here; and there are no fields over it.
-        relief: { table: { disable: true } },
+        // There are no fields over it.
         reliefFieldOpacity: { table: { disable: true } },
         tiles: {
           control: { type: 'inline-radio' },
@@ -490,8 +491,10 @@ export const Default: Story = {};
 /**
  * A far plane of 200 km, short of the horizon from a few hundred metres up: the tiles end there,
  * and past it the overview draws the same tiles, coarser, flat on the sea, out to the horizon.
+ * On today's tiles: the data tiles draw no overview.
  */
 export const ShortFarPlane: Story = {
+  args: { tiles: 'today' },
   parameters: { far: 200000 },
 };
 
