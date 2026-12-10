@@ -1,4 +1,4 @@
-// A layer of the scenery's background over the sky (scenery-layers.ts): the void
+// A layer of the scenery's background over the sky (scenery-layers.ts): the subsurface
 // (SCENERY_LAYER_VOID), the sea seen from the air (SCENERY_LAYER_SEA) or the view in the water
 // (SCENERY_LAYER_WATER). Each is premultiplied in scenery.glsl and drawn
 // unpremultiplied here, so three's tone mapping, colour space and fog apply as to any

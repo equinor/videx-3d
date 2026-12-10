@@ -35,7 +35,7 @@ export type WorldReliefStage = {
 /**
  * The ground a `GeoRelief` gives the {@link World}, flat where it has no data: what a `Scenery`
  * takes its seabed from. None while the relief is hidden (`visible` false) or absent: then the
- * void lies below the sea's water.
+ * subsurface lies below the sea's water.
  */
 export type WorldReliefGround = {
   /** the seabed's look, as given (`GeoRelief`'s `seabed`; defaults `sceneryDefaults.relief.seabed`) */

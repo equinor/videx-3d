@@ -9,7 +9,7 @@
 
 #ifdef USE_FOG
 // The background's depth for the scene's fog (SceneryMaterial.backgroundFogged): far beyond any
-// fog range, or 0 to leave it out of the void's.
+// fog range, or 0 to leave it out of the subsurface's.
 uniform float uSceneryFogDepth;
 #endif
 
@@ -29,7 +29,7 @@ void main() {
 
   #ifdef USE_FOG
     // Far beyond any fog range, so the sky turns to the fog colour once fog has density (a
-    // medium's); 0 under the void's fog, which the void's background is left out of, as it
+    // medium's); 0 under the subsurface's fog, which the subsurface's background is left out of, as it
     // darkens by its own light.
     vFogDepth = uSceneryFogDepth;
   #endif

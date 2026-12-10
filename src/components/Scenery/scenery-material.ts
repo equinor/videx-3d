@@ -61,7 +61,7 @@ import vertexShader from './shaders/scenery-vertex.glsl';
 import { SkyAirColors } from './scenery-air-colors';
 import {
   SCENERY_EARTH_RADIUS,
-  SCENERY_VOID_LIGHT_SHAPE_INDEX,
+  SCENERY_SUBSURFACE_FALLOFF_INDEX,
   skyDaylight,
   sceneryDefaults,
   skyMoonlight,
@@ -72,7 +72,7 @@ import type {
   ScenerySkyReflection,
   ScenerySkyShadow,
 } from './scenery-registry';
-import type { SceneryVoidLightShape } from './scenery-model';
+import type { ScenerySubsurfaceFalloff } from './scenery-model';
 
 // The naked-eye planets (`PLANETS`); scenery.glsl's `uSkyPlanets` has as many.
 const SKY_PLANET_COUNT = 5;
@@ -250,7 +250,7 @@ export class SceneryMaterial extends ShaderMaterial {
     const {
       sun,
       colors,
-      void: voidDefaults,
+      subsurface: voidDefaults,
       sea: seaDefaults,
       relief: { seabed: bedDefaults },
     } = sceneryDefaults;
@@ -307,20 +307,18 @@ export class SceneryMaterial extends ShaderMaterial {
         uSceneryIntensity: new Uniform(sceneryDefaults.intensity),
         uSceneryDebug: new Uniform(0),
         uSceneryVoidLevel: new Uniform(voidDefaults.level),
-        uSceneryVoidLidColor: new Uniform(new Color(voidDefaults.colors.lid)),
-        uSceneryVoidLidTintColor: new Uniform(
-          new Color(voidDefaults.colors.lidTint),
-        ),
-        uSceneryVoidTintFade: new Uniform(voidDefaults.tintFade),
+        uSceneryVoidLidColor: new Uniform(new Color(voidDefaults.lid.color)),
+        uSceneryVoidLidTintColor: new Uniform(new Color(voidDefaults.lid.tint)),
+        uSceneryVoidTintFade: new Uniform(voidDefaults.lid.tintFade),
         uSceneryVoidTransition: new Uniform(voidDefaults.transition),
-        uSceneryVoidReach: new Uniform(voidDefaults.reach),
+        uSceneryVoidReach: new Uniform(voidDefaults.lid.reach),
         uSceneryVoidLightShape: new Uniform(
-          SCENERY_VOID_LIGHT_SHAPE_INDEX[voidDefaults.lightShape],
+          SCENERY_SUBSURFACE_FALLOFF_INDEX[voidDefaults.lid.falloff],
         ),
-        uSceneryVoidLightFade: new Uniform(voidDefaults.lightFade),
-        uSceneryVoidLightExponent: new Uniform(voidDefaults.lightExponent),
-        uSceneryVoidRockFade: new Uniform(voidDefaults.rockFade),
-        // How far the eyes have adapted since the camera went under the seabed: x the void's
+        uSceneryVoidLightFade: new Uniform(voidDefaults.lid.fade),
+        uSceneryVoidLightExponent: new Uniform(voidDefaults.lid.exponent),
+        uSceneryVoidRockFade: new Uniform(voidDefaults.lid.rockFade),
+        // How far the eyes have adapted since the camera went under the seabed: x the subsurface's
         // light's distances reached out, y its brightness (setVoidAdaptation).
         uSceneryVoidAdapt: new Uniform(new Vector2(1, 1)),
         // The background's depth for the scene's fog (scenery-vertex.glsl): far beyond any fog,
@@ -867,7 +865,7 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryDebug.value = value ? 1 : 0;
   }
 
-  /** the void below the level (see {@link SceneryVoidProps}); changing it recompiles the layers that draw it */
+  /** the subsurface below the level (see {@link ScenerySubsurfaceProps}); changing it recompiles the layers that draw it */
   get void(): boolean {
     return this.switches.SCENERY_VOID !== undefined;
   }
@@ -977,7 +975,7 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidLevel.value = value;
   }
 
-  /** the void's lid, on average */
+  /** the subsurface's lid, on average */
   get voidLidColor(): Color {
     return this.uniforms.uSceneryVoidLidColor.value;
   }
@@ -985,7 +983,7 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidLidColor.value.set(value);
   }
 
-  /** the tint the void's lid takes on with distance */
+  /** the tint the subsurface's lid takes on with distance */
   get voidLidTintColor(): Color {
     return this.uniforms.uSceneryVoidLidTintColor.value;
   }
@@ -993,7 +991,7 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidLidTintColor.value.set(value);
   }
 
-  /** world units over which the void's lid takes on all but 1/e of its tint */
+  /** world units over which the subsurface's lid takes on all but 1/e of its tint */
   get voidTintFade(): number {
     return this.uniforms.uSceneryVoidTintFade.value;
   }
@@ -1001,7 +999,7 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidTintFade.value = Math.max(value, 1);
   }
 
-  /** depth below the level over which the void fades in */
+  /** depth below the level over which the subsurface fades in */
   get voidTransition(): number {
     return this.uniforms.uSceneryVoidTransition.value;
   }
@@ -1009,7 +1007,7 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidTransition.value = Math.max(value, 1e-3);
   }
 
-  /** world units from which the void's lid is black */
+  /** world units from which the subsurface's lid is black */
   get voidReach(): number {
     return this.uniforms.uSceneryVoidReach.value;
   }
@@ -1017,16 +1015,18 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidReach.value = Math.max(value, 1);
   }
 
-  /** how the void's lid's light falls to black at the reach */
-  get voidLightShape(): SceneryVoidLightShape {
+  /** how the subsurface's lid's light falls to black at the reach */
+  get voidLightShape(): ScenerySubsurfaceFalloff {
     const index = this.uniforms.uSceneryVoidLightShape.value;
     return (
-      Object.keys(SCENERY_VOID_LIGHT_SHAPE_INDEX) as SceneryVoidLightShape[]
-    ).find(shape => SCENERY_VOID_LIGHT_SHAPE_INDEX[shape] === index)!;
+      Object.keys(
+        SCENERY_SUBSURFACE_FALLOFF_INDEX,
+      ) as ScenerySubsurfaceFalloff[]
+    ).find(shape => SCENERY_SUBSURFACE_FALLOFF_INDEX[shape] === index)!;
   }
-  set voidLightShape(value: SceneryVoidLightShape) {
+  set voidLightShape(value: ScenerySubsurfaceFalloff) {
     this.uniforms.uSceneryVoidLightShape.value =
-      SCENERY_VOID_LIGHT_SHAPE_INDEX[value];
+      SCENERY_SUBSURFACE_FALLOFF_INDEX[value];
   }
 
   /** world units over which the power and exponential falls drop by e near the camera */
@@ -1045,7 +1045,7 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidLightExponent.value = Math.max(value, 0.01);
   }
 
-  /** world units over which the void's lid's rock fades by e, to its plain colour */
+  /** world units over which the subsurface's lid's rock fades by e, to its plain colour */
   get voidRockFade(): number {
     return this.uniforms.uSceneryVoidRockFade.value;
   }
@@ -1055,7 +1055,7 @@ export class SceneryMaterial extends ShaderMaterial {
 
   /**
    * How far the eyes have adapted since the camera went under the seabed, each 0 to 1 (the
-   * void's eye adaptation): `spread`, how far the void's lid's light distances have
+   * subsurface's eye adaptation): `spread`, how far the subsurface's lid's light distances have
    * reached out from the camera; `brightness`, how near full strength it is.
    */
   setVoidAdaptation(spread: number, brightness: number) {
@@ -1067,7 +1067,7 @@ export class SceneryMaterial extends ShaderMaterial {
 
   /**
    * Whether the background takes the scene's fog (a medium's, turning it to the fog's colour);
-   * off while the fog is the void's, as the void's background darkens by its own light.
+   * off while the fog is the subsurface's, as the subsurface's background darkens by its own light.
    */
   get backgroundFogged(): boolean {
     return this.uniforms.uSceneryFogDepth.value > 0;
@@ -1085,13 +1085,13 @@ export class SceneryMaterial extends ShaderMaterial {
   }
 
   /**
-   * Openings to the void from above that stages make (a `SceneryStage` occupant's cut),
+   * Openings to the subsurface from above that stages make (a `SceneryStage` occupant's cut),
    * each telling whether it is open now.
    */
   readonly voidOpenings = new Set<() => boolean>();
 
   /**
-   * Whether the void can show from above the lid: through a seabed that is off or
+   * Whether the subsurface can show from above the lid: through a seabed that is off or
    * see-through, a cutaway taking the seabed (`cutaway`), or a stage's opening
    * ({@link voidOpenings}). Sets whether a stage's opening is open now.
    */
@@ -1109,7 +1109,7 @@ export class SceneryMaterial extends ShaderMaterial {
     return !covers || cutaway || opening;
   }
 
-  /** the light raking the void's lid from below, to show a relief's shape: `direction` toward it */
+  /** the light raking the subsurface's lid from below, to show a relief's shape: `direction` toward it */
   setVoidLight(direction: Vector3) {
     this.uniforms.uSceneryVoidLight.value.copy(direction).normalize();
   }
@@ -1287,7 +1287,7 @@ export class SceneryMaterial extends ShaderMaterial {
     this.syncSeabedColor();
   }
 
-  /** the sea has a seabed (the `World`'s `GeoRelief`), not peeled; without it the void lies below the water */
+  /** the sea has a seabed (the `World`'s `GeoRelief`), not peeled; without it the subsurface lies below the water */
   get seabed(): boolean {
     return this.uniforms.uScenerySeabed.value > 0;
   }
@@ -1415,7 +1415,7 @@ export class SceneryMaterial extends ShaderMaterial {
   // over its rectangle in the wave plane. Then every ray it claims crosses its planes, which
   // lie over the rectangle between the camera and the globe, sunk or not (stage-vertex). Off
   // the rectangle its sunk planes miss some of them, and past the field's half a point on
-  // the far side projects back inside it, where the stage draws nothing: the void or the bare
+  // the far side projects back inside it, where the stage draws nothing: the subsurface or the bare
   // seabed showed. The same for the sky, the stage and the relief, which all take the test.
   private claimStage(camera: Vector3) {
     let reach = this.stageReach;

@@ -102,7 +102,7 @@ export function reliefRayDistance(
     gap(point.copy(origin).addScaledVector(direction, distance));
   let near = 0;
   let gapNear = gapAt(0);
-  // From under the ground (the void's lid), the crossing is up through it.
+  // From under the ground (the subsurface's lid), the crossing is up through it.
   const side = gapNear !== null && gapNear < 0 ? -1 : 1;
   for (let step = 0; step < MAX_STEPS; step++) {
     const stride =

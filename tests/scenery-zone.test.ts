@@ -59,7 +59,7 @@ describe('sceneryZone', () => {
     expect(sceneryZone(-60, { ...sea, seaGround: -20 })).toBe('subsurface');
     // In a valley sunk below it: in the water.
     expect(sceneryZone(-120, { ...sea, seaGround: -150 })).toBe('water');
-    // Deep in a trench, far below the sea's depth: in the water, the void under its floor.
+    // Deep in a trench, far below the sea's depth: in the water, the subsurface under its floor.
     expect(sceneryZone(-280, { ...sea, seaGround: -300 })).toBe('water');
     expect(sceneryZone(-320, { ...sea, seaGround: -300 })).toBe('subsurface');
     expect(sceneryZone(-60, { ...sea, seaGround: null })).toBe('water');

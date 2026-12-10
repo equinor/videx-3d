@@ -35,8 +35,8 @@ uniform vec2 uScenerySeabedAmbient; // x: facing up, y: facing down
 uniform vec3 uScenerySeaExtinction;
 uniform vec3 uScenerySeaWaterColor;
 uniform float uScenerySeaWater; // 0: no water, the seabed lies dry (SceneryMaterial.seaWater)
-uniform float uScenerySeabed; // 0: no seabed, the void lies below the water; from the void its lid still hides it (SceneryMaterial.seabed)
-uniform float uScenerySeabedOpacity; // how much of the void beyond the seabed it hides (SceneryMaterial.seabedOpacity)
+uniform float uScenerySeabed; // 0: no seabed, the subsurface lies below the water; from the subsurface its lid still hides it (SceneryMaterial.seabed)
+uniform float uScenerySeabedOpacity; // how much of the subsurface beyond the seabed it hides (SceneryMaterial.seabedOpacity)
 // How the cutaway (scenery.glsl) is drawn on the sea's surface.
 uniform vec4 uScenerySeaCutawayRim; // colour, and width in pixels
 uniform vec2 uScenerySeaCutawayShadow; // opacity, and width in world units
@@ -329,7 +329,7 @@ vec3 scenerySeaFog(vec3 color, float dist, vec3 light, vec3 dir) {
 }
 
 // What lies below the seabed's level, seen by a ray going down along `dir` from `origin`: the
-// void (sceneryVoidBelow).
+// subsurface (sceneryVoidBelow).
 vec3 scenerySeaVoid(vec3 dir, vec3 origin) {
   #ifdef SCENERY_VOID
   return sceneryVoidBelow(dir, origin);
@@ -344,8 +344,8 @@ float scenerySeaFloorShown(float cutaway, vec3 bedPoint) {
   return uScenerySeabed > 0.5 ? scenerySeaCutawaySeabed(cutaway) * uScenerySeabedOpacity : 0.0;
 }
 
-// What a ray reaches at the seabed's level, at `bedPoint`, as a layer over the void beyond
-// (premultiplied, its alpha how much of the void it hides): the `bed`, as much as it shows
+// What a ray reaches at the seabed's level, at `bedPoint`, as a layer over the subsurface beyond
+// (premultiplied, its alpha how much of the subsurface it hides): the `bed`, as much as it shows
 // there. `cutaway` is how much of it the cutaway covers there.
 vec4 scenerySeaFloorOver(vec3 bed, float cutaway, vec3 bedPoint) {
   float shown = scenerySeaFloorShown(cutaway, bedPoint);
@@ -357,8 +357,8 @@ vec4 scenerySeaFogOver(vec4 layer, float dist, vec3 light, vec3 dir) {
   return waterFogOver(layer, dist, uScenerySeaExtinction, uScenerySeaWaterColor, light, scenerySeaFacing(dir));
 }
 
-// A layer of the sea over the void beyond it (premultiplied), with that void filled in:
-// without an abyss there is no layer of the void's own to draw it (sceneryVoidLayer).
+// A layer of the sea over the subsurface beyond it (premultiplied), with that subsurface filled in:
+// without an abyss there is no layer of the subsurface's own to draw it (sceneryVoidLayer).
 vec4 scenerySeaOverVoid(vec4 layer, vec3 dir, vec3 origin) {
   return vec4(layer.rgb + scenerySeaVoid(dir, origin) * (1.0 - layer.a), 1.0);
 }
@@ -544,7 +544,7 @@ vec4 scenerySeaReflectedClouds(vec3 r, vec3 sky, vec3 world, vec3 up, float texe
 // contacts), with its `wave` there, at `world`: its colour, and how much of what lies under it
 // that covers: the sky it reflects by Fresnel, the sun's glint and the foam, over the water
 // down to the seabed under it (scenerySeaWaterUnder). What lies under it (the seabed, the relief,
-// a layer, the void) is only dimmed by the daylight its depth leaves it. `texel` is world units
+// a layer, the subsurface) is only dimmed by the daylight its depth leaves it. `texel` is world units
 // per pixel. ⚠️ Derivatives.
 vec4 scenerySeaSurfaceOf(ScenerySeaWave wave, vec2 p, float texel, vec3 dir, float blend, vec3 world) {
   vec3 normal = wave.normal;
@@ -655,7 +655,7 @@ vec3 scenerySeaUnderside(vec3 delta, vec3 up, float texel, float dist, vec3 dir,
   return scenerySeaUndersideOf(-scenerySeaWave(delta, up, texel, dist).normal, dir, blend, depth);
 }
 
-// What is seen from `origin`, in the water, along `dir`, as a layer over the void beyond
+// What is seen from `origin`, in the water, along `dir`, as a layer over the subsurface beyond
 // the seabed (premultiplied): the surface's underside above, the seabed below, water all
 // round: `bed` as shaded where the view reaches it, `tBed` along (scenerySeabedReach). Both
 // level under the camera (globeCameraUp): far off the globe tilts the field's up away.
@@ -692,7 +692,7 @@ vec4 scenerySeaInWaterOver(vec3 origin, vec3 dir, float blend, float tBed, vec3 
 }
 
 // Whether the background needs its view in the water from a camera at `origin`: in the
-// water, where there is water. From the void below, seabed or not, its lid
+// water, where there is water. From the subsurface below, seabed or not, its lid
 // hides the water (sceneryVoid).
 bool scenerySeaNeedsWaterView(vec3 origin) {
   float altitude = scenerySeaViewAltitude(origin);
@@ -721,7 +721,7 @@ vec3 scenerySeabedReach(vec3 origin, vec3 dir, bool inWater) {
 // misses the sea. Rays that never reach the water take the mirrored hits, so the derivatives
 // stay continuous. Dry, the bed is the same distance away from below the sea level too.
 // Beyond the scene both fall away with the Earth's curve: above the sea's horizon there is
-// neither, though the seabed's is lower. The sea's layer and the void's under it both take it.
+// neither, though the seabed's is lower. The sea's layer and the subsurface's under it both take it.
 vec2 scenerySeaFromAirReach(vec3 origin, vec3 dir, vec3 reach) {
   float altitude = scenerySeaViewAltitude(origin);
   bool wet = altitude > 0.0 && uScenerySeaWater > 0.5;
@@ -730,7 +730,7 @@ vec2 scenerySeaFromAirReach(vec3 origin, vec3 dir, vec3 reach) {
 }
 
 // The background's sea seen from the air, or from below a dry sea's level, for a camera at
-// `origin` looking along `dir`: only the seabed, as a layer over the void beyond it
+// `origin` looking along `dir`: only the seabed, as a layer over the subsurface beyond it
 // (premultiplied). The surface is a layer of its own, blended over it (and over a stage) by
 // the GPU, so the sky and a stage composite it the same way: it carries the water
 // (scenerySeaWaterUnder). The seabed is `bed`, as shaded where the view reaches it (`reach`,
@@ -781,7 +781,7 @@ vec3 scenerySeaThroughCutaway(vec3 color, vec3 dir, vec3 origin) {
 // background's layers takes it: whether the stage draws the sea there (`staged`); surely so
 // for the pixel's neighbours too, so the sea's own work is skipped there (`skip`); and
 // whether the ray runs below the sea's curved horizon (`below`), from a little below it, so
-// none of what the stage leaves is the void. ⚠️ Derivatives: both tests are taken whatever
+// none of what the stage leaves is the subsurface. ⚠️ Derivatives: both tests are taken whatever
 // they find.
 struct ScenerySeaStagedView {
   bool staged;
@@ -808,9 +808,9 @@ ScenerySeaStagedView scenerySeaStagedView(vec3 dir, vec3 origin) {
   return view;
 }
 
-// Whether the void shows along a view, under the sea the background draws (scenerySeaFloorOver:
+// Whether the subsurface shows along a view, under the sea the background draws (scenerySeaFloorOver:
 // no seabed, a see-through one or the cutaway taking it) or through a stage's gaps below the
-// horizon (scenerySeaThroughCutawayOver), from a camera above the seabed: where the void's layer
+// horizon (scenerySeaThroughCutawayOver), from a camera above the seabed: where the subsurface's layer
 // is drawn under the sea's (sceneryVoidLayer). The same tests as the sea's layers take.
 bool scenerySeaShowsVoid(vec3 dir, vec3 origin, ScenerySeaStagedView staged) {
   if(staged.staged && staged.below)
@@ -888,7 +888,7 @@ vec4 scenerySeaSurfaceLayer(vec3 dir, vec3 origin, float blend) {
 // Nothing where a stage draws the sea along the view (its surface is drawn over what lies
 // under it, its seabed hides what lies below by depth); nor the seabed where a relief's tiles
 // draw it (by depth); nor from below the seabed or in rock under a stage's ground, where the
-// void's lid decides what shows (layerShownAt). No derivatives: call it anywhere.
+// subsurface's lid decides what shows (layerShownAt). No derivatives: call it anywhere.
 float scenerySeaCover(vec3 world, float height) {
   float altitude = scenerySeaCameraAltitude();
   if(altitude + uScenerySeaDepth <= 0.0 || uScenerySeaBuried > 0.5)

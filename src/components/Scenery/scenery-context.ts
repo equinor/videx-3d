@@ -44,7 +44,7 @@ export type ScenerySeaState = {
   renderOrder: number;
   /** the sea has water; without it the seabed lies dry */
   water: boolean;
-  /** the sea has a seabed (the `World`'s shown `GeoRelief`); without it the void lies below the water */
+  /** the sea has a seabed (the `World`'s shown `GeoRelief`); without it the subsurface lies below the water */
   seabed: boolean;
   /** how much of what lies beyond the seabed it hides, 0 to 1 (the relief's `fieldOpacity`) */
   seabedOpacity: number;

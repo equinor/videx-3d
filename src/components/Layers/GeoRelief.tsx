@@ -128,7 +128,7 @@ export type GeoReliefProps = {
    * draw it. Default true. Hidden — or with a `Scenery`, while the sky is not drawn (its
    * `background` off) — it chooses and loads no tiles and costs next to nothing: those in
    * stay in, so it shows again at once, and what lies on it keeps the ground it last drew.
-   * Hidden, a `Scenery`'s sea has no seabed (the void lies below the water)
+   * Hidden, a `Scenery`'s sea has no seabed (the subsurface lies below the water)
    */
   visible?: boolean;
   /**
@@ -202,10 +202,10 @@ export type GeoReliefProps = {
  * `documents/relief.md`.
  *
  * Place it anywhere inside a `World`, beside the `Scenery` or in it. It is the `Scenery`'s
- * seabed: without one (or hidden) the void lies below the sea's water. With a `Scenery` and
+ * seabed: without one (or hidden) the subsurface lies below the sea's water. With a `Scenery` and
  * its sea it is drawn with the sky: land where it rises above the sea, lit and fading into the
  * air as the far sea does, and seabed below it, seen through the water; from under it, the
- * void's lid; past the camera's far plane, an overview out to the horizon. With no layers the
+ * subsurface's lid; past the camera's far plane, an overview out to the horizon. With no layers the
  * sky and a `SceneryStage` draw the flat seabed themselves, no tiles loaded. A `SceneryStage`
  * has it for its seabed, the ground its occupants are built on (`onGround`). Over the fields —
  * the anchored stage's area and each field loaded in the `World` (a `UtmArea` with a
@@ -325,7 +325,7 @@ export const GeoRelief = ({
   );
 
   // Its ground, the Scenery's seabed: the seabed's look and the opacity over the fields,
-  // compared by value (an inline look is new every render). None while hidden: then the void
+  // compared by value (an inline look is new every render). None while hidden: then the subsurface
   // lies below the sea's water.
   const groundKey = JSON.stringify([seabed ?? null, fieldOpacity]);
   const ground = useMemo<WorldReliefGround>(() => {
@@ -364,7 +364,7 @@ export const GeoRelief = ({
   // goes, and through a Suspense, which tears down layout effects (the World's knowing it
   // is there among them) while what suspended loads. Drawn once the World knows it is there,
   // as a stage then turns to it in the same render: what both compile with changes once.
-  // With a sky, by it, and only where the sea has a seabed (without one the void lies below
+  // With a sky, by it, and only where the sea has a seabed (without one the subsurface lies below
   // the water); without one, plainly.
   const drawn = mounted && !!relief?.present;
   const shown = drawn && (scenery ? scenery.seabed : true);

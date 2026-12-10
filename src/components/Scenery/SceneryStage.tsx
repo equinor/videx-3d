@@ -132,7 +132,7 @@ export type SceneryStageOccupant = {
    * The occupant's own cut — a `ZoneStack`'s, from its `onCut` — which the stage cuts the
    * relief over it with, as the occupant cuts itself, while its `keepBed` is off. The same
    * uniform objects, so it follows the cut every frame; they must be in the scene frame.
-   * While it cuts, the void shows through the relief.
+   * While it cuts, the subsurface shows through the relief.
    */
   cut?: CutUniforms;
   /**
@@ -225,7 +225,7 @@ export type SceneryStageProps = {
  * ground over the occupants too, kept whole under their cuts unless one's `keepBed` is off,
  * and handed out to each as drawn (`onGround`). With none, the stage draws the flat seabed at
  * the sea's depth, and the occupants draw their own. Without a `GeoRelief`, there is no seabed:
- * the void lies below the water.
+ * the subsurface lies below the water.
  *
  * ⚠️ Assumes the default `up` (+Y). Renders nothing without a sky ocean.
  *
@@ -265,7 +265,7 @@ export const SceneryStage = ({
   const bedY = level - (scenerySea?.depth ?? 0);
   // The sky's own sea has water; without it every part of the stage lies dry.
   const wet = scenerySea?.water ?? true;
-  // Without a seabed, the stage draws none, nor a relief: the void lies below the water.
+  // Without a seabed, the stage draws none, nor a relief: the subsurface lies below the water.
   const hasBed = scenerySea?.seabed ?? true;
   const seabedOpacity = scenerySea?.seabedOpacity ?? 1;
   const seeThrough = seabedOpacity < 1;
@@ -370,7 +370,7 @@ export const SceneryStage = ({
     [fielded, reliefCutAt, reliefCut?.plane, reliefCut?.fence],
   );
 
-  // While an occupant's cut opens the relief over it, the void shows through it from above.
+  // While an occupant's cut opens the relief over it, the subsurface shows through it from above.
   const openingPlane = tiled ? reliefCut?.plane : undefined;
   const openingFence = tiled ? reliefCut?.fence : undefined;
   useEffect(() => {
@@ -466,7 +466,7 @@ export const SceneryStage = ({
       releaseFromGlobe(object);
     }
     placed.current = now;
-    // Under the seabed's level the void's lid hides the water, seabed or not: the surface
+    // Under the seabed's level the subsurface's lid hides the water, seabed or not: the surface
     // would discard every pixel. In the relief's ground above it the camera is in rock
     // (the camera site's `buried`), where none of the sea shows either.
     const site = cameraSite.get(camera);

@@ -5,7 +5,7 @@ import { Color, type ColorRepresentation, Fog, type Scene } from 'three';
  * wins. A host's claims take any number, before, between or after these.
  */
 export const SCENE_FOG_PRIORITY = {
-  /** the void under a `Scenery`'s seabed (`SceneryVoidProps.fog`) */
+  /** the subsurface under a `Scenery`'s seabed (`ScenerySubsurfaceProps.fog`) */
   void: 0,
   /** a medium the camera is inside: a zone stack's water or rock (`useMediumFog`) */
   medium: 10,
@@ -46,7 +46,7 @@ const sceneFogs = new WeakMap<Scene, SceneFog>();
 
 /**
  * One fog for a scene, shared by everything that wants the scene fogged at times (claims, each
- * with a priority): a zone stack's water or rock about the camera, the void under a `Scenery`'s
+ * with a priority): a zone stack's water or rock about the camera, the subsurface under a `Scenery`'s
  * seabed, the host's own. The fog drawn is the highest priority claim wanting one; with none,
  * its distances are out of reach.
  *

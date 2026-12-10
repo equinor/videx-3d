@@ -96,7 +96,7 @@ export const SceneryBelowGround = ({ children }: SceneryGroundSideProps) => (
 /**
  * Content that lies wholly above the ground a {@link Scenery} draws — over its sea's seabed:
  * what stands on the seabed, floats on the sea or flies over it. Hidden, and so not drawn at
- * all, while the ground hides it from the camera: the camera below the seabed — in the void,
+ * all, while the ground hides it from the camera: the camera below the seabed — in the subsurface,
  * in rock — with the seabed closed over it as for {@link SceneryBelowGround}. Shown wherever
  * it can be seen.
  *

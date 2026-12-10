@@ -21,7 +21,7 @@ import {
 
 /**
  * The layers of a `Scenery`'s background, in the order they are drawn, each blended over
- * those before it: the sky itself (the `SceneryMaterial`'s own program), the void (lid and
+ * those before it: the sky itself (the `SceneryMaterial`'s own program), the subsurface (lid and
  * depths), the sea seen from the air, the view from in the water, and the sea's surface. Each is a program of its own, so each compiles on its own and a switch
  * recompiles only the layers it touches.
  */
@@ -75,7 +75,7 @@ export function sceneryLayerDefines(
   if (layer === 'void') {
     defines.SCENERY_LAYER_VOID = '';
     defines.SCENERY_VOID = '';
-    // Under a sea, where it leaves the void showing: the sea's code, but not its seabed's detail.
+    // Under a sea, where it leaves the subsurface showing: the sea's code, but not its seabed's detail.
     if (scenery.sea) {
       defines.SCENERY_SEA = '';
       for (const key of SCENERY_SEA_DEFINES)
@@ -84,7 +84,7 @@ export function sceneryLayerDefines(
   } else {
     defines[layer === 'sea' ? 'SCENERY_LAYER_SEA' : 'SCENERY_LAYER_WATER'] = '';
     Object.assign(defines, scenerySeaDefines(scenery));
-    // With no void of its own under it, the sea fills in its own.
+    // With no subsurface of its own under it, the sea fills in its own.
     if (!scenery.void) delete defines.SCENERY_VOID;
     // Under a relief its seabed shows only where none of its tiles is drawn: plain, in the
     // relief's look (SceneryMaterial.seaReliefBed), without the detail.
@@ -173,11 +173,11 @@ export type SceneryLayerView = {
     buried: boolean;
     trench?: boolean;
   } | null;
-  /** the void, if any: its level and how far below it it fades in (without a sea; with one it is the seabed) */
+  /** the subsurface, if any: its level and how far below it it fades in (without a sea; with one it is the seabed) */
   void: { level: number; transition: number } | null;
   /** how much of the water a cutaway cuts: 0 without one */
   cutawayWater: number;
-  /** the void can show from above the seabed (`SceneryMaterial.voidOpenFromAbove`) */
+  /** the subsurface can show from above the seabed (`SceneryMaterial.voidOpenFromAbove`) */
   voidOpen: boolean;
 };
 
@@ -228,7 +228,7 @@ export function sceneryLayersShown({
     height < sea.level - m;
   const maybeInWater =
     !!sea && sea.water && !belowBed && height < sea.level + m;
-  // Under the void's lid once it has faded in, it hides all of the sky (sceneryVoidUnder).
+  // Under the subsurface's lid once it has faded in, it hides all of the sky (sceneryVoidUnder).
   const covered =
     !!voidBand &&
     (sea ? belowBed : height < voidBand.level - voidBand.transition - m);

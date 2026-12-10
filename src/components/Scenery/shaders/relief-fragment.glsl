@@ -14,7 +14,7 @@
 // read per pixel through an index of those chosen for it (relief-atlas.glsl), above the sea,
 // flat on the globe's sea, wherever on the Earth.
 // RELIEF_FROM_BELOW draws the tiles' undersides alone (their back faces), while the camera
-// is under the ground: the void's lid, shaded as the void draws its own (its main, below).
+// is under the ground: the subsurface's lid, shaded as the subsurface draws its own (its main, below).
 // Without a sky, relief-plain-fragment.glsl draws the tiles instead; the looks are both's
 // (relief-look.glsl).
 
@@ -124,14 +124,14 @@ vec3 reliefThroughAir(vec3 color, vec3 dir, float dist) {
 }
 
 #ifdef RELIEF_FROM_BELOW
-// The void's lid (sceneryVoidCeilingOver) as the underside facing `surface` shows it, `dist`
+// The subsurface's lid (sceneryVoidCeilingOver) as the underside facing `surface` shows it, `dist`
 // away at `world`: its shape in the raking light about the ground's own `up`, as much as the
 // lid has not receded (sceneryVoidLidNear). No derivatives: the lid's `footprint` is given.
 vec3 reliefVoidPlain(vec3 world, float dist, float footprint, vec3 surface, vec3 up) {
   return sceneryVoidCeilingOver(world, dist, footprint) * mix(1.0, sceneryVoidLidRake(surface, up), sceneryVoidLidNear(dist));
 }
 
-// From under the ground, the relief is the void's lid: what the camera sees of it is its
+// From under the ground, the relief is the subsurface's lid: what the camera sees of it is its
 // underside, and nothing above it — not the water, the land, nor a trench's floor deeper
 // than the camera, which its walls' undersides stand in front of. Shaded as the lid the
 // background and a stage's flat seabed draw from below, facing the way it faces, so its
@@ -450,7 +450,7 @@ void main() {
       beyond = seaHit.z < 0.5 && sea < dist && !clears;
     }
   }
-  // Bitten through: the void, as the background draws it through the gap.
+  // Bitten through: the subsurface, as the background draws it through the gap.
   if(seabed < 1.0)
     color = mix(scenerySeaThroughCutaway(sceneryVoidBelow(dir, cameraPosition), dir, cameraPosition), color, seabed);
   #endif

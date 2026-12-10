@@ -104,14 +104,14 @@ depth buffer or a shader to discard. It holds:
 
 - its heights (`layerVisibilityAt`, above);
 - **in the ground**: inside a `Scenery` with a sea, while the camera is under the ground —
-  the relief a stage draws, else the sea's flat seabed — the void's lid hides all above it
+  the relief a stage draws, else the sea's flat seabed — the subsurface's lid hides all above it
   (see [relief.md](./relief.md)), so nothing lying above it is drawn (`sceneryLidOverCamera`).
   Depth alone does not hide it: the lid leaves pixels to the background, which writes none —
   toward the horizon where the globe curves the ground below the camera's level — and a layer drawn without the depth test (a `GeoLabels` given `depthTest` false)
   is hidden by nothing. `lies` says where the layer is: `'ground'` (draped, on the relief),
   always above the lid; or a height over the sea, above it where it is at the lid's height
   over the camera or higher. A layer laid deeper, at a reservoir's depth say, is still seen
-  from the void.
+  from the subsurface.
 
 A new layer calls it too: what it must not show is decided in one place.
 
@@ -517,7 +517,7 @@ Not drawn far off either: past `maxDistance` (default 150 km, fading over its la
 too small to read at the nearest any could be (`minPixels`) — the `LabelLayer` costs nothing
 (`LabelBounds.reachable`: a sphere round its labels, their size at the least depth
 in view). In the ground under them (see [When a layer is drawn](#when-a-layer-is-drawn)) the
-layer is hidden: the void's lid leaves pixels to the background, which would not hide it.
+layer is hidden: the subsurface's lid leaves pixels to the background, which would not hide it.
 
 Where polygons crowd, their names are kept apart on screen, the less wanted fading out
 (see labels.md, *Overlap and priority*). For a label that keeps its size on screen and

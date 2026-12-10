@@ -3,14 +3,14 @@ import {
   reportReliefProgress,
   reportSceneryProgress,
   SCENERY_DEMO_RELIEF_LAYERS,
-  SCENERY_VOID_LOOK_ARGS,
+  SCENERY_SUBSURFACE_LOOK_ARGS,
   sceneryArgs,
   sceneryArgTypes,
   sceneryDecorators,
   sceneryHiddenArgTypes,
   sceneryProgressArgs,
-  sceneryVoidLookFromArgs,
-  type SceneryVoidLookArgs,
+  scenerySubsurfaceLookFromArgs,
+  type ScenerySubsurfaceLookArgs,
 } from '../../storybook/components/scenery-controls';
 import { SceneryDemoField } from '../../storybook/components/scenery-features';
 import { demoFrame } from '../../storybook/data/demo-crs';
@@ -24,40 +24,37 @@ import { World } from '../World/World';
 import { Scenery } from './Scenery';
 import { ScenerySea } from './ScenerySea';
 import { SceneryStage } from './SceneryStage';
-import { SceneryVoid } from './SceneryVoid';
+import { ScenerySubsurface } from './ScenerySubsurface';
 import type { SceneryStageBounds } from './scenery-stage';
 
-// See documents/scenery.md, the void.
+// See documents/scenery.md, the subsurface.
 
-// The field's water depth: the sea's seabed, the void's lid.
+// The field's water depth: the sea's seabed, the subsurface's lid.
 const DEPTH = storyArgs.waterDepth;
 // The stage's area, scene X/Z about the field's origin: wide enough to hold its wellbores.
 const FIELD_BOUNDS: SceneryStageBounds = [-10000, -10000, 10000, 10000];
 
-// How the void looks from under the seabed (its lid, fog and eye adaptation), with the controls
+// How the subsurface looks from under the seabed (its lid, fog and eye adaptation), with the controls
 // every scenery story has.
 const LOOK_ARGS = Object.fromEntries(
-  SCENERY_VOID_LOOK_ARGS.map(key => [key, sceneryArgs[key]]),
-) as SceneryVoidLookArgs;
+  SCENERY_SUBSURFACE_LOOK_ARGS.map(key => [key, sceneryArgs[key]]),
+) as ScenerySubsurfaceLookArgs;
 const sharedArgTypes = sceneryArgTypes();
 const LOOK_ARG_TYPES = Object.fromEntries(
-  SCENERY_VOID_LOOK_ARGS.map(key => [key, sharedArgTypes[key]]),
-) as ArgTypes<SceneryVoidLookArgs>;
+  SCENERY_SUBSURFACE_LOOK_ARGS.map(key => [key, sharedArgTypes[key]]),
+) as ArgTypes<ScenerySubsurfaceLookArgs>;
 
-type VoidArgs = {
+type SubsurfaceArgs = {
   water: boolean;
   relief: boolean;
-} & SceneryVoidLookArgs &
+} & ScenerySubsurfaceLookArgs &
   ProgressArgs;
 
-const VoidStory = ({ water, relief, ...look }: VoidArgs) => (
+const SubsurfaceStory = ({ water, relief, ...look }: SubsurfaceArgs) => (
   <World frame={demoFrame}>
     <Scenery onProgress={reportSceneryProgress}>
       <ScenerySea level={0} depth={DEPTH} water={water} />
-      <SceneryVoid
-        {...sceneryVoidLookFromArgs(look)}
-        colors={{ lid: look.voidLid, lidTint: look.voidLidTint }}
-      />
+      <ScenerySubsurface {...scenerySubsurfaceLookFromArgs(look)} />
       <SceneryStage boundary={FIELD_BOUNDS} />
     </Scenery>
     {relief && (
@@ -78,15 +75,16 @@ const toggle = (category: string, description: string) => ({
 });
 
 /**
- * The void under a `Scenery`'s seabed (`<SceneryVoid>`). On the globe its lid, the seabed's
- * underside, is the inside of a sphere all round the camera: rock near, washing out to its plain
- * colour (`voidRockFade`), tinted with distance (`voidLidTint`, `voidTintFade`), its light
- * falling to black at `voidReach` in the shape `voidLightShape` gives. On a flat world the same
- * lid lies level, black below the horizon. Changing any of it recompiles and bakes nothing.
+ * The subsurface under a `Scenery`'s seabed (`<ScenerySubsurface>`). On the globe its lid, the
+ * seabed's underside, is the inside of a sphere all round the camera: rock near, washing out to
+ * its plain colour (`subsurfaceRockFade`), tinted with distance (`subsurfaceLidTint`,
+ * `subsurfaceTintFade`), its light falling to black at `subsurfaceReach` in the shape
+ * `subsurfaceFalloff` gives. On a flat world the same lid lies level, black below the horizon.
+ * Changing any of it recompiles and bakes nothing.
  */
 const meta = {
-  title: 'Components/Scenery/SceneryVoid',
-  component: VoidStory,
+  title: 'Components/Scenery/ScenerySubsurface',
+  component: SubsurfaceStory,
   decorators: [
     Canvas3dDecorator,
     // The surfaces' and the relief's, read from the store by generators.
@@ -114,21 +112,22 @@ const meta = {
     ...sceneryHiddenArgTypes(sceneryProgressArgs),
     water: toggle(
       'Sea',
-      'The sea\u2019s water (`ScenerySea` `water`): the seabed is seen through it, or the void where there is no seabed.',
+      'The sea\u2019s water (`ScenerySea` `water`): the seabed is seen through it, or the subsurface where there is no seabed.',
     ),
     relief: toggle(
       'Relief',
-      'The relief (`GeoRelief`), the sea\u2019s seabed: the demo reliefs about the field, land and seabed. Off, there is no seabed: the void lies below the water.',
+      'The relief (`GeoRelief`), the sea\u2019s seabed: the demo reliefs about the field, land and seabed. Off, there is no seabed: the subsurface lies below the water.',
     ),
     ...LOOK_ARG_TYPES,
   },
-} satisfies Meta<typeof VoidStory>;
+} satisfies Meta<typeof SubsurfaceStory>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * Over the demo field from some 6 km, the sea drained. Fly under the seabed to see the void's
- * lid, and shape how its light falls (`voidReach`, `voidLightShape` and the rest).
+ * Over the demo field from some 6 km, the sea drained. Fly under the seabed to see the
+ * subsurface's lid, and shape how its light falls (`subsurfaceReach`, `subsurfaceFalloff` and the
+ * rest).
  */
 export const Default: Story = {};

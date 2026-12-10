@@ -137,7 +137,7 @@ loaded on its own, apart from the relief, only where it can be seen.
   own, and a `GeneratorsProvider` of its own around it, so its tiles do not queue behind the
   relief's.
 - **Seen, and loaded, only where it can be:** under an opaque seabed it is hidden. It shows
-  from below (the void), through the cutaway, as a map from above (`reveal`), or where the
+  from below (the `Scenery`'s subsurface), through the cutaway, as a map from above (`reveal`), or where the
   relief is see-through ([Under the seabed](#under-the-seabed)). Where none of these holds,
   none of its tiles is chosen or loaded.
 - **Drawn** as geographic tile patches, each node placed by `globeGeodetic` at its height,
@@ -179,7 +179,7 @@ data loaded as it comes near, a well's casings and completion shown close up —
     on request the box's rectangle on screen, for long things (a well);
   - `inView`: in the frustum, and not past the globe's horizon (the test the geographic tiles
     make);
-  - `shown`: within its band of heights, and not under the void's lid (`layerShownAt`);
+  - `shown`: within its band of heights, and not under the subsurface's lid (`layerShownAt`);
   - `level`, by its `levels` (thresholds in pixels), with hysteresis (`selectLodLevel`,
     `LOD_COARSEN_MARGIN`);
   - `near`: within a fraction of the next level's threshold, or within a distance — time to
@@ -213,14 +213,14 @@ data loaded as it comes near, a well's casings and completion shown close up —
 A geographic layer does not show through an opaque seabed: data below it stays hidden
 wherever the seabed is drawn, with the sea on or off. A loaded field's `boundary` makes the
 relief see-through over it; `GeoWells`, `GeoSurface` and `GeoHorizon` would have none. They are
-seen from above as a map (`reveal`), from the void below the seabed, through the cutaway, or
+seen from above as a map (`reveal`), from the subsurface below the seabed, through the cutaway, or
 where the scene has no relief or sea.
 
 ## Open questions
 
 - **See-through over their own outline:** should `GeoWells`, `GeoSurface` and `GeoHorizon` be
   able to make the relief see-through over their outline (a region of their own, as a loaded
-  field's), or keep to `reveal`, the void and the cutaway?
+  field's), or keep to `reveal`, the subsurface and the cutaway?
 - **`fieldId` on `WellboreHeader`,** or `exclude` alone: is a well's field known to the store?
 - **The demo's exploration wells:** Sodir's exploration wellbores (NLOD 2.0) — position, total
   depth, water depth, no position logs — as vertical wells, fetched by the overlays script.

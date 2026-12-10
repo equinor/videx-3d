@@ -6,7 +6,7 @@ import {
 import type { SceneryMaterial } from './scenery-material';
 
 /**
- * The void's lid's rock (`void-rock.glsl`): a {@link RockTexture} baked once on the GPU, read
+ * The subsurface's lid's rock (`void-rock.glsl`): a {@link RockTexture} baked once on the GPU, read
  * through a {@link SceneryMaterial}'s uniforms, so every material sharing them reads it too.
  * Internal to `Scenery`.
  */

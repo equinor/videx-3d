@@ -327,7 +327,7 @@ stage's `boundary`, as `setFlatSea` takes it now) and `up` the scene's:
   `r² / 2R` (5 m for a disc of 8 km), so the level plane meets the sphere on the disc's
   edge. It is fixed: set with the disc, never moved after.
 - **The sea:** the level plane over the disc, the sphere `|p − C| = R` beyond. The two meet
-  at an angle of `r / R` (0.07° at 8 km). The seabed and the void's lid are the same
+  at an angle of `r / R` (0.07° at 8 km). The seabed and the subsurface's lid are the same
   `depth` lower: the plane `depth` down over the disc, the sphere of radius `R − depth`
   about the same centre beyond.
 - **Altitude** of a point: its height over the plane above the disc, `|p − C| − R` beyond.
@@ -1069,7 +1069,7 @@ by it (decided 2026-11-02):
 | `World` | the anchor (its `frame`), the disc (holding its `boundary`), the globe (its shape, curved or flat), the switch and its hooks, the place the sky is seen from | always; draws nothing |
 | The relief | seabed and land from tiles; the see-through over loaded fields | the `World`'s globe; shaded plainly without a sky, by the sky with one ([The relief](#the-relief-earth-data-of-its-own)) |
 | Layers | global data: geographic layers and tiles | the `World`'s globe, with or without a sky (as now) |
-| `Scenery` | air and clouds, sun, moon and stars, the ocean, the void | optional; on the `World`'s globe, the observer at the `World`'s place |
+| `Scenery` | air and clouds, sun, moon and stars, the ocean, the subsurface | optional; on the `World`'s globe, the observer at the `World`'s place |
 | The anchored stage (`SceneryStage`) | the sea plane over the disc, the cutaway; its columns' bridge to the relief | the `Scenery` |
 | Fields (`UtmArea`) | their data | placed by the `World` |
 

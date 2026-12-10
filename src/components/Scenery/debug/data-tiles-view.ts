@@ -70,7 +70,7 @@ export type DataTilesStats = {
 /** The materials the data tiles are drawn with (`createSceneryReliefTileMaterial`'s, their vertex shader swapped). */
 export type DataTilesMaterials = {
   above: ShaderMaterial;
-  /** the undersides, the void's lid, from under the ground; none without a sky */
+  /** the undersides, the subsurface's lid, from under the ground; none without a sky */
   below: ShaderMaterial | null;
   /** the triangles as lines over the faces; none unless asked for */
   wire: ShaderMaterial | null;

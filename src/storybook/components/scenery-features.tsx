@@ -3,16 +3,16 @@ import { useMemo, type ReactNode } from 'react';
 import { GeoMapCameraMarker } from '../../components/Html/GeoMap/GeoMapMarkers';
 import { Minimap } from '../../components/Html/Minimap/Minimap';
 import { Overlay } from '../../components/Html/Overlay/Overlay';
-import { SceneryVoid } from '../../components/Scenery/SceneryVoid';
 import { SceneryClouds } from '../../components/Scenery/SceneryClouds';
 import { SceneryCutaway } from '../../components/Scenery/SceneryCutaway';
 import { BackgroundGradient } from '../../components/Scenery/BackgroundGradient';
 import { GeoGraticule } from '../../components/Layers/GeoGraticule';
 import { GeoRelief } from '../../components/Layers/GeoRelief';
 import { ScenerySea } from '../../components/Scenery/ScenerySea';
+import { ScenerySubsurface } from '../../components/Scenery/ScenerySubsurface';
 import type {
-  SceneryVoidProps,
   ScenerySeaProps,
+  ScenerySubsurfaceProps,
 } from '../../components/Scenery/scenery-model';
 import type { ColorRampRef } from '../../common/color-ramps';
 import { Surface } from '../../components/Surfaces/Surface';
@@ -28,7 +28,7 @@ import {
   reportReliefProgress,
   SCENERY_GLOBAL_RELIEF,
   SceneryArgs,
-  sceneryVoidFromArgs,
+  scenerySubsurfaceFromArgs,
   sceneryCloudsFromArgs,
   sceneryGraticuleFromArgs,
   sceneryMinimapLayers,
@@ -40,7 +40,7 @@ import { sceneryCutawayFromArgs } from './scenery-cutaway-controls';
 /**
  * A story's scenery features from its {@link SceneryArgs}, under its `<Scenery>`: the
  * graticule, the cutaway and the clouds (a sky preset, `clouds`) as the args set them, the sea
- * and the void with what only the story knows (their levels, a seabed of its own) laid over
+ * and the subsurface with what only the story knows (their levels, a seabed of its own) laid over
  * the args', and a gradient behind the scene (`backgroundGradient`).
  * `false` leaves one out (`clouds={false}` for a story drawing its own). With `weather`, the
  * sea takes its wind and swell from the enclosing `Weather` (`sceneryWeatherFromArgs`), and
@@ -49,13 +49,13 @@ import { sceneryCutawayFromArgs } from './scenery-cutaway-controls';
 export const SceneryArgsFeatures = ({
   args,
   sea,
-  void: voidFeature,
+  subsurface,
   weather = false,
   clouds = true,
 }: {
   args: SceneryArgs;
   sea: Partial<ScenerySeaProps> | false;
-  void: Partial<SceneryVoidProps> | false;
+  subsurface: Partial<ScenerySubsurfaceProps> | false;
   weather?: boolean;
   clouds?: boolean;
 }) => {
@@ -76,8 +76,11 @@ export const SceneryArgsFeatures = ({
     <>
       {graticule && <GeoGraticule {...graticule} />}
       {sea && <ScenerySea {...scenerySeaFromArgs(args, weather)} {...sea} />}
-      {voidFeature && (
-        <SceneryVoid {...sceneryVoidFromArgs(args)} {...voidFeature} />
+      {subsurface && (
+        <ScenerySubsurface
+          {...scenerySubsurfaceFromArgs(args)}
+          {...subsurface}
+        />
       )}
       {cutaway && <SceneryCutaway {...cutaway} />}
       {clouds && cloudsElement}

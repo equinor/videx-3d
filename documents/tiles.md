@@ -987,7 +987,7 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
     cutting occupant's says where its cut applies.
   - **The cut is tested where the ground lies flat** (`vReliefFlat`: the height without the
     curve's drop), the frame the occupant's cut and the column are in. While it opens, the
-    void shows through it from above, as for the occupant's seabed (`voidOpenings`).
+    subsurface shows through it from above, as for the occupant's seabed (`voidOpenings`).
   - **Seen in `FieldColumn`** (`reliefCut`): a section opens the relief inside the outline
     on its side only, down to the column's cut face, whose top meets the relief's cut edge
     on one line at 700 m. With `keepBed` on, the relief stays whole over the same cut. With
@@ -1000,7 +1000,7 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
   occupant's seabed is under the camera, at whatever depth (since 2026-10-28; it was held
   no deeper than the sea's own seabed, which put a camera in a trench in the void); so the
   sky knows the camera is under the ground anywhere the relief has data, and the
-  lighting, the water and the void follow. Over the ground in a trench, below the sea's
+  lighting, the water and the subsurface follow. Over the ground in a trench, below the sea's
   own seabed, the camera is in the water (`SceneryMaterial.seaTrench`): the background's
   layers see as from just above that seabed, as they see from just below it in rock
   (`seaBuried`). There the water's light is the camera's own depth's (`scenerySeaViewDepth`),
@@ -1010,13 +1010,13 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
   (`SCENERY_OCEAN_DARKEST`, some 400 m in the default water): a trench's floor at 4 km was black,
   now a dark blue (2026-11-05).
 - **The relief from below (built 2026-10-28; it replaced the skirts' test below):** under
-  the ground the relief is the void's lid. The same tiles are drawn with a second
+  the ground the relief is the subsurface's lid. The same tiles are drawn with a second
   material instead (`createSceneryReliefTileFromBelowMaterial`, `RELIEF_FROM_BELOW`): their
   back faces alone, shaded as the lid the background draws (`sceneryVoidCeiling`), raked by a
   level light by the way they face (`sceneryVoidLidRake`), so the ground's shape shows, and
   level, the two lids meet in one colour. Nothing above the lid is drawn from there — not the
   water, the land, nor a trench's floor deeper than the camera — and the tiles meet
-  stitched, so no crack shows the void through the lid. Where the tiles end at their reach,
+  stitched, so no crack shows the subsurface through the lid. Where the tiles end at their reach,
   near the horizon from below, the background's lid goes on: a few pixels of it (71 of 2.35 M,
   1.5 km under Lysefjorden) where the skirts used to hang. Both materials are compiled with the
   stage; the frame shows one pair of meshes or the other (opaque and see-through).
@@ -1048,7 +1048,7 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
   and land on the horizon showed through it. Below the horizon, where the stage's seabed
   is opaque and nothing opens it, the background's water layer draws the water's own view
   under the stage too, so the pixel or so a relief deeper or shallower than the sea's
-  depth leaves short of the horizon shows water, not the void (a black hairline).
+  depth leaves short of the horizon shows water, not the subsurface (a black hairline).
 - **Debug (built 2026-10-25):** `GeoRelief`'s `debug`: `'tiles'` tints each tile by its depth
   and outlines it, `'layers'` colours each node by the layer that gave it (grey for the
   base; the tiles' layer ids are uploaded as a third texture, 1 byte a node). An

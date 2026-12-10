@@ -1500,7 +1500,7 @@ const FieldColumnStory = (props: FieldColumnStoryProps) => {
         )
       : undefined;
   // The sea's depth: the column's top along the boundary, shallowest, median or deepest. The
-  // relief's flat seabed lies there where no layer has data, and without a relief the void's lid.
+  // relief's flat seabed lies there where no layer has data, and without a relief the subsurface's lid.
   const bedHeight = rim
     ? props.stageBed === 'top'
       ? rim.heights[rim.heights.length - 1]
@@ -1664,7 +1664,7 @@ const FieldColumnStory = (props: FieldColumnStoryProps) => {
                 level: sceneryLevel,
                 depth: Math.max(sceneryLevel - bedHeight, 1),
               }}
-              void={{}}
+              subsurface={{}}
             />
             <SceneryStage
               boundary={[
@@ -1927,7 +1927,7 @@ export const Default: Story = {
         relief: {
           ...sceneryReliefArgTypes('scenery').relief,
           description:
-            'The seabed relief (`GeoRelief`), drawn from tiles: the demo reliefs ticked in `reliefLayers`, plus the column\u2019s own sea bed while `bakeSeabed` is on. The column\u2019s sea bed is built on it (`ZoneStack.relief`), so the ground over the field is the column\u2019s top; off, the column draws its own sea bed, and around it the void lies below the water. Rebuilds the column.',
+            'The seabed relief (`GeoRelief`), drawn from tiles: the demo reliefs ticked in `reliefLayers`, plus the column\u2019s own sea bed while `bakeSeabed` is on. The column\u2019s sea bed is built on it (`ZoneStack.relief`), so the ground over the field is the column\u2019s top; off, the column draws its own sea bed, and around it the subsurface lies below the water. Rebuilds the column.',
         },
         pipeline: {
           control: { type: 'inline-radio' },
@@ -1944,7 +1944,7 @@ export const Default: Story = {
         background: {
           control: { type: 'boolean' },
           description:
-            'Draw the Scenery\u2019s background behind the scene (`Scenery.background`): its sky, sea, void and stage. Off, the Scenery still lights the scene, and the column draws its own water and sea bed again. Switches instantly, with nothing rebuilt.',
+            'Draw the Scenery\u2019s background behind the scene (`Scenery.background`): its sky, sea, subsurface and stage. Off, the Scenery still lights the scene, and the column draws its own water and sea bed again. Switches instantly, with nothing rebuilt.',
           if: { arg: 'scenery' },
           table: { category: 'Scenery' },
         },
@@ -1953,7 +1953,7 @@ export const Default: Story = {
             'The sea\u2019s water: the column\u2019s own (`ZoneStack.sea`) and, with the Scenery, its sea everywhere, the two drawn alike. Off, there is no water: the sea bed lies dry, and the Scenery\u2019s cutaway cuts it.',
           table: { category: 'Sea' },
         },
-        // Never hidden: the Scenery's level (its dry seabed, the void) takes it with the water
+        // Never hidden: the Scenery's level (its dry seabed, the subsurface) takes it with the water
         // off too, and Storybook leaves a hidden arg out of the story's args.
         seaLevel: {
           control: { type: 'select' },
@@ -1991,7 +1991,7 @@ export const Default: Story = {
           control: { type: 'inline-radio' },
           options: ['top', 'median', 'bottom'],
           description:
-            'Sets the Scenery sea\u2019s depth to the shallowest, median or deepest point of the column\u2019s top surface along its boundary. The relief\u2019s flat seabed lies at that depth where no relief layer has data; without the relief, the top of the void does.',
+            'Sets the Scenery sea\u2019s depth to the shallowest, median or deepest point of the column\u2019s top surface along its boundary. The relief\u2019s flat seabed lies at that depth where no relief layer has data; without the relief, the top of the subsurface does.',
           if: { arg: 'scenery' },
           table: { category: 'Stage' },
         },

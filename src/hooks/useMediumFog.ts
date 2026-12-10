@@ -73,7 +73,7 @@ export type MediumFogOptions = {
  * `UniformsLib.fog`, or three throws inside `refreshFogUniforms`.
  *
  * ⭐ The scene's fog is shared ({@link SceneFog}): this holds a claim on it at
- * `SCENE_FOG_PRIORITY.medium`, so inside a medium it wins over the void's under a
+ * `SCENE_FOG_PRIORITY.medium`, so inside a medium it wins over the subsurface's under a
  * `Scenery`'s seabed, and outside one leaves the fog to it. The medium's density is
  * drawn by the shared linear fog, from 0 out to √(ln 20) / density, within a few
  * percent of `exp(−(density·d)²)`.
@@ -164,7 +164,7 @@ export function useMediumFog({
     }
 
     const p = presence.current < 1e-3 ? 0 : presence.current;
-    // Out of the medium, left to a lesser claim (the void's) as soon as it has faded.
+    // Out of the medium, left to a lesser claim (the subsurface's) as soon as it has faded.
     if (p > 0 && strength.current > 0)
       claim.current.set(color, 0, MEDIUM_FOG_REACH / strength.current);
     else claim.current.clear();

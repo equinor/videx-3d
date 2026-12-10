@@ -105,7 +105,7 @@ arrival polar angle and the easing.
 ## Where the camera is
 
 Much of the scene changes with where the camera is: in the water or in air, in the ground
-under the void's lid, its height over the sea. Each part used to work
+under the subsurface's lid, its height over the sea. Each part used to work
 its part of that out on its own, every frame. The **camera site** (`sdk/utils/camera-site.ts`)
 works it out once a frame for everything that asks:
 
@@ -121,7 +121,7 @@ works it out once a frame for everything that asks:
 | --- | --- | --- |
 | `ground` | the relief's tiles (`ground`): the relief's ground under the camera, on its triangles | the `Scenery`, a `SceneryStage` |
 | `height`, `seaLevel`, `altitude` | a `Scenery` (`scenery`) | the geographic layers (`layerShownAt`), a `SceneryStage` |
-| `lid`, `buried`, `trench` | a `Scenery`: the void's lid over the camera in the ground, in rock above the seabed, in a trench | the `Scenery`'s own frame, the layers, a `SceneryStage` |
+| `lid`, `buried`, `trench` | a `Scenery`: the subsurface's lid over the camera in the ground, in rock above the seabed, in a trench | the `Scenery`'s own frame, the layers, a `SceneryStage` |
 | `water` | each sea (`water`): a `Water`, a `ZoneStack`'s water, a `Scenery`'s sea (`reportCameraWater`: the one the camera is in, one with an edge over an endless one) | the seas' own water bodies (`WaterBody.cameraOver`) |
 | `medium` | a `ZoneStack`'s `interiorFog` (`medium`): water or rock, to fade by | `useMediumFog` |
 

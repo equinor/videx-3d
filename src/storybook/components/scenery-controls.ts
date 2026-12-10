@@ -32,10 +32,10 @@ import type { SceneryStageLayer } from '../../components/Scenery/SceneryStage';
 import type { BackgroundGradientProps } from '../../components/Scenery/BackgroundGradient';
 import {
   sceneryDefaults,
-  type SceneryVoidProps,
+  type ScenerySubsurfaceProps,
   type SceneryCloudsProps,
   type SceneryCloudsQuality,
-  type SceneryVoidLightShape,
+  type ScenerySubsurfaceFalloff,
   type ScenerySeaProps,
   type ScenerySeaWater,
   type SceneryMoon,
@@ -196,25 +196,25 @@ export type SceneryArgs = {
   subsurfaceBelow: boolean;
   subsurfaceBelowColor: string;
   subsurfaceBelowIntensity: number;
-  voidTransition: number;
-  /** km (the prop's `reach` is in world units), as the two after it */
-  voidReach: number;
-  voidLightShape: SceneryVoidLightShape;
-  voidLightFade: number;
-  voidLightExponent: number;
-  voidRockFade: number;
-  voidTintFade: number;
-  voidLid: string;
-  voidLidTint: string;
-  /** the void's fog (`fog`); its distances in km */
-  voidFog: boolean;
-  voidFogColor: string;
-  voidFogStart: number;
-  voidFogEnd: number;
-  /** the void's eye adaptation (`adaptation`), its times in seconds */
-  voidAdaptation: boolean;
-  voidAdaptationSpread: number;
-  voidAdaptationBrighten: number;
+  subsurfaceTransition: number;
+  /** km (the lid's `reach` is in world units), as the lid's fades */
+  subsurfaceReach: number;
+  subsurfaceFalloff: ScenerySubsurfaceFalloff;
+  subsurfaceFade: number;
+  subsurfaceExponent: number;
+  subsurfaceRockFade: number;
+  subsurfaceTintFade: number;
+  subsurfaceLid: string;
+  subsurfaceLidTint: string;
+  /** the subsurface's fog (`fog`); its distances in km */
+  subsurfaceFog: boolean;
+  subsurfaceFogColor: string;
+  subsurfaceFogStart: number;
+  subsurfaceFogEnd: number;
+  /** the subsurface's eye adaptation (`adaptation`), its times in seconds */
+  subsurfaceAdaptation: boolean;
+  subsurfaceAdaptationSpread: number;
+  subsurfaceAdaptationBrighten: number;
   // Environment
   globe: boolean;
   environment: boolean;
@@ -291,22 +291,22 @@ export const sceneryArgs: SceneryArgs = {
   seaFoamLife: 'auto',
   seaDetailFadeStart: 15000,
   seaDetailFadeEnd: 60000,
-  voidTransition: sceneryDefaults.void.transition,
-  voidReach: sceneryDefaults.void.reach / 1000,
-  voidLightShape: sceneryDefaults.void.lightShape,
-  voidLightFade: sceneryDefaults.void.lightFade / 1000,
-  voidLightExponent: sceneryDefaults.void.lightExponent,
-  voidRockFade: sceneryDefaults.void.rockFade / 1000,
-  voidTintFade: sceneryDefaults.void.tintFade / 1000,
-  voidLid: sceneryDefaults.void.colors.lid,
-  voidLidTint: sceneryDefaults.void.colors.lidTint,
-  voidFog: true,
-  voidFogColor: sceneryDefaults.void.fog.color,
-  voidFogStart: sceneryDefaults.void.fog.start / 1000,
-  voidFogEnd: sceneryDefaults.void.fog.end / 1000,
-  voidAdaptation: true,
-  voidAdaptationSpread: sceneryDefaults.void.adaptation.spread,
-  voidAdaptationBrighten: sceneryDefaults.void.adaptation.brighten,
+  subsurfaceTransition: sceneryDefaults.subsurface.transition,
+  subsurfaceReach: sceneryDefaults.subsurface.lid.reach / 1000,
+  subsurfaceFalloff: sceneryDefaults.subsurface.lid.falloff,
+  subsurfaceFade: sceneryDefaults.subsurface.lid.fade / 1000,
+  subsurfaceExponent: sceneryDefaults.subsurface.lid.exponent,
+  subsurfaceRockFade: sceneryDefaults.subsurface.lid.rockFade / 1000,
+  subsurfaceTintFade: sceneryDefaults.subsurface.lid.tintFade / 1000,
+  subsurfaceLid: sceneryDefaults.subsurface.lid.color,
+  subsurfaceLidTint: sceneryDefaults.subsurface.lid.tint,
+  subsurfaceFog: true,
+  subsurfaceFogColor: sceneryDefaults.subsurface.fog.color,
+  subsurfaceFogStart: sceneryDefaults.subsurface.fog.start / 1000,
+  subsurfaceFogEnd: sceneryDefaults.subsurface.fog.end / 1000,
+  subsurfaceAdaptation: true,
+  subsurfaceAdaptationSpread: sceneryDefaults.subsurface.adaptation.spread,
+  subsurfaceAdaptationBrighten: sceneryDefaults.subsurface.adaptation.brighten,
   subsurfaceFollowSun: sceneryDefaults.subsurface.light.followSun,
   subsurfaceLightAzimuth: sceneryDefaults.subsurface.light.azimuth,
   subsurfaceLightElevation: sceneryDefaults.subsurface.light.elevation,
@@ -315,9 +315,10 @@ export const sceneryArgs: SceneryArgs = {
   subsurfaceLightColor: sceneryDefaults.subsurface.light.color,
   subsurfaceLightIntensity: sceneryDefaults.sun.intensity,
   subsurfaceLightTransition: sceneryDefaults.subsurface.light.transition,
-  subsurfaceIntensity: sceneryDefaults.subsurface.intensity,
-  subsurfacePanelColor: sceneryDefaults.subsurface.panels.color,
-  subsurfacePanelIntensity: sceneryDefaults.subsurface.panels.intensity,
+  subsurfaceIntensity: sceneryDefaults.subsurface.environment.intensity,
+  subsurfacePanelColor: sceneryDefaults.subsurface.environment.panels.color,
+  subsurfacePanelIntensity:
+    sceneryDefaults.subsurface.environment.panels.intensity,
   subsurfaceBelow: false,
   subsurfaceBelowColor: '#9fb4d0',
   subsurfaceBelowIntensity: 1,
@@ -623,59 +624,92 @@ export const scenerySeaFromArgs = (
 });
 
 /**
- * The args that set how the void looks from under the seabed: its lid, the fog and the eye
- * adaptation ({@link sceneryVoidLookFromArgs}).
+ * The args that set how the subsurface looks from under the seabed: its lid, the fog and the
+ * eye adaptation ({@link scenerySubsurfaceLookFromArgs}).
  */
-export const SCENERY_VOID_LOOK_ARGS = [
-  'voidReach',
-  'voidLightShape',
-  'voidLightFade',
-  'voidLightExponent',
-  'voidTintFade',
-  'voidRockFade',
-  'voidLid',
-  'voidLidTint',
-  'voidFog',
-  'voidFogColor',
-  'voidFogStart',
-  'voidFogEnd',
-  'voidAdaptation',
-  'voidAdaptationSpread',
-  'voidAdaptationBrighten',
+export const SCENERY_SUBSURFACE_LOOK_ARGS = [
+  'subsurfaceReach',
+  'subsurfaceFalloff',
+  'subsurfaceFade',
+  'subsurfaceExponent',
+  'subsurfaceTintFade',
+  'subsurfaceRockFade',
+  'subsurfaceLid',
+  'subsurfaceLidTint',
+  'subsurfaceFog',
+  'subsurfaceFogColor',
+  'subsurfaceFogStart',
+  'subsurfaceFogEnd',
+  'subsurfaceAdaptation',
+  'subsurfaceAdaptationSpread',
+  'subsurfaceAdaptationBrighten',
 ] as const;
-export type SceneryVoidLookArgs = Pick<
+export type ScenerySubsurfaceLookArgs = Pick<
   SceneryArgs,
-  (typeof SCENERY_VOID_LOOK_ARGS)[number]
+  (typeof SCENERY_SUBSURFACE_LOOK_ARGS)[number]
 >;
 
 /**
- * The `SceneryVoid` props {@link SceneryVoidLookArgs} set, its distances in km, but for the lid's
- * colours, which are among the void's `colors`.
+ * The `ScenerySubsurface` props {@link ScenerySubsurfaceLookArgs} set, its distances in km:
+ * its lid, fog and eye adaptation.
  */
-export const sceneryVoidLookFromArgs = (args: SceneryVoidLookArgs) => ({
-  reach: args.voidReach * 1000,
-  lightShape: args.voidLightShape,
-  lightFade: args.voidLightFade * 1000,
-  lightExponent: args.voidLightExponent,
-  rockFade: args.voidRockFade * 1000,
-  tintFade: args.voidTintFade * 1000,
-  // Storybook leaves a hidden control's arg out: the fog's while it is off, and so on.
-  fog: args.voidFog && {
-    color: args.voidFogColor,
-    start: args.voidFogStart * 1000,
-    end: args.voidFogEnd * 1000,
-  },
-  adaptation: args.voidAdaptation && {
-    spread: args.voidAdaptationSpread,
-    brighten: args.voidAdaptationBrighten,
-  },
-});
+export const scenerySubsurfaceLookFromArgs = (
+  args: ScenerySubsurfaceLookArgs,
+) =>
+  ({
+    lid: {
+      color: args.subsurfaceLid,
+      tint: args.subsurfaceLidTint,
+      reach: args.subsurfaceReach * 1000,
+      falloff: args.subsurfaceFalloff,
+      fade: args.subsurfaceFade * 1000,
+      exponent: args.subsurfaceExponent,
+      rockFade: args.subsurfaceRockFade * 1000,
+      tintFade: args.subsurfaceTintFade * 1000,
+    },
+    // Storybook leaves a hidden control's arg out: the fog's while it is off, and so on.
+    fog: args.subsurfaceFog && {
+      color: args.subsurfaceFogColor,
+      start: args.subsurfaceFogStart * 1000,
+      end: args.subsurfaceFogEnd * 1000,
+    },
+    adaptation: args.subsurfaceAdaptation && {
+      spread: args.subsurfaceAdaptationSpread,
+      brighten: args.subsurfaceAdaptationBrighten,
+    },
+  }) satisfies ScenerySubsurfaceProps;
 
-/** A `SceneryVoid`' props from {@link SceneryArgs}, but for its level, which is the story's. */
-export const sceneryVoidFromArgs = (args: SceneryArgs): SceneryVoidProps => ({
-  colors: { lid: args.voidLid, lidTint: args.voidLidTint },
-  transition: args.voidTransition,
-  ...sceneryVoidLookFromArgs(args),
+/**
+ * A `ScenerySubsurface`'s props from {@link SceneryArgs}, but for its level, which is the
+ * story's: its look ({@link scenerySubsurfaceLookFromArgs}), and the light there.
+ */
+export const scenerySubsurfaceFromArgs = (
+  args: SceneryArgs,
+): ScenerySubsurfaceProps => ({
+  transition: args.subsurfaceTransition,
+  ...scenerySubsurfaceLookFromArgs(args),
+  environment: {
+    intensity: args.subsurfaceIntensity,
+    panels: {
+      color: args.subsurfacePanelColor,
+      intensity: args.subsurfacePanelIntensity,
+      below: args.subsurfaceBelow
+        ? {
+            color: args.subsurfaceBelowColor,
+            intensity: args.subsurfaceBelowIntensity,
+          }
+        : undefined,
+    },
+  },
+  light: {
+    followSun: args.subsurfaceFollowSun,
+    azimuth: args.subsurfaceLightAzimuth,
+    elevation: args.subsurfaceLightElevation,
+    elevationRange: [args.subsurfaceLightLowest, args.subsurfaceLightHighest],
+    color: args.subsurfaceLightColor,
+    intensity: args.subsurfaceLightIntensity,
+    transition: args.subsurfaceLightTransition,
+  },
 });
 
 /**
@@ -688,7 +722,7 @@ export const sceneryBackgroundGradientFromArgs = (
   args.backgroundGradient ? { intensity: args.sceneryIntensity } : null;
 
 /**
- * Every `<Scenery>` prop {@link SceneryArgs} set. Its features (graticule, sea, void, cutaway)
+ * Every `<Scenery>` prop {@link SceneryArgs} set. Its features (graticule, sea, subsurface, cutaway)
  * are components of their own under it: see `SceneryArgsFeatures`. With `weather`, its air
  * without a haze of its own: the enclosing `Weather`'s ({@link sceneryWeatherFromArgs}).
  */
@@ -711,31 +745,6 @@ export const sceneryPropsFromArgs = (args: SceneryArgs, weather = false) =>
     horizonBlend: args.skyHorizonBlend,
     globe: args.globe,
     background: args.background,
-    subsurface: {
-      intensity: args.subsurfaceIntensity,
-      panels: {
-        color: args.subsurfacePanelColor,
-        intensity: args.subsurfacePanelIntensity,
-        below: args.subsurfaceBelow
-          ? {
-              color: args.subsurfaceBelowColor,
-              intensity: args.subsurfaceBelowIntensity,
-            }
-          : undefined,
-      },
-      light: {
-        followSun: args.subsurfaceFollowSun,
-        azimuth: args.subsurfaceLightAzimuth,
-        elevation: args.subsurfaceLightElevation,
-        elevationRange: [
-          args.subsurfaceLightLowest,
-          args.subsurfaceLightHighest,
-        ],
-        color: args.subsurfaceLightColor,
-        intensity: args.subsurfaceLightIntensity,
-        transition: args.subsurfaceLightTransition,
-      },
-    },
     environment: args.environment && {
       intensity: args.environmentIntensity,
       resolution: args.environmentResolution,
@@ -795,7 +804,7 @@ const ADVANCED = new Set<string>([
   'seaFoamLife',
   'seaDetailFadeStart',
   'seaDetailFadeEnd',
-  'voidTransition',
+  'subsurfaceTransition',
   'subsurfaceIntensity',
   'subsurfacePanelColor',
   'subsurfaceBelow',
@@ -832,7 +841,6 @@ const SUN = 'Sun';
 const SKY = 'Sky';
 const CLOUDS = 'Clouds';
 const SEA = 'Sea';
-const VOID = 'Void';
 const SUBSURFACE = 'Subsurface';
 const ENVIRONMENT = 'Environment';
 const GRATICULE = 'Graticule';
@@ -841,7 +849,7 @@ const DEBUG = 'Debug';
 const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
   background: toggle(
     SCENERY,
-    'Draw the background behind the scene (`background`): the sky, the sea, the void and the stage. Off, nothing; switched instantly, with nothing rebuilt or baked, the scene still lit by the sky.',
+    'Draw the background behind the scene (`background`): the sky, the sea, the subsurface and the stage. Off, nothing; switched instantly, with nothing rebuilt or baked, the scene still lit by the sky.',
   ),
   globe: toggle(
     SCENERY,
@@ -1139,21 +1147,21 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
     ...range(1000, 400000, 1000, SEA, 'Distance at which they are gone.'),
     if: { arg: 'sea' },
   },
-  voidTransition: range(
+  subsurfaceTransition: range(
     1,
     2000,
     1,
-    VOID,
-    'Depth below the level over which the void fades in, in metres. Without a sea only: under one, it begins at the seabed.',
+    SUBSURFACE,
+    'Depth below the level over which the subsurface fades in, in metres. Without a sea only: under one, it begins at the seabed.',
   ),
-  voidReach: range(
+  subsurfaceReach: range(
     10,
     20000,
     10,
-    VOID,
-    'How far the void\u2019s lid is lit, in km (`reach`, in metres): under the seabed it is the inside of a sphere all round (on a flat world, a level lid), lit near, black from this distance on.',
+    SUBSURFACE,
+    'How far the subsurface\u2019s lid is lit, in km (`lid.reach`, in metres): under the seabed it is the inside of a sphere all round (on a flat world, a level lid), lit near, black from this distance on.',
   ),
-  voidLightShape: {
+  subsurfaceFalloff: {
     control: { type: 'select' },
     options: [
       'linear',
@@ -1164,96 +1172,96 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
       'inverse-square',
     ],
     description:
-      'How the void\u2019s lid\u2019s light falls to black at `voidReach` (`lightShape`), x the distance as a share of it, raised to `voidLightExponent`, k `voidReach` / `voidLightFade`: LINEAR 1 \u2212 x; SMOOTH an S, 1 \u2212 smoothstep(x); POWER (1 \u2212 x)^k; EXPONENTIAL e^(\u2212k\u00b7x), eased to 0; LOGARITHMIC 1 \u2212 ln(1 + k\u00b7x) / ln(1 + k); INVERSE-SQUARE a lamp\u2019s, 1 / (1 + (k\u00b7x)\u00b2), eased to 0.',
-    table: { category: VOID },
+      'How the lid\u2019s light falls to black at `subsurfaceReach` (`lid.falloff`), x the distance as a share of it, raised to `subsurfaceExponent`, k `subsurfaceReach` / `subsurfaceFade`: LINEAR 1 \u2212 x; SMOOTH an S, 1 \u2212 smoothstep(x); POWER (1 \u2212 x)^k; EXPONENTIAL e^(\u2212k\u00b7x), eased to 0; LOGARITHMIC 1 \u2212 ln(1 + k\u00b7x) / ln(1 + k); INVERSE-SQUARE a lamp\u2019s, 1 / (1 + (k\u00b7x)\u00b2), eased to 0.',
+    table: { category: SUBSURFACE },
   },
-  voidLightFade: range(
+  subsurfaceFade: range(
     1,
     5000,
     1,
-    VOID,
-    'How steep the POWER, EXPONENTIAL, LOGARITHMIC and INVERSE-SQUARE falls are near the camera, in km (`lightFade`, in metres): POWER and EXPONENTIAL fall by e over about this distance, INVERSE-SQUARE to half. As long as `voidReach` or longer, they are almost even.',
+    SUBSURFACE,
+    'How steep the POWER, EXPONENTIAL, LOGARITHMIC and INVERSE-SQUARE falls are near the camera, in km (`lid.fade`, in metres): POWER and EXPONENTIAL fall by e over about this distance, INVERSE-SQUARE to half. As long as `subsurfaceReach` or longer, they are almost even.',
   ),
-  voidLightExponent: range(
+  subsurfaceExponent: range(
     0.1,
     2,
     0.05,
-    VOID,
-    'Shapes any fall (`lightExponent`): it is taken over the distance as a share of `voidReach`, raised to this. Below 1 everything comes sooner, the light falling fast near the camera and lingering far off; above 1 later, held near and falling late.',
+    SUBSURFACE,
+    'Shapes any fall (`lid.exponent`): it is taken over the distance as a share of `subsurfaceReach`, raised to this. Below 1 everything comes sooner, the light falling fast near the camera and lingering far off; above 1 later, held near and falling late.',
   ),
-  voidRockFade: range(
+  subsurfaceRockFade: range(
     1,
     500,
     1,
-    VOID,
-    'Distance over which the void\u2019s lid\u2019s rock fades by e, in km (`rockFade`, in metres): close to the lid rough rock, farther off its plain colour.',
+    SUBSURFACE,
+    'Distance over which the lid\u2019s rock fades by e, in km (`lid.rockFade`, in metres): close to the lid rough rock, farther off its plain colour.',
   ),
-  voidTintFade: range(
+  subsurfaceTintFade: range(
     1,
     5000,
     1,
-    VOID,
-    'Distance over which the void\u2019s lid takes on its tint (`voidLidTint`) by all but 1/e, in km (`tintFade`, in metres): as light scattered between, its light still falling to black at `voidReach`.',
+    SUBSURFACE,
+    'Distance over which the lid takes on its tint (`subsurfaceLidTint`) by all but 1/e, in km (`lid.tintFade`, in metres): as light scattered between, its light still falling to black at `subsurfaceReach`.',
   ),
-  voidLid: color(
-    VOID,
-    'The void\u2019s lid, on average (`colors.lid`): its rock varies about it.',
+  subsurfaceLid: color(
+    SUBSURFACE,
+    'The subsurface\u2019s lid, on average (`lid.color`): its rock varies about it.',
   ),
-  voidLidTint: color(
-    VOID,
-    'The tint the void\u2019s lid takes on with distance (`colors.lidTint`, over `voidTintFade`); the lid\u2019s own colour for no tint.',
+  subsurfaceLidTint: color(
+    SUBSURFACE,
+    'The tint the lid takes on with distance (`lid.tint`, over `subsurfaceTintFade`); the lid\u2019s own colour for no tint.',
   ),
-  voidFog: toggle(
-    VOID,
-    'Fog under the seabed (`fog`): it dims what lies far off toward `voidFogColor`, from `voidFogStart` to `voidFogEnd`. The scene\u2019s fog, so it reaches every material that takes fog; the void\u2019s background is left out of it. Turning it on or off recompiles every material.',
+  subsurfaceFog: toggle(
+    SUBSURFACE,
+    'Fog under the seabed (`fog`): it dims what lies far off toward `subsurfaceFogColor`, from `subsurfaceFogStart` to `subsurfaceFogEnd`. The scene\u2019s fog, so it reaches every material that takes fog; the subsurface\u2019s background is left out of it. Turning it on or off recompiles every material.',
   ),
-  voidFogColor: {
-    ...color(VOID, 'What the fog dims toward (`fog.color`).'),
-    if: { arg: 'voidFog' },
+  subsurfaceFogColor: {
+    ...color(SUBSURFACE, 'What the fog dims toward (`fog.color`).'),
+    if: { arg: 'subsurfaceFog' },
   },
-  voidFogStart: {
+  subsurfaceFogStart: {
     ...range(
       1,
       1000,
       1,
-      VOID,
+      SUBSURFACE,
       'Distance from the camera nearer than which nothing is fogged, in km (`fog.start`, in metres).',
     ),
-    if: { arg: 'voidFog' },
+    if: { arg: 'subsurfaceFog' },
   },
-  voidFogEnd: {
+  subsurfaceFogEnd: {
     ...range(
       1,
       2000,
       1,
-      VOID,
+      SUBSURFACE,
       'Distance from the camera from which everything is the fog\u2019s colour, in km (`fog.end`, in metres). Hide what lies past it with a `Distance`.',
     ),
-    if: { arg: 'voidFog' },
+    if: { arg: 'subsurfaceFog' },
   },
-  voidAdaptation: toggle(
-    VOID,
-    'Eye adaptation on going under the seabed (`adaptation`): the view rises from black, and the void\u2019s light and its fog reach out from the camera, so what is near shows first. Coming up, it is gone at once.',
+  subsurfaceAdaptation: toggle(
+    SUBSURFACE,
+    'Eye adaptation on going under the seabed (`adaptation`): the view rises from black, and the lid\u2019s light and the fog reach out from the camera, so what is near shows first. Coming up, it is gone at once.',
   ),
-  voidAdaptationSpread: {
+  subsurfaceAdaptationSpread: {
     ...range(
       0,
       10,
       0.1,
-      VOID,
-      'Seconds the void\u2019s light and its fog take to reach out from the camera to their full distances (`adaptation.spread`); 0 at once.',
+      SUBSURFACE,
+      'Seconds the lid\u2019s light and the fog take to reach out from the camera to their full distances (`adaptation.spread`); 0 at once.',
     ),
-    if: { arg: 'voidAdaptation' },
+    if: { arg: 'subsurfaceAdaptation' },
   },
-  voidAdaptationBrighten: {
+  subsurfaceAdaptationBrighten: {
     ...range(
       0,
       10,
       0.1,
-      VOID,
-      'Seconds the view takes to rise from black to full strength (`adaptation.brighten`); 0 at once. Data is dimmed through the fog, so this needs `voidFog` on to reach it.',
+      SUBSURFACE,
+      'Seconds the view takes to rise from black to full strength (`adaptation.brighten`); 0 at once. Data is dimmed through the fog, so this needs `subsurfaceFog` on to reach it.',
     ),
-    if: { arg: 'voidAdaptation' },
+    if: { arg: 'subsurfaceAdaptation' },
   },
   subsurfaceFollowSun: toggle(
     SUBSURFACE,
@@ -1839,7 +1847,7 @@ export const sceneryGlobalReliefArgs: SceneryGlobalReliefArgs = {
 export const sceneryGlobalReliefArgTypes: ArgTypes<SceneryGlobalReliefArgs> = {
   relief: toggle(
     RELIEF,
-    'The relief (`<GeoRelief>`), the sea\u2019s seabed: the global demo relief, land and seabed the world over, flat at the sea\u2019s depth where it has no data. Off, there is no seabed: the void lies below the water.',
+    'The relief (`<GeoRelief>`), the sea\u2019s seabed: the global demo relief, land and seabed the world over, flat at the sea\u2019s depth where it has no data. Off, there is no seabed: the subsurface lies below the water.',
   ),
 };
 
@@ -1871,7 +1879,7 @@ const SCENERY_HIDE: Record<
   sky: { scenery: ['sky'], stage: [] },
   clouds: { scenery: ['clouds'], stage: [] },
   sea: { scenery: ['sea', 'water', 'surface'], stage: ['surface'] },
-  void: { scenery: ['void'], stage: [] },
+  subsurface: { scenery: ['void'], stage: [] },
 };
 
 /** A `hide` control for a Scenery story: parts of the scenery not to draw (see {@link sceneryHideFromArgs}). */
@@ -1879,7 +1887,7 @@ export const sceneryHideArgType = {
   control: { type: 'check' },
   options: Object.keys(SCENERY_HIDE),
   description:
-    'Parts not to draw, for debugging: their pixels are left out, the rest drawn and lit as with them there, and nothing is rebuilt. SKY: the air behind the scene, its light and haze on the ground kept. CLOUDS: the 3D clouds, their shadows and light kept. SEA: its surface and the view in its water; the seabed is drawn as under the sea. VOID: its lid, and what shows of it from above, so what lies below the ground shows.',
+    'Parts not to draw, for debugging: their pixels are left out, the rest drawn and lit as with them there, and nothing is rebuilt. SKY: the air behind the scene, its light and haze on the ground kept. CLOUDS: the 3D clouds, their shadows and light kept. SEA: its surface and the view in its water; the seabed is drawn as under the sea. SUBSURFACE: its lid, and what shows of it from above, so what lies below the ground shows.',
   table: { category: 'Debug' },
 } as const;
 
@@ -1915,7 +1923,7 @@ export function sceneryReliefArgTypes(
     relief: {
       ...toggle(
         RELIEF,
-        'The relief (`GeoRelief`), the sea\u2019s seabed: flat at the sea\u2019s depth where no layer has data, with the land and seabed of the demo reliefs ticked in `reliefLayers`, merged coarse to fine, drawn from tiles over everything, the stage included. Off, there is no seabed: the void lies below the water.',
+        'The relief (`GeoRelief`), the sea\u2019s seabed: flat at the sea\u2019s depth where no layer has data, with the land and seabed of the demo reliefs ticked in `reliefLayers`, merged coarse to fine, drawn from tiles over everything, the stage included. Off, there is no seabed: the subsurface lies below the water.',
       ),
       ...(shownIf ? { if: { arg: shownIf } } : {}),
     },

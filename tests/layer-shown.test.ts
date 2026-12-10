@@ -5,7 +5,7 @@ import type { CameraSite } from '../src/sdk/utils/camera-site';
 import { Globe } from '../src/sdk/projection/globe';
 
 // A flat globe, its sea at 0 and its seabed 100 m down. A camera site at height `y`, with the
-// void's lid over it while it is in the ground (null: not in the ground), as the sky works
+// subsurface's lid over it while it is in the ground (null: not in the ground), as the sky works
 // it out (`sceneryLidOverCamera`); `seaLevel` null without a sea.
 const globe = new Globe();
 globe.enabled = false;
@@ -37,7 +37,7 @@ describe('layerShownAt', () => {
     expect(layerShownAt(site(-400, -100), globe, {}, 'ground')).toBe(0);
     expect(layerShownAt(site(-400, -100), globe, {}, 0)).toBe(0);
     expect(layerShownAt(site(-400, -100), globe, {}, -100)).toBe(0);
-    // Laid deeper than the ground: seen from the void.
+    // Laid deeper than the ground: seen from the subsurface.
     expect(layerShownAt(site(-400, -100), globe, {}, -2000)).toBe(1);
   });
 

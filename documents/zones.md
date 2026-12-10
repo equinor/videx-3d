@@ -1213,12 +1213,12 @@ this section used to call for.
   being attached and detached. Adding or removing `scene.fog` changes every
   material's program cache key, so toggling would recompile the scene's shaders
   each time the camera left the water.
-- ⭐ **The fog is shared** (`SceneFog`, `sdk/utils/scene-fog.ts`) with the void's
-  under a `Scenery`'s seabed (`SceneryVoidProps.fog`): one linear `Fog` for the
+- ⭐ **The fog is shared** (`SceneFog`, `sdk/utils/scene-fog.ts`) with the subsurface's
+  under a `Scenery`'s seabed (`ScenerySubsurfaceProps.fog`): one linear `Fog` for the
   scene, each user a claim with a priority, the highest wanting fog drawn. Inside a
   medium its claim wins; out of one it lets go as soon as it has faded, leaving the
-  fog to the void's. Since the fog never changes kind, handing it over recompiles
-  nothing. It used to be a `FogExp2` of its own, which shut the void's out for as
+  fog to the subsurface's. Since the fog never changes kind, handing it over recompiles
+  nothing. It used to be a `FogExp2` of its own, which shut the subsurface's out for as
   long as `interiorFog` was declared. A linear fog from 0 to √(ln 20) / density
   follows `exp(−(density·d)²)` within a few percent, all of it where that reached 95%.
 - ⚠️ `scene.fog` and `scene.background` are HOST state. Both are saved and handed

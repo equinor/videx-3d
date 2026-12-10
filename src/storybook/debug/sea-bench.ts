@@ -172,7 +172,7 @@ const SCENERY_LAYERS = [
 
 /**
  * The draws the bench times apart, the first that matches winning. All but `sky` (the
- * background's sky and void, kept to tell the GPU's clock by) are the sea's.
+ * background's sky and subsurface, kept to tell the GPU's clock by) are the sea's.
  */
 const SEA_GROUPS = {
   water: (o: Object3D) => flagged(o, 'isWaterMaterial'),

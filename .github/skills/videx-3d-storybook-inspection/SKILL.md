@@ -167,7 +167,7 @@ pipeline only (an OIT pipeline's output pass covers every pixel).
 - `frame({ hide, at })`: one frame, the groups in `hide` left out, the scene's own
   background colour too. `gaps.none` counts pixels nothing drew (alpha 0: the canvas is
   cleared each frame); `lines` 1–2 px lines unlike the pixels two away on both sides, which
-  are alike (relative to their brightness, so a dark line on the void's dark lid counts);
+  are alike (relative to their brightness, so a dark line on the subsurface's dark lid counts);
   `samples` the RGBA at the `at` pixels (rows from the top).
 - `owners()`: the whole frame, then each group present drawn alone, matched by colour.
   Per group: pixels it covers, where it alone is what shows (`seen`) and where others
@@ -178,7 +178,7 @@ pipeline only (an OIT pipeline's output pass covers every pixel).
 ⚠️ Hiding is by `object.layers.set(30)`: the `Scenery` sets `.visible` itself each frame.
 To find what a pixel is, swap a draw's `fragmentShader` for one that writes what it knows
 (its height against the camera's, its distance) into the colour, sample it with
-`frame({ at })`, then restore it; that told the void lid's dashed line apart from the tiles'
+`frame({ at })`, then restore it; that told the subsurface lid's dashed line apart from the tiles'
 edges in one run (tiles.md, "Below the horizon").
 
 ## Frame-time tour (performance)

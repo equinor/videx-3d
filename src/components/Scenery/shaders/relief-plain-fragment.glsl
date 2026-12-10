@@ -1,6 +1,6 @@
 // The relief drawn from tiles without a sky (a GeoRelief with no Scenery in its World): land
 // and seabed coloured as its looks say (relief-look.glsl), lit by the scene's lights, and
-// nothing of the sea, the air or the void — no water over the seabed, no haze, no lid from
+// nothing of the sea, the air or the subsurface — no water over the seabed, no haze, no lid from
 // below. The seabed's own colour and shine are uniforms of its own (the relief's `seabed`).
 // The tiles are relief-fragment.glsl's (relief-tiles-vertex.glsl, relief-tiles.glsl); with a
 // see-through area, RELIEF_STAGE_AROUND leaves it out and RELIEF_SEE_THROUGH draws it alone;

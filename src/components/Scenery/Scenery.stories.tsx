@@ -51,7 +51,7 @@ import { Scenery } from './Scenery';
 import { SceneryClouds } from './SceneryClouds';
 import { ScenerySea } from './ScenerySea';
 import { SceneryStage } from './SceneryStage';
-import { SceneryVoid } from './SceneryVoid';
+import { ScenerySubsurface } from './ScenerySubsurface';
 import { BackgroundGradient } from './BackgroundGradient';
 import { sceneryDefaults } from './scenery-model';
 import type { SceneryStageBounds } from './scenery-stage';
@@ -113,7 +113,7 @@ const BasicScenery = ({
     >
       {/* Its control hidden with the sky off, Storybook leaves `clouds` out. */}
       {clouds && clouds !== 'clear' && <SceneryClouds layers={clouds} />}
-      <SceneryVoid />
+      <ScenerySubsurface />
     </Scenery>
     {backgroundGradient && <BackgroundGradient />}
     <SceneryDemoField reservoir />
@@ -219,7 +219,7 @@ const TimelapseStory = (args: TimelapseArgs) => {
         <SceneryArgsFeatures
           args={args}
           sea={{ level: 0, depth: DEPTH }}
-          void={{}}
+          subsurface={{}}
         />
         <SceneryStage boundary={FIELD_BOUNDS} />
         {tanker}
@@ -241,12 +241,12 @@ const sharedArgTypes = sceneryArgTypes();
  *
  * - `SceneryClouds`: 3D clouds.
  * - `ScenerySea`: an endless sea, its seabed `depth` below the surface.
- * - `SceneryVoid`: the void below the seabed.
+ * - `ScenerySubsurface`: the subsurface below the seabed, and the light there.
  * - `SceneryStage`: the sea and its seabed on real geometry about the field, so the water lies
  *   in front of the data.
  * - `SceneryCutaway`: a cut through the sea in front of the view.
  *
- * The seabed is the `World`'s `GeoRelief`. The clouds, the relief, the void and the cutaway
+ * The seabed is the `World`'s `GeoRelief`. The clouds, the relief, the subsurface and the cutaway
  * have pages of their own.
  */
 const meta = {
@@ -273,7 +273,7 @@ export default meta;
 
 /**
  * The sky over the demo field, with no sea: the sun, the moon, the stars and a sky of clouds
- * (`clouds`), and below the sea's level the void (`SceneryVoid`), where the field's wellbores
+ * (`clouds`), and below the sea's level the subsurface (`ScenerySubsurface`), where the field's wellbores
  * and reservoir lie. Move the sun (`sunAzimuth`, `sunElevation`; below the horizon it is night)
  * and the light on the field follows. With `sky` off, what is behind the scene shows instead,
  * the scene lit as with the sky: here a gradient (`backgroundGradient`), which shows while the
@@ -296,7 +296,7 @@ export const Default: StoryObj<BasicArgs> = {
     ...sceneryHiddenArgTypes(sceneryProgressArgs),
     background: toggle(
       'Scenery',
-      'Draw the background behind the scene (`background`): the sky and the void. Off, nothing; switched at once, the scene still lit by the sky.',
+      'Draw the background behind the scene (`background`): the sky and the subsurface. Off, nothing; switched at once, the scene still lit by the sky.',
     ),
     sunAzimuth: range(
       0,
@@ -377,7 +377,7 @@ export const Stage: StoryObj<StageArgs> = {
     ),
     relief: toggle(
       'Relief',
-      'The relief (`<GeoRelief>`), the sea\u2019s seabed: the global demo relief, flat at the sea\u2019s `depth` where it has no data. Off, there is no seabed: the void opens under the water (see the SceneryVoid stories).',
+      'The relief (`<GeoRelief>`), the sea\u2019s seabed: the global demo relief, flat at the sea\u2019s `depth` where it has no data. Off, there is no seabed: the subsurface opens under the water (see the ScenerySubsurface stories).',
     ),
     fieldOpacity: {
       ...range(

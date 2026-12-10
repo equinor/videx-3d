@@ -129,7 +129,7 @@ void main() {
   bool staged = scenerySeaStagedAlong(dir, cameraPosition, stagedAt, 1.0, false);
   bool outsideWater = dry || altitude > 0.0 || bedAltitude < 0.0;
   bool backgroundDraws = outsideWater && !staged;
-  // From the void the lid hides the water, seabed or not: through an occupant's section,
+  // From the subsurface the lid hides the water, seabed or not: through an occupant's section,
   // or a see-through one, the background draws it.
   bool underLid = bedAltitude < 0.0;
   // Over the curved sea's horizon there is none, nor a seabed under it: the background's sky shows.
@@ -197,7 +197,7 @@ void main() {
         color = scenerySeaFog(color, path, scenerySeaLightAlong(-altitude, bedDepth, path), dir);
       }
         #ifndef STAGE_SEE_THROUGH
-          // Bitten through: the void, as the background draws it through the gap.
+          // Bitten through: the subsurface, as the background draws it through the gap.
       if(seabed < 1.0)
         color = mix(scenerySeaThroughCutaway(sceneryVoidBelow(dir, cameraPosition), dir, cameraPosition), color, seabed);
         #endif
@@ -207,10 +207,10 @@ void main() {
       color = scenerySeaFog(vec3(0.0), 1e6, scenerySeaLightAlong(max(-altitude, 0.0), bedDepth, 1e6), dir);
     }
   } else {
-    // From the void: the lid, as the background draws it.
+    // From the subsurface: the lid, as the background draws it.
     color = sceneryVoidCeiling(world, distance(cameraPosition, world));
   }
-  // Bitten through, what lies behind shows, with the background's void beyond. Only here,
+  // Bitten through, what lies behind shows, with the background's subsurface beyond. Only here,
   // once the derivatives above are taken.
   if(seabed < 1e-3)
     discard;

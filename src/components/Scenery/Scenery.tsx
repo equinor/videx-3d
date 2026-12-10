@@ -103,7 +103,7 @@ import { reliefGroundTiles, reliefStoreSlots } from './scenery-relief-store';
 import { scenerySeaDefines } from './scenery-stage';
 import {
   SKY_HDR_SUN_RADIANCE,
-  SceneryVoidProps,
+  ScenerySubsurfaceProps,
   SceneryAir,
   SceneryColors,
   skyDaylight,
@@ -121,7 +121,6 @@ import {
   skyStarShare,
   skyStarFrame,
   SceneryStars,
-  ScenerySubsurface,
   scenerySubsurfaceColors,
   scenerySubsurfaceLightPosition,
   ScenerySun,
@@ -173,7 +172,7 @@ export type SceneryCaptureOptions = {
 
 /**
  * A layer the {@link Scenery} draws itself: its background's (see `SceneryBackgroundLayer`:
- * the sky itself, the void, the sea seen from the air, the view from in the water, the sea's
+ * the sky itself, the subsurface, the sea seen from the air, the view from in the water, the sea's
  * surface), and all of them at once (`background`); and its clouds (`clouds`: the
  * `SceneryClouds` it holds, which draw themselves where the sky shows).
  */
@@ -192,7 +191,7 @@ export type SceneryLayer =
  */
 export type SceneryDebug = {
   /**
-   * Tint each part by what draws it. The sky: its sea, seabed and void red, what it
+   * Tint each part by what draws it. The sky: its sea, seabed and subsurface red, what it
    * leaves to a stage purple, its surface layer orange. A stage: its surface blue, flat
    * seabed green, relief amber. Untinted is the scene.
    */
@@ -245,9 +244,10 @@ export type SceneryProps = {
    */
   globe?: boolean;
   /**
-   * Draw the background behind the scene: the sky, its sea, void and `SceneryStage`, and the
+   * Draw the background behind the scene: the sky, its sea, subsurface and `SceneryStage`, and the
    * `World`'s relief. Switched instantly: nothing is rebuilt or baked again, and the
-   * environment and the light probe stay on, lit by the `subsurface`. Off, the relief's tiles
+   * environment and the light probe stay on, lit by the subsurface (`ScenerySubsurface`'s
+   * `environment` and `light`). Off, the relief's tiles
    * and the sky's ground map are neither chosen nor loaded: a hidden background costs next to
    * nothing. Default true
    */
@@ -256,7 +256,7 @@ export type SceneryProps = {
    * Draw the sky: the air, the sun's disc, the moon, the stars, the planets and the clouds.
    * Off, none of them is drawn, nor the air's haze over the ground and the sea, and whatever is
    * behind the scene shows in their place: its `scene.background` (a `BackgroundGradient`,
-   * say) or the canvas' clear colour. All else is as with it: the sea, the void and a stage
+   * say) or the canvas' clear colour. All else is as with it: the sea, the subsurface and a stage
    * are drawn as ever, the scene is lit as with the sky (the sun's and the moon's light, the
    * environment and the light probe baked from it), and the seas reflect it. Switched without
    * recompiling. Default true
@@ -266,12 +266,6 @@ export type SceneryProps = {
   environment?: boolean | SceneryEnvironmentOptions;
   /** bake the sky into a LightProbe, which lights every `lights: true` material. Default true */
   lightProbe?: boolean | SceneryLightProbeOptions;
-  /**
-   * The light below the seabed (or the void's level), and wherever the background is not drawn:
-   * soft light panels on a dark backdrop, or a map of your own, and a steady directional
-   * light in place of the sun's (see {@link ScenerySubsurface}). Default the panels and a fixed light
-   */
-  subsurface?: ScenerySubsurface;
   /** how often the bakes follow a changing sky (see {@link SceneryCaptureOptions}) */
   capture?: SceneryCaptureOptions;
   /** add a directional light from the sun, and from the moon at night. Default true */
@@ -313,7 +307,7 @@ export type SceneryProps = {
   /** the texts of its progress (see {@link SCENERY_PROGRESS_LABELS}) */
   progressLabels?: Partial<SceneryProgressLabels>;
   /**
-   * What it holds: its features (`SceneryClouds`, `ScenerySea`, `SceneryVoid`,
+   * What it holds: its features (`SceneryClouds`, `ScenerySea`, `ScenerySubsurface`,
    * `SceneryCutaway`), in any order and at any depth, and its stages and the scene, which
    * read its sun and sea (`useScenery`, `useScenerySea`).
    */
@@ -331,7 +325,7 @@ const PROBE_EASE = 0.15;
 const DEFAULT_CAPTURE_MAX_WAIT = 1000;
 // Roughness added to the sea's sun glint at the height of twilight (WaterMaterial.sunGlintSpread).
 const SKY_TWILIGHT_GLINT_SPREAD = 0.08;
-// The elevation of the light raking the void's lid from below, in degrees: level.
+// The elevation of the light raking the subsurface's lid from below, in degrees: level.
 const VOID_LIGHT_ELEVATION = 0;
 const DEFAULT_UP: Vec3 = [0, 1, 0];
 const DEFAULT_NORTH: Vec3 = [0, 0, -1];
@@ -367,16 +361,17 @@ const LAYER_DATA = {
  * The world around the data: a procedural sky that shows where the horizon and the sun
  * are, and the light that comes from it — a directional sun light, an environment map and
  * a light probe, all from the same sky — and whatever else it holds: clouds that draw
- * themselves (`SceneryClouds`), an endless sea (`ScenerySea`) with the void below it
- * (`SceneryVoid`) and a cut through it (`SceneryCutaway`), and stages that draw the sea
+ * themselves (`SceneryClouds`), an endless sea (`ScenerySea`) with the subsurface below it
+ * (`ScenerySubsurface`, which also sets the light there) and a cut through it
+ * (`SceneryCutaway`), and stages that draw the sea
  * and the relief on real geometry (`SceneryStage`). The sea's seabed is the ground of the
- * `World`'s `GeoRelief`, flat where it has no data; without one the void lies below the
+ * `World`'s `GeoRelief`, flat where it has no data; without one the subsurface lies below the
  * water. Each is drawn as a layer of its own and
  * compiled on its own (see `SceneryBackgroundLayer`), so a scenery without a sea compiles
  * none of it. Nothing else in the library depends on this component.
  *
  * The environment and light probe are baked once for each zone the camera can be in —
- * the air over the sea, the water in it and, below the seabed, the `subsurface` —
+ * the air over the sea, the water in it and, below the seabed, the subsurface —
  * and swapped as the camera crosses a level, so a moving camera never bakes. They are
  * baked again when the scenery changes. In the water they dim with depth.
  * Children can read the sun with {@link useScenery}.
@@ -408,7 +403,6 @@ export const Scenery = ({
   sky = true,
   environment = true,
   lightProbe = true,
-  subsurface,
   capture,
   sunLight = true,
   moon = true,
@@ -516,22 +510,23 @@ export const Scenery = ({
   }, [geoFrame, geoPlace]);
   const [northX, northY, northZ] = north ?? trueNorth ?? DEFAULT_NORTH;
 
-  const voidOptions: SceneryVoidProps | null = features.void;
+  // The subsurface (ScenerySubsurface): its lid's look, and the light below the seabed.
+  const voidOptions: ScenerySubsurfaceProps | null = features.void;
   const hasVoid = voidOptions !== null;
-  const voidDefaults = sceneryDefaults.void;
+  const voidDefaults = sceneryDefaults.subsurface;
   const voidLevel = voidOptions?.level ?? voidDefaults.level;
-  const voidLid = toHex(voidOptions?.colors?.lid ?? voidDefaults.colors.lid);
-  const voidLidTint = toHex(
-    voidOptions?.colors?.lidTint ?? voidDefaults.colors.lidTint,
-  );
-  const voidTintFade = voidOptions?.tintFade ?? voidDefaults.tintFade;
+  const lidOptions = voidOptions?.lid;
+  const lidDefaults = voidDefaults.lid;
+  const voidLid = toHex(lidOptions?.color ?? lidDefaults.color);
+  const voidLidTint = toHex(lidOptions?.tint ?? lidDefaults.tint);
+  const voidTintFade = lidOptions?.tintFade ?? lidDefaults.tintFade;
   const voidTransition = voidOptions?.transition ?? voidDefaults.transition;
-  const voidReach = voidOptions?.reach ?? voidDefaults.reach;
-  const voidLightShape = voidOptions?.lightShape ?? voidDefaults.lightShape;
-  const voidLightFade = voidOptions?.lightFade ?? voidDefaults.lightFade;
-  const voidLightExponent =
-    voidOptions?.lightExponent ?? voidDefaults.lightExponent;
-  const voidRockFade = voidOptions?.rockFade ?? voidDefaults.rockFade;
+  const voidReach = lidOptions?.reach ?? lidDefaults.reach;
+  const voidLightShape = lidOptions?.falloff ?? lidDefaults.falloff;
+  const voidLightFade = lidOptions?.fade ?? lidDefaults.fade;
+  const voidLightExponent = lidOptions?.exponent ?? lidDefaults.exponent;
+  const voidRockFade = lidOptions?.rockFade ?? lidDefaults.rockFade;
+  const subsurfaceEnvironment = voidOptions?.environment;
   // The background drawn at all; the sky in it.
   const drawn = background !== false;
   const skyOn = sky !== false;
@@ -556,10 +551,10 @@ export const Scenery = ({
     airOptions.hazeHeight ??
     weatherAir?.hazeHeight ??
     sceneryDefaults.air.hazeHeight;
-  // The air's ground: the sea's surface, or the void's lid.
+  // The air's ground: the sea's surface, or the subsurface's lid.
   const airLevel = hasSea ? seaLevel : hasVoid ? voidLevel : 0;
   // The seabed is the World's relief's ground, flat at its depth where it has no data; none
-  // without a shown `GeoRelief` (the void below the water).
+  // without a shown `GeoRelief` (the subsurface below the water).
   const reliefGround = worldRelief?.ground ?? null;
   const seaDepth = seaOptions?.depth ?? seaDefaults.depth;
   const seaWater = seaOptions?.water ?? true;
@@ -654,7 +649,7 @@ export const Scenery = ({
   // Under a relief, its tiles are the seabed: the sea's layers draw their own plain.
   material.seaReliefBed = !!worldRelief?.present;
   material.sea = hasSea;
-  // With a sea, the void lies below its seabed.
+  // With a sea, the subsurface lies below its seabed.
   material.void = hasVoid || hasSea;
   // Its Fresnel, glitter and whitecaps' life defines (WaterMaterial.fresnelPower, sparkle,
   // foamLife), so here too, before the switches are read.
@@ -847,8 +842,8 @@ export const Scenery = ({
     : sunIntensity * state.daylight;
 
   // Below the seabed, a steady light in place of the sun's and the moon's.
-  const subsurfaceLight = subsurface?.light;
-  const subsurfaceDefaults = sceneryDefaults.subsurface.light;
+  const subsurfaceLight = voidOptions?.light;
+  const subsurfaceDefaults = voidDefaults.light;
   const { azimuth: subsurfaceAzimuth, elevation: subsurfaceElevation } =
     scenerySubsurfaceLightPosition(azimuth, elevation, subsurfaceLight);
   const subsurfaceDirection = useMemo(
@@ -882,7 +877,7 @@ export const Scenery = ({
     subsurfaceLight?.transition ?? subsurfaceDefaults.transition,
     0,
   );
-  // The void's lid is raked by a light level at the subsurface light's bearing, so a relief's
+  // The subsurface's lid is raked by a light level at the subsurface light's bearing, so a relief's
   // underside shows its shape.
   const voidLightDirection = useMemo(
     () =>
@@ -901,7 +896,7 @@ export const Scenery = ({
   // 0 the sky's light, 1 the subsurface's; null until the first frame, which takes the zone's.
   const subsurfaceShare = useRef<number | null>(null);
 
-  // The void's fog (SceneryVoidProps.fog), with a sea's void too: a claim on the scene's shared
+  // The subsurface's fog (ScenerySubsurfaceProps.fog), with a sea's too: a claim on the scene's shared
   // fog (SceneFog), below a medium's (a zone stack's water or rock about the camera). Held
   // while it is on, as installing or removing a scene's fog recompiles every program; set
   // under the seabed (each frame), cleared over it.
@@ -926,7 +921,7 @@ export const Scenery = ({
       material.backgroundFogged = true;
     };
   }, [scene, voidFogOn, material]);
-  // The void's eye adaptation (SceneryVoidProps.adaptation), in seconds, 0 for at once: its
+  // The subsurface's eye adaptation (ScenerySubsurfaceProps.adaptation), in seconds, 0 for at once: its
   // light reaching out (spread) and brightening. How far each has come since the camera went
   // under the seabed, 0 to 1: all the way at first.
   const adaptationGiven = voidOptions?.adaptation;
@@ -1097,21 +1092,25 @@ export const Scenery = ({
     [hasSea, seaWater],
   );
 
-  const subsurfaceMap = subsurface?.map ?? null;
+  const subsurfaceMap = subsurfaceEnvironment?.map ?? null;
   // The backdrop and the panels: the light is not baked.
   const panelsKey = JSON.stringify(
     subsurfaceMap
       ? null
-      : [subsurface?.intensity, subsurface?.colors, subsurface?.panels],
+      : [
+          subsurfaceEnvironment?.intensity,
+          subsurfaceEnvironment?.colors,
+          subsurfaceEnvironment?.panels,
+        ],
   );
   useLayoutEffect(() => {
     baker.setSubsurface(
       subsurfaceMap
         ? { map: subsurfaceMap }
-        : { light: scenerySubsurfaceColors(subsurface) },
+        : { light: scenerySubsurfaceColors(subsurfaceEnvironment) },
     );
     subsurfaceDirty.current = true;
-    // `subsurface` is an inline object: compared by value, as `panelsKey`.
+    // `environment` is an inline object: compared by value, as `panelsKey`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baker, material, subsurfaceMap, panelsKey]);
 
@@ -1547,7 +1546,7 @@ export const Scenery = ({
 
   // Where the camera is under this Scenery (the camera site's, `CAMERA_PROBE_ORDER.scenery`): its
   // height and altitude over the sea; the ground of the relief this sky shades under it, and
-  // from that whether it is in the ground (the void's lid over it) or in a trench; and its
+  // from that whether it is in the ground (the subsurface's lid over it) or in a trench; and its
   // sea's water. The latest closure, as it reads this render's relief (sceneryGroundOf).
   const sceneryProbeLatest = useRef<CameraProbe | null>(null);
   useLayoutEffect(() => {
@@ -1700,7 +1699,7 @@ export const Scenery = ({
       (hdr ?? gl.toneMapping !== NoToneMapping) ? SKY_HDR_SUN_RADIANCE : 1;
 
     // Where the camera is (the camera site's, worked out once a frame): its altitude over the
-    // globe along up as it is measured over the field, the relief's ground under it (the void
+    // globe along up as it is measured over the field, the relief's ground under it (the subsurface
     // starts under it, at whatever depth), in it or in a trench.
     const site = cameraSite.get(camera);
     const height = site.height ?? material.heightOf(camera.position);
@@ -1751,7 +1750,7 @@ export const Scenery = ({
     });
     zoneInView.current = zone;
 
-    // Under the seabed the eyes adapt: the view rises from black and the void's light and its
+    // Under the seabed the eyes adapt: the view rises from black and the subsurface's light and its
     // fog reach out from the camera; coming up, reset at once, and nothing fogged.
     const underVoid = drawn && zone === 'subsurface';
     const adapt = (done: number, time: number) =>
@@ -1774,7 +1773,7 @@ export const Scenery = ({
         fogClaim.set(voidFogColor, near, far);
       } else fogClaim.clear();
     }
-    // The void's background darkens by its own light: out of its fog, not a medium's.
+    // The subsurface's background darkens by its own light: out of its fog, not a medium's.
     material.backgroundFogged = !fogClaim?.shown;
 
     // The subsurface's own light below the seabed, eased into over `transition`.
@@ -1822,7 +1821,7 @@ export const Scenery = ({
       (material.uniforms.uScenerySeaCutawayGrip.value as Vector2).x = 0;
     }
 
-    // Whether the void can show from above the lid, as through this frame's cutaway.
+    // Whether the subsurface can show from above the lid, as through this frame's cutaway.
     const voidOpen = material.voidOpenFromAbove(cutsSeabed);
 
     // The background's layers where they can show from here; each draws nothing elsewhere.

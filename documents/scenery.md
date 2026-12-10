@@ -9,8 +9,8 @@ anywhere under it:
 | Component | Adds |
 |--|--|
 | `<SceneryClouds>` | 3D clouds, from sea level to space, from a `Weather` (see [clouds.md](./clouds.md)) |
-| `<ScenerySea>` | an endless sea over the relief's seabed, and the void below it |
-| `<SceneryVoid>` | the void's look below a level (with a sea, its seabed) |
+| `<ScenerySea>` | an endless sea over the relief's seabed, and the subsurface below it |
+| `<ScenerySubsurface>` | the subsurface below a level (with a sea, its seabed): its look, and the light there |
 | `<SceneryCutaway>` | a cut through the sea's water and seabed in front of the view |
 | `<SceneryStage>` | the sea, the seabed and the relief on real geometry about the field |
 
@@ -241,7 +241,7 @@ bright band along the horizon, and the clear sky above it closes onto the horizo
 camera rises out of it. The far clouds, seen through little of it, stay crisp. Real haze
 grows over the day, as the sun mixes the air, and is thicker in summer: neither changes by
 itself here, but a host can drive `haze` and `hazeHeight` with the time or the season.
-Heights are measured from the sea's `level` (the void's lid without a sea). With the sky off
+Heights are measured from the sea's `level` (the subsurface's lid without a sea). With the sky off
 (`sky={false}`, see [No sky](#no-sky-sky-and-backgroundgradient)) its haze is not drawn; the
 sky's light is read through it as ever.
 Inside a `<Weather>`, `visibility`, `haze` and `hazeHeight` left out are
@@ -402,8 +402,9 @@ graticule, until 2026-11-23. Past its reach the background draws the sea;
 from space, all of it (flat planes cannot stand for the globe there). It claims the sea
 only while the camera is over its rectangle on the field's half of the Earth
 (`SceneryMaterial`'s `claimStage`): off it, its sunk planes would miss some of what it
-claims, and a point on the far side would project back inside it. The void and the subsurface, the views from in
-the water and below the seabed, and the bakes stay flat: the bakes film a level horizon, as
+claims, and a point on the far side would project back inside it. The view from in the water
+and the bakes stay flat (the subsurface's lid curves, see
+[The subsurface](#the-subsurface-scenerysubsurface)): the bakes film a level horizon, as
 a few degrees barely change the light, so climbing never bakes. The view from in the water
 is level under the camera's own up (`globeCameraUp`), the scene's over the disc: by the
 field's, 500 km off its surface and seabed tilted 4.5°, the window to the sky skewed and a
@@ -430,7 +431,7 @@ the air's bake, the 3D clouds' bake and the scene light's sun or moon, which the
 publishes for them each frame (`sceneSky`; [water.md, One sky](./water.md#basic-usage)).
 
 The bakes are made once for each zone the camera can be in — the air over the sea, the
-water in it and, below the seabed (or the void's level), the `subsurface` — and swapped as
+water in it and, below the seabed (or the subsurface's level), the subsurface — and swapped as
 the camera crosses a level, so a moving camera never bakes. In the water the light dims
 with depth. Every zone is filmed with one small program of its own
 (`scenery-bake-fragment.glsl`, built 2026-11-18): the light is smooth, so none of the
@@ -486,10 +487,11 @@ the scenery's registry (`ScenerySkyOverlay`); a change to them makes the bakes d
 bakes (`uGlobe`, `uWaterCharts`) were `new Vector4()`, whose w of 1 is the globe's switch: the
 bakes drew the globe on with no radius, and half their sea lay in night.
 
-`subsurface` is the light where the sky's own means nothing: below the seabed, and
-wherever the background is not drawn (`background: false`). By default it is a dark backdrop
-with soft light panels above and below the horizon (`panels`, see `ScenerySubsurface`); give
-`map` (an equirectangular or cube texture) to use one of your own instead. The directional
+`<ScenerySubsurface>`'s `environment` and `light` are the light where the sky's own means
+nothing: below the seabed, and wherever the background is not drawn (`background: false`);
+without one, their defaults. By default the `environment` is a dark backdrop with soft light
+panels above and below the horizon (`panels`, see `ScenerySubsurfaceEnvironment`); give `map`
+(an equirectangular or cube texture) to use one of your own instead. The directional
 light changes too: below the seabed it is the subsurface's `light`, steady whatever the time
 of day, rather than the sun's or the moon's. By default it is fixed (azimuth 200°,
 elevation 45°, white, the sun's `intensity`); with `followSun` it turns
@@ -500,7 +502,9 @@ real sun, the sea's glint and the bakes included; data seen from there through a
 lit as the scene is.
 
 ```tsx
-<Scenery subsurface={{ light: { followSun: true, elevationRange: [25, 55], transition: 0.5 } }} />
+<Scenery>
+  <ScenerySubsurface light={{ followSun: true, elevationRange: [25, 55], transition: 0.5 }} />
+</Scenery>
 ```
 
 `background: false` hides the sky (and its stage) instantly: nothing is rebuilt or baked
@@ -511,7 +515,7 @@ again, and the scene stays lit, by the subsurface.
 `sky={false}` draws none of the sky: no air, sun disc, moon, stars, planets or clouds, nor the
 air's haze over the ground and the sea. What is behind the scene shows in its place: its
 `scene.background`, or the canvas' clear colour. All else is as with the sky: the sea, the
-void and a stage are drawn as ever, the scene is lit as with it (the sun's and the moon's
+subsurface and a stage are drawn as ever, the scene is lit as with it (the sun's and the moon's
 light, the sea's glint with them, the environment and the light probe baked from the sky),
 and the seas reflect it, the `Water`s and a `ZoneStack`'s too. It is a uniform: switching it
 recompiles nothing, and the bakes come out the same. Until 2026-12-10 the void's gradient
@@ -539,8 +543,8 @@ block, from whatever it is then, and hands it back on leaving.
 
 `<ScenerySea>` adds a sea: a wavy surface at `level` over its seabed — the `World`'s
 `<GeoRelief>`, flat `depth` below the surface where it has no data — seen from above, from
-inside the water and, below the seabed, as the void. With a sea the void below its seabed is
-always there; `<SceneryVoid>` sets its look.
+inside the water and, below the seabed, as the subsurface. With a sea the subsurface below its
+seabed is always there; `<ScenerySubsurface>` sets its look and its light.
 
 ```tsx
 <Scenery>
@@ -555,9 +559,9 @@ from the sky. `water: false` leaves the seabed dry.
 The seabed is the `World`'s `<GeoRelief>` (see [Relief](./relief.md)): its ground where its
 layers have data, and flat at the sea's `depth` where they have none. A `<GeoRelief />` with
 no layers is the flat seabed alone, which the sky and a stage draw themselves, no tiles
-loaded. Without one, or with it hidden (`visible={false}`), there is no seabed: the void lies
-below the water, seen through it from above, while from the void its lid is still a roof, as
-under a seabed (see [The void](#the-void-sceneryvoid)).
+loaded. Without one, or with it hidden (`visible={false}`), there is no seabed: the subsurface
+lies below the water, seen through it from above, while from the subsurface its lid is still a
+roof, as under a seabed (see [The subsurface](#the-subsurface-scenerysubsurface)).
 
 ```tsx
 <World frame={frame}>
@@ -609,7 +613,7 @@ at 60 % of its saturation and 80 % of its light (`SceneryMaterial.seabedColor`),
 relief, the stage's seabed and the background alike.
 
 The relief's `fieldOpacity` (default 1)
-lets the void, or the scene under a stage's seabed, show through it. Each of these only
+lets the subsurface, or the scene under a stage's seabed, show through it. Each of these only
 changes uniforms, except that crossing a `fieldOpacity` of 1 makes a stage's seabed
 materials again (see Performance). The seabed's look (the relief's `seabed`, a
 `ReliefSeabed`) is lit with the model and options of a
@@ -735,7 +739,7 @@ Each occupant:
   frame at no cost. A `ZoneStack` hands out its own through `onCut`. They must be in the
   scene frame. The relief over the occupant stays whole by default (`keepBed`), as the
   occupant's floor; with `keepBed: false` it is cut with the occupant inside the outline,
-  for one occupant at most, and the void shows through the opening.
+  for one occupant at most, and the subsurface shows through the opening.
 - `anchor` is the occupant's own group, drawn outside the `Scenery`, which the stage places
   on the globe about the outline's middle (see `SceneryAnchor`): over the disc, where an
   occupant lies, that moves nothing. How the scene places itself on the Earth, a `World`
@@ -813,26 +817,30 @@ turned or not; a circle; or a polygon's rings, its offset applied), `boundaryDis
 holds a field's outline or its data's footprint, for a stage as tight as a polygon at the
 cost of a box.
 
-## The void (`SceneryVoid`)
+## The subsurface (`ScenerySubsurface`)
 
-`<SceneryVoid>` puts a lid overhead below a `level`, so a camera under the ground does not see
-the sky. It is part of the background, so it never hides anything in the scene, including
-objects above the level. A `<ScenerySea>` turns the void on below its seabed by itself (then
-the void's `level` is the seabed's, and `<SceneryVoid>` only sets its look), and with or without
-a seabed its lid is a roof from below. It is laid out by the camera's own up (the look frame),
-so the void is the same under any field.
+`<ScenerySubsurface>` puts a lid overhead below a `level`, so a camera under the ground does not
+see the sky, and sets the light down there (`environment` and `light`, see
+[Lighting the scene](#lighting-the-scene)). It is part of the background, so it never hides
+anything in the scene, including objects above the level. A `<ScenerySea>` turns the subsurface
+on below its seabed by itself (then its `level` is the seabed's, and `<ScenerySubsurface>` only
+sets its look and light), and with or without a seabed its lid is a roof from below. It is laid
+out by the camera's own up (the look frame), so the subsurface is the same under any field. Its
+props are grouped: `lid`, `fog` and `adaptation` for its look, `environment` and `light` for its
+light; `sceneryDefaults.subsurface` holds their defaults. Until 2026-12-10 it was `SceneryVoid`,
+its light the `Scenery`'s `subsurface` prop.
 
 On the globe the lid is the inside of a sphere all round the camera: the seabed's underside a
 gigantic hollow sphere, lit near the camera, black far off and across (2026-12-10). On a flat
 world (the globe off) the same lid lies level, black below the horizon, where the relief's
 underside recedes into the black by its distance (`SCENERY_VOID_LID_NEAR`, 60 km). Its colour
-(`colors.lid`) is the average its rock varies about (`sceneryVoidLidRock`, `void-rock.glsl`: a
+(`lid.color`) is the average its rock varies about (`sceneryVoidLidRock`, `void-rock.glsl`: a
 `RockTexture` baked once, `SceneryVoidRock`, the lid even until it is in); the rock washes out
-with distance to that plain colour (`rockFade`, by e; past 4.6 times it, not read), so far off
-nothing repeats. With distance the lid takes on a tint (`colors.lidTint`, all but 1/e of it over
-`tintFade`), as by light scattered between, and its light falls to black at `reach` in the
-shape `lightShape` gives: linear, smooth, power, exponential, logarithmic or inverse-square,
-`lightFade` how steep and `lightExponent` reshaping any of them. The relief's underside, the
+with distance to that plain colour (`lid.rockFade`, by e; past 4.6 times it, not read), so far
+off nothing repeats. With distance the lid takes on a tint (`lid.tint`, all but 1/e of it over
+`lid.tintFade`), as by light scattered between, and its light falls to black at `lid.reach` in
+the shape `lid.falloff` gives: linear, smooth, power, exponential, logarithmic or
+inverse-square, `lid.fade` how steep and `lid.exponent` reshaping any of them. The relief's underside, the
 background and a stage's flat seabed from below are all shaded by the one function
 (`sceneryVoidCeilingOver`), so they meet without a seam.
 
@@ -846,18 +854,18 @@ eyes adapt (`adaptation`): the view rises from black over `brighten` while the l
 the fog reach out from the camera over `spread`; coming up, it is gone at once. What lies in the
 scene is dimmed through the fog: while it brightens, the fog's near edge lies behind the camera,
 where what is at the camera is dimmed as the lid is, and its clear zone comes back over the
-last tenth (`sceneryVoidFogRange`). So without the fog only the void adapts. ⚠️ Not through the
+last tenth (`sceneryVoidFogRange`). So without the fog only the lid adapts. ⚠️ Not through the
 light: trajectories, tubes and much host content are unlit.
 
 From above, wherever nothing at the seabed's level hides it — no seabed (the relief off), the
-cutaway taking it, a stage occupant's cut — each is a window onto the same void
+cutaway taking it, a stage occupant's cut — each is a window onto the same subsurface
 (`sceneryVoidBelow`, scenery.glsl): on the globe the view passes through the lid and meets the
 sphere's far side from inside, shaded as the lid is from below and lit by its distance from the
 camera; on a flat world, black. ⏳ Its look from outside the sphere altogether, a faint outline
 as of a hologram, is to come.
 
-Under the `World`'s relief the void starts under the relief, at whatever depth: over
-it, down a trench below the sea's `depth`, the camera is still in the water. From the void
+Under the `World`'s relief the subsurface starts under the relief, at whatever depth: over
+it, down a trench below the sea's `depth`, the camera is still in the water. From the subsurface
 the relief itself is the lid — its underside, shaded as the flat lid is, raked by a level
 light at the subsurface light's bearing (`SceneryMaterial.setVoidLight`) so its shape
 shows — and nothing above it is drawn: not the water,
@@ -875,7 +883,7 @@ on the lid (`detail`). Removed for the lid sphere alone: its floor may come back
 cooled embers deep under the lid, its walls for a crater mode. The last commit with it:
 `git log -1 -- src/components/Scenery/scenery-hollow.ts`.
 
-- ⏳ Open (2026-12-10): fog of our own. The void's fog and a zone stack's interior fog share
+- ⏳ Open (2026-12-10): fog of our own. The subsurface's fog and a zone stack's interior fog share
   one linear three `Fog` (`SceneFog`, `sdk/utils/scene-fog.ts`), as three compiles a
   material for whether the scene has a fog and of which kind: swapping linear for
   exponential recompiles every program. Our own fog shader code, with helpers for hosts to
@@ -957,7 +965,7 @@ at all, while the ground hides it from the camera:
 - **When.** The ground hides a side while it is closed: the `Scenery` drawn and ready,
   with a sea whose seabed is on and opaque (`seabedOpacity` 1), and nothing opening it: no
   `SceneryCutaway` taking the seabed, no stage occupant's cut through it, no `debug.hide`. Then from above the seabed what lies below it is left out, and from below
-  it (in the void, in rock) what lies above it. Near the seabed, through any opening, and
+  it (in the subsurface, in rock) what lies above it. Near the seabed, through any opening, and
   without a `Scenery`, both sides are drawn.
 - **Why.** The seabed hides what lies under it by depth, but with a logarithmic depth
   buffer (the recommended one) every draw writes its own depth, so nothing is rejected
@@ -982,7 +990,7 @@ default):
 | Layer | Drawn from | What |
 |--|--|--|
 | `sky` | `<Scenery>` | the air, sun, moon and stars; not drawn with `sky={false}` |
-| `void` | `<SceneryVoid>`, or a sea | below its level, the lid and the depths over everything; above it, the depths only where the sea's layers leave them showing (no seabed, a see-through one, the cutaway, a stage's opening) |
+| `void` | `<ScenerySubsurface>`, or a sea | below its level, the lid and the depths over everything; above it, the depths only where the sea's layers leave them showing (no seabed, a see-through one, the cutaway, a stage's opening) |
 | `sea` | `<ScenerySea>` | the seabed seen through the water from the air |
 | `water` | `<ScenerySea>` | the view from in the water |
 | `surface` | `<ScenerySea>` | the sea's surface, at the next `renderOrder` |
@@ -994,11 +1002,11 @@ surface layer, drawing themselves. Transparent parts draw after everything. It w
 `RenderingPipeline` of `OITRenderPass` + `OutputPass`.
 
 - Each layer is a program of its own, compiled with only the switches it needs
-  (`sceneryLayerDefines`): adding a void compiles its layer and nothing else; the seabed's detail only the sea's, the water's and the
+  (`sceneryLayerDefines`): adding a subsurface compiles its layer and nothing else; the seabed's detail only the sea's, the water's and the
   stages'. The sky's own (`SceneryMaterial`) never recompiles: `sky` is a uniform.
 - Each frame a layer that can show nothing from where the camera is is not drawn at all
   (`sceneryLayersShown`): in the water the sky only through a cutaway's cut;
-  below the seabed only the void; from the air the void only while something opens the
+  below the seabed only the subsurface; from the air the subsurface only while something opens the
   seabed onto it. Each shader still finds where it draws itself, so near a level both
   sides are drawn and nothing is missed.
 - Over the sea's horizon the sea's and the surface layers leave before any work
@@ -1013,7 +1021,7 @@ surface layer, drawing themselves. Transparent parts draw after everything. It w
   layers give what one program would (measured: identical to the last two decimals of a
   block mean in every pose). Without one, R3F draws to the canvas and three tone maps and
   encodes each layer before it is blended, so where a layer is partly see-through it
-  differs a little: the edge of a see-through seabed shows slightly dimmer, and so do the cutaway's cut seen from in the water and the void
+  differs a little: the edge of a see-through seabed shows slightly dimmer, and so do the cutaway's cut seen from in the water and the subsurface
   fading in without a sea. The sea's surface layer has always been drawn that way.
 
 ⚠️ An opaque object that writes no depth (`depthWrite: false` without `transparent`) is
@@ -1121,7 +1129,7 @@ ShaderChunk.logdepthbuf_pars_fragment = ShaderChunk.logdepthbuf_pars_fragment.re
   programs, and no copies of them. Until 2026-11-18 they filmed the background's layers,
   sharing their programs only within a `RenderingPipeline` and with the same lights, and
   otherwise compiling copies after what was drawn.
-- The textures and volumes drawn once on the GPU (the void's lid's rock, the clouds'
+- The textures and volumes drawn once on the GPU (the subsurface's lid's rock, the clouds'
   cover volume) call their heavy function from one loop (the five taps of a gradient, the
   masses' warp) and take their loop counts times a uniform `uLoops` / `uCoverLoops` of 1
   (`bakeTexture` sets `uLoops`), so Direct3D keeps them as loops. Same arithmetic, so the
@@ -1231,9 +1239,9 @@ fill-bound: they scale with the pixels drawn, about double at 1080p.
   unchanged at 300 m and 2 km. What is left is its reach and the stage's tests. A stage whose
   surface is hidden (`debug.hide`) compiles its seabed without the skip.
 
-### The void
+### The subsurface
 
-Under the lid the background shades no sky at all: the void covers all of it. From below,
+Under the lid the background shades no sky at all: the subsurface covers all of it. From below,
 a stage's flat seabed shades no sea floor (only seen from above). Measured with the void's
 walls, since removed (2026-11-03), on StageDebug, the sea and seabed on, 210 spheres, Iris Xe
 at 1.92 megapixels, they cost 0.5–2.5 ms a frame below the lid: their mesh, which wrote its
@@ -1258,7 +1266,7 @@ story drawing a `<Scenery>` takes its controls from one module,
 `src/storybook/components/scenery-controls.ts`, so a control has the same name everywhere: the
 basic ones show in every story, the advanced and debug ones only in `StageDebug`
 (`sceneryArgTypes({ debug: true })`), keeping their defaults elsewhere. Their features come
-from one component too (`SceneryArgsFeatures`): the sea, the void, the graticule, the cutaway
+from one component too (`SceneryArgsFeatures`): the sea, the subsurface, the graticule, the cutaway
 and the clouds, a sky preset (`clouds`, `clear` by default but in the Timelapse, `fair`) at a
 quality (`cloudsQuality`), in every story; the Clouds story builds its own weather and leaves
 the shared preset out.
@@ -1268,7 +1276,7 @@ the shared preset out.
 | File | Role |
 |--|--|
 | `Scenery.tsx` | the component: props and its features' → material, the layers and which are drawn each frame, the directional light, the bakes |
-| `ScenerySea.tsx`, `SceneryVoid.tsx` | the features: each hands its props to the `Scenery` (`scenery-registry.ts`) |
+| `ScenerySea.tsx`, `ScenerySubsurface.tsx` | the features: each hands its props to the `Scenery` (`scenery-registry.ts`) |
 | `SceneryClouds.tsx`, `scenery-clouds.ts`, `shaders/cloud-*.glsl` | the 3D clouds, which draw themselves and read the scenery's material and `SceneryView` from its registry ([clouds.md](./clouds.md)) |
 | `SceneryCutaway.tsx` | the cutaway: its props, its grip, and its per-frame placement, which the `Scenery` runs |
 | `SceneryGroundSides.tsx`, `scenery-ground-sides.ts` | `SceneryBelowGround` and `SceneryAboveGround`, registered per scene; the `Scenery` shows or hides them each frame (`sceneryGroundShown`) |
@@ -1282,11 +1290,11 @@ the shared preset out.
 | `SceneryStageReliefTiles.tsx`, `scenery-relief-tiles.ts`, `SceneryStageReliefOverview.tsx`, `scenery-relief.ts`, `scenery-relief-atlas.ts` | the relief: its tiles, and its overview past the far plane, read from the same tiles through an index (see [tiles.md](./tiles.md)) |
 | `scenery-defs.ts`, `generators/scenery-relief-tile-generator.ts` | the `sceneryReliefTile` generator: the relief's tiles, for the stage, its overview and the `Minimap` |
 | `scenery-context.ts` | `useScenery`, `useScenerySea` |
-| `shaders/scenery.glsl` | the background's layers: `skyAir`, `sceneryVoidLayer`, `scenerySeaLayer`, `sceneryWaterLayer`, and the sky and void they draw |
+| `shaders/scenery.glsl` | the background's layers: `skyAir`, `sceneryVoidLayer`, `scenerySeaLayer`, `sceneryWaterLayer`, and the sky and subsurface they draw |
 | `shaders/sky-fragment.glsl`, `scenery-layer-fragment.glsl` | the sky's layer, and the others over it (one by its `SCENERY_LAYER_*` define) |
 | `shaders/sky-gradient.glsl` | the gradient alone |
 | `scenery-air-colors.ts`, `shaders/sky-air-colors.glsl`, `sky-air-colors-fragment.glsl` | `SkyAirColors`: the colours the haze fades into, drawn per camera place into a lookup, and its readers |
-| `scenery-void-rock.ts`, `shaders/void-rock.glsl` | the void's lid's rock: baked once (`SceneryVoidRock`), and read at three sizes (`sceneryVoidLidRock`) |
+| `scenery-void-rock.ts`, `shaders/void-rock.glsl` | the subsurface's lid's rock: baked once (`SceneryVoidRock`), and read at three sizes (`sceneryVoidLidRock`) |
 | `BackgroundGradient.tsx`, `sdk/materials/background-gradient.ts` | a gradient as the scene's background, and as a texture (`createBackgroundGradientTexture`) |
 | `shaders/scenery-sea.glsl` | the sea: surface, water, seabed, cutaway |
 | `shaders/stage-fragment.glsl`, `scenery-surface-fragment.glsl` | the stage's parts, and the sea surface layer |
@@ -1302,8 +1310,8 @@ the shared preset out.
 - The layers' shaders return their colour premultiplied (its alpha how much of the layers
   before it it hides), and `scenery-layer-fragment.glsl` draws it unpremultiplied, so three's
   tone mapping, colour space and fog apply as to any colour. Where the sea's floor shows the
-  void, the void's layer and the sea's take the same tests (`scenerySeaShowsVoid`,
-  `scenerySeaFromAirReach`), so the void is drawn under exactly the sea that lets it show.
+  subsurface, its layer and the sea's take the same tests (`scenerySeaShowsVoid`,
+  `scenerySeaFromAirReach`), so the subsurface is drawn under exactly the sea that lets it show.
 - Compiling ahead goes through `precompile` (`src/rendering/precompile.ts`, internal):
   it compiles as the scene draws, i.e. for the `RenderingPipeline`'s render target and
   through the `OITRenderPass`'s variants, each object when its turn in the renderer's
@@ -1377,7 +1385,7 @@ the shared preset out.
     over an edge, the case above); or draw the far stage without such triangles.
 - Below a `fieldOpacity` of 1 the seabed parts compile with `STAGE_SEE_THROUGH`:
   transparent, without depth writes, and with the seabed's opacity as their alpha rather
-  than mixed toward the void behind them.
+  than mixed toward the subsurface behind them.
 - The cutting occupant's `cut` compiles into the relief's material as
   `RELIEF_CUT_OCCUPANT` with `RELIEF_OCCUPANT_SECTION` / `RELIEF_OCCUPANT_FENCE`, bound
   with `applyFenceField` as every fence-cut material is, and applied inside its outline

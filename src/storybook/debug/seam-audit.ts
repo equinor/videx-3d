@@ -224,7 +224,7 @@ function frameStats({ width, height, pixels }: Frame): SeamFrameStats {
     }
   }
   // A pixel on a 1–2 px line: unlike the pixels two away on both sides, which are alike. By as
-  // much as a share of their brightness, at least a few levels: a dark line on the void's dark
+  // much as a share of their brightness, at least a few levels: a dark line on the subsurface's dark
   // lid is a few levels deep.
   let horizontal = 0;
   let vertical = 0;

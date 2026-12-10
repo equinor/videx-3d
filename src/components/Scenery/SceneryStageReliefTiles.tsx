@@ -216,7 +216,7 @@ export type SceneryReliefTileStats = {
 
 type SceneryStageReliefTilesProps = {
   /**
-   * the sky that shades it (sea, air, void), or null to draw it plainly, lit by the scene's
+   * the sky that shades it (sea, air, subsurface), or null to draw it plainly, lit by the scene's
    * lights (see `createReliefTilePlainMaterial`): a change swaps its materials, its tiles kept
    */
   scenery: SceneryMaterial | null;
@@ -324,7 +324,7 @@ type SceneryReliefTileGroundRequest = {
  * is one instance of the same patch, its nodes placed by their latitude and longitude on
  * the globe. With a see-through seabed the tiles over the stage's own area are drawn
  * again, see-through, and the opaque draw leaves that area to them. With a sky it is shaded
- * by it, drawn from below as the void's lid and past the far plane as an overview; without
+ * by it, drawn from below as the subsurface's lid and past the far plane as an overview; without
  * one plainly, and neither. Its tiles stay in whichever.
  */
 export const SceneryStageReliefTiles = ({
@@ -467,7 +467,7 @@ export const SceneryStageReliefTiles = ({
     },
     [gl, seeThroughMaterial],
   );
-  // From under the ground, the void's lid: the same tiles' undersides, drawn instead (see
+  // From under the ground, the subsurface's lid: the same tiles' undersides, drawn instead (see
   // the frame loop). Compiled with the stage's, hidden or not. Without a sky, nothing.
   const belowMaterial = useMemo(
     () => (scenery ? createSceneryReliefTileFromBelowMaterial(material) : null),
@@ -982,8 +982,8 @@ export const SceneryStageReliefTiles = ({
       ground = height === null ? null : level + height;
       under = ground !== null && y < ground;
     }
-    // Under it — in the void, or in rock above the sea's own seabed — the relief is the
-    // void's lid: its undersides are drawn instead of its tops. Without a sky, nothing is:
+    // Under it — in the subsurface, or in rock above the sea's own seabed — the relief is the
+    // subsurface's lid: its undersides are drawn instead of its tops. Without a sky, nothing is:
     // what lies under the ground is seen unhindered. The camera site's answer while it is
     // wanted, the one the sky takes too (`buried`, `trench`).
     for (const [mesh, shows] of [

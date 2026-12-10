@@ -1,4 +1,4 @@
-// The void's lid's rock (scenery-void-rock.ts): a tileable square of rock baked once
+// The subsurface's lid's rock (scenery-void-rock.ts): a tileable square of rock baked once
 // (createRockTexture), read at three sizes, each turned its own way, so close up and far off
 // the lid is rough rock. Needs globe.glsl.
 

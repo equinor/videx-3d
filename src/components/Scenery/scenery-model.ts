@@ -268,80 +268,93 @@ export type SceneryColors = {
 };
 
 /**
- * Below `level`, the void: from under the seabed, the seabed's underside (its lid) is the inside
- * of a gigantic hollow sphere all round the camera, lit near it and black far off (`reach`), with
- * fog and eye adaptation for what lies in it (`fog`, `adaptation`). On a flat world (the globe
- * off) the same lid lies level, black below the horizon. It is part of the background, so it
- * never hides anything in the scene, including objects above the level.
+ * The subsurface below `level` (with a sea, below its seabed), and the light there. From under
+ * the seabed, its underside (the lid) is the inside of a gigantic hollow sphere all round the
+ * camera, lit near it and black far off (`lid`), with fog and eye adaptation for what lies in it
+ * (`fog`, `adaptation`); on a flat world (the globe off) the same lid lies level, black below
+ * the horizon. Drawn with the background, so it never hides anything in the scene, including
+ * objects above the level. Below the seabed, and wherever the background is not drawn, the
+ * scene is lit by its `environment` and `light` instead of the sky.
  */
-export type SceneryVoidProps = {
+export type ScenerySubsurfaceProps = {
   /** height of the lid along `up`, in world units; with a sea, its seabed's. Default 0 */
   level?: number;
-  /** the lid's colours */
-  colors?: {
-    /** the lid, on average: its rock varies about it. Default '#3e3c38' */
-    lid?: ColorRepresentation;
-    /**
-     * The tint the lid takes on with distance, as scattered light between (`tintFade`); its
-     * light still falls to black at `reach`. The lid's own colour for no tint. Default '#222222'
-     */
-    lidTint?: ColorRepresentation;
-  };
-  /** depth below `level` over which the void fades in, in world units; without a sea only, as under one it begins at the seabed. Default 200 */
+  /** depth below `level` over which it fades in, in world units; without a sea only, as under one it begins at the seabed. Default 200 */
   transition?: number;
+  /** how the lid looks from below (see {@link ScenerySubsurfaceLid}) */
+  lid?: ScenerySubsurfaceLid;
   /**
-   * How far the lid is lit, in world units: `colors.lid` where it is near, darkening with the
-   * distance from the camera (`lightShape`), black from this distance on. Default 17820000
+   * Fog over the scene while the camera is under the seabed: it dims what lies far off, toward
+   * `color`, from `start` to `end`. It is a claim on the scene's shared fog (`SceneFog`, a linear
+   * `Fog` as `scene.fog`), so it reaches every material that takes fog, the host's too; inside a
+   * medium (a zone stack's water or rock) that one's fog is drawn instead. The subsurface's
+   * background is left out of it, as the lid darkens by its own light (`lid.reach`). Over the
+   * seabed nothing is fogged. Held while it is on, as installing or removing a scene's fog
+   * recompiles every program; a fog the host set on the scene itself is left alone. It hides
+   * nothing: to stop drawing what lies far off, use the `Distance` component. `false` for none.
+   * Default on
+   */
+  fog?: boolean | ScenerySubsurfaceFog;
+  /**
+   * Eye adaptation on going under the seabed: the view rises from black to full strength over
+   * `brighten`, while the lid's light and the fog reach out from the camera over `spread`, so
+   * what is near shows first. What lies in the scene is dimmed through the fog (`fog`): without
+   * it, only the lid adapts. Coming up, it is gone at once. `false` for none. Default on
+   */
+  adaptation?: boolean | ScenerySubsurfaceAdaptation;
+  /** what lights the scene below the seabed, baked (see {@link ScenerySubsurfaceEnvironment}) */
+  environment?: ScenerySubsurfaceEnvironment;
+  /** the directional light below the seabed (see {@link ScenerySubsurfaceLight}); it needs the Scenery's `sunLight` */
+  light?: ScenerySubsurfaceLight;
+};
+
+/**
+ * How the subsurface's lid looks from below ({@link ScenerySubsurfaceProps.lid}): rough rock
+ * about its `color`, washing out with distance to that colour, tinted with distance toward
+ * `tint`, its light falling from the camera to black at `reach` in the shape `falloff` gives.
+ */
+export type ScenerySubsurfaceLid = {
+  /** its colour, on average: its rock varies about it. Default '#3e3c38' */
+  color?: ColorRepresentation;
+  /**
+   * The tint it takes on with distance, as scattered light between (`tintFade`); its light still
+   * falls to black at `reach`. Its own colour for no tint. Default '#222222'
+   */
+  tint?: ColorRepresentation;
+  /**
+   * Distance from the camera over which it takes on its tint by all but 1/e, in world units:
+   * 1 − e^(−distance / this) of it. Default 10000
+   */
+  tintFade?: number;
+  /**
+   * Distance from the camera over which its rock fades by e, in world units: close by it is
+   * rough rock; farther off it washes out to its plain colour, and past some 4.6 times this it
+   * is not read at all. Default 60000
+   */
+  rockFade?: number;
+  /**
+   * How far it is lit, in world units: its colour where it is near, darkening with the distance
+   * from the camera (`falloff`), black from this distance on. Default 17820000
    */
   reach?: number;
-  /** how the lid's light falls from the camera to black at `reach` (see {@link SceneryVoidLightShape}). Default 'inverse-square' */
-  lightShape?: SceneryVoidLightShape;
+  /** how its light falls from the camera to black at `reach` (see {@link ScenerySubsurfaceFalloff}). Default 'inverse-square' */
+  falloff?: ScenerySubsurfaceFalloff;
   /**
    * How steep the power, exponential, logarithmic and inverse-square falls are near the camera,
    * in world units: the power and exponential fall by e over about this distance, the inverse
    * square to half. As long as `reach` or longer, they are almost even. Default 1600000
    */
-  lightFade?: number;
+  fade?: number;
   /**
    * Shapes any fall: it is taken over the distance raised to this, as a share of `reach`. Below 1
    * everything comes sooner, the light falling fast near the camera and lingering far off;
    * above 1 later, the light held near and falling late. Default 1
    */
-  lightExponent?: number;
-  /**
-   * Distance from the camera over which the lid takes on its tint (`colors.lidTint`)
-   * by all but 1/e, in world units: 1 − e^(−distance / this) of it. Default 10000
-   */
-  tintFade?: number;
-  /**
-   * Distance from the camera over which the lid's rock fades by e, in world units:
-   * close to the lid it is rough rock; farther off it washes out to the lid's plain colour, and
-   * past some 4.6 times this it is not read at all. Default 60000
-   */
-  rockFade?: number;
-  /**
-   * Fog over the scene while the camera is under the seabed: it dims what lies far off, toward
-   * `color`, from `start` to `end`. It is a claim on the scene's shared fog (`SceneFog`, a linear
-   * `Fog` as `scene.fog`), so it reaches every material that takes fog, the host's too; inside a
-   * medium (a zone stack's water or rock) that one's fog is drawn instead. The void's background
-   * is left out of it, as it darkens by its own light (`reach`). Over the seabed nothing is
-   * fogged. Held while it is on, as installing or removing a scene's fog recompiles every
-   * program; a fog the host set on the scene itself is left alone. It hides nothing: to stop
-   * drawing what lies far off, use the `Distance` component. `false` for none. Default on
-   */
-  fog?: boolean | SceneryVoidFog;
-  /**
-   * Eye adaptation on going under the seabed: the view rises from black to full strength over
-   * `brighten`, while the void's light and its fog reach out from the camera over `spread`, so
-   * what is near shows first. What lies in the scene is dimmed through the void's fog (`fog`):
-   * without it, only the void itself adapts. Coming up, it is gone at once. `false` for none.
-   * Default on
-   */
-  adaptation?: boolean | SceneryVoidAdaptation;
+  exponent?: number;
 };
 
-/** The void's fog ({@link SceneryVoidProps.fog}). */
-export type SceneryVoidFog = {
+/** The subsurface's fog ({@link ScenerySubsurfaceProps.fog}). */
+export type ScenerySubsurfaceFog = {
   /** what it dims toward. Default black */
   color?: ColorRepresentation;
   /** distance from the camera, in world units, nearer than which nothing is fogged. Default 50000 */
@@ -350,22 +363,22 @@ export type SceneryVoidFog = {
   end?: number;
 };
 
-/** The void's eye adaptation ({@link SceneryVoidProps.adaptation}); 0 for at once. */
-export type SceneryVoidAdaptation = {
-  /** seconds the void's light and its fog take to reach out from the camera to their full distances. Default 1.5 */
+/** The subsurface's eye adaptation ({@link ScenerySubsurfaceProps.adaptation}); 0 for at once. */
+export type ScenerySubsurfaceAdaptation = {
+  /** seconds the lid's light and the fog take to reach out from the camera to their full distances. Default 1.5 */
   spread?: number;
   /** seconds the view takes to rise from black to full strength. Default 1.5 */
   brighten?: number;
 };
 
 /**
- * The void's fog's edges, `[near, far]`, its own `start` to `end` as the eyes adapt: reached
+ * The subsurface's fog's edges, `[near, far]`, its own `start` to `end` as the eyes adapt: reached
  * out to `spread` of them (0 to 1), and `brightness` (0 to 1) of full strength. The fog is
  * three's linear one, smoothstep(near, far, d), which cannot both dim everything evenly and
  * leave what is nearer than `start` untouched. So while brightening its near edge lies behind
- * the camera, where what is at the camera is dimmed by 1 − `brightness`, as the void itself
+ * the camera, where what is at the camera is dimmed by 1 − `brightness`, as the lid itself
  * is, and what is farther more; the clear zone (`start · spread`) comes back only over the
- * last tenth, continuously, what is near leading the void by a few percent at most.
+ * last tenth, continuously, what is near leading the subsurface by a few percent at most.
  */
 export function sceneryVoidFogRange(
   start: number,
@@ -385,18 +398,18 @@ export function sceneryVoidFogRange(
 }
 
 /**
- * How the void's lid's light falls with the distance from the camera
- * ({@link SceneryVoidProps.lightShape}), from its full colour at the camera to black at `reach`;
- * `x` the distance as a share of `reach`, raised to `lightExponent`, `k` `reach / lightFade`:
+ * How the subsurface's lid's light falls with the distance from the camera
+ * ({@link ScenerySubsurfaceLid.falloff}), from its full colour at the camera to black at `reach`;
+ * `x` the distance as a share of `reach`, raised to `exponent`, `k` `reach / fade`:
  * - `'linear'`: evenly, 1 − x.
  * - `'smooth'`: an S, held near, falling fastest halfway, easing into black: 1 − smoothstep(x).
  * - `'power'`: fast near, slowing into black: (1 − x)^k.
  * - `'exponential'`: fast near, ever slower, a long faint tail: e^(−k·x), eased to 0 at `reach`.
  * - `'logarithmic'`: faster still near, then slowly: 1 − ln(1 + k·x) / ln(1 + k).
- * - `'inverse-square'`: as a lamp's light, held over the first `lightFade`, then falling with
+ * - `'inverse-square'`: as a lamp's light, held over the first `fade`, then falling with
  *   the square of the distance: 1 / (1 + (k·x)²), eased to 0 at `reach`.
  */
-export type SceneryVoidLightShape =
+export type ScenerySubsurfaceFalloff =
   | 'linear'
   | 'smooth'
   | 'power'
@@ -404,9 +417,9 @@ export type SceneryVoidLightShape =
   | 'logarithmic'
   | 'inverse-square';
 
-/** The index each {@link SceneryVoidLightShape} has in the shader (scenery.glsl). */
-export const SCENERY_VOID_LIGHT_SHAPE_INDEX: Record<
-  SceneryVoidLightShape,
+/** The index each {@link ScenerySubsurfaceFalloff} has in the shader (scenery.glsl). */
+export const SCENERY_SUBSURFACE_FALLOFF_INDEX: Record<
+  ScenerySubsurfaceFalloff,
   number
 > = {
   linear: 0,
@@ -429,9 +442,9 @@ export type ScenerySeaWater = Omit<
 
 /**
  * An endless sea: a wavy surface at `level` over its seabed, seen from above, from inside the
- * water and, below the seabed, as the void. The seabed is the ground of the `World`'s
+ * water and, below the seabed, as the subsurface. The seabed is the ground of the `World`'s
  * `GeoRelief`, flat `depth` below the surface where the relief has no data; without one the
- * void lies below the water. The water takes the `Water` component's props, so one object can
+ * subsurface lies below the water. The water takes the `Water` component's props, so one object can
  * drive both. It is part of the background, so it never hides anything in the scene.
  */
 export type ScenerySeaProps = ScenerySeaWater & {
@@ -442,7 +455,7 @@ export type ScenerySeaProps = ScenerySeaWater & {
   /**
    * depth of the water below the surface, in world units: where the seabed lies flat where the
    * `GeoRelief` has no data (and its tiles' base, unless it gives a `depth` of its own); without
-   * one, the void's lid. Default 100
+   * one, the subsurface's lid. Default 100
    */
   depth?: number;
   /**
@@ -454,7 +467,7 @@ export type ScenerySeaProps = ScenerySeaWater & {
   quality?: WaterQuality;
 };
 
-/** The colour and intensity of a {@link ScenerySubsurface}'s light panels. */
+/** The colour and intensity of a {@link ScenerySubsurfaceEnvironment}'s light panels. */
 export type ScenerySubsurfacePanel = {
   /** Default `#ffffff` */
   color?: ColorRepresentation;
@@ -485,12 +498,12 @@ export type ScenerySubsurfaceLight = {
 };
 
 /**
- * The light below a {@link Scenery}'s seabed (or its abyss level), and wherever the sky is not
- * drawn, where its own light means nothing: a dark backdrop and soft light panels, some
- * above the horizon and some below, fixed in the sky's up/north frame, or a map of your
- * own; and a steady directional light in place of the sun's.
+ * What lights the scene below a {@link Scenery}'s seabed (or the subsurface's level), and
+ * wherever the background is not drawn ({@link ScenerySubsurfaceProps.environment}), baked into
+ * the environment map and the light probe: a dark backdrop and soft light panels, some above the
+ * horizon and some below, fixed in the sky's up/north frame, or a map of your own.
  */
-export type ScenerySubsurface = {
+export type ScenerySubsurfaceEnvironment = {
   /** a map of your own instead of the backdrop and the panels: an equirectangular or cube texture, as for `scene.background` */
   map?: Texture;
   /** scales the backdrop and the panels. Default 1 */
@@ -504,8 +517,6 @@ export type ScenerySubsurface = {
   };
   /** the light panels; the ones below the horizon take `below` where given */
   panels?: ScenerySubsurfacePanel & { below?: ScenerySubsurfacePanel };
-  /** the directional light (see {@link ScenerySubsurfaceLight}); it needs the Scenery's `sunLight` */
-  light?: ScenerySubsurfaceLight;
 };
 
 /** Which of a {@link Scenery}'s environments lights the scene. */
@@ -523,7 +534,7 @@ export type SceneryZoneLevels = {
   seaGround?: number | null;
   /** a cutaway is on: the scene is lit as from above the water, wherever the camera is */
   cutaway?: boolean;
-  /** the sky itself is drawn: neither hidden nor the void's gradient in its place */
+  /** the background is drawn (`SceneryProps.background`) */
   background: boolean;
 };
 
@@ -531,8 +542,8 @@ export type SceneryZoneLevels = {
  * The environment for a camera at `height` along up: the air above the sea (or the
  * abyss level), the water below its surface, and the subsurface below its seabed — an
  * occupant's own where it has one, which above the sea is land: in it, the camera is in
- * rock. A dry sea, or one with a cutaway, is air down to the seabed, and a sky not drawn,
- * or drawn as the void's gradient, is all subsurface.
+ * rock. A dry sea, or one with a cutaway, is air down to the seabed, and a background not
+ * drawn is all subsurface.
  */
 export function sceneryZone(
   height: number,
@@ -552,7 +563,7 @@ export function sceneryZone(
 export const SCENERY_WATER_BAKE_DEPTH = 1;
 
 /**
- * The void's lid over a camera at `height` along up, while it is in the ground: the ground
+ * The subsurface's lid over a camera at `height` along up, while it is in the ground: the ground
  * under it where a stage draws its own (`seaGround`), else the sea's flat seabed. From
  * there the lid hides all above it — the relief draws its underside, the sea and the sky
  * are not drawn — so nothing lying above it need be drawn either. Null over the ground, and
@@ -580,7 +591,7 @@ export function sceneryWaterDimming(depth: number, fogDensity: number) {
   );
 }
 
-/** A {@link ScenerySubsurface} with its defaults filled in, as colours in the working space. */
+/** A {@link ScenerySubsurfaceEnvironment} with its defaults filled in, as colours in the working space. */
 export type ScenerySubsurfaceColors = {
   top: Color;
   bottom: Color;
@@ -591,9 +602,9 @@ export type ScenerySubsurfaceColors = {
 };
 
 export function scenerySubsurfaceColors(
-  subsurface: ScenerySubsurface = {},
+  subsurface: ScenerySubsurfaceEnvironment = {},
 ): ScenerySubsurfaceColors {
-  const defaults = sceneryDefaults.subsurface;
+  const defaults = sceneryDefaults.subsurface.environment;
   const scale = subsurface.intensity ?? defaults.intensity;
   const panels = subsurface.panels ?? {};
   const color = panels.color ?? defaults.panels.color;
@@ -676,22 +687,35 @@ export const sceneryDefaults = {
   horizonBlend: 0.04,
   globe: true,
   discScale: 1,
-  void: {
+  subsurface: {
     level: 0,
-    colors: {
-      // The lid's colour on average, under its rock, and the tint it takes on far off.
-      lid: '#3e3c38',
-      lidTint: '#222222',
-    },
     transition: 200,
-    reach: 17820000,
-    lightShape: 'inverse-square' as SceneryVoidLightShape,
-    lightFade: 1600000,
-    lightExponent: 1,
-    tintFade: 10000,
-    rockFade: 60000,
+    lid: {
+      // Its colour on average, under its rock, and the tint it takes on far off.
+      color: '#3e3c38',
+      tint: '#222222',
+      tintFade: 10000,
+      rockFade: 60000,
+      reach: 17820000,
+      falloff: 'inverse-square' as ScenerySubsurfaceFalloff,
+      fade: 1600000,
+      exponent: 1,
+    },
     fog: { color: '#000000', start: 50000, end: 100000 },
     adaptation: { spread: 1.5, brighten: 1.5 },
+    environment: {
+      intensity: 1,
+      colors: { top: '#4a5058', bottom: '#1c1f24' },
+      panels: { color: '#ffffff', intensity: 3 },
+    },
+    light: {
+      followSun: false,
+      azimuth: 200,
+      elevation: 45,
+      elevationRange: [30, 60],
+      color: '#ffffff',
+      transition: 0,
+    },
   },
   sea: {
     level: 0,
@@ -705,19 +729,6 @@ export const sceneryDefaults = {
       shininess: 24,
       ambient: [1.35, 0.5],
       detail: 'seabed',
-    },
-  },
-  subsurface: {
-    intensity: 1,
-    colors: { top: '#4a5058', bottom: '#1c1f24' },
-    panels: { color: '#ffffff', intensity: 3 },
-    light: {
-      followSun: false,
-      azimuth: 200,
-      elevation: 45,
-      elevationRange: [30, 60],
-      color: '#ffffff',
-      transition: 0,
     },
   },
 } as const;

@@ -114,7 +114,7 @@ function dataMaterial(material: ShaderMaterial): ShaderMaterial {
  * The relief drawn from data tiles (the tiles redesign's prototype, documents/tiles-redesign.md),
  * in place of a `GeoRelief`, in a `World`, under a `GeneratorsProvider` and a `CompanionProvider`
  * whose workers register the `dataTile` generator and `dataTileFrameTask`. Drawn as `GeoRelief`
- * draws its tiles — its materials, looks, the sky's air and water and the void's lid — but
+ * draws its tiles — its materials, looks, the sky's air and water and the subsurface's lid — but
  * each tile a Delatin mesh of its data, all in one batched draw. Its tiles are the `World`'s
  * (documents/tiles-redesign.md, "Tiles as a service"): a store (`RELIEF_TILES`) with the base
  * level first, within the `World`'s budget, and the camera's selection of it

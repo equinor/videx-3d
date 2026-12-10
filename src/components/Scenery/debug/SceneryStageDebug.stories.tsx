@@ -305,7 +305,7 @@ const StageDebug = (storyArgs: StageDebugArgs) => {
         <SceneryArgsFeatures
           args={args}
           sea={{ level: LEVEL, depth: DEPTH }}
-          void={{}}
+          subsurface={{}}
         />
         {args.stage && (
           <SceneryStage
@@ -473,7 +473,7 @@ const meta = {
         },
         tint: {
           description:
-            'Tint each part by what draws it. The sky: its sea, seabed and void red, what it leaves to the stage purple, its surface layer orange. The stage: surface blue, flat seabed green, the relief amber.',
+            'Tint each part by what draws it. The sky: its sea, seabed and subsurface red, what it leaves to the stage purple, its surface layer orange. The stage: surface blue, flat seabed green, the relief amber.',
           table: { category: 'Debug' },
         },
         outline: sceneryOutlineArgType,

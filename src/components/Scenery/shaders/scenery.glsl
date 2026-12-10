@@ -79,7 +79,7 @@ uniform float uScenerySeaTrench;
 // water however shallow the sea. sceneryLayersShown takes the same.
 #define SCENERY_SEA_TRENCH_LIFT min(1.0, 0.5 * uScenerySeaDepth)
 
-// Debug tints (SceneryDebug.tint): the sky's own sea, seabed and void; what it leaves to a
+// Debug tints (SceneryDebug.tint): the sky's own sea, seabed and subsurface; what it leaves to a
 // stage; its surface layer.
 #define SCENERY_DEBUG_SEA vec3(0.9, 0.15, 0.1)
 #define SCENERY_DEBUG_STAGED vec3(0.55, 0.1, 0.8)
@@ -384,7 +384,7 @@ uniform float uScenerySeaStageReach;
 // How far from the camera the relief draws its ground from tiles, 0 without one: from
 // in the water and over a dry sea its seabed too (SceneryMaterial.seaReliefReach).
 uniform float uScenerySeaReliefReach;
-// 1 while a stage's occupant's cut opens its seabed to the void (SceneryMaterial.voidOpenings).
+// 1 while a stage's occupant's cut opens its seabed to the subsurface (SceneryMaterial.voidOpenings).
 uniform float uScenerySeaStageOpen;
 // The pixels the sea eases out over at its curved horizon: a dry sea's seabed inside its own
 // (scenerySeaLayer), and with no sky its surface over a fringe past it (scenerySeaSurfaceLayer, a
@@ -444,8 +444,8 @@ uniform vec2 uScenerySeaCutawayCuts; // how much of the water it cuts (1 all, 0 
 #include ./void-rock.glsl
 uniform float uSceneryVoidLevel; // height of the lid along uSceneryUp, world units
 uniform float uSceneryVoidTransition;
-// The lid's light (SceneryVoidProps): black from uSceneryVoidReach (world units) on, falling
-// there in the shape uSceneryVoidLightShape (its index, SCENERY_VOID_LIGHT_SHAPE_INDEX), as
+// The lid's light (ScenerySubsurfaceProps.lid): black from uSceneryVoidReach (world units) on,
+// falling there in the shape uSceneryVoidLightShape (its index, SCENERY_SUBSURFACE_FALLOFF_INDEX), as
 // steep near the camera as uSceneryVoidLightFade (world units) makes it, over the distance as a
 // share of the reach raised to uSceneryVoidLightExponent (sceneryVoidLight). Its rock fades by e
 // to its plain colour over uSceneryVoidRockFade (world units).
@@ -455,11 +455,11 @@ uniform float uSceneryVoidLightFade;
 uniform float uSceneryVoidLightExponent;
 uniform float uSceneryVoidRockFade;
 // How far the eyes have adapted since the camera went under the seabed, each 0 to 1 (the eye
-// adaptation, SceneryVoidProps.adaptation): x the share of its distances the lid's light reaches,
+// adaptation, ScenerySubsurfaceProps.adaptation): x the share of its distances the lid's light reaches,
 // y how near full strength it is.
 uniform vec2 uSceneryVoidAdapt;
-// The lid's colour, on average (SceneryVoidProps.colors.lid), and the tint it takes on with
-// distance (colors.lidTint), all but 1/e of it over uSceneryVoidTintFade (world units).
+// The lid's colour, on average (ScenerySubsurfaceProps.lid.color), and the tint it takes on with
+// distance (lid.tint), all but 1/e of it over uSceneryVoidTintFade (world units).
 uniform vec3 uSceneryVoidLidColor;
 uniform vec3 uSceneryVoidLidTintColor;
 uniform float uSceneryVoidTintFade;
@@ -495,7 +495,7 @@ float sceneryVoidLidFootprint(vec3 hit) {
   return max(d.x, d.y);
 }
 
-// Whether the void's lid goes on below the horizon: on the globe it is the inside of the sphere
+// Whether the subsurface's lid goes on below the horizon: on the globe it is the inside of the sphere
 // through it, all round the camera; flat, it lies level, black below the horizon. The same for
 // every pixel.
 bool sceneryVoidLidCurves() {
@@ -503,7 +503,7 @@ bool sceneryVoidLidCurves() {
 }
 
 // The lid's light `dist` from the camera: 1 at the camera, 0 from uSceneryVoidReach on, in the
-// shape uSceneryVoidLightShape picks (SceneryVoidLightShape): `x` the distance as a share of the
+// shape uSceneryVoidLightShape picks (ScenerySubsurfaceFalloff): `x` the distance as a share of the
 // reach, raised to uSceneryVoidLightExponent; `k` the reach over uSceneryVoidLightFade.
 float sceneryVoidLight(float dist) {
   float x = pow(clamp(dist / uSceneryVoidReach, 0.0, 1.0), uSceneryVoidLightExponent);
@@ -555,7 +555,7 @@ vec3 sceneryVoidCeiling(vec3 hit, float reach) {
   return sceneryVoidCeilingOver(hit, reach, sceneryVoidLidFootprint(hit));
 }
 
-// How far the void covers the view of a camera at `origin` below its level: fading in over
+// How far the subsurface covers the view of a camera at `origin` below its level: fading in over
 // uSceneryVoidTransition, or under a sea at once at its seabed. The same for every pixel.
 float sceneryVoidUnder(vec3 origin) {
   float depth = uSceneryVoidLevel - globeViewHeight(origin);
@@ -605,9 +605,9 @@ vec4 sceneryVoid(vec3 dir, vec3 origin) {
   return vec4(voidColor * under, under);
 }
 
-// The void seen from above its lid along `dir` from `origin`, wherever nothing at the seabed's
+// The subsurface seen from above its lid along `dir` from `origin`, wherever nothing at the seabed's
 // level hides it — no seabed under the sea, or the cutaway or a stage occupant's cut taking it —
-// so each is a window onto the same void. On the globe the view passes through the lid into the
+// so each is a window onto the same subsurface. On the globe the view passes through the lid into the
 // sphere and meets its far side from inside, shaded as the lid is from below
 // (sceneryVoidCeilingOver), lit by its distance from the camera. Flat, a view down never meets
 // the level lid again: black. No derivatives: the lid's footprint from the pixel's angle
@@ -629,7 +629,7 @@ vec3 sceneryVoidBelow(vec3 dir, vec3 origin) {
 #endif
 
 // The background is drawn in layers, each blended over those before it (scenery-layers.ts):
-// the sky itself (skyAir), the void (sceneryVoidLayer), the sea from
+// the sky itself (skyAir), the subsurface (sceneryVoidLayer), the sea from
 // the air (scenerySeaLayer) or the view in the water (sceneryWaterLayer), and the sea's surface
 // (scenerySeaSurfaceLayer). Each but the sky is premultiplied: its alpha is how much it hides of
 // those before it. Each is a program of its own, so each compiles on its own, and switching
@@ -687,8 +687,8 @@ vec3 skyAir(vec3 dir, float blend) {
 }
 
 #ifdef SCENERY_VOID
-// The void: for a camera below its level, the lid, over everything, as much as it has faded in
-// (sceneryVoid). From above it, with a sea, the void seen from above (sceneryVoidBelow) where the
+// The subsurface: for a camera below its level, the lid, over everything, as much as it has faded in
+// (sceneryVoid). From above it, with a sea, the subsurface seen from above (sceneryVoidBelow) where the
 // sea's layers leave it showing (scenerySeaShowsVoid), under those layers: nothing elsewhere.
 // ⚠️ Derivatives.
 vec4 sceneryVoidLayer(vec3 dir, vec3 origin) {
@@ -714,8 +714,8 @@ vec4 sceneryVoidLayer(vec3 dir, vec3 origin) {
 
 #ifdef SCENERY_SEA
 // Where a stage draws the sea, the sea's layer leaves what shows through its gaps: beyond
-// its seabed, below the horizon, the water the cutaway left over the void (sceneryVoidLayer);
-// without a void, the sky. `layer` is the sea's own elsewhere.
+// its seabed, below the horizon, the water the cutaway left over the subsurface (sceneryVoidLayer);
+// without a subsurface, the sky. `layer` is the sea's own elsewhere.
 vec4 scenerySeaStagedOver(vec4 layer, ScenerySeaStagedView staged, vec3 dir, vec3 origin) {
   if(!staged.staged)
     return sceneryDebugTintOver(layer, SCENERY_DEBUG_SEA);
@@ -729,7 +729,7 @@ vec4 scenerySeaStagedOver(vec4 layer, ScenerySeaStagedView staged, vec3 dir, vec
 }
 
 // The sea seen from the air, or a dry sea's bed from below its level: the seabed through the
-// water, over the void (scenerySeaFromAir). Nothing from in the water (sceneryWaterLayer), nor from
+// water, over the subsurface (scenerySeaFromAir). Nothing from in the water (sceneryWaterLayer), nor from
 // below the seabed. ⚠️ Derivatives.
 vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
   float dy = fwidth(dot(dir, globeCameraLook()));
@@ -804,7 +804,7 @@ vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
 }
 
 // The view from in the water: the surface's underside above, the seabed below, water all
-// round, over the void (scenerySeaInWaterOver). Up through the cutaway's cut, which takes the
+// round, over the subsurface (scenerySeaInWaterOver). Up through the cutaway's cut, which takes the
 // surface over it too, the sky before it shows. Nothing from anywhere else. ⚠️ Derivatives.
 vec4 sceneryWaterLayer(vec3 dir, vec3 origin, float blend) {
   ScenerySeaStagedView staged = scenerySeaStagedView(dir, origin);
@@ -812,7 +812,7 @@ vec4 sceneryWaterLayer(vec3 dir, vec3 origin, float blend) {
   vec4 view = vec4(0.0);
   // Under an opaque seabed with no opening in it, below the horizon, the water's own view
   // everywhere, the stage's area included: what the stage draws hides it by depth, at no
-  // cost, and a gap shows the water, as it would, not the void. A relief's ground deeper
+  // cost, and a gap shows the water, as it would, not the subsurface. A relief's ground deeper
   // than the sea's depth curves away below the view a pixel or so short of the horizon the
   // sea's seabed has. The cutaway takes it as it takes the stage's.
   bool own = water && staged.staged && staged.below && uScenerySeabedOpacity >= 1.0 && uScenerySeaStageOpen < 0.5;

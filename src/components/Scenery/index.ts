@@ -1,11 +1,11 @@
 export * from './Scenery';
 export * from './BackgroundGradient';
-export * from './SceneryVoid';
 export * from './SceneryAnchor';
 export * from './SceneryClouds';
 export * from './SceneryCutaway';
 export * from './SceneryGroundSides';
 export * from './ScenerySea';
+export * from './ScenerySubsurface';
 export * from './SceneryStage';
 export * from './useLevelHorizon';
 export { useScenery, useScenerySea } from './scenery-context';
@@ -19,18 +19,19 @@ export type {
 } from './scenery-defs';
 export { SCENERY_EARTH_RADIUS, sceneryDefaults } from './scenery-model';
 export type {
-  SceneryVoidProps,
   SceneryCloudLook,
   SceneryCloudsDebug,
   SceneryCloudsProps,
   SceneryCloudsQuality,
   SceneryCloudsTemporal,
-  SceneryVoidAdaptation,
-  SceneryVoidFog,
-  SceneryVoidLightShape,
   ScenerySeaProps,
   ScenerySeaWater,
-  ScenerySubsurface,
+  ScenerySubsurfaceProps,
+  ScenerySubsurfaceAdaptation,
+  ScenerySubsurfaceEnvironment,
+  ScenerySubsurfaceFalloff,
+  ScenerySubsurfaceFog,
+  ScenerySubsurfaceLid,
   ScenerySubsurfaceColors,
   ScenerySubsurfaceLight,
   ScenerySubsurfacePanel,

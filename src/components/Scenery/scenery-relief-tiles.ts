@@ -469,7 +469,7 @@ export function createSceneryReliefTileMaterial(
 /**
  * A material for the relief drawn from tiles without a sky (a `GeoRelief` with no `Scenery`):
  * its looks lit by the scene's lights, on `globe` (its uniform objects bound), and nothing of
- * the sea, the air or the void (`relief-plain-fragment.glsl`). Its seabed's look is its own
+ * the sea, the air or the subsurface (`relief-plain-fragment.glsl`). Its seabed's look is its own
  * (`uReliefBed*`; `sceneryDefaults.relief.seabed` until set, see {@link setReliefPlainSeabed}),
  * darkening from `uReliefBedDepth` metres down; its see-through copies
  * ({@link createSceneryReliefTileSeeThroughMaterial}) are drawn at `uReliefOpacity`. Nothing
@@ -814,7 +814,7 @@ export function setReliefRegions(
 /**
  * The relief's underside, for a camera under the ground (`opaque` from
  * {@link createSceneryReliefTileMaterial}, whose uniform objects and defines it shares): the
- * void's lid, its tiles' back faces alone, shaded as the void shades its own lid. Nothing
+ * subsurface's lid, its tiles' back faces alone, shaded as the subsurface shades its own lid. Nothing
  * above the lid is drawn from there.
  * Its see-through copy is {@link createSceneryReliefTileSeeThroughMaterial} of it.
  */

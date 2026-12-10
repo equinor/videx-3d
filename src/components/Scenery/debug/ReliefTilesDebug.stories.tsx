@@ -216,7 +216,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           <SceneryArgsFeatures
             args={args}
             sea={{ level: LEVEL, depth: DEPTH }}
-            void={{}}
+            subsurface={{}}
           />
           <SceneryStage boundary={bounds} debug={{ hide: hide.stage }} />
           {args.pipelines && <StoryPipelines />}
@@ -282,7 +282,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
 /**
  * The relief drawn from tiles (`<GeoRelief>`) under a `Scenery`, to debug them: the demo reliefs
  * merged about the field, a stage over it, the field's wellbores and reservoir top (`field`),
- * and the sea, the void and the sky as the scenery's
+ * and the sea, the subsurface and the sky as the scenery's
  * controls set them. See which tiles are drawn and how deep (`tileDebug` `tiles`: each tinted by
  * its depth and outlined, red where it is a leaf), which relief gave the ground (`layers`: grey
  * for the flat base), and what they draw and hold (`tileStats`, bottom left). Alt+click a tile
@@ -292,7 +292,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
  * and fly from the field over the Norwegian Trench to the fjords with the debug `panel`. Drawn
  * by the tiles redesign's prototype (`tiles` DATA, documents/tiles-redesign.md), which the
  * relief is moving to; today's tiles with `tiles` TODAY. Turn the `relief` off for no seabed at
- * all: the void as it looks from outside, below the water.
+ * all: the subsurface as it looks from outside, below the water.
  */
 const meta = {
   title: 'Debug/Scenery/Relief tiles',

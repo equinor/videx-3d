@@ -7,7 +7,7 @@ layers are: placed by latitude and longitude on the `World`'s globe, anywhere in
 `World`, beside the `Scenery` or in it. It is the `Scenery`'s seabed: with no data, or none
 of its layers covering a place, the seabed lies flat at its `depth` (by default the sea's),
 and a `<GeoRelief />` with no layers is that flat seabed alone; without a `GeoRelief` the
-sea has no seabed, and the void lies below the water. With a `Scenery` and its sea, below
+sea has no seabed, and the subsurface lies below the water. With a `Scenery` and its sea, below
 sea level it is the seabed, seen through the water as the stage's own seabed is; above sea
 level it is land, lit by the sky's sun and fading into the air as the far sea does. It
 covers everything out to the horizon, the stage's own area and its occupants
@@ -187,16 +187,16 @@ stories add them over the demo reliefs as their own finest layers (`reliefLayers
 - The ground under the camera is the sky's (`seaGround`, which the `Scenery` takes from the
   camera site each frame: the relief's probe, `CameraSite.ground`, see
   [camera.md](./camera.md#where-the-camera-is)), sampled on the triangles drawn:
-  under the relief the camera is in the ground, for the lighting and the void — below the
+  under the relief the camera is in the ground, for the lighting and the subsurface — below the
   sea, and in land above it too — and over it in the water, however deep (a trench below
-  the sea's `depth`: `SceneryMaterial.seaTrench`). Under it the relief is the void's lid:
-  its undersides are drawn, shaded as the void's lid, and nothing above them is. Below the
+  the sea's `depth`: `SceneryMaterial.seaTrench`). Under it the relief is the subsurface's lid:
+  its undersides are drawn, shaded as the subsurface's lid, and nothing above them is. Below the
   horizon it leaves the ground the globe curves away to the background's lid, which goes on
   there all round; on a flat world it recedes by its distance into the black there. In it
   above the sea's own seabed (`SceneryMaterial.seaBuried`) none of the sea or the
-  overview is drawn: the sky shows the void as from just below the sea's seabed and the
+  overview is drawn: the sky shows the subsurface as from just below the sea's seabed and the
   scene is lit as the subsurface, so from inside a hill the data is seen in rock rather
-  than the sea through it. The void is the same under any field: its lid is laid out by the
+  than the sea through it. The subsurface is the same under any field: its lid is laid out by the
   camera's own up (the look frame), the lid as deep over the camera as
   it is under the seabed on the globe. The lid leaves pixels to the background
   (toward the horizon), so what lies above it is hidden by not being
@@ -243,7 +243,7 @@ topography under its data, nothing of the sky in the way (world.md, step 7d-2).
 - **To the far plane only:** no overview past it (that is the sky's; see
   [The far plane](#the-far-plane)).
 - **Nothing from under the ground:** with the camera below the relief nothing of it is
-  drawn, so what lies under the seabed is seen unhindered. With a `Scenery` it is the void's
+  drawn, so what lies under the seabed is seen unhindered. With a `Scenery` it is the subsurface's
   lid there, as before.
 - **Its opacity** (default 1 each):
   - `opacity`: everywhere. Below 1 every tile is drawn see-through, in one draw instead of

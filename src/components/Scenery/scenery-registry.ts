@@ -10,7 +10,7 @@ import type {
 } from 'three';
 import type { SceneryMaterial } from './scenery-material';
 import type {
-  SceneryVoidProps,
+  ScenerySubsurfaceProps,
   ScenerySeaProps,
   SceneryZone,
 } from './scenery-model';
@@ -19,7 +19,7 @@ import type { SceneryGround } from './scenery-ground';
 /**
  * A cutaway's work each frame, run by its scenery where the cut's place is known: after the
  * camera's height and zone, before the walls take the cut. Returns whether it cuts the
- * seabed now, which opens the void to the view from above.
+ * seabed now, which opens the subsurface to the view from above.
  */
 export type SceneryCutawayFrame = (
   camera: Camera,
@@ -38,7 +38,7 @@ export type SceneryCutawayFeature = {
 /** What a scenery's feature components hand it, each null while there is none. */
 export type SceneryFeatures = {
   sea: ScenerySeaProps | null;
-  void: SceneryVoidProps | null;
+  void: ScenerySubsurfaceProps | null;
   cutaway: SceneryCutawayFeature | null;
 };
 
@@ -139,7 +139,7 @@ export const SceneryRegistryContext = createContext<SceneryRegistry | null>(
 
 const COMPONENTS: Record<keyof SceneryFeatures, string> = {
   sea: 'ScenerySea',
-  void: 'SceneryVoid',
+  void: 'ScenerySubsurface',
   cutaway: 'SceneryCutaway',
 };
 
