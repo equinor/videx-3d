@@ -230,7 +230,6 @@ void main() {
   vec2 atlasAt = vec2(lonLat.x, -lonLat.y);
   vec4 merged = reliefAtlasGround(atlasAt);
   float metresPerDegree = uGlobe.x * PI / 180.0;
-  float pixel = length(fwidth(world));
   float footprint = max(pixel, (merged.w > 0.0 ? merged.w : 180.0) * metresPerDegree);
   vec2 span = footprint / metresPerDegree * vec2(1.0 / max(cos(radians(lonLat.y)), 1e-3), 1.0);
   // Finer than a cell, the pixel takes what the tiles take: the height's gradient on screen
