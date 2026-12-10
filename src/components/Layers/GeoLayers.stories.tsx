@@ -240,7 +240,8 @@ const meta = {
     autoClear: true,
     cameraPosition: [0, 40000, 45000],
     cameraTarget: [0, LEVEL, 0],
-    ownLighting: () => true,
+    // The Scenery lights the scene; without one, the decorator's lights do.
+    ownLighting: (args: DiscoveriesArgs) => args.scenery,
   },
   // Many groups: A to Z.
   ...orderControls<DiscoveriesArgs>(
