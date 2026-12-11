@@ -489,6 +489,8 @@ bakes drew the globe on with no radius, and half their sea lay in night.
 
 `<ScenerySubsurface>`'s `environment` and `light` are the light where the sky's own means
 nothing: below the seabed, and wherever the background is not drawn (`background: false`);
+with the sky off its `environment` lights the whole scene, and its `light`'s colour, intensity
+and `elevationRange` the light above the seabed too (see [No sky](#no-sky-sky-and-backgroundgradient));
 without one, their defaults. By default the `environment` is a dark backdrop with soft light
 panels above and below the horizon (`panels`, see `ScenerySubsurfaceEnvironment`); give `map`
 (an equirectangular or cube texture) to use one of your own instead. The directional
@@ -514,12 +516,18 @@ again, and the scene stays lit, by the subsurface.
 
 `sky={false}` draws none of the sky: no air, sun disc, moon, stars, planets or clouds, nor the
 air's haze over the ground and the sea. What is behind the scene shows in its place: its
-`scene.background`, or the canvas' clear colour. All else is as with the sky: the sea, the
-subsurface and a stage are drawn as ever, the scene is lit as with it (the sun's and the moon's
-light, the sea's glint with them, the environment and the light probe baked from the sky),
-and the seas reflect it, the `Water`s and a `ZoneStack`'s too. It is a uniform: switching it
-recompiles nothing, and the bakes come out the same. Until 2026-12-10 the void's gradient
-stood in for the sky's light with the sky off.
+`scene.background`, or the canvas' clear colour. The sea, the subsurface and a stage are drawn
+as ever, and the seas reflect the sky, the `Water`s and a `ZoneStack`'s too, their glint the
+sun's and the moon's. The scene is lit as for data, the same at any time of day: by the
+subsurface's environment and light probe
+(`ScenerySubsurface`'s `environment`) wherever the camera is, and by a directional light from
+the sun's bearing, its elevation held within the subsurface light's `elevationRange` (30° to
+60° by default), in that light's colour and intensity; below the seabed the subsurface's own
+light takes over, as with the sky. It is a uniform: switching it recompiles nothing. While it
+is off only the subsurface's and the air's bakes are kept up (the air's for the seas'
+reflections); the water's wait for the sky to come back. Until 2026-12-10 the void's gradient
+stood in for the sky's light with the sky off; from then to 2026-12-11 the scene was lit by the
+sky's bakes and the sun's and the moon's light, as with it.
 
 `<BackgroundGradient>` sets a gradient all round as the scene's background while it is
 mounted (`scene.background`, the one before it put back after): `top` overhead fading to the

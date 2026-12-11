@@ -876,8 +876,7 @@ export class SceneryMaterial extends ShaderMaterial {
   /**
    * The sky is drawn (the `Scenery`'s `sky`): off, only its own layer and the air's haze over
    * what is drawn are left out; everything that reads its surface (the seas' reflections,
-   * Snell's window, the bakes) reads it as ever, so the scene is lit as with it. A uniform:
-   * nothing recompiles.
+   * Snell's window, the bakes) reads it as ever. A uniform: nothing recompiles.
    */
   get sky(): boolean {
     return this.uniforms.uScenerySky.value > 0.5;

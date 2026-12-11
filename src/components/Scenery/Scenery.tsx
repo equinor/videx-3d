@@ -257,10 +257,13 @@ export type SceneryProps = {
    * Draw the sky: the air, the sun's disc, the moon, the stars, the planets and the clouds.
    * Off, none of them is drawn, nor the air's haze over the ground and the sea, and whatever is
    * behind the scene shows in their place: its `scene.background` (a `BackgroundGradient`,
-   * say) or the canvas' clear colour. All else is as with it: the sea, the subsurface and a stage
-   * are drawn as ever, the scene is lit as with the sky (the sun's and the moon's light, the
-   * environment and the light probe baked from it), and the seas reflect it. Switched without
-   * recompiling. Default true
+   * say) or the canvas' clear colour. The sea, the subsurface and a stage are drawn as ever, and
+   * the seas reflect the sky, their glint the sun's and the moon's. The scene is lit as for data,
+   * the same at any time of day: by the subsurface's environment and light probe
+   * (`ScenerySubsurface`'s `environment`) wherever the camera is, and by a directional light
+   * from the sun's bearing, its elevation held within the subsurface light's `elevationRange`,
+   * in that light's colour and intensity; below the seabed by the subsurface's own light, as
+   * with the sky. Switched without recompiling. Default true
    */
   sky?: boolean;
   /** bake the sky into `scene.environment`, which lights MeshStandard/MeshPhysical materials. Default true */
@@ -269,7 +272,7 @@ export type SceneryProps = {
   lightProbe?: boolean | SceneryLightProbeOptions;
   /** how often the bakes follow a changing sky (see {@link SceneryCaptureOptions}) */
   capture?: SceneryCaptureOptions;
-  /** add a directional light from the sun, and from the moon at night. Default true */
+  /** add a directional light from the sun, and from the moon at night (with `sky` off, a steady one: see `sky`). Default true */
   sunLight?: boolean;
   /** a moon opposite the sun, for some light at night (see {@link SceneryMoon}). Default true */
   moon?: boolean | SceneryMoon;
@@ -878,6 +881,27 @@ export const Scenery = ({
     subsurfaceLight?.transition ?? subsurfaceDefaults.transition,
     0,
   );
+  // With no sky, a steady light above the seabed in place of the sun's and the moon's: from the
+  // sun's bearing, its elevation held within the subsurface light's `elevationRange`, in that
+  // light's colour and intensity, as for data at any time of day.
+  const noSkyElevation = scenerySubsurfaceLightPosition(azimuth, elevation, {
+    ...subsurfaceLight,
+    followSun: true,
+  }).elevation;
+  const noSkyDirection = useMemo(
+    () =>
+      new Vector3().fromArray(
+        directionFromCompass(azimuth, noSkyElevation, {
+          up: [upX, upY, upZ],
+          north: [northX, northY, northZ],
+        }),
+      ),
+    [azimuth, noSkyElevation, upX, upY, upZ, northX, northY, northZ],
+  );
+  // The light above the seabed: the sky's, or with no sky the steady one.
+  const aboveDirection = skyOn ? lightDirection : noSkyDirection;
+  const aboveColor = skyOn ? lightColor : subsurfaceColor;
+  const aboveIntensity = skyOn ? lightIntensity : subsurfaceIntensity;
   // The subsurface's lid is raked by a light level at the subsurface light's bearing, so a relief's
   // underside shows its shape.
   const voidLightDirection = useMemo(
@@ -1078,7 +1102,8 @@ export const Scenery = ({
     {},
   );
   const appliedProbe = useRef<SceneryZone | null>(null);
-  const zoneInView = useRef<SceneryZone>('air');
+  // The zone whose bakes light the scene this frame.
+  const zoneLit = useRef<SceneryZone>('air');
   const [schedule] = useState(() => new SceneryBakeSchedule());
   // One readback at a time: they are slow to come back, and piled up they stall.
   const probeBusy = useRef(false);
@@ -1100,6 +1125,12 @@ export const Scenery = ({
         ? ['air', 'water', 'subsurface']
         : ['air', 'subsurface'],
     [hasSea, seaWater],
+  );
+  // Those baked with no sky: the subsurface's, which light the scene, and the air's, which the
+  // seas reflect (sceneSky). The water's light nothing then, and wait for the sky.
+  const skylessZones = useMemo(
+    () => zones.filter(zone => zone !== 'water'),
+    [zones],
   );
 
   const subsurfaceMap = subsurfaceEnvironment?.map ?? null;
@@ -1456,7 +1487,7 @@ export const Scenery = ({
   }, [material, debugTint]);
 
   const environmentCube = useCallback(
-    () => baker.cubeOf(zoneInView.current),
+    () => baker.cubeOf(zoneLit.current),
     [baker],
   );
 
@@ -1758,7 +1789,10 @@ export const Scenery = ({
       voidLevel: material.voidLevel,
       background: drawn,
     });
-    zoneInView.current = zone;
+    // Whose bakes light the scene: the camera's zone's, or with no sky the subsurface's
+    // wherever it is, a steady light for data. The camera's zone still decides the rest.
+    const lightZone: SceneryZone = skyOn ? zone : 'subsurface';
+    zoneLit.current = lightZone;
 
     // Under the seabed the eyes adapt: the view rises from black and the subsurface's light and its
     // fog reach out from the camera; coming up, reset at once, and nothing fogged.
@@ -1802,11 +1836,11 @@ export const Scenery = ({
     const toSubsurface = share * share * (3 - 2 * share);
     if (light.current) {
       const t = toSubsurface;
-      light.current.position.copy(lightDirection).lerp(subsurfaceDirection, t);
-      light.current.color.copy(lightColor).lerp(subsurfaceColor, t);
+      light.current.position.copy(aboveDirection).lerp(subsurfaceDirection, t);
+      light.current.color.copy(aboveColor).lerp(subsurfaceColor, t);
       // The sky's light, as much as its clouds let through; the subsurface's is its own.
       light.current.intensity = MathUtils.lerp(
-        lightIntensity * lightThrough,
+        aboveIntensity * lightThrough,
         subsurfaceIntensity,
         t,
       );
@@ -1898,13 +1932,14 @@ export const Scenery = ({
     subsurfaceDirty.current = false;
 
     // A stage of the bake under way, or the next zone's first. Its prefilter replaces the
-    // zone's environment map whole, after its film, so no frame sees half a bake.
+    // zone's environment map whole, after its film, so no frame sees half a bake. With no sky,
+    // a changing sky changes only the air's bakes (the seas' reflections): the zone in view.
     const bakeQueue = bakeStages.current;
     if (bakeQueue.length === 0) {
       const next = schedule.next(
         now,
-        zones,
-        zone,
+        skyOn ? zones : skylessZones,
+        skyOn ? zone : 'air',
         z =>
           environmentDue.has(z)
             ? 'due'
@@ -1960,7 +1995,7 @@ export const Scenery = ({
     // The zone's bakes, swapped in as the camera crosses a level: no GPU work. Until it has
     // its own, the subsurface's light the scene.
     const dim =
-      zone === 'water'
+      lightZone === 'water'
         ? sceneryWaterDimming(
             material.seaLevel - height,
             material.seaFogDensity,
@@ -1968,11 +2003,11 @@ export const Scenery = ({
         : 1;
     if (hasEnvironment) {
       const map =
-        baker.environmentOf(zone) ?? baker.environmentOf('subsurface');
+        baker.environmentOf(lightZone) ?? baker.environmentOf('subsurface');
       if (map && scene.environment !== map) scene.environment = map;
       scene.environmentIntensity = environmentIntensity * dim;
     }
-    const probeZone = zoneProbes.current[zone] ? zone : 'subsurface';
+    const probeZone = zoneProbes.current[lightZone] ? lightZone : 'subsurface';
     const zoneProbe = zoneProbes.current[probeZone];
     if (zoneProbe) {
       // Eased toward each new bake of the zone, so a moving sun does not step the light; a
@@ -2058,7 +2093,7 @@ export const Scenery = ({
       {hasProbe && <primitive object={probe} />}
       {sunLight && (
         <>
-          {/* Set each frame: the sky's light, or below the seabed the subsurface's. */}
+          {/* Set each frame: the sky's light (with no sky a steady one), or below the seabed the subsurface's. */}
           <directionalLight ref={light} target={lightTarget} />
           <primitive object={lightTarget} />
         </>

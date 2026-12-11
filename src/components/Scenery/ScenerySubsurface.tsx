@@ -8,7 +8,8 @@ import type { ScenerySubsurfaceProps } from './scenery-model';
  * to black far off (`lid`), with fog and eye adaptation for what lies in it. On a flat world the
  * same lid lies level, black below the horizon. Where nothing at the seabed's level hides it from
  * above (the cutaway, a stage occupant's cut) it is seen through. Below the seabed, and wherever
- * the background is not drawn, the scene is lit by its `environment` and `light`. A layer of its
+ * the background is not drawn, the scene is lit by its `environment` and `light`; with the sky
+ * off, by its `environment` everywhere (`SceneryProps.sky`). A layer of its
  * own, compiled on its own; nothing it changes re-bakes but its `environment`. Anywhere under
  * the `Scenery`; without one, the defaults.
  *

@@ -281,8 +281,8 @@ export default meta;
  * (`clouds`), and below the sea's level the subsurface (`ScenerySubsurface`), where the field's wellbores
  * and reservoir lie. Move the sun (`sunAzimuth`, `sunElevation`; below the horizon it is night)
  * and the light on the field follows. With `sky` off, what is behind the scene shows instead,
- * the scene lit as with the sky: here a gradient (`backgroundGradient`), which shows while the
- * sky compiles too.
+ * the scene lit as for data by the subsurface's light: here a gradient (`backgroundGradient`),
+ * which shows while the sky compiles too.
  */
 export const Default: StoryObj<BasicArgs> = {
   render: args => <BasicScenery {...args} />,
@@ -319,7 +319,7 @@ export const Default: StoryObj<BasicArgs> = {
     ),
     sky: toggle(
       'Sky',
-      'Draw the sky (`sky`): the air, the sun\u2019s disc, the moon, the stars and the clouds. Off, whatever is behind the scene shows instead; the scene is lit as with the sky.',
+      'Draw the sky (`sky`): the air, the sun\u2019s disc, the moon, the stars and the clouds. Off, whatever is behind the scene shows instead; the scene is lit as for data, by the subsurface\u2019s light, from the sun\u2019s bearing.',
     ),
     backgroundGradient: toggle(
       'Sky',

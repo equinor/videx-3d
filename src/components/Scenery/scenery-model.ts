@@ -274,7 +274,8 @@ export type SceneryColors = {
  * (`fog`, `adaptation`); on a flat world (the globe off) the same lid lies level, black below
  * the horizon. Drawn with the background, so it never hides anything in the scene, including
  * objects above the level. Below the seabed, and wherever the background is not drawn, the
- * scene is lit by its `environment` and `light` instead of the sky.
+ * scene is lit by its `environment` and `light` instead of the sky; with the sky off, by its
+ * `environment` everywhere (`SceneryProps.sky`).
  */
 export type ScenerySubsurfaceProps = {
   /** height of the lid along `up`, in world units; with a sea, its seabed's. Default 0 */
@@ -478,7 +479,9 @@ export type ScenerySubsurfacePanel = {
 /**
  * The directional light below a {@link Scenery}'s seabed, in place of the sun's and the moon's:
  * steady, whatever the time of day. Fixed by default; with `followSun` it turns with the
- * sun's compass bearing.
+ * sun's compass bearing. With the sky off (`SceneryProps.sky`) its colour, intensity and
+ * `elevationRange` make the light above the seabed too, which always turns with the sun's
+ * bearing.
  */
 export type ScenerySubsurfaceLight = {
   /** turn with the sun's compass bearing, its elevation held within `elevationRange`. Default false */
@@ -487,7 +490,7 @@ export type ScenerySubsurfaceLight = {
   azimuth?: number;
   /** degrees above the horizon, while not following the sun. Default 45 */
   elevation?: number;
-  /** the elevations, in degrees, the sun's is held within while following it. Default [30, 60] */
+  /** the elevations, in degrees, the sun's is held within while following it, and by the light above the seabed with the sky off. Default [30, 60] */
   elevationRange?: Vec2;
   /** Default `#ffffff`, so it does not tint the data it lights */
   color?: ColorRepresentation;
@@ -498,10 +501,11 @@ export type ScenerySubsurfaceLight = {
 };
 
 /**
- * What lights the scene below a {@link Scenery}'s seabed (or the subsurface's level), and
- * wherever the background is not drawn ({@link ScenerySubsurfaceProps.environment}), baked into
- * the environment map and the light probe: a dark backdrop and soft light panels, some above the
- * horizon and some below, fixed in the sky's up/north frame, or a map of your own.
+ * What lights the scene below a {@link Scenery}'s seabed (or the subsurface's level), wherever
+ * the background is not drawn ({@link ScenerySubsurfaceProps.environment}), and everywhere with
+ * the sky off (`SceneryProps.sky`), baked into the environment map and the light probe: a dark
+ * backdrop and soft light panels, some above the horizon and some below, fixed in the sky's
+ * up/north frame, or a map of your own.
  */
 export type ScenerySubsurfaceEnvironment = {
   /** a map of your own instead of the backdrop and the panels: an equirectangular or cube texture, as for `scene.background` */

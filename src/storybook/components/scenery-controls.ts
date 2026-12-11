@@ -944,7 +944,7 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
   ),
   sky: toggle(
     SKY,
-    'Draw the sky (`sky`): the air, the sun\u2019s disc, the moon, the stars and the clouds. Off, none of them is drawn, nor the air\u2019s haze, and whatever is behind the scene shows instead; the scene is lit as with the sky, and the sea reflects it. Switched without recompiling.',
+    'Draw the sky (`sky`): the air, the sun\u2019s disc, the moon, the stars and the clouds. Off, none of them is drawn, nor the air\u2019s haze, and whatever is behind the scene shows instead; the scene is lit as for data, by the subsurface\u2019s light, from the sun\u2019s bearing, and the sea reflects the sky. Switched without recompiling.',
   ),
   backgroundGradient: toggle(
     SKY,
@@ -970,11 +970,10 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
     ),
     if: { arg: 'sky' },
   },
-  // Not behind `sky`: a hidden arg is left out of the story's, and the moon lights the night
-  // with the sky off too.
+  // Not behind `sky`: a hidden arg is left out of the story's.
   moon: toggle(
     SKY,
-    'The moon: its disc and glow, and the sky\u2019s light once the sun is well down (with the sky off, its light alone). From a time and place it is the real one, with its phase, up by day too; else a full moon opposite the sun.',
+    'The moon: its disc and glow, and the sky\u2019s light once the sun is well down (with the sky off, neither). From a time and place it is the real one, with its phase, up by day too; else a full moon opposite the sun.',
   ),
   moonIntensity: {
     ...range(0, 1, 0.01, SKY, 'Intensity of the moonlight, at full night.'),
