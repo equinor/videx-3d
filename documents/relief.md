@@ -4,9 +4,10 @@
 > own data, chosen on the companion (`dataTileFrameTask`) and built by the `dataTile` and
 > `dataTileMeshes` generators ([tiles-redesign.md](./tiles-redesign.md),
 > [generators.md](./generators.md)). Parts of this document still describe today's tiles. Not
-> yet with the data tiles: the ground past a short far plane (the overview), see-through over
-> the fields and `opacity`, the occupants' cuts, the ground handed to a stage's occupants and
-> `onSampler`, `onProgress`, a tile's account (Alt+click) and `manualTiles`. A `GeoTileLayer`
+> yet with the data tiles: the ground past a short far plane (the overview), the ground handed
+> to a stage's occupants and `onSampler`, `onProgress`, a tile's account (Alt+click) and
+> `manualTiles`. See-through over the fields and the stage's area, `opacity`, and the
+> occupants' outlines and cut are as before. A `GeoTileLayer`
 > with `drape` draws the relief's own draws again ([layers.md](./layers.md#on-the-relief-drape)). What reads its heights — `GeoSymbols` on the ground, labels lifted over land,
 > the sea's depth under what floats, `CameraNavigation` — reads them where its tiles are in
 > (`WorldReliefHeights`); contour labels are found on the tiles drawn. Gone:

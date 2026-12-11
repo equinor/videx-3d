@@ -4,6 +4,7 @@ import {
   Group,
   Matrix4,
   Vector3,
+  type Mesh,
   type PerspectiveCamera,
   type ShaderMaterial,
 } from 'three';
@@ -24,17 +25,26 @@ import {
   dataTileSkirts,
   type DataTileSkirtDraw,
 } from '../../sdk/tiles/data-tile-skirts';
-import { geoTileOffsets } from '../../sdk/tiles/geo-tile-globe';
+import {
+  geoSquareOver,
+  geoTileOffsets,
+  geoTileSquare,
+} from '../../sdk/tiles/geo-tile-globe';
 import { tileAddress, tileDepth } from '../../sdk/tiles/tile-keys';
 import type { TileStore } from '../../sdk/tiles/tile-store';
 import { isReversedDepth } from '../../sdk/utils/depth-buffer';
 import { pixelsPerUnit } from '../../sdk/utils/lod';
 import { ReliefChoiceGate } from './scenery-relief-gate';
 import type { ReliefStoreSlots } from './scenery-relief-store';
-import type { SceneryReliefTileTextures } from './scenery-relief-tiles';
+import {
+  setReliefRegions,
+  type SceneryReliefRegions,
+  type SceneryReliefTileTextures,
+} from './scenery-relief-tiles';
 import {
   DATA_DRAW_TEXELS,
   DataTileBatch,
+  DataTileDrawList,
   type DataTileBatchDraw,
   type DataTileSquare,
 } from './data-tile-batch';
@@ -71,6 +81,12 @@ export type DataTilesMaterials = {
   below: ShaderMaterial | null;
   /** the triangles as lines over the faces; none unless asked for */
   wire: ShaderMaterial | null;
+  /**
+   * The see-through regions' (`createSceneryReliefTileSeeThroughMaterial` of `above` and of
+   * `below`, those two made to leave the regions out): the tiles over the regions
+   * ({@link DataTilesView.setRegions}) drawn again with them. None: no see-through regions.
+   */
+  seeThrough?: { above: ShaderMaterial; below: ShaderMaterial | null } | null;
 };
 
 /** The data tiles' heights, normals and layers in a renderer: the relief store's slots there. */
@@ -107,7 +123,8 @@ export function dataTilesViewOf(
  * {@link read} draws it, as one batched draw (`DataTileBatch`) with today's relief materials,
  * their vertex shader the data meshes' (data-tile-mesh-vertex.glsl), each tile's heights,
  * normals and layers in the store's texture slots for this renderer (`DataTilesSlots`), so it is
- * shaded exactly as today's tiles are.
+ * shaded exactly as today's tiles are; with see-through regions, the tiles over them drawn again
+ * see-through (`DataTileDrawList`s over the batch), the batch's own draw leaving the regions out.
  */
 export class DataTilesView {
   readonly group = new Group();
@@ -151,6 +168,18 @@ export class DataTilesView {
   // The undersides' material on a batch of nothing: compiled with the rest, never drawn.
   private belowStandIn: DataTileBatch | null = null;
   private under = false;
+  // The tiles over the see-through regions drawn again, from above and from below the ground; the
+  // regions, each one's box in world X/Z where it lies now (`setReliefRegions`), what they were
+  // last placed for (the boxes and the globe's version) and the geographic squares over them.
+  private seeAbove: DataTileDrawList | null = null;
+  private seeBelow: DataTileDrawList | null = null;
+  private regions: SceneryReliefRegions | null = null;
+  private readonly regionBoxes: [number, number, number, number][] = [];
+  private regionsFor: number[] = [];
+  private regionSquares: [number, number, number, number][] = [];
+  // The see-through draws are listed again: what is drawn, or the regions, changed.
+  private seeDue = true;
+  private drewKeys: number[] = [];
   private readonly unsubscribe: () => void;
   stats: DataTilesStats | null = null;
 
@@ -171,6 +200,8 @@ export class DataTilesView {
       this.placed.delete(key);
       this.faces?.forget(key);
       this.wire?.forget(key);
+      // Its triangles in the batch went: listed again before the next draw.
+      this.seeDue = true;
     });
   }
 
@@ -182,7 +213,8 @@ export class DataTilesView {
 
   /**
    * The materials to draw with: the faces' (from above, or from below under the ground) on one
-   * batch, the wireframe's on another while there is one. Each reads its batch's draws.
+   * batch, the wireframe's on another while there is one, the see-through regions' on lists of
+   * the faces' draws over them while there are any. Each reads the faces' draws.
    */
   setMaterials(materials: DataTilesMaterials, onBeforeDraw?: BatchHook) {
     this.materials = materials;
@@ -216,13 +248,54 @@ export class DataTilesView {
       this.wire.dispose();
       this.wire = null;
     }
-    for (const batch of [this.faces, this.wire, this.belowStandIn])
-      if (batch) hook(batch, onBeforeDraw);
+    // Sharing the faces' uniform objects, they read the faces' draws.
+    const see = materials.seeThrough ?? null;
+    this.seeAbove = this.seeList(this.seeAbove, see?.above ?? null);
+    this.seeBelow = this.seeList(this.seeBelow, see?.below ?? null);
+    for (const mesh of [
+      this.faces.mesh,
+      this.wire?.mesh,
+      this.belowStandIn?.mesh,
+      this.seeAbove?.mesh,
+      this.seeBelow?.mesh,
+    ])
+      if (mesh) hook(mesh, onBeforeDraw);
     this.faces.mesh.material =
       this.under && materials.below ? materials.below : materials.above;
     // A new batch draws nothing until drawn again.
     this.drawnFor.fill(NaN);
     this.readVersion = -1;
+    this.seeDue = true;
+  }
+
+  /**
+   * The see-through regions (`SceneryReliefRegions`: the stage's area, the fields), or none:
+   * placed where they lie each frame, into the materials' uniforms, and the tiles over them
+   * drawn again with the see-through materials (`DataTilesMaterials.seeThrough`).
+   */
+  setRegions(regions: SceneryReliefRegions | null) {
+    this.regions = regions;
+    this.regionsFor = [];
+  }
+
+  // A see-through list drawn with `material`: made, or let go with none.
+  private seeList(
+    list: DataTileDrawList | null,
+    material: ShaderMaterial | null,
+  ): DataTileDrawList | null {
+    if (!material) {
+      if (list) {
+        this.group.remove(list.mesh);
+        list.dispose();
+      }
+      return null;
+    }
+    if (!list) {
+      list = new DataTileDrawList(material, this.faces!.mesh.maxInstanceCount);
+      this.group.add(list.mesh);
+    }
+    list.mesh.material = material;
+    return list;
   }
 
   /** The frame's next input: the view chosen for, and the tiles come and gone. */
@@ -327,9 +400,10 @@ export class DataTilesView {
 
   /**
    * The `read` phase: what the selection draws, drawn again where it changed, its tiles' slots
-   * kept; from below the ground (`under`) the undersides.
+   * kept; from below the ground (`under`) the undersides; the see-through regions placed where
+   * they lie, nearest the camera at `eye` first, and the tiles over them drawn again.
    */
-  read(under: boolean, visible: boolean) {
+  read(under: boolean, visible: boolean, eye: Vector3) {
     const { selection, store } = this;
     const began = performance.now();
     this.under = under;
@@ -346,6 +420,7 @@ export class DataTilesView {
       this.readVersion = selection.version;
       this.draw(selection.draws);
     } else this.slots.touch(this.drewFrom);
+    this.seeThrough(eye, under, visible && ready);
 
     const { resident, bytes, loading, queued } = store.streamer.stats;
     this.stats = {
@@ -379,6 +454,62 @@ export class DataTilesView {
     note(19, this.rules);
     note(20, this.globe.version);
     return changed;
+  }
+
+  // The see-through regions where they lie now (a switch of the anchor moves them; a handful of
+  // matrices a frame) into the materials' shared uniforms; where they moved, the geographic
+  // squares over them found again; and the faces' draws over them listed again for the
+  // see-through draws whenever those squares or what is drawn changed.
+  private seeThrough(eye: Vector3, under: boolean, shown: boolean) {
+    const { regions, materials, globe } = this;
+    if (!materials) return;
+    const boxes = this.regionBoxes;
+    if (regions)
+      setReliefRegions(
+        materials.above.uniforms,
+        regions,
+        [eye.x, eye.z],
+        boxes,
+      );
+    else {
+      boxes.length = 0;
+      materials.above.uniforms.uReliefRegionCount.value = 0;
+    }
+    const was = this.regionsFor;
+    let moved = was.length !== 1 + 4 * boxes.length || was[0] !== globe.version;
+    for (let i = 0; i < boxes.length && !moved; i++)
+      for (let k = 0; k < 4; k++)
+        if (was[1 + 4 * i + k] !== boxes[i][k]) moved = true;
+    if (moved) {
+      this.regionsFor = [globe.version, ...boxes.flat()];
+      this.regionSquares = boxes.map(box => geoSquareOver(globe, box));
+      this.seeDue = true;
+    }
+    const { seeAbove, seeBelow } = this;
+    if (this.seeDue) {
+      this.seeDue = false;
+      const squares = this.regionSquares;
+      const faces = this.faces;
+      seeAbove?.begin(faces);
+      seeBelow?.begin(faces);
+      if (faces && (seeAbove || seeBelow) && squares.length > 0)
+        for (const key of this.drewKeys) {
+          const [a, b, width] = geoTileSquare(key);
+          const over = squares.some(
+            ([s0, t0, s1, t1]) =>
+              a < s1 && b < t1 && a + width > s0 && b + width > t0,
+          );
+          if (!over) continue;
+          const drawn = faces.square(key);
+          if (!drawn) continue;
+          seeAbove?.add(drawn, drawn.row);
+          seeBelow?.add(drawn, drawn.row);
+        }
+      seeAbove?.end();
+      seeBelow?.end();
+    }
+    if (seeAbove) seeAbove.mesh.visible = shown && !under && seeAbove.count > 0;
+    if (seeBelow) seeBelow.mesh.visible = shown && under && seeBelow.count > 0;
   }
 
   // Where a tile lies on the sphere, for the globe as it is.
@@ -472,6 +603,8 @@ export class DataTilesView {
       draw.row.set(skirts.subarray(4 * i, 4 * i + 4), 20),
     );
     this.drewFrom = drewFrom;
+    this.drewKeys = batchDraws.map(draw => draw.key);
+    this.seeDue = true;
     this.faces?.sync(batchDraws);
     this.wire?.sync(batchDraws);
     this.drew = {
@@ -508,6 +641,8 @@ export class DataTilesView {
     if (VIEWS.get(this.selection) === this) VIEWS.delete(this.selection);
     for (const batch of [this.faces, this.wire, this.belowStandIn])
       batch?.dispose();
+    this.seeAbove?.dispose();
+    this.seeBelow?.dispose();
     this.group.clear();
   }
 }
@@ -516,11 +651,12 @@ type BatchHook = (
   ...args: Parameters<NonNullable<Group['onBeforeRender']>>
 ) => void;
 
-// A batch's own hook (its draws listed for the frame) and the sky's after it.
-function hook(batch: DataTileBatch, onBeforeDraw?: BatchHook) {
-  const mesh = batch.mesh as typeof batch.mesh & { __own?: BatchHook };
-  mesh.__own ??= mesh.onBeforeRender.bind(mesh) as BatchHook;
-  const own = mesh.__own;
+// A mesh's own hook (a batch's: its draws listed for the frame; a list's: none) and the sky's
+// after it.
+function hook(mesh: Mesh, onBeforeDraw?: BatchHook) {
+  const hooked = mesh as Mesh & { __own?: BatchHook };
+  hooked.__own ??= mesh.onBeforeRender.bind(mesh) as BatchHook;
+  const own = hooked.__own;
   mesh.onBeforeRender = onBeforeDraw
     ? (...args) => {
         own(...args);

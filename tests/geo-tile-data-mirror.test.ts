@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { MeshBasicMaterial } from 'three';
-import type { DataTileBatch } from '../src/components/Scenery/data-tile-batch';
+import {
+  DataTileDrawList,
+  type DataTileBatch,
+} from '../src/components/Scenery/data-tile-batch';
 import {
   GEO_TILE_DATA_TEXELS,
   GeoTileDataMirror,
@@ -86,5 +89,32 @@ describe('GeoTileDataMirror', () => {
     expect(lists._multiDrawCount).toBe(0);
     expect(mirror.mesh.visible).toBe(false);
     mirror.dispose();
+  });
+});
+
+describe('DataTileDrawList', () => {
+  it("draws the batch's triangles again, each reading the batch's row it is given", () => {
+    // The relief's see-through part: the faces' draws over the regions, reading the faces' rows.
+    const list = new DataTileDrawList(new MeshBasicMaterial(), 16);
+    const mesh = list.mesh as unknown as Lists & {
+      _indirectTexture: { image: { data: Uint32Array }; version: number };
+    };
+    list.begin(batch);
+    list.add({ start: 30, count: 9 }, 7);
+    list.add({ start: 90, count: 12 }, 2);
+    expect(list.end()).toBe(2);
+    expect(Array.from(mesh._indirectTexture.image.data.subarray(0, 2))).toEqual(
+      [7, 2],
+    );
+    expect(mesh._multiDrawStarts[1]).toBe(4 * 90);
+    expect(mesh._multiDrawCounts[1]).toBe(12);
+    // The same rows again: nothing uploaded.
+    const version = mesh._indirectTexture.version;
+    list.begin(batch);
+    list.add({ start: 30, count: 9 }, 7);
+    list.add({ start: 90, count: 12 }, 2);
+    list.end();
+    expect(mesh._indirectTexture.version).toBe(version);
+    list.dispose();
   });
 });

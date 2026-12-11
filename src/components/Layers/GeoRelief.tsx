@@ -66,6 +66,8 @@ import {
   createReliefTileWireframeMaterial,
   createSceneryReliefTileFromBelowMaterial,
   createSceneryReliefTileMaterial,
+  createSceneryReliefTileSeeThroughMaterial,
+  SceneryReliefRegions,
   setReliefPlainSeabed,
   type ReliefWaterline,
   type SceneryReliefTileDebug,
@@ -73,6 +75,7 @@ import {
 import vertexShader from '../Scenery/shaders/data-tile-mesh-vertex.glsl';
 import { useReliefLooks } from '../Scenery/useReliefLooks';
 import { useWorld } from '../World/world-context';
+import { useWorldFields } from '../World/world-fields';
 import { useWorldRelief, type WorldReliefGround } from '../World/world-relief';
 import {
   RELIEF_TILES,
@@ -163,16 +166,15 @@ export type GeoReliefProps = {
   visible?: boolean;
   /**
    * Without a `Scenery`, how much of what lies beneath the relief it hides, everywhere, 0 to
-   * 1. With one, the sky decides. Default 1.
-   * ⏳ Not yet drawn see-through with the data tiles
+   * 1: below 1 all of it is drawn see-through. With one, the sky decides. Default 1
    */
   opacity?: number;
   /**
    * How much of what lies beneath the seabed it hides over the fields — the anchored stage's
    * area (the `World`'s `boundary`) and each field loaded in the `World` (a `UtmArea` with a
-   * `boundary`) — 0 to 1: with a `Scenery`, the sea's seabed, and a `SceneryStage`'s, at this.
-   * Default 1.
-   * ⏳ The data tiles themselves are not yet drawn see-through over the fields
+   * `boundary`), in its own frame, each of its own shape — 0 to 1, so the data under it there
+   * shows through: without a `Scenery` the lower of this and `opacity` there; with one, the
+   * sea's seabed, and a `SceneryStage`'s, at this too. Default 1
    */
   fieldOpacity?: number;
   /**
@@ -252,10 +254,11 @@ function dataMaterial(material: ShaderMaterial): ShaderMaterial {
  * comes and goes.
  *
  * ⏳ Moving to the data tiles (documents/tiles-redesign.md), not yet: the ground past the
- * camera's far plane, see-through over the fields, the occupants' cuts, the ground handed to a
- * `SceneryStage`'s occupants and `onSampler`, and `onProgress`. Contour labels are found on the
- * tiles drawn; a `GeoTileLayer` with `drape` draws its draws again; `GeoSymbols`, labels lifted
- * over land, the sea's depth and the camera's navigation read its heights (`WorldReliefHeights`).
+ * camera's far plane, the ground handed to a `SceneryStage`'s occupants and `onSampler`, and
+ * `onProgress`. Contour labels are found on the tiles drawn; a `GeoTileLayer` with `drape` draws
+ * its draws again; `GeoSymbols`, labels lifted over land, the sea's depth and the camera's
+ * navigation read its heights (`WorldReliefHeights`). See-through over the fields and the stage's
+ * area, and the occupants' outlines and cut, are as before.
  *
  * One `GeoRelief` to a `World`.
  *
@@ -358,6 +361,10 @@ export const GeoRelief = ({
   // The World knows it draws tiles: a stage draws no seabed of its own then, and lies on it.
   // Tiles with layers; with none, only without a Scenery, which draws the flat seabed itself.
   const scenery = relief?.scenery ?? null;
+  // What a stage asks of it: see-through over its area, its occupants' outlines and cut.
+  const stage = relief?.stage ?? null;
+  // The fields loaded in the World: it is see-through over each, as over the stage's area.
+  const fields = useWorldFields()?.fields;
   const mounted =
     !!world && !!relief && !!registry && provided && (hasLayers || !scenery);
   const addRelief = relief?.addRelief;
@@ -475,8 +482,14 @@ export const GeoRelief = ({
   );
 
   // Today's relief materials, their vertex shader the data meshes': with a sky, its own (and
-  // from below, the lid); without, the plain one.
+  // from below, the lid); without, the plain one. See-through over the regions (the stage's area,
+  // the fields) while the seabed is there — with a sky, the sea's seabed; without one, at
+  // `fieldOpacity` — the opaque draw leaving them out; without a sky below an `opacity` of 1,
+  // see-through everywhere, drawn instead of the opaque.
   const sceneryMaterial = scenery?.material ?? null;
+  const seeThrough = scenery ? scenery.seabedOpacity < 1 : fieldOpacity < 1;
+  const seeAll = !scenery && opacity < 1;
+  const occupants = scenery ? stage?.occupants : undefined;
   const waterlineKey = JSON.stringify(waterline ?? false);
   const material = useMemo(() => {
     if (!view || !globe) return null;
@@ -487,12 +500,13 @@ export const GeoRelief = ({
             sceneryMaterial,
             view.textures,
             looks.texture,
-            undefined,
+            seeThrough ? 'around' : undefined,
             debug,
-            undefined,
+            occupants,
             line,
           )
         : createReliefTilePlainMaterial(globe, view.textures, looks.texture, {
+            stage: seeThrough && !seeAll ? 'around' : undefined,
             debug,
             waterline: line,
           }),
@@ -507,6 +521,9 @@ export const GeoRelief = ({
     looks,
     debug,
     waterlineKey,
+    seeThrough,
+    seeAll,
+    occupants,
   ]);
   useEffect(
     () => () => {
@@ -526,6 +543,36 @@ export const GeoRelief = ({
       if (below) releaseMaterial(gl, below);
     },
     [gl, below],
+  );
+  const seeMaterial = useMemo(
+    () =>
+      !material
+        ? null
+        : seeAll
+          ? createSceneryReliefTileSeeThroughMaterial(material, 'all')
+          : seeThrough
+            ? createSceneryReliefTileSeeThroughMaterial(material)
+            : null,
+    [material, seeThrough, seeAll],
+  );
+  useEffect(
+    () => () => {
+      if (seeMaterial) releaseMaterial(gl, seeMaterial);
+    },
+    [gl, seeMaterial],
+  );
+  const seeBelow = useMemo(
+    () =>
+      below && seeThrough
+        ? createSceneryReliefTileSeeThroughMaterial(below)
+        : null,
+    [below, seeThrough],
+  );
+  useEffect(
+    () => () => {
+      if (seeBelow) releaseMaterial(gl, seeBelow);
+    },
+    [gl, seeBelow],
   );
   const wire = useMemo(
     () =>
@@ -560,10 +607,44 @@ export const GeoRelief = ({
   useLayoutEffect(() => {
     if (view && material)
       view.setMaterials(
-        { above: material, below, wire },
+        {
+          above: seeAll && seeMaterial ? seeMaterial : material,
+          below,
+          wire,
+          seeThrough:
+            seeMaterial && !seeAll
+              ? { above: seeMaterial, below: seeBelow }
+              : null,
+        },
         sceneryMaterial?.onBeforeDraw,
       );
-  }, [view, material, below, wire, sceneryMaterial]);
+  }, [
+    view,
+    material,
+    below,
+    wire,
+    seeMaterial,
+    seeBelow,
+    seeAll,
+    sceneryMaterial,
+  ]);
+  // The see-through regions: the stage's area in world X/Z (the World's `boundary` without a
+  // stage), and each loaded field's in its own frame, placed where they lie each frame; their
+  // shapes made ready (the polygons' outlines as fields) once, as they change.
+  const boundary = stage?.boundary ?? world?.boundary ?? null;
+  const regions = useMemo(
+    () =>
+      new SceneryReliefRegions([
+        ...(boundary ? [{ boundary }] : []),
+        ...(fields ?? []),
+      ]),
+    [boundary, fields],
+  );
+  useEffect(() => () => regions.dispose(), [regions]);
+  useLayoutEffect(() => {
+    view?.setRegions(regions);
+    return () => view?.setRegions(null);
+  }, [view, regions]);
   // Where the tiles draw the seabed, the sea hides what lies below it (scenerySeaCover).
   useEffect(() => {
     if (!sceneryMaterial || !material) return;
@@ -605,7 +686,15 @@ export const GeoRelief = ({
   useLayoutEffect(() => {
     if (!register || !root.current || !material) return;
     return register(root.current);
-  }, [register, material, below, wire, scenery?.definesKey]);
+  }, [
+    register,
+    material,
+    below,
+    wire,
+    seeMaterial,
+    seeBelow,
+    scenery?.definesKey,
+  ]);
 
   const generation = useRef(0);
   const instance = useCompanionTask(dataTileFrameTask, init, () =>
@@ -633,7 +722,11 @@ export const GeoRelief = ({
     'read',
     view
       ? () => {
-          view.read(cameraSite.get(camera).underground, visible && shown);
+          view.read(
+            cameraSite.get(camera).underground,
+            visible && shown,
+            camera.position,
+          );
           if (onStats && view.stats && frames.current++ % 10 === 0)
             onStats(view.stats);
         }

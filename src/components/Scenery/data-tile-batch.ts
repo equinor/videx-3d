@@ -410,3 +410,90 @@ export class DataTileBatch {
     this.instances.clear();
   }
 }
+
+// What of three's BatchedMesh a draw list sets itself: its draw lists, and which row each reads.
+type BatchedMeshDraws = {
+  _multiDrawStarts: Int32Array;
+  _multiDrawCounts: Int32Array;
+  _multiDrawCount: number;
+  _indirectTexture: DataTexture;
+  _visibilityChanged: boolean;
+};
+
+/**
+ * Some of a {@link DataTileBatch}'s triangles drawn again with another material: a `BatchedMesh`
+ * over the batch's own geometry, nothing uploaded twice, whose draws are set here
+ * ({@link begin}, {@link add}, {@link end}), not by three from instances. Draw `i` reads the row
+ * it was added with (`getIndirectIndex(gl_DrawID)`): one of the batch's (its see-through part) or
+ * of a texture of the owner's (a draped layer, `GeoTileDataMirror`). Its `onBeforeRender` is
+ * three's no more: set it to the sky's, or none.
+ */
+export class DataTileDrawList {
+  readonly mesh: BatchedMesh;
+  readonly maxDraws: number;
+  private readonly own: BufferGeometry;
+  private readonly lists: BatchedMeshDraws;
+  private readonly rows: Uint32Array;
+  private bytes = 4;
+  private drawn = 0;
+  private rowsChanged = true;
+
+  constructor(material: Material, maxDraws: number) {
+    const mesh = new BatchedMesh(maxDraws, 1, 1, material);
+    mesh.frustumCulled = false;
+    mesh.perObjectFrustumCulled = false;
+    mesh.sortObjects = false;
+    mesh.visible = false;
+    mesh.onBeforeRender = () => {};
+    this.mesh = mesh;
+    this.maxDraws = maxDraws;
+    this.own = mesh.geometry;
+    this.lists = mesh as unknown as BatchedMeshDraws;
+    this.lists._visibilityChanged = false;
+    this.rows = this.lists._indirectTexture.image.data as Uint32Array;
+  }
+
+  /** draws added since {@link begin} */
+  get count() {
+    return this.drawn;
+  }
+
+  /** Its draws begin anew: over `batch`'s geometry, or none. */
+  begin(batch: DataTileBatch | null) {
+    this.drawn = 0;
+    if (!batch) return;
+    const geometry = batch.mesh.geometry;
+    if (this.mesh.geometry !== geometry) this.mesh.geometry = geometry;
+    this.bytes = geometry.getIndex()?.array.BYTES_PER_ELEMENT ?? 4;
+  }
+
+  /**
+   * One more draw: the batch's triangles from index `start` (elements), `count` of them, reading
+   * row `row` (default: its own place in the list). False once there is no room.
+   */
+  add(triangles: { start: number; count: number }, row = this.drawn) {
+    if (this.drawn >= this.maxDraws) return false;
+    const i = this.drawn++;
+    this.lists._multiDrawStarts[i] = triangles.start * this.bytes;
+    this.lists._multiDrawCounts[i] = triangles.count;
+    if (this.rows[i] !== row) {
+      this.rows[i] = row;
+      this.rowsChanged = true;
+    }
+    return true;
+  }
+
+  /** Its draws are all in: drawn from now on. Returns how many. */
+  end() {
+    this.lists._multiDrawCount = this.drawn;
+    if (this.rowsChanged) this.lists._indirectTexture.needsUpdate = true;
+    this.rowsChanged = false;
+    return this.drawn;
+  }
+
+  dispose() {
+    // Its own geometry back, so the batch's is not disposed with it.
+    this.mesh.geometry = this.own;
+    this.mesh.dispose();
+  }
+}

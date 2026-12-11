@@ -1334,8 +1334,16 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
    which the layer still chooses by its texels on screen: the relief row read for every vertex
    (`dataTileVertexHeight`, shared with the relief's shader), the layer tile read across it
    (`geoTileAcross`), the rest of the relief draw discarded (layers.md, "On the relief").
-3. **The stage's part**: see-through over the fields and the stage's area (and `opacity`
-   without a `Scenery`), the occupants' cuts, the ground handed to occupants, `onSampler`.
+3. **The stage's part**. See-through over the fields and the stage's area (and `opacity` without
+   a `Scenery`), the occupants' outlines and cut (2026-12-11), as today's: today's materials,
+   leaving the regions out (`'around'`) and given the stage's occupants; the regions — the
+   stage's area, or the `World`'s `boundary`, and each field loaded — placed where they lie each
+   frame (`DataTilesView.setRegions`, `setReliefRegions`); and the relief's draws over the
+   regions' squares drawn again with the see-through materials, from above and from below the
+   ground: `DataTileDrawList`s, `BatchedMesh`es over the relief batch's geometry whose draws read
+   the batch's own rows (through the indirect texture), what `GeoTileDataMirror` is built on too.
+   Without a `Scenery`, below an `opacity` of 1 every draw is see-through (one draw, as today).
+   To come: the ground handed to occupants, `onSampler`.
 4. **Progress and accounts**: `onProgress` (the base level first, then the tiles wanted), a
    tile's account (Alt+click).
 5. **The ground past a short far plane**: to be designed (today's overview's atlas does not
@@ -1343,3 +1351,29 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
 6. **Today's relief removed**: `SceneryStageReliefTiles`, the overview, the hub
    (`SceneryReliefHub`), what of the tile machinery only it uses, `TodayRelief` and the story's
    `tiles` switch; relief.md, tiles.md and layers.md rewritten for the data tiles.
+
+### Open: the relief in the field model story (2026-12-11)
+
+In `Examples/Field model` `With Scenery` the relief draws next to nothing at the field's scale,
+on HEAD too since the switch (0cd8f1e5). Seen in the shared tab with the water off (`sea`
+false), from (9000, 4000, 9000) toward (0, −1500, 0):
+
+- The data tiles drew two draws, both roots (depth 0, cells of 156 km). Their flat triangles
+  lie kilometres under the seabed, so nothing of the relief is drawn about the column, and the
+  background shows there. While the seabed is opaque that is the sky's flat seabed (grey), which
+  hides the fault. With it see-through (`reliefFieldOpacity` 0.5), or cut with the column
+  (`section`, `reliefCut`), it is the subsurface's background layer (`scenery-void`, at the far
+  plane, drawn where nothing nearer is): the ground all black, the column standing in it.
+- Nothing is drawn before the base level is in, so it was in then, yet the choice drew the roots.
+- After a remount the store's base level loaded slowly (23 of its 170 tiles in after some 10 s,
+  147 loading), and the companion had not answered yet (`DataTileSelection.loading` null, no
+  run timed).
+- The relief's source holds the column's baked seabed (`surface:synthetic:cap-seabed`): a new
+  source key when it comes, so a new store, loaded from nothing.
+
+Not the stage: with a relief present it draws no seabed of its own, as before. Suspects, none
+confirmed: the store made anew as the column's baked seabed comes (and on each rebuild of the
+column), the base level queued behind the column's build on the same generators, the
+companion's frame not run in this story. Next: the story with `TodayRelief` in place of
+`GeoRelief` for comparison, then the store's base level, its version and the companion's answers
+followed through the story's load.
