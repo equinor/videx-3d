@@ -98,6 +98,12 @@ export type CameraNavigatorOptions = {
   lookSmoothing?: number;
   /** up at a point: the scene's +Y without it */
   upAt?: (point: Vector3, out: Vector3) => Vector3;
+  /**
+   * with `upAt`, turn the camera's up to the one where it has moved, as it moves (re-basing the
+   * controls' orbit on it once it has drifted 0.2°); false keeps its up while moving, levelled
+   * only by `level` (L). Default true
+   */
+  followUp?: boolean;
   /** north, level, at a point: the scene's −Z without it */
   northAt?: (point: Vector3, out: Vector3) => Vector3;
   /** the view `home` flies to; null for the view at the first frame */
@@ -177,7 +183,8 @@ const raycaster = new Raycaster();
  * where it is and the view following it, while the controls orbit about it; in fly mode there,
  * the mouse swings it about the camera. A flight to a view with another up (Home over a globe)
  * turns the camera's up as it goes. Over a globe, give it `upAt` and `northAt`: up and down,
- * level and north are then the globe's where the camera is, and the camera's up follows it.
+ * level and north are then the globe's where the camera is, and the camera's up follows it
+ * as it moves (`followUp`).
  *
  * @see documents/camera-navigation.md
  *
@@ -803,9 +810,9 @@ export class CameraNavigator {
     void this.controls.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, false);
   }
 
-  // Over a globe, the camera's up turned to the globe's where it has moved to.
+  // Over a globe, the camera's up turned to the globe's where it has moved to (`followUp`).
   private followUp(p: Vector3) {
-    if (!this.options.upAt) return;
+    if (!this.options.upAt || this.options.followUp === false) return;
     this.options.upAt(p, up).normalize();
     if (this.camera.up.dot(up) < UP_DRIFT)
       applyCameraUp(this.camera, this.controls, up);

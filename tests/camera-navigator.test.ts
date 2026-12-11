@@ -428,4 +428,21 @@ describe('CameraNavigator', () => {
       at(0, Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)),
     );
   });
+
+  it("turns the camera's up to the globe's as it moves, and keeps its own with followUp off", () => {
+    // The globe's up where it moves, 10° off the camera's.
+    const tilted = new Vector3(0, Math.cos(0.17), Math.sin(0.17));
+    const moved = (followUp?: boolean) => {
+      const { camera, navigator } = setUp({
+        speed: 200,
+        followUp,
+        upAt: (_, out) => out.copy(tilted),
+      });
+      navigator.keyDown(press('KeyW', 'w'));
+      navigator.update(0.1);
+      return xyz(camera.up);
+    };
+    expect(moved()).toEqual(xyz(tilted));
+    expect(moved(false)).toEqual(at(0, 1, 0));
+  });
 });

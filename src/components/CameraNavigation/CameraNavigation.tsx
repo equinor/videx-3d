@@ -42,6 +42,11 @@ export type CameraNavigationProps = {
   lookSpeed?: number;
   /** Seconds the mouse's turn in fly mode eases out over; 0 turns at once. Default 0.05. */
   lookSmoothing?: number;
+  /**
+   * Over a `World`, turn the camera's up to the globe's where it moves to, as it moves, so the
+   * horizon stays level far off; `false` keeps its up while moving (L levels it). Default true.
+   */
+  followUp?: boolean;
   /** The view Home flies to without a curved globe. Default: the view at the first frame. */
   home?: CameraView;
   /** Listen to the keys and the pointer. Default true. */
@@ -101,6 +106,7 @@ export const CameraNavigation = ({
   distance,
   lookSpeed,
   lookSmoothing,
+  followUp,
   home,
   enabled = true,
   help = false,
@@ -131,6 +137,7 @@ export const CameraNavigation = ({
       distance,
       lookSpeed,
       lookSmoothing,
+      followUp,
       upAt: (point, out) => {
         const world = sceneWorld(scene);
         return world ? world.globe.upAt(point, out) : out.copy(SCENE_UP);
@@ -183,6 +190,7 @@ export const CameraNavigation = ({
       distance,
       lookSpeed,
       lookSmoothing,
+      followUp,
       scene,
       camera,
     ],

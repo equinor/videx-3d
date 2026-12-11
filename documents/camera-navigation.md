@@ -90,7 +90,9 @@ Ctrl+0–9 is not used, as browsers keep it for switching tabs.
 ## Over a World
 
 Inside a [`World`](./georeferencing.md), up, down and north are the globe's where the camera is,
-and the camera's up follows the globe as you move far, so the horizon stays level.
+and the camera's up follows the globe as you move far, so the horizon stays level: each time it
+has drifted 0.2° from the globe's up, it is set to it and the controls' orbit re-based on it.
+`followUp={false}` keeps the camera's up while moving; L levels it.
 
 - **Shift+click** follows the view down to the ground (the `GeoRelief`'s, as drawn) or the sea, and
   flies there; Shift+Ctrl+click goes there at once. The camera ends up `distance` from that
@@ -172,6 +174,7 @@ Ctrl is held.
 | `distance` | 1000 | metres ahead the orbit point is kept while moving, and put by target mode |
 | `lookSpeed` | 0.15 | degrees the view turns per pixel in fly mode |
 | `lookSmoothing` | 0.05 | seconds the mouse's turn in fly mode eases out over; 0 turns at once |
+| `followUp` | true | over a `World`, the camera's up follows the globe's as it moves |
 | `home` | the starting view | where Home flies to without a curved globe (`{ position, target }`) |
 | `enabled` | true | listen to the keys and the pointer |
 | `help` | false | show the keys from the start |

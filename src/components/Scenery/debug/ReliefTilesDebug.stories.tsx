@@ -40,6 +40,7 @@ import {
   progressArgTypes,
 } from '../../../storybook/decorators/progress-decorator';
 import { SceneryGenerators } from '../../../storybook/decorators/scenery-generators';
+import { CameraNavigation } from '../../CameraNavigation/CameraNavigation';
 import { setHudText } from '../../Html/hud';
 import { DATA_TILE_TRANSITION } from '../../../sdk/tiles/data-tile-draws';
 import { TodayRelief } from './TodayRelief';
@@ -52,6 +53,7 @@ import { SceneryStage } from '../SceneryStage';
 import type { SceneryReliefTileDebug } from '../scenery-relief-tiles';
 import type { SceneryStageBounds } from '../scenery-stage';
 import type { SceneryReliefTileStats } from '../SceneryStageReliefTiles';
+import { useLevelHorizon, type LevelHorizonMode } from '../useLevelHorizon';
 
 // The relief drawn from tiles, to debug their choice, their levels of detail, their seams and the
 // overview past them (documents/tiles.md). The demo reliefs are made on demand by
@@ -142,6 +144,9 @@ function useDataTileStats(shown: boolean) {
 
 type ReliefTilesArgs = {
   tiles: 'today' | 'data';
+  followUp: boolean;
+  levelHorizon: boolean;
+  levelHorizonMode: LevelHorizonMode;
   dataCellPixels: number;
   dataMaxDepth: number;
   waterline: boolean;
@@ -181,6 +186,13 @@ const StoryPipelines = () => {
   );
 };
 
+// The host's side of levelling the horizon (`useLevelHorizon`), in the World: mounted only while
+// asked for, so turning it off puts the camera's own up back.
+const LevelHorizon = ({ mode }: { mode: LevelHorizonMode }) => {
+  useLevelHorizon({ mode });
+  return null;
+};
+
 const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
   const { args, timelapse } = useSceneryTimelapse(storyArgs);
   const hide = sceneryHideFromArgs(args.hide);
@@ -194,6 +206,10 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
   return (
     <World frame={demoFrame} globe={args.globe}>
       <SceneryStoryRendering args={args} />
+      {/* The keys' navigation, the story's own (`parameters.cameraNavigation` false), so its up
+          may be left alone while moving; and the horizon levelled, while asked for. */}
+      <CameraNavigation followUp={args.followUp} />
+      {args.levelHorizon && <LevelHorizon mode={args.levelHorizonMode} />}
       {args.panel && (
         <SceneryDebugPanel
           args={args}
@@ -287,7 +303,9 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
  * and fly from the field over the Norwegian Trench to the fjords with the debug `panel`. Drawn
  * by the data tiles, `GeoRelief`'s (`tiles` DATA, documents/tiles-redesign.md); today's tiles,
  * kept for comparison until the data tiles do all they did, with `tiles` TODAY (`TodayRelief`).
- * Turn the `relief` off for the flat seabed alone.
+ * Turn the `relief` off for the flat seabed alone. Under Camera, turn off the keys' navigation
+ * turning the camera's up to the globe's as it moves (`followUp`), or level the horizon
+ * (`levelHorizon`).
  */
 const meta = {
   title: 'Debug/Scenery/Relief tiles',
@@ -308,6 +326,8 @@ const meta = {
     cameraPosition: [9000, 2500, 9000],
     cameraTarget: [0, LEVEL - DEPTH, 0],
     ownLighting: () => true,
+    // The story mounts its own, with `followUp` from its controls.
+    cameraNavigation: false,
   },
   // The groups A to Z.
   ...orderControls<ReliefTilesArgs>(
@@ -319,6 +339,9 @@ const meta = {
         reliefLayers: SCENERY_DEMO_RELIEF_LAYERS.map(layer => layer.id),
         reliefColor: 'ramp',
         tiles: 'data',
+        followUp: true,
+        levelHorizon: false,
+        levelHorizonMode: 'rest',
         dataCellPixels: 4,
         dataMaxDepth: 20,
         waterline: false,
@@ -352,8 +375,26 @@ const meta = {
           control: { type: 'inline-radio' },
           options: ['today', 'data'],
           description:
-            'Which tiles draw the relief: DATA, `GeoRelief`\u2019s (documents/tiles-redesign.md): one Delatin mesh per tile of its data, chosen on the companion and drawn in one batched draw with today\u2019s materials, so it looks as today\u2019s tiles do: only the triangles and the choice differ; or TODAY\u2019s, as `GeoRelief` drew it before (`TodayRelief`), kept for comparison until the data tiles do all it did. Not yet with DATA: the overview past the far plane, see-through fields. `pixelError`, `tileDebug`, `tileWireframe` and `waterline` apply to both; `transition` is TODAY\u2019s, `dataTransition` DATA\u2019s.',
+            'Which tiles draw the relief: DATA, `GeoRelief`\u2019s (documents/tiles-redesign.md): one Delatin mesh per tile of its data, chosen on the companion and drawn in one batched draw with today\u2019s materials, so it looks as today\u2019s tiles do: only the triangles and the choice differ; or TODAY\u2019s, as `GeoRelief` drew it before (`TodayRelief`), kept for comparison until the data tiles do all it did. Not yet with DATA: the overview past the far plane. `pixelError`, `tileDebug`, `tileWireframe` and `waterline` apply to both; `transition` is TODAY\u2019s, `dataTransition` DATA\u2019s.',
           table: { category: 'Relief' },
+        },
+        followUp: {
+          description:
+            'Over the globe, the camera\u2019s up follows the globe\u2019s as it moves with the keys (`CameraNavigation` `followUp`): each time it has drifted 0.2\u00b0, it is set to it and the controls\u2019 orbit re-based on it. Off, it keeps its up while moving; L levels it.',
+          table: { category: 'Camera' },
+        },
+        levelHorizon: {
+          description:
+            'Level the camera\u2019s horizon on the globe (`useLevelHorizon`), as the Scenery stories could until 2026-11-25; when, in `levelHorizonMode`. Off (the default), the camera\u2019s own up is put back.',
+          table: { category: 'Camera' },
+        },
+        levelHorizonMode: {
+          control: { type: 'inline-radio' },
+          options: ['rest', 'continuous'],
+          description:
+            'When the horizon is levelled (`mode`): REST once the camera has come to rest, the view rolled level over 0.6 s; CONTINUOUS all the while it moves, a little each frame, the orbit re-based at rest.',
+          if: { arg: 'levelHorizon' },
+          table: { category: 'Camera' },
         },
         dataCellPixels: {
           control: { type: 'range', min: 1, max: 16, step: 0.5 },
