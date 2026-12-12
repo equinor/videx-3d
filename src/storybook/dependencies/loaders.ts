@@ -11,6 +11,7 @@ import {
   ReliefData,
   ReliefMeta,
   ReliefWindow,
+  RELIEF_TILES_CRS,
   reliefWindow,
   Store,
   SurfaceMeta,
@@ -165,8 +166,9 @@ type MadeRelief = {
   window: (window: ReliefWindow) => Float32Array;
 };
 
-// A store surface baked into a relief, generated ones included: in the demo field's map,
-// as its `UtmArea` places it (their records name the UTM zone only).
+// A store surface baked into a relief, generated ones included: read in the demo field's map,
+// as its `UtmArea` places it (their records name the UTM zone only), and laid out in longitude
+// and latitude on WGS84, as every relief layer must be.
 async function bakeSurface(
   store: Store,
   held: HeldSynthetic,
@@ -183,6 +185,7 @@ async function bakeSurface(
     id: key,
     name: `${meta.name} (baked)`,
     crs: demoCrs.utmDef,
+    targetCrs: RELIEF_TILES_CRS,
   });
   return { meta: data.meta, window: window => reliefWindow(data, window) };
 }

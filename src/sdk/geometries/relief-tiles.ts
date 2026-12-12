@@ -4,12 +4,22 @@ import {
   reliefMapToNode,
   reliefNodeToLevel,
   reliefNodeToMap,
+  reliefWindow,
 } from '../data/relief/relief-window';
-import type { ReliefMeta, ReliefWindow } from '../data/types/ReliefMeta';
+import {
+  isWgs84LonLat,
+  RELIEF_REPROJECT_MAX_NODES,
+  RELIEF_TILES_CRS,
+  reprojectRelief,
+} from '../data/relief/reproject-relief';
+import type {
+  ReliefData,
+  ReliefMeta,
+  ReliefWindow,
+} from '../data/types/ReliefMeta';
 import { WGS84_A, WGS84_E2 } from '../projection/conformal-sphere';
-import { wgs84Def } from '../projection/crs';
 import { geoTileRegion } from '../tiles/geo-tile-keys';
-import { TILE_ROOT_SIZE, tileKey, tileSquare } from '../tiles/tile-keys';
+import { tileKey } from '../tiles/tile-keys';
 import type { Vec2 } from '../types/common';
 import { toHalfFloatBits } from '../utils/half-float';
 import { chamferDistance } from './chamfer';
@@ -18,7 +28,7 @@ import type { GeoFrame } from '../projection/geo-frame';
 // ⚠️ Free of three.js: it runs where the generators run.
 
 /**
- * Cells along a relief tile's side (see {@link buildReliefTile}).
+ * Cells along a relief tile's side (see {@link buildGeoReliefTile}).
  *
  * @group Geometries
  */
@@ -34,16 +44,6 @@ const RELIEF_BLOCK = 128;
 
 // Nodes between the points projected exactly; the rest are interpolated.
 const LATTICE = 4;
-// Longitudes and latitudes a layer's map must leave as they are to be read without
-// projecting: past the antimeridian too, where a map that wraps longitudes would not.
-const IDENTITY_PROBES: Vec2[] = [
-  [0, 0],
-  [10.5, 59.25],
-  [-120.25, -33.5],
-  [179.75, 80],
-  [190, 45],
-  [-190, -45],
-];
 // Values along the side of the coarse level a layer's distance to its edge is measured
 // on, and its detail bounded from.
 const EDGE_LEVEL_SIZE = 512;
@@ -110,7 +110,8 @@ export type ReliefLayersSource = {
 };
 
 /**
- * What a relief's tiles are built from, in a map: plain data.
+ * A relief's layers read in a map (`sampleReliefSource`): plain data. Its tiles are
+ * geographic, whatever the map (`buildGeoReliefTile`).
  *
  * @group Geometries
  */
@@ -332,8 +333,12 @@ export function reliefWrapColumns(meta: ReliefMeta): number {
 }
 
 /**
- * Reads relief records and blocks for {@link buildReliefTile}, and keeps them: blocks,
- * least recently used first out, under a budget in bytes.
+ * Reads relief records and blocks for {@link buildGeoReliefTile}, and keeps them: blocks,
+ * least recently used first out, under a budget in bytes. Every relief it hands out is in
+ * longitude and latitude on WGS84 (`RELIEF_TILES_CRS`), as the tiles are: one in another map
+ * is read whole the first time it is asked for, laid out again in it (`reprojectRelief`) and
+ * kept, its blocks cut from that; one too large to hold whole
+ * (`RELIEF_REPROJECT_MAX_NODES`), or that does not reach it, is left out with a warning.
  *
  * @group Geometries
  */
@@ -347,6 +352,8 @@ export class ReliefReader {
     { block: Promise<Float32Array | null>; bytes: number }
   >();
   private layers = new Map<string, Promise<PreparedLayer | null>>();
+  // The reliefs in another map, laid out again in longitude and latitude, by id.
+  private reprojected = new Map<string, ReliefData>();
   private held = 0;
 
   /**
@@ -358,12 +365,16 @@ export class ReliefReader {
     this.budget = budget;
   }
 
+  /** A relief's record, in longitude and latitude on WGS84 (see the class); null for none. */
   meta(id: string): Promise<ReliefMeta | null> {
     let meta = this.metas.get(id);
     if (!meta) {
-      meta = this.read('relief-meta', id).then(
-        record => (record as ReliefMeta | null) ?? null,
-      );
+      meta = this.read('relief-meta', id).then(record => {
+        const found = (record as ReliefMeta | null) ?? null;
+        return !found || isWgs84LonLat(found.crs)
+          ? found
+          : this.reproject(id, found);
+      });
       this.metas.set(id, meta);
     }
     return meta;
@@ -376,6 +387,15 @@ export class ReliefReader {
     bx: number,
     by: number,
   ): Promise<Float32Array | null> {
+    const reprojected = this.reprojected.get(id);
+    if (reprojected)
+      return Promise.resolve(
+        reliefWindow(reprojected, {
+          level,
+          first: [bx * RELIEF_BLOCK, by * RELIEF_BLOCK],
+          count: [RELIEF_BLOCK, RELIEF_BLOCK],
+        }),
+      );
     const key = `${id}|${level}|${bx}|${by}`;
     const kept = this.blocks.get(key);
     if (kept) {
@@ -529,6 +549,41 @@ export class ReliefReader {
     }
   }
 
+  // A relief in another map than the tiles': read whole, at its finest level, laid out again
+  // in longitude and latitude on WGS84 and kept, the blocks read for it let go; its record
+  // then. Left out (null) with a warning where it is too large to hold whole or does not
+  // reach the tiles' map.
+  private async reproject(
+    id: string,
+    meta: ReliefMeta,
+  ): Promise<ReliefMeta | null> {
+    const [nx, ny] = meta.grid.size;
+    try {
+      if (nx * ny > RELIEF_REPROJECT_MAX_NODES)
+        throw new Error(
+          `its ${nx} x ${ny} nodes are more than ${RELIEF_REPROJECT_MAX_NODES} to hold whole`,
+        );
+      const whole = await this.window(id, meta, 0, 0, 0, nx - 1, ny - 1);
+      if (!whole) return null;
+      const data = reprojectRelief(
+        { meta, values: whole.values },
+        RELIEF_TILES_CRS,
+      );
+      this.reprojected.set(id, data);
+      for (const [key, entry] of [...this.blocks])
+        if (key.startsWith(`${id}|`)) {
+          this.blocks.delete(key);
+          this.held -= entry.bytes;
+        }
+      return data.meta;
+    } catch (error) {
+      console.warn(
+        `ReliefReader: relief '${id}' is not in longitude and latitude on WGS84 (${meta.crs}), and could not be laid out in it, so it is left out. Deliver it in WGS84 (surfaceToRelief's targetCrs, reprojectRelief). ${error}`,
+      );
+      return null;
+    }
+  }
+
   private async prepare(
     id: string,
     frame: GeoFrame | null,
@@ -558,33 +613,22 @@ export class ReliefReader {
         return Math.hypot(bx - ax, bz - az);
       };
     } else {
-      const converter = proj4(wgs84Def, meta.crs);
-      // A layer in longitude and latitude on WGS84, as the tiles are, needs no projecting
-      // (each tile projects its lattice of points per layer: a fifth of its build).
-      const same = IDENTITY_PROBES.every(([lon, lat]) => {
-        const [x, y] = converter.forward([lon, lat]);
-        return Math.abs(x - lon) < 1e-9 && Math.abs(y - lat) < 1e-9;
-      });
-      toNode = same
-        ? (longitude, latitude) => reliefMapToNode(meta, longitude, latitude)
-        : (longitude, latitude) => {
-            const [mx, my] = converter.forward([longitude, latitude]);
-            if (!Number.isFinite(mx) || !Number.isFinite(my)) return null;
-            return reliefMapToNode(meta, mx, my);
-          };
+      // In longitude and latitude on WGS84, as the tiles are (every record the reader hands
+      // out is): nothing is projected.
+      toNode = (longitude, latitude) =>
+        reliefMapToNode(meta, longitude, latitude);
       between = (col, row, dc, dr) => {
-        const a = converter.inverse(reliefNodeToMap(meta, col, row));
-        const b = converter.inverse(reliefNodeToMap(meta, col + dc, row + dr));
+        const a = reliefNodeToMap(meta, col, row);
+        const b = reliefNodeToMap(meta, col + dc, row + dr);
         return groundMetres(a[0], a[1], b[0], b[1]);
       };
     }
 
     const [nx, ny] = meta.grid.size;
     // For geographic tiles, the longitudes and latitudes the grid spans: its edges' nodes,
-    // every eighth of a side, taken back to longitude and latitude.
+    // every eighth of a side.
     let bounds: PreparedLayer['bounds'] = null;
     if (!frame) {
-      const back = proj4(wgs84Def, meta.crs);
       let west = Infinity;
       let south = Infinity;
       let east = -Infinity;
@@ -597,7 +641,7 @@ export class ReliefReader {
           [0, t * (ny - 1)],
           [nx - 1, t * (ny - 1)],
         ]) {
-          const [lon, lat] = back.inverse(reliefNodeToMap(meta, col, row));
+          const [lon, lat] = reliefNodeToMap(meta, col, row);
           if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
           west = Math.min(west, lon);
           east = Math.max(east, lon);
@@ -1375,6 +1419,9 @@ async function readReliefLayers(
         Math.hypot(dcx, drx) * cellU,
         Math.hypot(dcz, drz) * cellV,
       );
+      // Where its map does not reach the grid's middle, nothing is measured: left out, never
+      // read at no level (its NaN heights over a whole root tile, 2026-12-11).
+      if (!Number.isFinite(spacing) || !Number.isFinite(across)) return null;
       const level = finest
         ? 0
         : Math.min(
@@ -1667,25 +1714,6 @@ export async function sampleGeoReliefLine(
 }
 
 /**
- * The height of a built relief tile at scene X/Z (`x`, `z`), in metres above mean sea
- * level: bilinear between its nodes, as the relief is shaded. A point off the tile takes
- * its nearest edge.
- *
- * @param rootSize the quadtree's roots' width, as the tile was built with
- *
- * @group Geometries
- */
-export function reliefTileHeightAt(
-  tile: ReliefTile,
-  x: number,
-  z: number,
-  rootSize = TILE_ROOT_SIZE,
-): number {
-  const [minX, minZ, size] = tileSquare(tile.key, rootSize);
-  return tileHeightAt(tile, (x - minX) / size, (z - minZ) / size);
-}
-
-/**
  * The height of a built geographic relief tile (`buildGeoReliefTile`) at `longitude`,
  * `latitude` (degrees), in metres above mean sea level: bilinear between its nodes, as the
  * relief is shaded, or with `drawn` on the triangles it is drawn with. A point off the tile
@@ -1904,51 +1932,15 @@ function tileHeightAt(
 }
 
 /**
- * Build one tile of a relief: each layer of `source` projected onto the tile's nodes and
- * read at the coarsest of its levels no coarser than the tile's cells, faded in over its
- * `feather` from where its data ends, and merged over the base in turn, the finest last
- * (see `ReliefLayer.priority`); a layer under one that covers the tile wholly is not
- * read. See documents/tiles.md, "Relief tiles".
- *
- * @param key the tile (see `tileKey`)
- * @param cells cells along the tile's side
- * @param rootSize the quadtree's roots' width
- * @param detail its nodes per cell of the patch it is drawn with (see `ReliefTile.detail`)
- *
- * @group Geometries
- */
-export async function buildReliefTile(
-  reader: ReliefReader,
-  source: ReliefTileSource,
-  key: number,
-  cells = RELIEF_TILE_CELLS,
-  rootSize = TILE_ROOT_SIZE,
-  detail = 1,
-): Promise<ReliefTile> {
-  const [minX, minZ, size] = tileSquare(key, rootSize);
-  const cell = size / cells;
-  return buildTile(
-    reader,
-    source,
-    key,
-    cells,
-    {
-      space: source.frame,
-      point: (u, v) => [minX + (u - 1) * cell, minZ + (v - 1) * cell],
-      cellU: () => cell,
-      cellV: cell,
-    },
-    false,
-    detail,
-  );
-}
-
-/**
- * Build one tile of a relief on the geographic quadtree (see `geoTileRegion`): as
- * {@link buildReliefTile}, its nodes on a grid of longitude and latitude, column by column
- * east and row by row south from its north-west corner. Its normals' X and Z are east and
- * south where each node lies, and its error and cells are in metres: a tile is the same
- * whatever frame the scene is drawn in. See documents/world.md, step 6.
+ * Build one tile of a relief on the geographic quadtree (see `geoTileRegion`): each layer of
+ * `source` read onto the tile's nodes at the coarsest of its levels no coarser than the tile's
+ * cells, faded in over its `feather` from where its data ends, and merged over the base in
+ * turn, the finest last (see `ReliefLayer.priority`); a layer under one that covers the tile
+ * wholly is not read. Its nodes lie on a grid of longitude and latitude, column by column east
+ * and row by row south from its north-west corner. Its normals' X and Z are east and south
+ * where each node lies, and its error and cells are in metres: a tile is the same whatever
+ * frame the scene is drawn in. See documents/tiles.md, "Relief tiles", and documents/world.md,
+ * step 6.
  *
  * @param key the tile (see `geoTileKeyAt`)
  * @param cells cells along the tile's side

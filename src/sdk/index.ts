@@ -14,6 +14,7 @@ export * from './data/relief/function-relief';
 export * from './data/relief/grid-to-relief';
 export * from './data/relief/irapbin-to-relief';
 export { reliefWindow } from './data/relief/relief-window';
+export * from './data/relief/reproject-relief';
 export * from './data/relief/stack-layer-to-relief';
 export * from './data/relief/surface-to-relief';
 

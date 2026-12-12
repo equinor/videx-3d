@@ -1361,7 +1361,26 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
    (`SceneryReliefHub`), what of the tile machinery only it uses, `TodayRelief` and the story's
    `tiles` switch; relief.md, tiles.md and layers.md rewritten for the data tiles.
 
-### Open: the relief in the field model story (2026-12-11)
+### The relief in the field model story (2026-12-11, fixed)
+
+**The cause, and the fix (2026-12-12).** The column's baked seabed was a layer in UTM 31N. Each
+tile projected every layer onto its own nodes in the layer's map, measuring the layer's spacing
+at the tile's middle: a root's middle lies some 87° from the zone's meridian, where the
+projection fails, so the spacing, the level read and the merge came out NaN (16 937 of a root's
+17 161 nodes), every mesh error with them, and the choice never split the roots. Now every layer
+is in longitude and latitude on WGS84, as the tiles are (relief.md, "One map for every layer"):
+one in another map is laid out in it once as the reader first reads it (`reprojectRelief`), and
+the demo store bakes its surfaces so already (`surfaceToRelief`'s `targetCrs`). A layer whose
+map does not reach a tile's middle is left out of that tile rather than read as NaN. With it the
+frame tiles went (`buildReliefTile`, unused since the relief became geographic): tiles are
+geographic only, and what reads the ground in a map (`sampleReliefSource`, the column) reads the
+layers in WGS84 through the map's projection.
+
+**Later: a map of the relief's own.** One map per relief, not per layer: WGS84 by default, and
+a relief outside a `World` could take another (UTM, say) for all its layers, each laid out in
+it. In a `World` it stays WGS84, as the globe's tiles are.
+
+What was seen before the fix:
 
 In `Examples/Field model` `With Scenery` the relief draws next to nothing at the field's scale,
 on HEAD too since the switch (0cd8f1e5). Seen in the shared tab with the water off (`sea`
@@ -1380,9 +1399,8 @@ false), from (9000, 4000, 9000) toward (0, −1500, 0):
 - The relief's source holds the column's baked seabed (`surface:synthetic:cap-seabed`): a new
   source key when it comes, so a new store, loaded from nothing.
 
-Not the stage: with a relief present it draws no seabed of its own, as before. Suspects, none
-confirmed: the store made anew as the column's baked seabed comes (and on each rebuild of the
-column), the base level queued behind the column's build on the same generators, the
-companion's frame not run in this story. Next: the story with `TodayRelief` in place of
-`GeoRelief` for comparison, then the store's base level, its version and the companion's answers
-followed through the story's load.
+Not the stage: with a relief present it draws no seabed of its own, as before. Suspected then,
+none of them the cause: the store made anew as the column's baked seabed comes (and on each
+rebuild of the column), the base level queued behind the column's build on the same generators,
+the companion's frame not run in this story. The slow base level was its own fault: tiles with
+no data were final from the root, 3 s each (fixed 2026-12-12, "The prototype, P1–P2").

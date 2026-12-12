@@ -7,50 +7,20 @@ import type {
   ReliefWindow,
 } from '../src/sdk/data/types/ReliefMeta';
 import {
-  buildReliefTile,
+  buildGeoReliefTile,
+  geoReliefTileHeightAt,
+  ReliefLayer,
   ReliefReader,
-  reliefTileHeightAt,
   ReliefTileSource,
   reliefTileDrawnCells,
   reliefTileDrawnNode,
   sampleReliefSource,
 } from '../src/sdk/geometries/relief-tiles';
-import { tileKey } from '../src/sdk/tiles/tile-keys';
+import { geoTileKeyAt, geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
 
 const UTM = '+proj=utm +zone=31 +datum=WGS84 +units=m +no_defs';
-// Roots 51.2 km wide: a depth-4 tile is 3200 m, 100 m a cell.
-const ROOT = 51200;
+const LONLAT = '+proj=longlat +datum=WGS84 +no_defs';
 const CELLS = 32;
-
-// A grid of `cell` metres over map X -1000..4900 and Y -5000..900 (scene Z = -Y), its
-// height `height(x, y)`, NaN outside `inside`.
-function grid(
-  id: string,
-  height: (x: number, y: number) => number,
-  cell = 100,
-  inside: (x: number, y: number) => boolean = () => true,
-): ReliefData {
-  const nx = Math.round(5900 / cell) + 1;
-  const ny = Math.round(5900 / cell) + 1;
-  const values = new Float32Array(nx * ny);
-  for (let row = 0; row < ny; row++) {
-    for (let col = 0; col < nx; col++) {
-      const x = -1000 + col * cell;
-      const y = -5000 + (ny - 1 - row) * cell;
-      values[row * nx + col] = inside(x, y) ? height(x, y) : NaN;
-    }
-  }
-  return gridToRelief(
-    {
-      values,
-      size: [nx, ny],
-      origin: [-1000, -5000],
-      cell: [cell, cell],
-      crs: UTM,
-    },
-    { id, name: id },
-  );
-}
 
 function storeOf(...reliefs: ReliefData[]) {
   const calls: { id: string; window?: ReliefWindow }[] = [];
@@ -64,39 +34,90 @@ function storeOf(...reliefs: ReliefData[]) {
   return { reader: new ReliefReader(read), calls };
 }
 
-const frame = { projection: UTM, origin: [0, 0] as [number, number] };
-const source = (
-  layers: ReliefTileSource['layers'],
-  base = -120,
-): ReliefTileSource => ({ frame, layers, base });
-
-// Height at tile node (u, v) of a tile at the origin with cells `cell` wide.
+// A depth-13 tile near the equator: 45 × 2⁻¹¹ degrees a side (some 2.4 km), 32 cells of 76 m.
+// Its corners and cells are exact in binary, so a grid of its cells, their halves or their
+// doubles from a node of it holds its nodes.
+const KEY = geoTileKeyAt(13, 10.01, 0.51);
+const [WEST, NORTH, SPAN] = geoTileRegion(KEY);
+const STEP = SPAN / CELLS;
+// Metres a degree east and north there (the ellipsoid's at the equator): near enough.
+const EAST_M = 111319.49;
+const NORTH_M = 110574.39;
+// Metres east and south of the tile's north-west corner.
+const metresEast = (lon: number) => (lon - WEST) * EAST_M;
+const metresSouth = (lat: number) => (NORTH - lat) * NORTH_M;
+// Where node (u, v) of the tile lies, its border included (0 and `CELLS` + 2), with `per` nodes
+// a cell of the tile's.
+const nodeLon = (u: number, per = 1) => WEST + ((u - 1) * STEP) / per;
+const nodeLat = (v: number, per = 1) => NORTH - ((v - 1) * STEP) / per;
+// Height at node (u, v) of a tile of `CELLS` cells.
 const nodeAt = (tile: { heights: Float32Array }, u: number, v: number) =>
   tile.heights[v * (CELLS + 3) + u];
 
-describe('buildReliefTile', () => {
+// A grid in longitude and latitude of `cell` degrees from the south-west corner of `bounds`
+// (west, south, east, north), its height `height(lon, lat)`, NaN outside `inside`.
+function geoGrid(
+  id: string,
+  height: (lon: number, lat: number) => number,
+  cell: number,
+  [west, south, east, north]: [number, number, number, number],
+  inside: (lon: number, lat: number) => boolean = () => true,
+): ReliefData {
+  const nx = Math.round((east - west) / cell) + 1;
+  const ny = Math.round((north - south) / cell) + 1;
+  const values = new Float32Array(nx * ny);
+  for (let row = 0; row < ny; row++) {
+    for (let col = 0; col < nx; col++) {
+      const lon = west + col * cell;
+      const lat = south + (ny - 1 - row) * cell;
+      values[row * nx + col] = inside(lon, lat) ? height(lon, lat) : NaN;
+    }
+  }
+  return gridToRelief(
+    {
+      values,
+      size: [nx, ny],
+      origin: [west, south],
+      cell: [cell, cell],
+      crs: LONLAT,
+    },
+    { id, name: id },
+  );
+}
+
+// The tile and some `margin` of its cells about it, for a grid of `cell` degrees: its corners
+// on the grid's nodes.
+function aroundTile(
+  cell: number,
+  margin = 4,
+): [number, number, number, number] {
+  const pad = Math.ceil((margin * STEP) / cell) * cell;
+  return [WEST - pad, NORTH - SPAN - pad, WEST + SPAN + pad, NORTH + pad];
+}
+
+const geoSource = (layers: ReliefLayer[], base = -120) => ({ layers, base });
+
+describe('buildGeoReliefTile', () => {
   it('reads a layer onto the tile, its border included', async () => {
-    // A plane: in the scene (Z = -Y) it rises 0.01 a metre east and 0.02 south.
-    const { reader } = storeOf(grid('plane', (x, y) => 0.01 * x - 0.02 * y));
-    const tile = await buildReliefTile(
+    // A plane: it rises 0.01 a metre east and 0.02 south, 0 at the tile's north-west corner.
+    const plane = (lon: number, lat: number) =>
+      0.01 * metresEast(lon) + 0.02 * metresSouth(lat);
+    const { reader } = storeOf(geoGrid('plane', plane, STEP, aroundTile(STEP)));
+    const tile = await buildGeoReliefTile(
       reader,
-      source([{ id: 'plane' }]),
-      tileKey(4, 0, 0),
+      geoSource([{ id: 'plane' }]),
+      KEY,
       CELLS,
-      ROOT,
     );
     for (const [u, v] of [
       [0, 0],
       [1, 1],
       [17, 9],
       [CELLS + 2, CELLS + 2],
-    ]) {
-      const x = (u - 1) * 100;
-      const z = (v - 1) * 100;
-      expect(nodeAt(tile, u, v)).toBeCloseTo(0.01 * x + 0.02 * z, 3);
-    }
+    ])
+      expect(nodeAt(tile, u, v)).toBeCloseTo(plane(nodeLon(u), nodeLat(v)), 3);
     expect(tile.min).toBeCloseTo(0, 3);
-    expect(tile.max).toBeCloseTo(0.03 * 3200, 3);
+    expect(tile.max).toBeCloseTo(plane(WEST + SPAN, NORTH - SPAN), 3);
     // A plane is drawn exactly by any triangles.
     expect(tile.error).toBeLessThan(1e-3);
     expect(tile.layers.every(id => id === 1)).toBe(true);
@@ -105,31 +126,31 @@ describe('buildReliefTile', () => {
     expect(tile.leaf).toBe(false);
 
     // Read back anywhere on it, between its nodes too, and clamped at its edges.
-    for (const [x, z] of [
+    for (const [fu, fv] of [
       [0, 0],
-      [1234.5, 2750.25],
-      [3200, 3200],
-      [55, 3199],
+      [0.3858, 0.8594],
+      [1, 1],
+      [0.0172, 0.9997],
     ]) {
-      expect(reliefTileHeightAt(tile, x, z, ROOT)).toBeCloseTo(
-        0.01 * x + 0.02 * z,
+      const lon = WEST + fu * SPAN;
+      const lat = NORTH - fv * SPAN;
+      expect(geoReliefTileHeightAt(tile, lon, lat)).toBeCloseTo(
+        plane(lon, lat),
         3,
       );
     }
-    expect(reliefTileHeightAt(tile, -500, 4000, ROOT)).toBeCloseTo(
-      0.02 * 3200,
-      3,
-    );
+    expect(
+      geoReliefTileHeightAt(tile, WEST - 0.2 * SPAN, NORTH - 1.3 * SPAN),
+    ).toBeCloseTo(plane(WEST, NORTH - SPAN), 3);
   });
 
   it('is the flat base where no layer has data, and never split', async () => {
     const { reader } = storeOf();
-    const tile = await buildReliefTile(
+    const tile = await buildGeoReliefTile(
       reader,
-      source([{ id: 'missing' }], -95),
-      tileKey(4, 0, 0),
+      geoSource([{ id: 'missing' }], -95),
+      KEY,
       CELLS,
-      ROOT,
     );
     expect(tile.heights.every(h => h === -95)).toBe(true);
     expect(tile.min).toBe(-95);
@@ -140,12 +161,11 @@ describe('buildReliefTile', () => {
 
     // No layers at all (a GeoRelief that is the flat seabed alone): the same, nothing read.
     const store = storeOf();
-    const flat = await buildReliefTile(
+    const flat = await buildGeoReliefTile(
       store.reader,
-      source([], -95),
-      tileKey(4, 0, 0),
+      geoSource([], -95),
+      KEY,
       CELLS,
-      ROOT,
     );
     expect(flat.heights.every(h => h === -95)).toBe(true);
     expect(flat.leaf).toBe(true);
@@ -153,14 +173,25 @@ describe('buildReliefTile', () => {
   });
 
   it('reads the coarsest level no coarser than its cells', async () => {
-    const { reader, calls } = storeOf(grid('plane', () => -50));
-    const coarse = await buildReliefTile(
+    // A depth-10 tile's cells 8.5 times the data's: level 3, and level 2 for its half-cell
+    // points. The data, 101 nodes a side, over part of it.
+    const key = geoTileKeyAt(10, 10.01, 0.51);
+    const [west, north, span] = geoTileRegion(key);
+    const cell = span / CELLS / 8.5;
+    const corner = [west + 0.1 * span, north - 0.1 * span];
+    const { reader, calls } = storeOf(
+      geoGrid('plane', () => -50, cell, [
+        corner[0],
+        corner[1] - 100 * cell,
+        corner[0] + 100 * cell,
+        corner[1],
+      ]),
+    );
+    const coarse = await buildGeoReliefTile(
       reader,
-      source([{ id: 'plane' }]),
-      // 800 m cells over 100 m data: level 3, and level 2 for its half-cell points.
-      tileKey(1, 0, 0),
+      geoSource([{ id: 'plane' }]),
+      key,
       CELLS,
-      ROOT,
     );
     const levels = new Set(calls.map(call => call.window!.level));
     expect(levels.has(3)).toBe(true);
@@ -177,30 +208,33 @@ describe('buildReliefTile', () => {
   });
 
   it('lets a later layer win where it has data, faded in over its feather', async () => {
-    // A wide layer at -100 and, over X 1000–4900, Y -5000 to -1000, a finer one at -50.
+    // A layer at -100 and, from node column 11 east and node row 11 south, a finer one at -50,
+    // reaching a feather and more past the tile.
+    const edgeLon = nodeLon(11);
+    const edgeLat = nodeLat(11);
     const { reader } = storeOf(
-      grid('wide', () => -100),
-      grid(
+      geoGrid('wide', () => -100, STEP, aroundTile(STEP)),
+      geoGrid(
         'near',
         () => -50,
-        50,
-        (x, y) => x >= 1000 && y <= -1000,
+        STEP / 2,
+        aroundTile(STEP / 2, 12),
+        (lon, lat) => lon >= edgeLon && lat <= edgeLat,
       ),
     );
-    const tile = await buildReliefTile(
+    const tile = await buildGeoReliefTile(
       reader,
-      source([{ id: 'wide' }, { id: 'near', feather: 500 }]),
-      tileKey(4, 0, 0),
+      geoSource([{ id: 'wide' }, { id: 'near', feather: 500 }]),
+      KEY,
       CELLS,
-      ROOT,
     );
-    // Scene X 200, Z 200: outside the near layer.
+    // Node (3, 3): outside the near layer.
     expect(nodeAt(tile, 3, 3)).toBeCloseTo(-100, 3);
-    // Scene X 2500, Z 2500: 1500 m inside it, past the feather.
-    expect(nodeAt(tile, 26, 26)).toBeCloseTo(-50, 3);
-    expect(tile.layers[26 * (CELLS + 3) + 26]).toBe(2);
-    // Scene X 1200, Z 2500: 200 m inside it, part way.
-    const between = nodeAt(tile, 13, 26);
+    // Node (31, 31): 20 cells (some 1.5 km) inside it, past the feather.
+    expect(nodeAt(tile, 31, 31)).toBeCloseTo(-50, 3);
+    expect(tile.layers[31 * (CELLS + 3) + 31]).toBe(2);
+    // Node (14, 31): 3 cells (some 230 m) inside it, part way.
+    const between = nodeAt(tile, 14, 31);
     expect(between).toBeGreaterThan(-100);
     expect(between).toBeLessThan(-50);
     // A finer layer under the tile lets it split.
@@ -208,82 +242,104 @@ describe('buildReliefTile', () => {
   });
 
   it('measures how far its triangles stray from the data', async () => {
-    const bump = (x: number, y: number) =>
-      -100 + 30 * Math.exp(-((x - 1600) ** 2 + (y + 1600) ** 2) / 300 ** 2);
-    const { reader } = storeOf(grid('bump', bump, 25));
-    const coarse = await buildReliefTile(
-      reader,
-      source([{ id: 'bump' }]),
-      tileKey(4, 0, 0),
-      CELLS,
-      ROOT,
+    // A bump 300 m wide at the tile's middle, the data a quarter of its cells.
+    const midLon = WEST + SPAN / 2;
+    const midLat = NORTH - SPAN / 2;
+    const bump = (lon: number, lat: number) =>
+      -100 +
+      30 *
+        Math.exp(
+          -(((lon - midLon) * EAST_M) ** 2 + ((lat - midLat) * NORTH_M) ** 2) /
+            300 ** 2,
+        );
+    const { reader } = storeOf(
+      geoGrid('bump', bump, STEP / 4, aroundTile(STEP / 4)),
     );
-    const fine = await buildReliefTile(
+    const source = geoSource([{ id: 'bump' }]);
+    const coarse = await buildGeoReliefTile(reader, source, KEY, CELLS);
+    // Two depths finer, its corner at the bump's top.
+    const fine = await buildGeoReliefTile(
       reader,
-      source([{ id: 'bump' }]),
-      tileKey(6, 1, 1),
+      source,
+      geoTileKeyAt(15, midLon + SPAN / 16, midLat - SPAN / 16),
       CELLS,
-      ROOT,
     );
     expect(coarse.error).toBeGreaterThan(0.5);
     expect(fine.error).toBeLessThan(coarse.error);
     expect(coarse.max).toBeGreaterThan(-75);
   });
 
+  // A grid of some 10 m over ±3 km about (10°, 0.5°) holding a patch alone, and a flat seabed of
+  // some 110 m about it: what a root (626 km cells) reads.
+  const D = 10 / EAST_M;
+  const [LON0, LAT0] = [10, 0.5];
+  const patchGrid = (
+    id: string,
+    height: (lon: number, lat: number) => number,
+    half: number,
+  ) =>
+    geoGrid(
+      id,
+      height,
+      D,
+      [LON0 - 300 * D, LAT0 - 300 * D, LON0 + 300 * D, LAT0 + 300 * D],
+      (lon, lat) =>
+        Math.abs(lon - LON0) <= half * D && Math.abs(lat - LAT0) <= half * D,
+    );
+  const flat = () =>
+    geoGrid('flat', () => -100, 0.001, [
+      LON0 - 0.03,
+      LAT0 - 0.03,
+      LON0 + 0.03,
+      LAT0 + 0.03,
+    ]);
+  const ROOT = geoTileKeyAt(0, LON0, LAT0);
+
   it('counts the detail of a layer too small for its own cells to see', async () => {
-    // A hill 50 m wide in a 1 km patch, over a flat seabed: averaged away at a root's
-    // 1.6 km cells, yet 30 m tall.
-    const patch = grid(
+    // A hill 50 m wide in a 1 km patch, over a flat seabed: averaged away at a root's cells,
+    // yet 30 m tall.
+    const patch = patchGrid(
       'patch',
-      (x, y) =>
-        -100 + 30 * Math.exp(-((x - 1000) ** 2 + (y + 1000) ** 2) / 50 ** 2),
-      10,
-      (x, y) => x >= 500 && x <= 1500 && y >= -1500 && y <= -500,
+      (lon, lat) =>
+        -100 +
+        30 *
+          Math.exp(
+            -(((lon - LON0) * EAST_M) ** 2 + ((lat - LAT0) * NORTH_M) ** 2) /
+              50 ** 2,
+          ),
+      50,
     );
-    const { reader } = storeOf(
-      grid('flat', () => -100),
-      patch,
-    );
-    const layers = [{ id: 'flat' }, { id: 'patch' }];
-    const root = await buildReliefTile(
+    const { reader } = storeOf(flat(), patch);
+    const root = await buildGeoReliefTile(
       reader,
-      source(layers, -100),
-      tileKey(0, 0, 0),
-      CELLS,
+      geoSource([{ id: 'flat' }, { id: 'patch' }], -100),
       ROOT,
+      CELLS,
     );
     expect(root.max).toBeLessThan(-95);
     expect(root.error).toBeGreaterThan(25);
     // Without the patch the root is as flat as its data, and the base under it.
-    const plain = await buildReliefTile(
+    const plain = await buildGeoReliefTile(
       reader,
-      source([{ id: 'flat' }], -100),
-      tileKey(0, 0, 0),
-      CELLS,
+      geoSource([{ id: 'flat' }], -100),
       ROOT,
+      CELLS,
     );
     expect(plain.error).toBeLessThan(0.01);
   });
 
   it('sees a layer too small for the level it reads to hold a value of', async () => {
-    // A 300 m patch, 50 m above a flat seabed: under half of every value of the 1.28 km
-    // level a root reads it at, so that level holds none of it; the layer's detail does.
-    const patch = grid(
-      'patch',
-      () => -50,
-      10,
-      (x, y) => x >= 500 && x <= 800 && y >= -800 && y <= -500,
-    );
+    // A 300 m patch, 50 m above a flat seabed: under half of every value of the level a root
+    // reads it at, so that level holds none of it; the layer's detail does.
     const { reader } = storeOf(
-      grid('flat', () => -100),
-      patch,
+      flat(),
+      patchGrid('patch', () => -50, 15),
     );
-    const root = await buildReliefTile(
+    const root = await buildGeoReliefTile(
       reader,
-      source([{ id: 'flat' }, { id: 'patch' }], -100),
-      tileKey(0, 0, 0),
-      CELLS,
+      geoSource([{ id: 'flat' }, { id: 'patch' }], -100),
       ROOT,
+      CELLS,
     );
     expect(root.max).toBeLessThan(-95);
     expect(root.error).toBeGreaterThan(45);
@@ -295,6 +351,41 @@ describe('buildReliefTile', () => {
     });
   });
 });
+
+// A grid of `cell` metres over map X -1000..4900 and Y -5000..900 (scene Z = -Y) in UTM, its
+// height `height(x, y)`: laid out in longitude and latitude as the reader reads it.
+function grid(
+  id: string,
+  height: (x: number, y: number) => number,
+  cell = 100,
+): ReliefData {
+  const nx = Math.round(5900 / cell) + 1;
+  const ny = Math.round(5900 / cell) + 1;
+  const values = new Float32Array(nx * ny);
+  for (let row = 0; row < ny; row++) {
+    for (let col = 0; col < nx; col++) {
+      const x = -1000 + col * cell;
+      const y = -5000 + (ny - 1 - row) * cell;
+      values[row * nx + col] = height(x, y);
+    }
+  }
+  return gridToRelief(
+    {
+      values,
+      size: [nx, ny],
+      origin: [-1000, -5000],
+      cell: [cell, cell],
+      crs: UTM,
+    },
+    { id, name: id },
+  );
+}
+
+const frame = { projection: UTM, origin: [0, 0] as [number, number] };
+const source = (
+  layers: ReliefTileSource['layers'],
+  base = -120,
+): ReliefTileSource => ({ frame, layers, base });
 
 describe('sampleReliefSource', () => {
   it('reads a relief onto any grid, rotated too', async () => {
@@ -324,30 +415,50 @@ describe('sampleReliefSource', () => {
   });
 
   it('merges as the tiles do', async () => {
-    const reliefs = [
-      grid('wide', () => -100),
-      grid(
+    // In a map of longitude and latitude (scene X east, Z south, in degrees), a grid on the
+    // tile's nodes takes the tile's heights. Without a feather: it is in scene units, metres
+    // for a tile and degrees here.
+    const reliefs = () => [
+      geoGrid('wide', () => -100, STEP, aroundTile(STEP)),
+      geoGrid(
         'near',
         () => -50,
-        50,
-        (x, y) => x >= 1000 && y <= -1000,
+        0.75 * STEP,
+        aroundTile(0.75 * STEP),
+        (lon, lat) => lon >= nodeLon(11.5) && lat <= nodeLat(11.5),
       ),
     ];
-    const layers = [{ id: 'wide' }, { id: 'near', feather: 500 }];
-    const tile = await buildReliefTile(
-      storeOf(...reliefs).reader,
-      source(layers),
-      tileKey(4, 0, 0),
+    const layers = [{ id: 'wide' }, { id: 'near' }];
+    const tile = await buildGeoReliefTile(
+      storeOf(...reliefs()).reader,
+      geoSource(layers),
+      KEY,
       CELLS,
-      ROOT,
     );
-    // The tile's nodes, its border included: 100 m apart from (-100, -100).
     const heights = await sampleReliefSource(
-      storeOf(...reliefs).reader,
-      source(layers),
-      { origin: [-100, -100], u: [100, 0], v: [0, 100], size: [35, 35] },
+      storeOf(...reliefs()).reader,
+      {
+        frame: { projection: LONLAT, origin: [0, 0] },
+        layers,
+        base: -120,
+      },
+      {
+        origin: [nodeLon(0), -nodeLat(0)],
+        u: [STEP, 0],
+        v: [0, STEP],
+        size: [CELLS + 3, CELLS + 3],
+      },
     );
-    expect(Array.from(heights)).toEqual(Array.from(tile.heights));
+    let worst = 0;
+    let where = -1;
+    for (let k = 0; k < heights.length; k++) {
+      const apart = Math.abs(heights[k] - tile.heights[k]);
+      if (apart > worst) [worst, where] = [apart, k];
+    }
+    expect(worst, `at node ${where}`).toBeLessThan(1e-3);
+    // Both layers show on it.
+    expect(Math.min(...heights)).toBeCloseTo(-100, 3);
+    expect(Math.max(...heights)).toBeCloseTo(-50, 3);
   });
 
   it('is the base where no layer has data', async () => {
@@ -384,25 +495,29 @@ describe('sampleReliefSource', () => {
 });
 
 describe('layer precedence', () => {
-  // A plane 50 m a cell, and a bumpy grid 200 m a cell, both over all of a depth-4 tile.
-  const fine = () => grid('fine', (x, y) => 0.01 * x - 0.02 * y, 50);
+  // A plane at half the tile's cells, and a bumpy grid at twice them, both over all of the tile.
+  const planeAt = (lon: number, lat: number) =>
+    0.01 * metresEast(lon) + 0.02 * metresSouth(lat);
+  const fine = (inside?: (lon: number, lat: number) => boolean) =>
+    geoGrid('fine', planeAt, STEP / 2, aroundTile(STEP / 2), inside);
   const coarse = () =>
-    grid(
+    geoGrid(
       'coarse',
-      (x, y) => -50 + 40 * Math.sin(x / 300) * Math.cos(y / 250),
-      200,
+      (lon, lat) =>
+        -50 +
+        40 * Math.sin(metresEast(lon) / 300) * Math.cos(metresSouth(lat) / 250),
+      2 * STEP,
+      aroundTile(2 * STEP),
     );
-  const plane = (u: number, v: number) =>
-    0.01 * (u - 1) * 100 + 0.02 * (v - 1) * 100;
+  const plane = (u: number, v: number) => planeAt(nodeLon(u), nodeLat(v));
 
   // The tile from the coarse layer alone.
   const coarseAlone = async () =>
-    buildReliefTile(
+    buildGeoReliefTile(
       storeOf(coarse()).reader,
-      source([{ id: 'coarse' }]),
-      tileKey(4, 0, 0),
+      geoSource([{ id: 'coarse' }]),
+      KEY,
       CELLS,
-      ROOT,
     );
 
   it('the finest wins where it has data, whatever the order listed', async () => {
@@ -411,12 +526,11 @@ describe('layer precedence', () => {
       [{ id: 'coarse' }, { id: 'fine' }],
     ]) {
       const { reader } = storeOf(fine(), coarse());
-      const tile = await buildReliefTile(
+      const tile = await buildGeoReliefTile(
         reader,
-        source(layers),
-        tileKey(4, 0, 0),
+        geoSource(layers),
+        KEY,
         CELLS,
-        ROOT,
       );
       for (const [u, v] of [
         [1, 1],
@@ -437,12 +551,11 @@ describe('layer precedence', () => {
 
   it('a higher priority wins over a finer layer', async () => {
     const { reader } = storeOf(fine(), coarse());
-    const tile = await buildReliefTile(
+    const tile = await buildGeoReliefTile(
       reader,
-      source([{ id: 'coarse', priority: 1 }, { id: 'fine' }]),
-      tileKey(4, 0, 0),
+      geoSource([{ id: 'coarse', priority: 1 }, { id: 'fine' }]),
+      KEY,
       CELLS,
-      ROOT,
     );
     expect(nodeAt(tile, 17, 9)).toBeCloseTo(
       nodeAt(await coarseAlone(), 17, 9),
@@ -452,20 +565,16 @@ describe('layer precedence', () => {
   });
 
   it('reads what lies under a layer where it does not cover the tile', async () => {
-    // The fine plane only west of x = 1600: the coarse grid fills the east.
-    const half = grid(
-      'fine',
-      (x, y) => 0.01 * x - 0.02 * y,
-      50,
-      x => x < 1600,
+    // The fine plane only west of node column 17: the coarse grid fills the east.
+    const { reader } = storeOf(
+      fine(lon => lon < nodeLon(17)),
+      coarse(),
     );
-    const { reader } = storeOf(half, coarse());
-    const tile = await buildReliefTile(
+    const tile = await buildGeoReliefTile(
       reader,
-      source([{ id: 'coarse' }, { id: 'fine' }]),
-      tileKey(4, 0, 0),
+      geoSource([{ id: 'coarse' }, { id: 'fine' }]),
+      KEY,
       CELLS,
-      ROOT,
     );
     expect(tile.reads?.map(read => read.layer)).toEqual([0, 1]);
     expect(nodeAt(tile, 5, 9)).toBeCloseTo(plane(5, 9), 3);
@@ -477,16 +586,18 @@ describe('layer precedence', () => {
 });
 
 describe('detail: heights finer than the triangles drawn', () => {
-  // 50 m bumps under the sea: a depth-4 tile's 32 drawn cells are 100 m, its own 50 m.
-  const bumps = (x: number, y: number) =>
-    -60 + 20 * Math.sin(x / 170) * Math.cos(y / 130);
+  // Bumps under the sea, the data half the tile's cells: at detail 2 the tile holds a node on
+  // each of the data's, and draws its 32 cells of 76 m.
+  const bumps = (lon: number, lat: number) =>
+    -60 +
+    20 * Math.sin(metresEast(lon) / 170) * Math.cos(metresSouth(lat) / 130);
   const build = (detail: number) =>
-    buildReliefTile(
-      storeOf(grid('bumps', bumps, 50)).reader,
-      source([{ id: 'bumps' }]),
-      tileKey(4, 0, 0),
+    buildGeoReliefTile(
+      storeOf(geoGrid('bumps', bumps, STEP / 2, aroundTile(STEP / 2))).reader,
+      geoSource([{ id: 'bumps' }]),
+      KEY,
       CELLS * detail,
-      ROOT,
+      false,
       detail,
     );
 
@@ -502,7 +613,7 @@ describe('detail: heights finer than the triangles drawn', () => {
       [2 * CELLS + 1, 2 * CELLS + 1],
     ])
       expect(tile.heights[v * nodes + u]).toBeCloseTo(
-        bumps((u - 1) * 50, -(v - 1) * 50),
+        bumps(nodeLon(u, 2), nodeLat(v, 2)),
         3,
       );
     const drawn = reliefTileDrawnNode(tile);
@@ -519,7 +630,7 @@ describe('detail: heights finer than the triangles drawn', () => {
     let most = 0;
     for (let j = 0; j < CELLS; j++)
       for (let i = 0; i < CELLS; i++) {
-        const mid = bumps((2 * i + 1) * 50, -(2 * j + 1) * 50);
+        const mid = bumps(nodeLon(2 * i + 2, 2), nodeLat(2 * j + 2, 2));
         most = Math.max(
           most,
           Math.abs(mid - (drawn(i + 1, j) + drawn(i, j + 1)) / 2),
@@ -532,19 +643,22 @@ describe('detail: heights finer than the triangles drawn', () => {
   });
 
   describe('read finer than the data', () => {
-    // 200 m data, a smooth swell: its slope turns by at most 30/400² a metre east.
-    const swell = (x: number, y: number) =>
-      -60 + 30 * Math.sin(x / 400) * Math.cos(y / 300);
-    const data = () => grid('swell', swell, 200);
-    // At detail 2 a tile holds a height every `cell` metres (`depth` 4: 50 m, four to the
-    // data's cell; 5: 25 m).
+    // Data at twice the tile's cells, a smooth swell: its slope turns by at most 30/400² a
+    // metre east.
+    const swell = (lon: number, lat: number) =>
+      -60 +
+      30 * Math.sin(metresEast(lon) / 400) * Math.cos(metresSouth(lat) / 300);
+    const DATA = 2 * STEP;
+    const data = () => geoGrid('swell', swell, DATA, aroundTile(DATA));
+    // At detail 2 a tile holds a height every half of its drawn cells: at depth 13 four to the
+    // data's cell.
     const buildOver = (key: number, cells: number) =>
-      buildReliefTile(
+      buildGeoReliefTile(
         storeOf(data()).reader,
-        source([{ id: 'swell' }]),
+        geoSource([{ id: 'swell' }]),
         key,
         2 * cells,
-        ROOT,
+        false,
         2,
       );
     const eastOf =
@@ -553,14 +667,14 @@ describe('detail: heights finer than the triangles drawn', () => {
         DataUtils.fromHalfFloat(tile.normals[2 * (v * nodes + u)]);
 
     it('lights it as a tile no finer than the data would be: no flat facet a data cell wide', async () => {
-      const tile = await buildOver(tileKey(4, 0, 0), CELLS);
+      const tile = await buildOver(KEY, CELLS);
       const nodes = 2 * CELLS + 3;
       const east = eastOf(tile, nodes);
       // Read bilinearly, the heights' slope holds across each data cell and turns a cell's
       // worth at its edges: taken a node apart, the light turned at once there, by up to
       // twice `smooth` between two nodes. The data's own slope, blended between its values,
       // turns about as much from node to node as the swell's.
-      const smooth = (30 / 400 ** 2) * 50;
+      const smooth = (30 / 400 ** 2) * (STEP / 2) * EAST_M;
       let worst = 0;
       let where = '';
       for (let v = 8; v < nodes - 8; v += 7)
@@ -569,19 +683,26 @@ describe('detail: heights finer than the triangles drawn', () => {
           if (step > worst) [worst, where] = [step, `${u}, ${v}`];
         }
       expect(worst, `at node ${where}`).toBeLessThan(1.5 * smooth);
-      // Its heights are the data's, read bilinearly as before.
+      // Its heights are the data's, read bilinearly as before: node (7, 10) lies 1.5 of the
+      // data's cells east of the tile's corner and 2.25 south.
       const at = (u: number, v: number) => tile.heights[v * nodes + u];
-      const x = 6 * 50;
-      const y = -9 * 50;
+      const value = (col: number, row: number) =>
+        swell(WEST + col * DATA, NORTH - row * DATA);
       const bilinear =
-        (swell(200, -400) * 0.5 + swell(400, -400) * 0.5) * 0.75 +
-        (swell(200, -600) * 0.5 + swell(400, -600) * 0.5) * 0.25;
-      expect(at(1 + x / 50, 1 - y / 50)).toBeCloseTo(bilinear, 3);
+        (value(1, 2) * 0.5 + value(2, 2) * 0.5) * 0.75 +
+        (value(1, 3) * 0.5 + value(2, 3) * 0.5) * 0.25;
+      expect(at(7, 10)).toBeCloseTo(bilinear, 3);
     });
 
     it('lights two tiles alike where they meet', async () => {
-      const west = await buildOver(tileKey(5, 0, 0), CELLS);
-      const east = await buildOver(tileKey(5, 1, 0), CELLS);
+      const west = await buildOver(
+        geoTileKeyAt(14, WEST + SPAN / 4, NORTH - SPAN / 4),
+        CELLS,
+      );
+      const east = await buildOver(
+        geoTileKeyAt(14, WEST + (3 * SPAN) / 4, NORTH - SPAN / 4),
+        CELLS,
+      );
       const nodes = 2 * CELLS + 3;
       const a = eastOf(west, nodes);
       const b = eastOf(east, nodes);

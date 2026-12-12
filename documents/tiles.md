@@ -457,7 +457,7 @@ budget's count varies by a few tiles from run to run with what came in on the wa
 
 A generator, `sceneryReliefTile` — run where the generators run at first, and on a worker of
 its own from step 3 (see [Costs and risks](#12-costs-and-risks)); its work is
-three.js-free in the sdk (`buildReliefTile`):
+three.js-free in the sdk (`buildGeoReliefTile`; first `buildReliefTile`, in a frame):
 
 1. **Footprint:** the tile's `(T + 1)²` nodes and a border of one, in scene X/Z.
 2. **Per layer:** project the footprint into the layer's `crs` (proj4 on a lattice every
@@ -489,7 +489,9 @@ touches lies on that tile's edge (see [Patches and stitching](#patches-and-stitc
 same steps over a tile's longitudes and latitudes rather than scene X/Z, with no frame:
 normals east and south where each node lies, errors, cells and feathers in metres
 (world.md [6b](./world.md#6b-geographic-tiles-built-2026-10-26)). `buildReliefTile`
-builds a tile in a frame as before.
+built a tile in a frame until 2026-12-12, when it went: every layer is now in longitude and
+latitude on WGS84, one in another map laid out in it once (relief.md, "One map for every
+layer"), so step 2 projects nothing.
 
 **Round the Earth.** A layer in longitude and latitude, not turned, 360° across — or 360° and
 its first column repeated — holds every longitude (`reliefWrapColumns`). The reader takes its

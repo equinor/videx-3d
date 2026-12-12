@@ -89,7 +89,7 @@ const warped: [number, number] = [0, 0];
  * its own: see `TileTransitions`) and a `reliefTileEdges` (its edge mask and its parent's slot,
  * -1 for none: on an edge a coarser tile touches, its vertices lie on that tile's edge,
  * `reliefTileVertexHeight`). Its triangles' diagonals run from node (i + 1, j) to (i, j + 1), as
- * `buildReliefTile` measures a tile's error. With `step`, its nodes lie `step` apart
+ * `buildGeoReliefTile` measures a tile's error. With `step`, its nodes lie `step` apart
  * (0…`cells * step`): a coarser patch over the same node coordinates (`RELIEF_PATCH_COARSER`).
  */
 export function createSceneryReliefTilePatch(

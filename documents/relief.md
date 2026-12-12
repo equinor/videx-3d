@@ -83,6 +83,18 @@ Each layer is a relief in the store, as two data sets (see [Data](./data.md)):
   grow with each level, and the coast moves as finer tiles load (see
   [tiles.md](./tiles.md#building-one)).
 
+**One map for every layer (2026-12-11).** A relief's tiles are in longitude and latitude on
+WGS84 (`RELIEF_TILES_CRS`), and so is every layer they read: one in another map (its `crs`) is
+laid out in it once, the first time it is read — read whole, resampled onto a grid of longitude
+and latitude about as fine as its own (`reprojectRelief`), and held so. One of more than
+`RELIEF_REPROJECT_MAX_NODES` (16 M) nodes, or that does not reach it, is left out with a
+warning. Deliver a large layer in WGS84 already: `surfaceToRelief`'s `targetCrs`, or
+`reprojectRelief`, lays a grid out so where it is made (the demo store's baked surfaces are).
+Until then each tile projected every layer onto its own nodes, in the layer's map: a root tile's
+middle, a hemisphere away from a UTM layer's zone, did not project, its heights came out NaN,
+and the relief never split past its two roots (the `Field model` story, whose column's baked
+seabed is a UTM layer).
+
 One grid may hold both land and seabed: ETOPO 2022 (NOAA, public domain) and GEBCO run
 from the deepest seabed to the mountain tops. A layer fades in over its `feather` (scene
 units) from where its data ends, its holes and a coast without land data included, so a
@@ -95,8 +107,8 @@ resolution — a coarser survey you trust more, say. A tile wholly covered by on
 none under it (see [tiles.md](./tiles.md#layer-precedence-2026-12-01)).
 
 The `sceneryReliefTile` generator (`generateSceneryReliefTile`) builds each tile where the
-generators run: it reads the blocks it needs from every layer, projects them into the
-scene and merges them, so the relief needs a `GeneratorsProvider`. Nest a second provider
+generators run: it reads the blocks it needs from every layer and merges them onto the tile's
+grid of longitude and latitude, so the relief needs a `GeneratorsProvider`. Nest a second provider
 around the `GeoRelief` (and the `Scenery`), on a worker of its own, and the tiles stream while
 a column builds on the other. Give it a pool of workers (`registry` as an array, see
 [generators.md](./generators.md#a-pool-of-workers)) and tiles build on several cores at once.

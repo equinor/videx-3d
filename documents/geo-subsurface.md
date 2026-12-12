@@ -50,7 +50,7 @@ ellipsoid, 40–50 m from mean sea level on the shelf; a ground and a sea of the
 | `SurfaceMeta` | the grid (`header`: origin, increments, rotation), a `projection` string | its origin is the grid's corner (`surface-generator.ts`) |
 | `Wgs84Position`, `UtmPosition` (with a `projection`) in a `World` | any content upright at a point on the globe (`EarthPlacement`, `placeGeoPoint`, `placeMapPoint`) | standing on the relief, a heading, visibility by height, detail by size |
 | `GeoTubes`, `Trajectory` | the tube pieces they share (`createTubeSegmentGeometry`, `tube-segment.glsl`, `tube-rim.glsl`), a radius never under `minPixels` | — |
-| The relief's contract and tiles (`relief-meta`, `relief-values`, `buildReliefTile`, `TileStreamer`, the geographic tile keys) | any grid in any CRS, merged per tile on a worker, drawn on the globe per vertex; `surfaceToRelief` from a store's surface | a look of its own (a colour ramp by depth, contours) |
+| The relief's contract and tiles (`relief-meta`, `relief-values`, `buildGeoReliefTile`, `TileStreamer`, the geographic tile keys) | any grid in any CRS (laid out in WGS84 once), merged per tile on a worker, drawn on the globe per vertex; `surfaceToRelief` from a store's surface | a look of its own (a colour ramp by depth, contours) |
 | `GeoSymbols` | the relief's ground at a point (`SceneryReliefDrawn.heightAt`), settled again as finer tiles come in | — |
 
 ## Decided (draft)
@@ -125,7 +125,8 @@ loaded on its own, apart from the relief, only where it can be seen.
 
 - **Data through the relief's contract:** a `relief-meta` in the horizon's CRS and
   `relief-values` by window, or `surfaceToRelief` from a store's surface. Its tiles built on
-  the worker by `buildReliefTile`, heights negative below the sea.
+  the worker by `buildGeoReliefTile` (a horizon in another CRS laid out in WGS84 once, as a
+  relief's layer is), heights negative below the sea.
 - **The relief's tile machinery, shared:** the choice (`selectQuadtreeTiles` over
   `geoTileLayout`), the streamer, the soft swaps (`TileTransitions`), the instances and the
   edges blended toward a coarser neighbour (`tileCoarserEdges`) are written into

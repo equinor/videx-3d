@@ -9,12 +9,10 @@ import type {
 import {
   buildGeoReliefTile,
   buildGeoReliefTileGrid,
-  buildReliefTile,
   geoReliefTileGrid,
   geoReliefTileHeightAt,
   ReliefReader,
   ReliefTile,
-  reliefTileHeightAt,
   reliefWrapColumns,
 } from '../src/sdk/geometries/relief-tiles';
 import { wgs84Def } from '../src/sdk/projection/crs';
@@ -26,7 +24,6 @@ import {
 import {
   tileAddress,
   tileChildren,
-  tileKeyAt,
   tileParent,
 } from '../src/sdk/tiles/tile-keys';
 
@@ -157,6 +154,19 @@ describe('geographic tile keys', () => {
 });
 
 describe('buildGeoReliefTile', () => {
+  it('reads a layer in another map laid out in longitude and latitude once, a root tile too', async () => {
+    const reader = storeOf(utmPlane());
+    expect((await reader.meta('plane'))?.crs).toBe(wgs84Def);
+    // A root's middle lies some 87° from the layer's zone, where its map is not defined: read
+    // there, the plane gave the root NaN heights (2026-12-11).
+    const root = await buildGeoReliefTile(
+      reader,
+      { layers: [{ id: 'plane' }], base: -120 },
+      geoTileKeyAt(0, LON, LAT),
+    );
+    expect(root.heights.some(height => Number.isNaN(height))).toBe(false);
+  });
+
   it('reads a layer in a map onto its longitudes and latitudes', async () => {
     const reader = storeOf(utmPlane());
     const key = geoTileKeyAt(13, LON, LAT);
@@ -298,37 +308,6 @@ describe('buildGeoReliefTile', () => {
     const k = 2 * (17 * NODES + 17);
     expect(half(tile.normals[k])).toBeCloseTo(-0.01 / length, 3);
     expect(half(tile.normals[k + 1])).toBeCloseTo(-0.02 / length, 3);
-  });
-
-  it('agrees with a tile in the map where both lie', async () => {
-    const reader = storeOf(utmPlane());
-    const source = { layers: [{ id: 'plane' }], base: -120 };
-    const geo = await buildGeoReliefTile(
-      reader,
-      source,
-      geoTileKeyAt(13, LON, LAT),
-    );
-    const frame = { projection: UTM, origin: [E0, N0] as [number, number] };
-    const [west, north, span] = geoTileRegion(geo.key);
-    for (const [fu, fv] of [
-      [0.25, 0.25],
-      [0.5, 0.7],
-      [0.9, 0.1],
-    ]) {
-      const lon = west + fu * span;
-      const lat = north - fv * span;
-      const [e, n] = proj4(wgs84Def, UTM, [lon, lat]);
-      const [x, z] = [e - E0, N0 - n];
-      const flat = await buildReliefTile(
-        reader,
-        { ...source, frame },
-        tileKeyAt(16, x, z),
-      );
-      expect(geoReliefTileHeightAt(geo, lon, lat)).toBeCloseTo(
-        reliefTileHeightAt(flat, x, z),
-        2,
-      );
-    }
   });
 
   it('reads a layer in longitude and latitude node for node', async () => {

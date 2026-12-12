@@ -1,3 +1,4 @@
+import proj4 from 'proj4';
 import { describe, expect, it } from 'vitest';
 import { clipReliefToOutline } from '../src/sdk/data/relief/clip-relief';
 import { functionRelief } from '../src/sdk/data/relief/function-relief';
@@ -5,11 +6,17 @@ import { gridToRelief } from '../src/sdk/data/relief/grid-to-relief';
 import { irapbinToRelief } from '../src/sdk/data/relief/irapbin-to-relief';
 import {
   reliefLevelToNode,
+  reliefMapToNode,
   reliefNodeToMap,
   reliefWindow,
 } from '../src/sdk/data/relief/relief-window';
+import {
+  RELIEF_TILES_CRS,
+  reprojectRelief,
+} from '../src/sdk/data/relief/reproject-relief';
 import { stackLayerToRelief } from '../src/sdk/data/relief/stack-layer-to-relief';
 import { surfaceToRelief } from '../src/sdk/data/relief/surface-to-relief';
+import type { ReliefMeta } from '../src/sdk/data/types/ReliefMeta';
 import type { SurfaceMeta } from '../src/sdk/data/types/SurfaceMeta';
 import { evaluateRelief } from '../src/sdk/geometries/procedural-relief';
 import { surfaceGridToWorld } from '../src/sdk/geometries/surface-grid';
@@ -225,6 +232,88 @@ describe('surfaceToRelief', () => {
       expect(x).toBeCloseTo(sx, 6);
       expect(y).toBeCloseTo(-sz, 6);
     }
+  });
+
+  it('lays it out in another map with `targetCrs`', () => {
+    // depth 20 everywhere: −100 m wherever the new grid holds data.
+    const values = new Float32Array(header.nx * header.ny).fill(20);
+    const relief = surfaceToRelief(meta, values, {
+      targetCrs: RELIEF_TILES_CRS,
+    });
+    expect(relief.meta.crs).toBe(RELIEF_TILES_CRS);
+    const held = relief.values.filter(value => !Number.isNaN(value));
+    expect(held.length).toBeGreaterThan(0);
+    expect(held.every(value => Math.abs(value + 100) < 1e-4)).toBe(true);
+  });
+});
+
+describe('reprojectRelief', () => {
+  // A plane in UTM 31N about the field, on a grid turned 220° with cells of 50 by 30 m.
+  const plane = (e: number, n: number) =>
+    0.01 * (e - 434500) - 0.02 * (n - 6478000);
+  const nx = 41;
+  const ny = 31;
+  const source = () => {
+    const meta: ReliefMeta = {
+      id: 'turned',
+      name: 'Turned',
+      crs: UTM,
+      grid: {
+        origin: [434500, 6478000],
+        cell: [50, 30],
+        size: [nx, ny],
+        rotation: 220,
+      },
+      min: 0,
+      max: 0,
+    };
+    const values = new Float32Array(nx * ny);
+    for (let row = 0; row < ny; row++)
+      for (let col = 0; col < nx; col++)
+        values[row * nx + col] = plane(...reliefNodeToMap(meta, col, row));
+    return { meta, values };
+  };
+
+  it('lays a turned grid out in longitude and latitude: the plane where each node lies, held over the grid alone', () => {
+    const from = source();
+    const relief = reprojectRelief(from);
+    expect(relief.meta.crs).toBe(RELIEF_TILES_CRS);
+    expect(relief.meta.grid.rotation).toBeUndefined();
+    const [sizeX, sizeY] = relief.meta.grid.size;
+    let worst = 0;
+    let misplaced = 0;
+    let held = 0;
+    for (let row = 0; row < sizeY; row++) {
+      for (let col = 0; col < sizeX; col++) {
+        const value = relief.values[row * sizeX + col];
+        const [e, n] = proj4(
+          RELIEF_TILES_CRS,
+          UTM,
+          reliefNodeToMap(relief.meta, col, row),
+        );
+        // Where the node lies on the source's grid: well inside it, held; well outside, none.
+        const [c, r] = reliefMapToNode(from.meta, e, n);
+        const inside = c > 0.1 && r > 0.1 && c < nx - 1.1 && r < ny - 1.1;
+        const outside = c < -1.1 || r < -1.1 || c > nx || r > ny;
+        if (
+          (inside && Number.isNaN(value)) ||
+          (outside && !Number.isNaN(value))
+        )
+          misplaced++;
+        if (Number.isNaN(value)) continue;
+        held++;
+        worst = Math.max(worst, Math.abs(value - plane(e, n)));
+      }
+    }
+    expect(misplaced).toBe(0);
+    expect(held).toBeGreaterThan(0);
+    expect(worst).toBeLessThan(1e-3);
+  });
+
+  it('refuses a grid larger than `maxNodes`', () => {
+    expect(() =>
+      reprojectRelief(source(), RELIEF_TILES_CRS, { maxNodes: 100 }),
+    ).toThrow(/more than 100/);
   });
 });
 

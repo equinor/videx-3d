@@ -1,6 +1,7 @@
 import type { ReliefData } from '../types/ReliefMeta';
 import type { SurfaceMeta } from '../types/SurfaceMeta';
 import { gridToRelief } from './grid-to-relief';
+import { reprojectRelief } from './reproject-relief';
 
 // ⚠️ Free of three.js: it runs where a store runs.
 
@@ -21,6 +22,12 @@ export type SurfaceToReliefOptions = {
    * knows. Default `meta.projection`, which must then be one.
    */
   crs?: string;
+  /**
+   * The map to lay the relief out in, if not the surface's (`reprojectRelief`): its grid
+   * resampled into one of that map. `RELIEF_TILES_CRS` (longitude and latitude on WGS84) for a
+   * `GeoRelief` layer, which must be in it. Default none: the surface's own grid
+   */
+  targetCrs?: string;
   /** the value the store marks a node with no data with. Default -1 */
   nullValue?: number;
 };
@@ -28,7 +35,11 @@ export type SurfaceToReliefOptions = {
 /**
  * A surface from the store — its `surface-meta` record and its `surface-values` — as a
  * relief: the store's encoding (`max − depth`, row-major from the north, `nullValue` for
- * none) turned into heights above mean sea level, on the surface's own grid.
+ * none) turned into heights above mean sea level, on the surface's own grid, placed by its
+ * origin, cells and rotation as the surface itself is drawn; or, with `targetCrs`, laid out
+ * again in that map.
+ *
+ * @throws with `targetCrs`, where `reprojectRelief` does
  *
  * @group Data
  */
@@ -39,7 +50,7 @@ export function surfaceToRelief(
 ): ReliefData {
   const { header } = meta;
   const nullValue = options.nullValue ?? -1;
-  return gridToRelief(
+  const relief = gridToRelief(
     {
       values,
       size: [header.nx, header.ny],
@@ -59,4 +70,8 @@ export function surfaceToRelief(
       offset: -meta.max,
     },
   );
+  const { targetCrs } = options;
+  return targetCrs && targetCrs !== relief.meta.crs
+    ? reprojectRelief(relief, targetCrs)
+    : relief;
 }
