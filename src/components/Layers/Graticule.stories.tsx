@@ -2,6 +2,9 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import {
   reportReliefProgress,
   SCENERY_DEMO_RELIEF_LAYERS,
+  sceneryReliefBaseArgs,
+  sceneryReliefBaseArgTypes,
+  type SceneryReliefBaseArgs,
 } from '../../storybook/components/scenery-controls';
 import { demoFrame } from '../../storybook/data/demo-crs';
 import { Canvas3dDecorator } from '../../storybook/decorators/canvas-3d-decorator';
@@ -42,12 +45,13 @@ type GraticuleArgs = {
   thickness: number;
   opacity: number;
   maxHeight: number;
-};
+} & SceneryReliefBaseArgs;
 
 const GraticuleStory = ({
   scenery,
   water,
   relief,
+  reliefBaseDepth,
   drape,
   height,
   latLon,
@@ -104,6 +108,7 @@ const GraticuleStory = ({
             layers={relief ? SCENERY_DEMO_RELIEF_LAYERS : []}
             depth={DEPTH}
             color={{ ramp: 'terrain' }}
+            baseDepth={reliefBaseDepth}
             onProgress={reportReliefProgress}
           />
         )}
@@ -143,6 +148,7 @@ const meta = {
     scenery: true,
     water: true,
     relief: true,
+    ...sceneryReliefBaseArgs,
     drape: true,
     height: 0,
     latLon: true,
@@ -172,6 +178,10 @@ const meta = {
     },
     relief: {
       description: 'The relief (`GeoRelief`): land and seabed to lie on.',
+      table: { category: 'Scene' },
+    },
+    reliefBaseDepth: {
+      ...sceneryReliefBaseArgTypes('relief').reliefBaseDepth,
       table: { category: 'Scene' },
     },
     drape: {

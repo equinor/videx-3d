@@ -8,6 +8,9 @@ import {
   sceneryDecorators,
   sceneryHiddenArgTypes,
   sceneryProgressArgs,
+  sceneryReliefBaseArgs,
+  sceneryReliefBaseArgTypes,
+  type SceneryReliefBaseArgs,
 } from '../../storybook/components/scenery-controls';
 import { demoFrame } from '../../storybook/data/demo-crs';
 import { Canvas3dDecorator } from '../../storybook/decorators/canvas-3d-decorator';
@@ -31,7 +34,8 @@ type ReliefArgs = {
   contours: boolean;
   water: boolean;
   pixelError: number;
-} & ProgressArgs;
+} & SceneryReliefBaseArgs &
+  ProgressArgs;
 
 const ReliefStory = ({
   layers,
@@ -39,6 +43,7 @@ const ReliefStory = ({
   contours,
   water,
   pixelError,
+  reliefBaseDepth,
 }: ReliefArgs) => {
   // Coarse to fine, whatever the order ticked.
   const reliefLayers = useMemo(
@@ -61,6 +66,7 @@ const ReliefStory = ({
           color={color === 'ramp' ? 'ramp' : undefined}
           contours={contours}
           pixelError={pixelError}
+          baseDepth={reliefBaseDepth}
           onProgress={reportReliefProgress}
         />
       </SceneryGenerators>
@@ -104,6 +110,7 @@ const meta = {
     contours: false,
     water: true,
     pixelError: 2,
+    ...sceneryReliefBaseArgs,
   },
   argTypes: {
     ...sceneryHiddenArgTypes(sceneryProgressArgs),
@@ -133,6 +140,7 @@ const meta = {
         'The most a tile\u2019s error may show on screen, in pixels (`pixelError`): larger draws coarser tiles.',
       table: { category: 'Relief' },
     },
+    ...sceneryReliefBaseArgTypes(),
     water: {
       control: { type: 'boolean' },
       description:

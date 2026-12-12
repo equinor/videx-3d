@@ -7,6 +7,9 @@ import type {
 import {
   reportReliefProgress,
   SCENERY_DEMO_RELIEF_LAYERS,
+  sceneryReliefBaseArgs,
+  sceneryReliefBaseArgTypes,
+  type SceneryReliefBaseArgs,
 } from '../../storybook/components/scenery-controls';
 import { demoFrame } from '../../storybook/data/demo-crs';
 import { Canvas3dDecorator } from '../../storybook/decorators/canvas-3d-decorator';
@@ -95,13 +98,14 @@ type DiscoveriesArgs = {
   labelMaxPixels: number;
   labelsMaxHeight: number;
   minimap: boolean;
-};
+} & SceneryReliefBaseArgs;
 
 const name = (feature: GeoFeature<Discovery>) => feature.properties.name;
 
 const DiscoveriesStory = ({
   scenery,
   relief,
+  reliefBaseDepth,
   height,
   fillOpacity,
   strokeWidth,
@@ -173,6 +177,7 @@ const DiscoveriesStory = ({
             layers={layers}
             depth={DEPTH}
             color={{ ramp: 'terrain' }}
+            baseDepth={reliefBaseDepth}
             onProgress={reportReliefProgress}
           />
         )}
@@ -249,6 +254,7 @@ const meta = {
       args: {
         scenery: true,
         relief: true,
+        ...sceneryReliefBaseArgs,
         height: 0,
         fillOpacity: 0.35,
         strokeWidth: 1.5,
@@ -277,6 +283,10 @@ const meta = {
         },
         relief: {
           description: 'The relief (`GeoRelief`). The layer does not read it.',
+          table: { category: 'Scene' },
+        },
+        reliefBaseDepth: {
+          ...sceneryReliefBaseArgTypes('relief').reliefBaseDepth,
           table: { category: 'Scene' },
         },
         height: {

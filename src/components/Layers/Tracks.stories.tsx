@@ -181,6 +181,7 @@ const ShipsStory = ({
   maxHeight,
   minimap,
   relief,
+  reliefBaseDepth,
 }: ShipsArgs) => {
   const [ships, setShips] = useState(() => createShips(count, far));
   useEffect(() => setShips(createShips(count, far)), [count, far]);
@@ -240,7 +241,11 @@ const ShipsStory = ({
             </GeoTracks>
           </Scenery>
         </Annotations>
-        <SceneryGlobalRelief depth={DEPTH} flat={!relief} />
+        <SceneryGlobalRelief
+          depth={DEPTH}
+          flat={!relief}
+          baseDepth={reliefBaseDepth}
+        />
         {minimap && (
           <SceneryArgsMinimap frame={demoFrame}>
             {/* The same ships, and their annotations' text, on the map. */}

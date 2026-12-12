@@ -14,6 +14,8 @@ import {
   sceneryArgs,
   sceneryPropsFromArgs,
   sceneryReliefArgs,
+  sceneryReliefBaseArgs,
+  sceneryReliefBaseArgTypes,
   sceneryReliefFrame,
   sceneryReliefFromArgs,
 } from '../../../storybook/components/scenery-controls';
@@ -111,6 +113,8 @@ type CloudBenchArgs = {
   resolution: number;
   /** none: no relief (the sea's level everywhere); loaded: the relief as the ground, not drawn; drawn: and drawn */
   ground: 'none' | 'loaded' | 'drawn';
+  /** the relief's base level (`GeoRelief`'s `baseDepth`) */
+  reliefBaseDepth: number;
   /** the sky drawn behind them */
   sky: boolean;
   /** the Scenery's bakes (its environment and light probe), which take in the clouds */
@@ -178,6 +182,7 @@ const CloudBenchStory = (args: CloudBenchArgs) => {
           ...sceneryReliefArgs,
           relief: true,
           reliefLayers: SCENERY_DEMO_RELIEF_LAYERS.map(layer => layer.id),
+          reliefBaseDepth: args.reliefBaseDepth,
         });
   return (
     <World frame={sceneryReliefFrame(scenery)} globe>
@@ -463,6 +468,10 @@ const meta = {
       description:
         'NONE: no relief, the sea’s level everywhere. LOADED: the relief as the clouds’ ground, not drawn. DRAWN: and drawn.',
     },
+    reliefBaseDepth: {
+      ...sceneryReliefBaseArgTypes().reliefBaseDepth,
+      if: { arg: 'ground', neq: 'none' },
+    },
     sky: {
       control: { type: 'boolean' },
       description: 'The sky drawn behind them.',
@@ -496,6 +505,7 @@ const meta = {
     ownResolution: false,
     resolution: CLOUDS_QUALITY.medium.resolution,
     ground: 'none',
+    ...sceneryReliefBaseArgs,
     sky: false,
     bakes: false,
     lightMap: false,

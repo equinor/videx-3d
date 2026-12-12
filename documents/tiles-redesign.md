@@ -1392,8 +1392,26 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
    same step on; the ground keeps its half pixel. The slots are `GeoRelief`'s `slots` (512 by
    default, the renderer's texture array) less 192 for the `Scenery`'s ground maps
    (`reliefDrawSlots`); `onStats` tells the steps taken (`step`, `drawStep`).
-4. **Progress and accounts**: `onProgress` (the base level first, then the tiles wanted), a
-   tile's account (Alt+click).
+4. **Progress and accounts** (2026-12-12). `onProgress` (`dataTileLoading`): the base level
+   first, each of its tiles not back yet waited for whether asked for or not, then the tiles the
+   view wants where what is drawn over them is two levels coarser or more (`reliefLoading`'s
+   `levels`), the pinned aside, counted from the frame's last answer and the tiles in with their
+   meshes; nothing while hidden. Past the base level the ground has no holes, so today's rule
+   (a tile with nothing drawn in its place) would have ended the first run with the view drawn
+   from 22.5° tiles; about ground already loaded a fill is a level coarse at most (each drawn
+   tile's parent and siblings held), so moving starts no run. A tile's account (Alt+click with
+   `debug`, `dataTileAccount`): the square where the pointer's ray meets the ground as drawn
+   (`dataTileUnder`, on `rayGroundDistance`, now in the sdk), what is drawn over it, its data,
+   its layers as read, its parent's and children's state, and the verdict
+   (`DataTileDrawing.judge`: its finest mesh's error and its cells on screen against their
+   limits, at the step taken and over the ground handed out, before the split margin); its
+   summary in `onStats` (`picked`). And the base level is the host's (`GeoRelief`'s
+   `baseDepth`, 3 by default; on the demo reliefs 42 tiles and 7 MB at 2, 170 and 27 MB at 3,
+   682 and 108 MB at 4), with a control in every relief story (`reliefBaseDepth`); a `Scenery`'s
+   Earth map reads it no deeper than 3, its faces' detail (deeper, its 512 squares and more would
+   take every slot at once). A new store starts the companion's frame over (its `init` anew):
+   what it knew was the old store's tiles, which with a new base level or `slots` it would have
+   taken as in.
 5. **The ground past a short far plane**: to be designed (today's overview's atlas does not
    carry over).
 6. **Today's relief removed**: `SceneryStageReliefTiles`, the overview, the hub

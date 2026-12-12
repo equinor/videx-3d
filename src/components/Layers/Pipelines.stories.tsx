@@ -17,6 +17,9 @@ import {
 import {
   reportReliefProgress,
   SCENERY_DEMO_RELIEF_LAYERS,
+  sceneryReliefBaseArgs,
+  sceneryReliefBaseArgTypes,
+  type SceneryReliefBaseArgs,
 } from '../../storybook/components/scenery-controls';
 import { demoFrame } from '../../storybook/data/demo-crs';
 import { Canvas3dDecorator } from '../../storybook/decorators/canvas-3d-decorator';
@@ -66,7 +69,8 @@ type PipelinesArgs = {
   labelsMaxHeight: number;
   labelsMaxDistance: number;
   minimap: boolean;
-} & DemoRevealArgs;
+} & DemoRevealArgs &
+  SceneryReliefBaseArgs;
 
 const facilityName = (feature: GeoFeature<DemoFacility>) =>
   feature.properties.name;
@@ -84,6 +88,7 @@ const facilityRadius = (feature: GeoFeature<DemoFacility>) =>
 const PipelinesStory = ({
   sea,
   relief,
+  reliefBaseDepth,
   height,
   water,
   exaggeration,
@@ -133,6 +138,7 @@ const PipelinesStory = ({
             layers={layers}
             depth={DEPTH}
             color={{ ramp: 'terrain' }}
+            baseDepth={reliefBaseDepth}
             onProgress={reportReliefProgress}
           />
           {/* Inside the Scenery: on its relief, seen through its sea (water). */}
@@ -230,6 +236,7 @@ const meta = {
       args: {
         sea: true,
         relief: true,
+        ...sceneryReliefBaseArgs,
         height: -DEPTH,
         water: 'fog',
         exaggeration: 20,
@@ -255,6 +262,10 @@ const meta = {
         relief: {
           description:
             'The stage’s relief: the seabed and the land the pipelines and facilities lie on.',
+          table: { category: 'Scene' },
+        },
+        reliefBaseDepth: {
+          ...sceneryReliefBaseArgTypes('relief').reliefBaseDepth,
           table: { category: 'Scene' },
         },
         height: {

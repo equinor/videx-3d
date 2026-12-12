@@ -132,10 +132,14 @@ function useDataTileStats(shown: boolean) {
   return useCallback(
     (stats: GeoReliefStats) => {
       if (!element.current) return;
+      const picked = stats.picked;
       setHudText(
         element.current,
         `data tiles ${stats.drawn} (${stats.fills} fills)  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.deepest}  ·  swapping ${stats.blending}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}${stats.base < stats.baseOf ? `  ·  base ${stats.base} of ${stats.baseOf}` : ''}\n` +
-          `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  loading ${stats.loading}  ·  companion ${stats.companionMs.toFixed(1)} ms  ·  choice ${stats.chooseMs.toFixed(2)} ms  ·  update ${stats.updateMs.toFixed(2)} ms${stats.step > 0 ? `  ·  load step ${stats.step}` : ''}${stats.drawStep > 0 ? `  ·  draw step ${stats.drawStep}` : ''}`,
+          `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  loading ${stats.loading}  ·  companion ${stats.companionMs.toFixed(1)} ms  ·  choice ${stats.chooseMs.toFixed(2)} ms  ·  update ${stats.updateMs.toFixed(2)} ms${stats.step > 0 ? `  ·  load step ${stats.step}` : ''}${stats.drawStep > 0 ? `  ·  draw step ${stats.drawStep}` : ''}` +
+          (picked
+            ? `\npicked ${picked.key}: depth ${picked.depth} (${metres(picked.cell)} cells)  ·  ${picked.data === picked.key ? `mesh ${picked.mesh + 1} of ${picked.meshes}` : `filled from ${picked.data}`}  ·  ${picked.final ? 'final' : 'not final'}  ·  ${picked.layers.join(', ')}\n${picked.splits ? 'splits' : 'not split'}: ${picked.why}`
+            : ''),
       );
     },
     [element],
@@ -157,7 +161,7 @@ type ReliefTilesArgs = {
   dataTransition: number;
   dataSkirts: 'on' | 'off' | 'highlight';
   settleTimeout: number;
-  baseDepth: number;
+  seabedDepth: number;
   stageWidth: number;
   tileDebug: 'none' | SceneryReliefTileDebug;
   tileManual: boolean;
@@ -239,7 +243,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
         {data && (
           <GeoRelief
             {...relief}
-            depth={args.baseDepth}
+            depth={args.seabedDepth}
             pixelError={args.pixelError}
             cellPixels={args.dataCellPixels}
             maxDepth={args.dataMaxDepth}
@@ -258,7 +262,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
         {!data && (
           <TodayRelief
             {...relief}
-            depth={args.baseDepth}
+            depth={args.seabedDepth}
             pixelError={args.pixelError}
             cellPixels={args.cellPixels}
             detail={args.detail}
@@ -283,7 +287,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           frame={demoFrame}
           reliefLayers={args.reliefLayers}
           level={LEVEL}
-          depth={args.baseDepth}
+          depth={args.seabedDepth}
         />
       )}
     </World>
@@ -296,8 +300,9 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
  * and the sea, the subsurface and the sky as the scenery's
  * controls set them. See which tiles are drawn and how deep (`tileDebug` `tiles`: each tinted by
  * its depth and outlined, red where it is a leaf), which relief gave the ground (`layers`: grey
- * for the flat base), and what they draw and hold (`tileStats`, bottom left). Alt+click a tile
- * for its account in the browser's console; draw the tiles by hand with `tileManual`. Set the
+ * for the flat base), and what they draw and hold (`tileStats`, bottom left). With `tileDebug`,
+ * Alt+click a tile for its account in the browser's console; draw TODAY's tiles by hand with
+ * `tileManual`. Set the base level every tile is loaded and kept down to (`reliefBaseDepth`), the
  * levels of detail (`pixelError`, `cellPixels`), how much finer than the triangles the heights
  * are shaded from (`detail`), how a swap between them blends (`transition`),
  * and fly from the field over the Norwegian Trench to the fjords with the debug `panel`. Drawn
@@ -352,7 +357,7 @@ const meta = {
         dataTransition: DATA_TILE_TRANSITION,
         dataSkirts: 'on',
         settleTimeout: 0,
-        baseDepth: DEPTH,
+        seabedDepth: DEPTH,
         stageWidth: 16,
         tileDebug: 'none',
         tileManual: false,
@@ -405,7 +410,7 @@ const meta = {
         dataMaxDepth: {
           control: { type: 'range', min: 0, max: 20, step: 1 },
           description:
-            'DATA tiles: the deepest tile chosen (`maxDepth`). 3 is the base level alone (tiles 22.5\u00b0 across, some 20 km between data nodes), every tile always in; step up to see where each coast resolves.',
+            'DATA tiles: the deepest tile chosen (`maxDepth`). At the base level (`reliefBaseDepth`, 3 by default: tiles 22.5\u00b0 across, some 20 km between data nodes) the base level alone, every tile always in; step up to see where each coast resolves.',
           table: { category: 'Relief' },
         },
         waterline: {
@@ -457,7 +462,7 @@ const meta = {
             'Milliseconds a region may wait for the rest of its tiles before it shows those in so far (`settleTimeout`). 0: the final tiles once all are in, the coarse ground until then.',
           table: { category: 'Relief' },
         },
-        baseDepth: {
+        seabedDepth: {
           control: { type: 'range', min: 0, max: 500, step: 10 },
           description:
             'The flat seabed where no relief has data, metres below the sea (`depth`). The sea\u2019s own depth stays 100 m. Changing it loads every tile again.',
@@ -473,12 +478,12 @@ const meta = {
           control: { type: 'inline-radio' },
           options: ['none', 'tiles', 'layers'],
           description:
-            'A debug view of the tiles (`debug`): TILES tints each tile by its depth and outlines it, in red where its data says it is a leaf (nothing finer under it); LAYERS colours the ground by the relief that gave it, grey for the flat base. Recompiles the relief\u2019s materials. With either, Alt+click a tile for its account in the browser\u2019s console: its data, each layer under it, and why the view splits it or not.',
+            'A debug view of the tiles (`debug`): TILES tints each tile by its depth and outlines it, in red where its data says it is a leaf (nothing finer under it); LAYERS colours the ground by the relief that gave it, grey for the flat base. Recompiles the relief\u2019s materials. With either, Alt+click a tile for its account in the browser\u2019s console: what is drawn over it, its data, each layer under it, and why the view splits it or not (with `tileStats`, in short bottom left too).',
           table: { category: 'Debug' },
         },
         tileManual: {
           description:
-            'Draw the tiles by hand (`manualTiles`): the tiles drawn now stay whatever the view. Ctrl+click a tile to draw its four children instead (a leaf\u2019s too, to compare), Ctrl+right-click to draw its parent in place of it and its siblings, Alt+click for its account in the console. Off, the view chooses again.',
+            'TODAY tiles: draw them by hand (`manualTiles`): the tiles drawn now stay whatever the view. Ctrl+click a tile to draw its four children instead (a leaf\u2019s too, to compare), Ctrl+right-click to draw its parent in place of it and its siblings, Alt+click for its account in the console. Off, the view chooses again.',
           table: { category: 'Debug' },
         },
         tileWireframe: {

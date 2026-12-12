@@ -7,6 +7,7 @@
 
 import { Vector2, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { dataTileUnder } from '../src/components/Scenery/data-tile-account';
 import {
   DATA_TILE_CELLS,
   dataTileMeshSurface,
@@ -212,6 +213,48 @@ describe.skipIf(!HAS_RELIEF_DATA)(
       expect(squares).toBeGreaterThan(10);
       expect(worst, where).toBeLessThan(1e-3);
     });
+
+    it('meets the ground as drawn along a ray from the eye: over the flat disc and on the sphere', async () => {
+      // An Alt+click's tile (`dataTileUnder`): where the ray crosses the drawn heights, its point
+      // is the drawn ground's there, placed on the globe at that height.
+      const direction = new Vector3();
+      const hitAt = new Vector3();
+      const surface = new Vector3();
+      for (const pose of [FIELD, V1]) {
+        await h.settle(pose);
+        const name = pose === V1 ? 'V1' : 'field';
+        let hits = 0;
+        let worst = 0;
+        let where = '';
+        for (let i = 0; i < 9; i++)
+          for (let j = 0; j < 5; j++) {
+            direction
+              .set(-0.9 + 0.225 * i, -0.9 + 0.2 * j, 0.5)
+              .unproject(h.camera)
+              .sub(eye)
+              .normalize();
+            const hit = dataTileUnder(
+              selection,
+              globe,
+              eye,
+              direction,
+              h.camera.far,
+            );
+            if (!hit) continue;
+            hits++;
+            hitAt.copy(eye).addScaledVector(direction, hit.distance);
+            globe.sphereOffset(hit.latitude, hit.longitude, offset);
+            globe.sphereAt(offset, hit.height, surface);
+            const off = hitAt.distanceTo(surface);
+            if (off > worst) {
+              worst = off;
+              where = `${name} ray ${i},${j} on ${hit.key}, ${hit.distance.toFixed(0)} m off`;
+            }
+          }
+        expect(hits, name).toBeGreaterThan(20);
+        expect(worst, where).toBeLessThan(0.05);
+      }
+    }, 120_000);
 
     it('through swaps: where they start, end and are drawn now', async () => {
       await h.settle(V2);

@@ -1063,7 +1063,7 @@ see [world.md, 7d](./world.md#7d-1-built-2026-11-02).)
     the debug view reads. `onStats` counts the leaves drawn.
   - **A tile's account (2026-11-30):** with `debug` or `manualTiles`, Alt+click logs the tile
     drawn under the pointer (found by stepping the pointer's ray against the drawn tiles'
-    heights, `reliefRayDistance`): its key and square, its data (`leaf`, `edge`, error, range),
+    heights, `rayGroundDistance`): its key and square, its data (`leaf`, `edge`, error, range),
     its nodes by layer, its parent's and children's state, and the choice's verdict as
     `selectQuadtreeTiles` makes it (before its hysteresis, finer regions and balance). Each
     built tile carries `reads`: per layer with data under it, the level read, its spacing,

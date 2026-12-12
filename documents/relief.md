@@ -4,17 +4,20 @@
 > own data, chosen on the companion (`dataTileFrameTask`) and built by the `dataTile` and
 > `dataTileMeshes` generators ([tiles-redesign.md](./tiles-redesign.md),
 > [generators.md](./generators.md)). Parts of this document still describe today's tiles. Not
-> yet with the data tiles: the ground past a short far plane (the overview), `onProgress`, a
-> tile's account (Alt+click) and `manualTiles`. See-through over the fields and the stage's
+> yet with the data tiles: the ground past a short far plane (the overview); `manualTiles`
+> stays with today's tiles. See-through over the fields and the stage's
 > area, `opacity`, the occupants' outlines and cut, the ground handed to them (`onGround`), and
 > `onSampler` (and the pins of what is placed with it) are as before. A `GeoTileLayer`
 > with `drape` draws the relief's own draws again ([layers.md](./layers.md#on-the-relief-drape)). What reads its heights — `GeoSymbols` on the ground, labels lifted over land,
 > the sea's depth under what floats, `CameraNavigation` — reads them where its tiles are in
 > (`WorldReliefHeights`); contour labels are found on the tiles drawn. Gone:
 > `detail` and `settleTimeout`; by default `transition` is 150 ms and `cellPixels` 4; new:
-> `maxDepth`, `skirts` and `slots` (its texture slots in the renderer, 512 by default: it
+> `maxDepth`, `skirts`, `slots` (its texture slots in the renderer, 512 by default: it
 > draws from no more tiles than a `Scenery`'s maps leave of them, coarser where a view would
-> need more). Today's tiles stay in the debug stories (`TodayRelief`) for comparison
+> need more) and `baseDepth` (its base level, 3 by default: every tile down to it loaded first
+> and kept, the least detail drawn anywhere). `onProgress` reports the base level, then the view
+> where it is drawn two levels coarser or more than it asks for; with `debug`, Alt+click a tile
+> for its account. Today's tiles stay in the debug stories (`TodayRelief`) for comparison
 > until the data tiles do all they did.
 
 A `GeoRelief` puts land and seabed from your own elevation data on the Earth: merged from
@@ -241,17 +244,28 @@ stories add them over the demo reliefs as their own finest layers (`reliefLayers
 - From in the water, land is seen through the water as the seabed is.
 - `visible={false}` hides it, its tiles kept in; `debug` shows its tiles by depth
   (`'tiles'`, outlined in red where a tile's data says it is a leaf) or which layer gave each
-  node (`'layers'`). With `debug` or `manualTiles`, Alt+click a tile for its account in the
-  browser's console: its data, each layer under it (its spacing, its cells per tile cell, and
-  whether it lets the tile split for finer data or for a coast), and why the view's choice
-  splits it or not. `manualTiles` draws the tiles by hand: those drawn when it is set stay,
-  whatever the view; Ctrl+click a tile for its four children, Ctrl+right-click for its parent.
-  `onStats` reports what is drawn and held, how many of the tiles drawn are leaves, and the
-  tile last clicked, including after loading or a manual change settles with the view held
-  still. The `Debug/Scenery/Relief tiles` story (development Storybook) has them all.
+  node (`'layers'`). With `debug`, Alt+click a tile for its account in the browser's console
+  (found where the pointer's ray meets the ground as drawn, `dataTileAccount`): what is drawn
+  over its square (its own tile or a fill from an ancestor, the mesh, its morph, a swap under
+  way), its data (whether it is final, its spacing, cells, heights, its meshes' errors and
+  triangles), each layer under it (its spacing, its cells per tile cell, and whether it lets
+  the tile split for finer data or for a coast), its parent's and children's state, and why the
+  view's choice splits it or not: its finest mesh's error and its cells on screen against their
+  limits, at the step taken and over the ground handed out (`DataTileDrawing.judge`). Today's
+  tiles (`TodayRelief`) also take `manualTiles`, the tiles drawn by hand: those drawn when it is
+  set stay, whatever the view; Ctrl+click a tile for its four children, Ctrl+right-click for its
+  parent. `onStats` reports what is drawn and held, and the tile last clicked (`picked`). The
+  `Debug/Scenery/Relief tiles` story (development Storybook) has them all.
 - Its tiles loading reports through its own `onProgress` (`ProgressStore.source`), not the
-  `Scenery`'s; under a `Scenery`, so does its overview's compile past the tiles' reach,
-  started as soon as the background is drawn, so the far ground is ready when first in view.
+  `Scenery`'s: a run while its base level loads (nothing is drawn before), then while the view
+  is drawn from tiles two levels coarser or more than it asks for (the first load, a long jump);
+  tiles that only sharpen ground already loaded, or are held under what is placed on the
+  ground, are not waited for (see [progress.md](./progress.md#what-reports)). Today's tiles
+  report their overview's compile past the tiles' reach too; the data tiles have no overview yet.
+- Its base level (`baseDepth`, 3 by default) is loaded first and kept: every tile down to that
+  depth, the least detail drawn anywhere, and what a `Scenery`'s Earth map is drawn from (no
+  deeper than 3). On the demo reliefs, 42 tiles (7 MB) at 2, 170 (27 MB, some 2.4 s to build on
+  one thread) at 3, 682 (108 MB, some 7 s) at 4. A change loads every tile again.
 
 ## Without a Scenery
 

@@ -3,7 +3,12 @@ import { useLayoutEffect, useMemo } from 'react';
 import { Color, Uniform } from 'three';
 import { geoFrameLocation } from '../../sdk/projection/geo-frame';
 import { geoTileRegion } from '../../sdk/tiles/geo-tile-keys';
-import { SCENERY_DEMO_RELIEF_LAYERS } from '../../storybook/components/scenery-controls';
+import {
+  SCENERY_DEMO_RELIEF_LAYERS,
+  sceneryReliefBaseArgs,
+  sceneryReliefBaseArgTypes,
+  type SceneryReliefBaseArgs,
+} from '../../storybook/components/scenery-controls';
 import { demoFrame } from '../../storybook/data/demo-crs';
 import { Canvas3dDecorator } from '../../storybook/decorators/canvas-3d-decorator';
 import { DataProviderDecorator } from '../../storybook/decorators/data-provider-decorator';
@@ -93,7 +98,7 @@ type GeoTileLayerArgs = {
   cellSize: number;
   radius: number;
   color: string;
-};
+} & SceneryReliefBaseArgs;
 
 const GeoTileLayerStory = ({
   drape,
@@ -103,6 +108,7 @@ const GeoTileLayerStory = ({
   cellSize,
   radius,
   color,
+  reliefBaseDepth,
 }: GeoTileLayerArgs) => {
   // Where there is something: a new source chooses its tiles anew.
   const source = useMemo<GeoTileLayerSource>(
@@ -149,6 +155,7 @@ const GeoTileLayerStory = ({
           layers={SCENERY_DEMO_RELIEF_LAYERS}
           depth={DEPTH}
           color={RELIEF_COLOR}
+          baseDepth={reliefBaseDepth}
         />
       </SceneryGenerators>
     </World>
@@ -191,6 +198,7 @@ const meta = {
     cellSize: 1000,
     radius: 15,
     color: '#f28e2c',
+    ...sceneryReliefBaseArgs,
   },
   argTypes: {
     drape: {
@@ -234,6 +242,7 @@ const meta = {
       description: 'The coloured cells\u2019; the others are see-through.',
       table: { category: PATTERN },
     },
+    ...sceneryReliefBaseArgTypes(),
   },
 } satisfies Meta<typeof GeoTileLayerStory>;
 

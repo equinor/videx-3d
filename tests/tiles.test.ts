@@ -1086,6 +1086,39 @@ describe('the data tiles over the ground handed out, and within their slots', ()
   const drawnFrom = (draws: readonly DataTileDraw[]) =>
     new Set(draws.map(draw => draw.data)).size;
 
+  it('judges each tile as the choice does, over the ground handed out too', () => {
+    for (const grounds of [
+      undefined,
+      [inside(geoTileKeyAt(13, lon, lat))] as [
+        number,
+        number,
+        number,
+        number,
+      ][],
+    ]) {
+      // Chosen once: no tile split before, so no margin kept.
+      const drawing = new DataTileDrawing();
+      const draws = drawing.choose(drawView, every, grounds);
+      const wrong: string[] = [];
+      const judged = new Set<number>();
+      for (const draw of draws) {
+        // Every tile in: each square drawn from its own, never split; every tile above it split.
+        if (drawing.judge(draw.key, every(draw.key)!).splits)
+          wrong.push(`${draw.key} drawn`);
+        for (let at = draw.key; tileDepth(at) > 0; ) {
+          at = tileParent(at);
+          if (judged.has(at)) break;
+          judged.add(at);
+          const verdict = drawing.judge(at, every(at)!);
+          if (!verdict.splits || !verdict.splitLast)
+            wrong.push(`${at} above it`);
+        }
+      }
+      expect(draws.length).toBeGreaterThan(0);
+      expect(wrong, `${grounds ? 'with' : 'without'} ground`).toEqual([]);
+    }
+  });
+
   it('draws coarser, never from more tiles than its slots', () => {
     const free = new DataTileDrawing();
     const tiles = drawnFrom(free.choose(drawView, every));

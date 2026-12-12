@@ -49,6 +49,7 @@ import {
   geoFrameAt,
   geoFrameLocation,
 } from '../../sdk/projection/geo-frame';
+import { DATA_TILE_BASE_DEPTH } from '../../sdk/tiles/data-tile-selection';
 import { solarPosition } from '../../sdk/utils/solar-position';
 import { bakedReliefId } from '../data/baked-reliefs';
 import { demoFrame } from '../data/demo-crs';
@@ -1535,14 +1536,44 @@ export function sceneryArgTypes({
 }
 
 /** Story args for the relief, a `GeoRelief` (see {@link sceneryReliefFromArgs}). */
-export type SceneryReliefArgs = SceneryReliefLookArgs & {
-  /** the relief: the seabed (flat where no layer has data), and the demo reliefs ticked */
-  relief: boolean;
-  /** the demo reliefs merged, by id (see {@link SCENERY_DEMO_RELIEF_LAYERS}) */
-  reliefLayers: string[];
-  /** how much of what lies under the seabed it hides over the fields (`fieldOpacity`) */
-  reliefFieldOpacity: number;
+export type SceneryReliefArgs = SceneryReliefLookArgs &
+  SceneryReliefBaseArgs & {
+    /** the relief: the seabed (flat where no layer has data), and the demo reliefs ticked */
+    relief: boolean;
+    /** the demo reliefs merged, by id (see {@link SCENERY_DEMO_RELIEF_LAYERS}) */
+    reliefLayers: string[];
+    /** how much of what lies under the seabed it hides over the fields (`fieldOpacity`) */
+    reliefFieldOpacity: number;
+  };
+
+/** Story args for a relief's base level (`GeoRelief`'s `baseDepth`): every story drawing a relief has it. */
+export type SceneryReliefBaseArgs = {
+  /** the depth every tile is loaded and kept down to: the least detail drawn anywhere */
+  reliefBaseDepth: number;
 };
+
+/** The relief's base level as `GeoRelief` has it by default. */
+export const sceneryReliefBaseArgs: SceneryReliefBaseArgs = {
+  reliefBaseDepth: DATA_TILE_BASE_DEPTH,
+};
+
+/** The control for {@link SceneryReliefBaseArgs}; with `shownIf`, shown only while that arg is on. */
+export function sceneryReliefBaseArgTypes(
+  shownIf?: string,
+): ArgTypes<SceneryReliefBaseArgs> {
+  return {
+    reliefBaseDepth: {
+      ...range(
+        0,
+        4,
+        1,
+        RELIEF,
+        'The relief\u2019s base level (`GeoRelief`\u2019s `baseDepth`): every tile down to this depth is loaded first and kept, the least detail drawn anywhere; nothing is drawn before all of it is in. On the demo reliefs: 2, 42 tiles (7 MB); 3, the default, 170 tiles 22.5\u00b0 across (27 MB, some 2.4 s to build on one thread); 4, 682 tiles (108 MB, some 7 s). A change loads every tile again.',
+      ),
+      ...(shownIf ? { if: { arg: shownIf } } : {}),
+    },
+  };
+}
 
 /** Story args for how a relief looks (see {@link sceneryReliefLookFromArgs}). */
 export type SceneryReliefLookArgs = {
@@ -1837,10 +1868,13 @@ export const SCENERY_GLOBAL_RELIEF: ReliefLayer[] = [
 ];
 
 /** A story's switch for the global relief alone (`SceneryGlobalRelief`): its sea's seabed. */
-export type SceneryGlobalReliefArgs = { relief: boolean };
+export type SceneryGlobalReliefArgs = SceneryReliefBaseArgs & {
+  relief: boolean;
+};
 
 export const sceneryGlobalReliefArgs: SceneryGlobalReliefArgs = {
   relief: true,
+  ...sceneryReliefBaseArgs,
 };
 
 export const sceneryGlobalReliefArgTypes: ArgTypes<SceneryGlobalReliefArgs> = {
@@ -1848,6 +1882,7 @@ export const sceneryGlobalReliefArgTypes: ArgTypes<SceneryGlobalReliefArgs> = {
     RELIEF,
     'The relief (`<GeoRelief>`), the sea\u2019s seabed: the global demo relief, land and seabed the world over, flat at the sea\u2019s depth where it has no data. Off, the flat seabed alone, at the sea\u2019s depth (a `<GeoRelief>` with no layers).',
   ),
+  ...sceneryReliefBaseArgTypes('relief'),
 };
 
 /** What each demo relief is, by id: the labels of a control of them. */
@@ -1911,6 +1946,7 @@ export const sceneryReliefArgs: SceneryReliefArgs = {
   relief: true,
   reliefLayers: SCENERY_GLOBAL_RELIEF.map(layer => layer.id),
   reliefFieldOpacity: 1,
+  ...sceneryReliefBaseArgs,
   ...sceneryReliefLookArgs,
 };
 
@@ -1944,6 +1980,7 @@ export function sceneryReliefArgTypes(
       ),
       ...(shownIf ? { if: { arg: shownIf } } : {}),
     },
+    ...sceneryReliefBaseArgTypes(shownIf),
     ...sceneryReliefLookArgTypes('relief'),
   };
 }
@@ -1981,6 +2018,7 @@ export const sceneryReliefFromArgs = (
     ...sceneryReliefLookFromArgs(args, layers),
     fieldOpacity:
       args.reliefFieldOpacity ?? sceneryReliefArgs.reliefFieldOpacity,
+    baseDepth: args.reliefBaseDepth ?? sceneryReliefBaseArgs.reliefBaseDepth,
     onProgress: reportReliefProgress,
   };
 };

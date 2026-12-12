@@ -54,6 +54,10 @@ import fragmentShader from './shaders/ground-terrain.glsl';
 const EARTH_DEPTH = 1;
 const EARTH_CELLS = 512;
 const EARTH_FACE = 512;
+// From a store's tiles, the base level at this depth at most: 128 tiles of 22.5° and 128 cells,
+// as fine as a face's texels; a deeper base level's 512 tiles and more would take all the slots
+// at once, and the map would never be drawn.
+const EARTH_TILE_DEPTH = 3;
 // Conformal latitudes the geodetic ones are tabled at (ground-terrain.glsl): the table's
 // interpolation is good to some 25 m.
 const LATITUDES = 128;
@@ -108,8 +112,9 @@ const INDEX_COLUMNS = 64;
 /**
  * The tiles a {@link SceneryGround} draws its maps from, in place of a relief's loader
  * (documents/tiles-redesign.md, "Tiles as a service"): a store's tiles in, their heights in
- * texture slots of the renderer it draws with. The Earth's map is drawn from the base level, the
- * maps about the camera from the finest tile in over each square of their depth.
+ * texture slots of the renderer it draws with. The Earth's map is drawn from the base level (no
+ * deeper than depth 3), the maps about the camera from the finest tile in over each square of
+ * their depth.
  */
 export type SceneryGroundTiles = {
   /** what its tiles are made from: another, and the maps are drawn anew */
@@ -469,7 +474,7 @@ export class SceneryGround {
     if (tiles.ready && (!this.earthDrawn || this.earthOrigin !== origin)) {
       const index = geoTileCoverIndex(
         [-180, -90, 180, 90],
-        tiles.baseDepth,
+        Math.min(tiles.baseDepth, EARTH_TILE_DEPTH),
         key => tiles.has(key),
         Infinity,
       );

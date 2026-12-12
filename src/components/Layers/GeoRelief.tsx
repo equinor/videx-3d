@@ -10,6 +10,7 @@ import {
 } from 'react';
 import {
   Group,
+  Vector3,
   type PerspectiveCamera,
   type ShaderMaterial,
   type Vector2,
@@ -48,11 +49,20 @@ import {
   type CameraProbe,
 } from '../../sdk/utils/camera-site';
 import type { ProgressReport } from '../Progress/progress-store';
+import { dataTileAccount, dataTileUnder } from '../Scenery/data-tile-account';
 import { DataTileGround } from '../Scenery/data-tile-ground';
 import { DataTilesView, type DataTilesStats } from '../Scenery/data-tiles-view';
 import { dataTile, dataTileMeshes } from '../Scenery/scenery-defs';
 import { sceneryDefaults } from '../Scenery/scenery-model';
-import type { ReliefProgressLabels } from '../Scenery/scenery-progress';
+import {
+  createReliefProgress,
+  RELIEF_PROGRESS_LABELS,
+  type ReliefProgressLabels,
+} from '../Scenery/scenery-progress';
+import {
+  dataTileLoading,
+  type ReliefAwaited,
+} from '../Scenery/scenery-relief-loading';
 import {
   contourLabelStep,
   resolveReliefContourLabels,
@@ -140,6 +150,15 @@ export type GeoReliefProps = {
   /** The deepest tile chosen. Default 20 */
   maxDepth?: number;
   /**
+   * The base level: every tile down to this depth (2 tiles at 0, four times as many each level
+   * further) is loaded first and kept for good, the least detail drawn anywhere. Nothing is drawn
+   * before all of it is in. Deeper, the ground from afar is finer before any other tile loads,
+   * at a cost: on the demo reliefs 42 tiles (7 MB, 1.2 s to build on one thread) at 2, 170
+   * (27 MB, 2.4 s) at 3, 682 (108 MB, 7.3 s) at 4, some 2 700 (430 MB) at 5. No deeper than
+   * `maxDepth`. A change loads every tile again. Default 3 (tiles 22.5° across)
+   */
+  baseDepth?: number;
+  /**
    * Texture slots for its tiles in the renderer: their heights, normals and layers, some 154 KB
    * each on the GPU, and as much in memory. A `Scenery`'s ground maps share them, taking up to
    * 192 in the frame they are drawn; the relief draws from no more tiles than the rest, and where
@@ -199,7 +218,9 @@ export type GeoReliefProps = {
   /**
    * `'tiles'` tints each tile by its depth and outlines it, in red where its data says it is a
    * leaf (nothing finer lies under it); `'layers'` colours each node by the layer that gave it
-   * (grey for the flat base). Recompiles its material
+   * (grey for the flat base). Recompiles its material. With either, Alt+click a tile for its
+   * account in the browser's console: what is drawn there, its data, each layer under it, and
+   * why the view's choice splits it or not (told in `onStats` as `picked`)
    */
   debug?: SceneryReliefTileDebug;
   /**
@@ -228,8 +249,12 @@ export type GeoReliefProps = {
    */
   onSampler?: (sampler: ReliefSampler | null) => void;
   /**
-   * Told how its tiles load, for a progress display (see `ProgressStore.source`).
-   * ⏳ Not yet told with the data tiles
+   * Told how its tiles load whenever that changes, for a progress display (see
+   * `ProgressStore.source`): a run while its base level loads (nothing is drawn before), and
+   * again while the view is drawn from tiles two levels coarser or more than it asks for (the
+   * first load, a long jump); tiles that only sharpen ground already loaded, or are held under
+   * what is placed on the ground, are not waited for. Nothing while hidden; once more with no
+   * items when it goes away
    */
   onProgress?: (report: ProgressReport) => void;
   /** the texts of its progress (see `RELIEF_PROGRESS_LABELS`) */
@@ -273,7 +298,7 @@ function dataMaterial(material: ShaderMaterial): ShaderMaterial {
  * comes and goes.
  *
  * ⏳ Moving to the data tiles (documents/tiles-redesign.md), not yet: the ground past the
- * camera's far plane, and `onProgress`. Contour labels are found on the tiles drawn; a
+ * camera's far plane. Contour labels are found on the tiles drawn; a
  * `GeoTileLayer` with `drape` draws its draws again; `GeoSymbols`, labels lifted over land, the
  * sea's depth and the camera's navigation read its heights (`WorldReliefHeights`); `onSampler`
  * hands out a sampler of its tiles, which what is placed with it pins; a `SceneryStage`'s
@@ -302,6 +327,7 @@ export const GeoRelief = ({
   pixelError = 2,
   cellPixels = 4,
   maxDepth = 20,
+  baseDepth = DATA_TILE_BASE_DEPTH,
   slots = RELIEF_STORE_SLOTS,
   transition = DATA_TILE_TRANSITION,
   color,
@@ -317,6 +343,8 @@ export const GeoRelief = ({
   skirts = true,
   onStats,
   onSampler,
+  onProgress,
+  progressLabels,
 }: GeoReliefProps) => {
   const world = useWorld();
   const relief = useWorldRelief();
@@ -422,21 +450,11 @@ export const GeoRelief = ({
   const base = -(depth ?? sceneryDepth ?? seaDepth);
   const sourceKey = reliefSourceKey(layers, base);
   const layerKey = JSON.stringify(layers.map(plainReliefLayer));
-
-  // What is loaded is chosen by these on the companion: started over when any changes, or what
-  // it loads from. The room it has comes with each run (the store's, within the World's budget).
+  // No deeper than the deepest tile chosen.
+  const baseLevel = Math.max(0, Math.min(Math.round(baseDepth), maxDepth));
   // No more squares than it can draw from its slots: those the ground's maps leave.
   const drawSlots = reliefDrawSlots(slots);
-  const init = useMemo<DataTileFrameInit>(
-    () => ({
-      pixelError,
-      cellPixels,
-      maxDepth,
-      slots: drawSlots,
-      source: sourceKey,
-    }),
-    [pixelError, cellPixels, maxDepth, drawSlots, sourceKey],
-  );
+
   // The World's relief store, the camera's selection of it, and their drawing: anew for new tiles.
   const tiles = useMemo(() => {
     if (!globe || !mounted || !registry) return null;
@@ -458,14 +476,14 @@ export const GeoRelief = ({
             : (generate(source, key, parts) as Promise<DataTile | null>),
         bytes: dataTileBytes,
         parts: { all: DATA_TILE_PARTS, of: tile => tile.parts },
-        baseDepth: DATA_TILE_BASE_DEPTH,
+        baseDepth: baseLevel,
         heightAt: (tile, longitude, latitude) =>
           geoReliefTileHeightAt(tile.relief, longitude, latitude, true),
       },
       { room: registry.budgetBytes },
     );
     const selection = new DataTileSelection(store, {
-      slots: reliefDrawSlots(slots),
+      slots: drawSlots,
     });
     return {
       store,
@@ -489,7 +507,24 @@ export const GeoRelief = ({
     sourceKey,
     gl,
     slots,
+    drawSlots,
+    baseLevel,
   ]);
+  // What is loaded is chosen by these on the companion: started over when any changes, or for
+  // new tiles (what it knows of them is the old store's). The room it has comes with each run
+  // (the store's, within the World's budget).
+  const init = useMemo<DataTileFrameInit>(
+    () => ({
+      pixelError,
+      cellPixels,
+      maxDepth,
+      slots: drawSlots,
+      source: sourceKey,
+    }),
+    // A new object for new tiles: `useCompanionTask` starts over for it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pixelError, cellPixels, maxDepth, drawSlots, sourceKey, tiles],
+  );
   useEffect(() => {
     if (!tiles || !registry) return;
     const releases = [
@@ -697,6 +732,63 @@ export const GeoRelief = ({
   const shown = scenery ? scenery.seabed : true;
   const active = visible && shown && (!scenery || scenery.visible);
 
+  // How its tiles load, for a progress display: the base level, then what the view wants where
+  // what is drawn is two levels coarser or more (`dataTileLoading`), counted from what the
+  // frame's last answer wants and the tiles in; nothing while it is not chosen for (hidden, or the
+  // sky not drawn), when nothing loads.
+  const reportRef = useRef(onProgress);
+  const labelsRef = useRef(progressLabels);
+  useEffect(() => {
+    reportRef.current = onProgress;
+    labelsRef.current = progressLabels;
+  });
+  const [progress] = useState(() =>
+    createReliefProgress(
+      report => reportRef.current?.(report),
+      () => ({ ...RELIEF_PROGRESS_LABELS, ...labelsRef.current }),
+    ),
+  );
+  // Told again on mounting: a remount (React's strict mode) follows a report of none.
+  useEffect(() => {
+    progress.emit();
+    return () => progress.close();
+  }, [progress]);
+  const counted = useRef<{
+    awaited: ReliefAwaited;
+    answer: unknown;
+    version: string;
+  } | null>(null);
+  // New tiles: a run of their own, counted from none.
+  useEffect(() => {
+    counted.current = null;
+    progress.loading(null);
+  }, [tiles, progress]);
+  const countLoading = () => {
+    if (!tiles || !reportRef.current) return;
+    if (!active) {
+      if (counted.current) {
+        counted.current = null;
+        progress.loading(null);
+      }
+      return;
+    }
+    const { store, selection } = tiles;
+    const answer = selection.loading;
+    const version = `${store.version}|${store.baseSettledCount}`;
+    const known = counted.current;
+    if (known && known.answer === answer && known.version === version) return;
+    const awaited = known?.awaited ?? { keys: new Set<number>(), settled: 0 };
+    counted.current = { awaited, answer, version };
+    progress.loading(
+      dataTileLoading(
+        store,
+        answer?.want ?? [],
+        key => selection.info(key) !== undefined,
+        awaited,
+      ),
+    );
+  };
+
   // The ground under the camera, for the camera site and the sky (`underground`).
   const level = scenery?.level ?? globe?.level ?? 0;
   const groundAt = useMemo(() => ({ latitude: 0, longitude: 0 }), []);
@@ -847,6 +939,78 @@ export const GeoRelief = ({
   );
   generation.current = instance?.generation ?? 0;
 
+  // With `debug`, Alt+click a tile for its account in the console (`dataTileAccount`): what is
+  // drawn there, its data, each layer under it, and why the view's choice splits it or not; told
+  // in `onStats` as `picked`. A click, not a drag: the camera's controls take those.
+  const statsRef = useRef(onStats);
+  useEffect(() => {
+    statsRef.current = onStats;
+  });
+  const inspects = !!debug && !!tiles && !!view && !!globe;
+  useEffect(() => {
+    if (!inspects) return;
+    const element = gl.domElement;
+    let down: { x: number; y: number } | null = null;
+    const onDown = (event: PointerEvent) => {
+      down = event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
+    };
+    const onUp = (event: PointerEvent) => {
+      const pressed = down;
+      down = null;
+      if (
+        !pressed ||
+        event.button !== 0 ||
+        !event.altKey ||
+        event.ctrlKey ||
+        Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 4 ||
+        !globe!.frame
+      )
+        return;
+      const rect = element.getBoundingClientRect();
+      const direction = new Vector3(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        1 - ((event.clientY - rect.top) / rect.height) * 2,
+        0.5,
+      )
+        .unproject(camera)
+        .sub(camera.position)
+        .normalize();
+      const hit = dataTileUnder(
+        tiles!.selection,
+        globe!,
+        camera.position,
+        direction,
+        camera.far,
+      );
+      if (!hit) {
+        console.info('GeoRelief: no tile drawn under the pointer');
+        return;
+      }
+      const account = dataTileAccount(
+        hit.key,
+        tiles!.selection,
+        tiles!.store,
+        layerIds,
+        hit,
+      );
+      const { summary } = account;
+      console.groupCollapsed(
+        `GeoRelief tile ${hit.key}, depth ${summary.depth}${summary.final ? ', final' : ''}; ${summary.splits ? 'splits' : 'not split'}: ${summary.why}`,
+      );
+      console.log(account.details);
+      if (account.reads.length) console.table(account.reads);
+      console.groupEnd();
+      view!.picked = summary;
+      if (view!.stats) statsRef.current?.({ ...view!.stats, picked: summary });
+    };
+    element.addEventListener('pointerdown', onDown);
+    element.addEventListener('pointerup', onUp);
+    return () => {
+      element.removeEventListener('pointerdown', onDown);
+      element.removeEventListener('pointerup', onUp);
+    };
+  }, [inspects, gl, camera, tiles, view, globe, layerIds]);
+
   const frames = useRef(0);
   // In the World's tiles' frame: what to load and draw chosen in `select`, drawn in `read`.
   useTilesPhase(
@@ -891,6 +1055,7 @@ export const GeoRelief = ({
               );
               clip.setLive(groundLive && active);
             }
+          countLoading();
           if (onStats && view.stats && frames.current++ % 10 === 0)
             onStats(view.stats);
         }

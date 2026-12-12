@@ -15,9 +15,12 @@ import {
   sceneryHiddenArgTypes,
   sceneryProgressArgs,
   sceneryPropsFromArgs,
+  sceneryReliefBaseArgs,
+  sceneryReliefBaseArgTypes,
   sceneryReliefFrame,
   sceneryDateAfter,
   scenerySunPosition,
+  type SceneryReliefBaseArgs,
 } from '../../storybook/components/scenery-controls';
 import {
   formatSunHour,
@@ -133,7 +136,8 @@ type StageArgs = {
   opticsClarity: number;
   windSpeed: number;
   generatedSeabed: boolean;
-} & ProgressArgs;
+} & SceneryReliefBaseArgs &
+  ProgressArgs;
 
 const StageStory = ({
   water,
@@ -143,6 +147,7 @@ const StageStory = ({
   opticsClarity,
   windSpeed,
   generatedSeabed,
+  reliefBaseDepth,
 }: StageArgs) => (
   <World frame={demoFrame}>
     <Scenery onProgress={reportSceneryProgress}>
@@ -165,6 +170,7 @@ const StageStory = ({
       }
       depth={DEPTH}
       fieldOpacity={fieldOpacity}
+      baseDepth={reliefBaseDepth}
       onProgress={reportReliefProgress}
     />
     <SceneryDemoField />
@@ -176,6 +182,7 @@ type TimelapseArgs = {
   speed: number;
   tanker: boolean;
 } & SceneryArgs &
+  SceneryReliefBaseArgs &
   ProgressArgs;
 
 // A line of text over the canvas, outside the scene.
@@ -229,7 +236,7 @@ const TimelapseStory = (args: TimelapseArgs) => {
         <SceneryStage boundary={FIELD_BOUNDS} />
         {tanker}
       </Scenery>
-      <SceneryGlobalRelief depth={DEPTH} />
+      <SceneryGlobalRelief depth={DEPTH} baseDepth={args.reliefBaseDepth} />
       <ClockOverlay
         text={`${sunDate}  ${formatSunHour(hour)} solar time  sun ${elevation.toFixed(1)}\u00b0`}
       />
@@ -364,6 +371,7 @@ export const Stage: StoryObj<StageArgs> = {
     opticsClarity: waterOpticsArgsOf('clear').clarity,
     windSpeed: DEFAULT_WATER_WIND_SPEED,
     generatedSeabed: true,
+    ...sceneryReliefBaseArgs,
   },
   argTypes: {
     ...sceneryHiddenArgTypes(sceneryProgressArgs),
@@ -400,6 +408,7 @@ export const Stage: StoryObj<StageArgs> = {
       ),
       if: { arg: 'relief' },
     },
+    ...sceneryReliefBaseArgTypes('relief'),
   },
 };
 
@@ -428,11 +437,13 @@ export const Timelapse: StoryObj<TimelapseArgs> = {
     captureMaxWait: 250,
     tanker: true,
     clouds: 'fair',
+    ...sceneryReliefBaseArgs,
   },
   argTypes: {
     // Every other scenery arg at its default.
     ...sceneryHiddenArgTypes(sceneryArgs),
     ...sceneryHiddenArgTypes(sceneryProgressArgs),
+    ...sceneryReliefBaseArgTypes(),
     playing: toggle('Timelapse', 'Run the clock.'),
     speed: range(
       0,

@@ -129,6 +129,7 @@ export * from './utils/glyphs';
 export * from './utils/irapbin-parser';
 export * from './utils/num-array';
 export * from './utils/numbers';
+export * from './utils/ray-ground';
 export * from './utils/scene';
 export * from './utils/segments';
 export * from './utils/solar-position';

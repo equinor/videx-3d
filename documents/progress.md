@@ -92,16 +92,19 @@ each `videx-progress-popup__card` in its `__stack`. The bar is decorative
   air's colours, its own, its stages' and its bakes'). Its texts are
   `SCENERY_PROGRESS_LABELS`, overridable through `progressLabels`. See
   [scenery.md](./scenery.md#performance) for why its shaders take long the first time.
-- **`GeoRelief.onProgress`** reports `relief`, its tiles loaded of those wanted, and under a
-  `Scenery` `shaders`, its overview's program past the tiles' reach, compiled once the
-  background is drawn. The relief runs from
-  when a tile with nothing drawn in its place (neither it nor a tile above it in) is waited
-  for to when none is: tiles that only sharpen ground already drawn are not waited for, so
-  moving the camera about loaded ground starts no run, and the first load's run ends once
-  every part of the view has a tile, however coarse, the detail sharpening after it. Until
+- **`GeoRelief.onProgress`** reports `relief`, its tiles loaded of those waited for: a run while
+  its base level loads (`baseDepth`: nothing is drawn before all of it is in), and again while
+  the view is drawn from tiles two levels coarser or more than it asks for — the first load, a
+  long jump — until what is drawn is a level coarse at most (`dataTileLoading`). Moving about
+  ground already loaded starts no run: each drawn tile's parent and its siblings are held, so a
+  square still loading is drawn from a tile a level coarser. Tiles held under what is placed on
+  the ground (pinned) are not waited for. Past the base level the data tiles' ground has no
+  holes: waiting only for tiles with nothing drawn in their place, as today's tiles did (until
   2026-11-18 every tile counted and each move started a short run, which a popup's `delay`
-  only partly hid. Its texts are `RELIEF_PROGRESS_LABELS`, overridable through
-  `progressLabels`.
+  only partly hid), the first run ended with the view drawn from tiles 22.5° across. Nothing is
+  reported while it is hidden. Today's tiles (`TodayRelief`) report `shaders` too under a
+  `Scenery`, their overview's program past the tiles' reach. Its texts are
+  `RELIEF_PROGRESS_LABELS`, overridable through `progressLabels`.
 - Anything of the host's own can report through a source as well.
 
 ## In Storybook

@@ -80,6 +80,33 @@ export function dataTilesDrawnFrom(selection: QuadtreeSelection): number {
 }
 
 /**
+ * Why the drawing's choice splits a tile in or not, as it last chose ({@link DataTileDrawing.judge}):
+ * the numbers `selectQuadtreeTiles` judges it by, before the margin a tile split last time keeps.
+ */
+export type DataTileVerdict = {
+  /** metres from the eye to its nearest point, and the pixels a metre spans there */
+  distance: number;
+  pixelsPerMetre: number;
+  /** the step it was chosen at (`DataTileDrawing.step`), and whether it touches the ground handed out */
+  step: number;
+  onGround: boolean;
+  /** its finest mesh's error on screen, pixels, and the most allowed: `pixelError` at the step, the ground's half pixel there */
+  errorPixels: number;
+  errorLimit: number;
+  /** its cells on screen, pixels, and the most allowed (`cellPixels` at the step): a final tile's never split it */
+  cellPixels: number;
+  cellLimit: number;
+  final: boolean;
+  /** the deepest tile chosen: never split */
+  deepest: boolean;
+  /** whether these split it, and whether the last choice split it (the margin kept) */
+  splits: boolean;
+  splitLast: boolean;
+  /** the most its mesh may lie off the data where it is drawn as its own square, metres: the coarsest mesh within it is drawn */
+  meshAllowed: number;
+};
+
+/**
  * What the data tiles draw (documents/tiles-redesign.md, "The design"), on the main thread, from
  * the tiles in: each square the view chooses (as `DataTileFrame` chooses what to load, by the
  * same rules) drawn from the finest tile in over it — its own, or the deepest ancestor in (a
@@ -94,6 +121,9 @@ export class DataTileDrawing {
   private transition: number;
   private split: ReadonlySet<number> = new Set();
   private shown = new Map<number, Shown>();
+  // The last view's pixels a unit spans at distance 1, and the ground handed out: what `judge` reads.
+  private perUnit = 1;
+  private grounds: readonly [number, number, number, number][] | undefined;
   private readonly geoView: GeoTileView;
   private readonly layout: ReturnType<typeof geoTileLayout>;
   /** what was last drawn */
@@ -143,6 +173,8 @@ export class DataTileDrawing {
     grounds?: readonly [number, number, number, number][],
   ): DataTileDraw[] {
     const { geoView, layout, rules } = this;
+    this.perUnit = view.perUnit;
+    this.grounds = grounds;
     geoView.globe = view.globe;
     geoView.eye.copy(view.eye);
     view.globe.geographic(geoView.eye, geoView.eyeAt);
@@ -185,16 +217,6 @@ export class DataTileDrawing {
     this.step = step;
     this.split = selection.split;
 
-    // Whether a square touches the ground handed out.
-    const onGround = (key: number) => {
-      if (!grounds || grounds.length === 0) return false;
-      const [x, z, size] = layout.square(key);
-      return grounds.some(
-        ([a0, b0, a1, b1]) =>
-          x < a1 && z < b1 && x + size > a0 && z + size > b0,
-      );
-    };
-
     const before = this.shown;
     const shown = new Map<number, Shown>();
     const now = view.now;
@@ -212,7 +234,7 @@ export class DataTileDrawing {
       if (!known) return;
       const was = before.get(key);
       const over = was ?? drawnOver(key);
-      const fixed = onGround(key);
+      const fixed = this.onGround(key);
       // Its mesh by its distance: the coarsest within `pixelError` (on the ground handed out,
       // half a pixel).
       const distance = layout.distance(key, known.min, known.max);
@@ -271,6 +293,56 @@ export class DataTileDrawing {
     this.draws = draws;
     this.advance(now);
     return draws;
+  }
+
+  /**
+   * Why the last choice splits `tile` (in, at `key`) or not ({@link DataTileVerdict}): as
+   * `selectQuadtreeTiles` judges it, by its finest mesh's error and its cells on screen at its
+   * nearest point, at the step taken and over the ground handed out, before the margin a tile
+   * split last time keeps. For a tile's account (Alt+click on a `GeoRelief` with `debug`).
+   */
+  judge(key: number, tile: DataTileInfo): DataTileVerdict {
+    const { layout, rules } = this;
+    const scale = DATA_TILE_ERROR_STEPS[this.step];
+    const distance = layout.distance(key, tile.min, tile.max);
+    const pixelsPerMetre = this.perUnit / Math.max(distance, 1e-6);
+    const onGround = this.onGround(key);
+    const errorPixels = dataTileQuadtreeInfo(tile).error * pixelsPerMetre;
+    const errorLimit = onGround
+      ? Math.min(rules.pixelError * scale, DATA_TILE_GROUND_PIXEL_ERROR)
+      : rules.pixelError * scale;
+    const cellPixels = tile.cell * pixelsPerMetre;
+    const cellLimit = dataTileCellPixels(rules, scale).pixels;
+    const deepest = tileDepth(key) >= rules.maxDepth;
+    return {
+      distance,
+      pixelsPerMetre,
+      step: this.step,
+      onGround,
+      errorPixels,
+      errorLimit,
+      cellPixels,
+      cellLimit,
+      final: tile.final,
+      deepest,
+      splits:
+        !deepest &&
+        (errorPixels > errorLimit || (!tile.final && cellPixels > cellLimit)),
+      splitLast: this.split.has(key),
+      meshAllowed:
+        (onGround ? DATA_TILE_GROUND_PIXEL_ERROR : rules.pixelError) /
+        pixelsPerMetre,
+    };
+  }
+
+  // Whether a square touches the ground handed out, as last chosen.
+  private onGround(key: number): boolean {
+    const grounds = this.grounds;
+    if (!grounds || grounds.length === 0) return false;
+    const [x, z, size] = this.layout.square(key);
+    return grounds.some(
+      ([a0, b0, a1, b1]) => x < a1 && z < b1 && x + size > a0 && z + size > b0,
+    );
   }
 
   /** The swaps' blends at `now`, without choosing again: whether any moved. */

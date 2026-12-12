@@ -90,8 +90,8 @@ import { reliefLoading } from './scenery-relief-loading';
 import {
   manualReliefCoarser,
   manualReliefFiner,
-  reliefRayDistance,
 } from './scenery-relief-manual';
+import { rayGroundDistance } from '../../sdk/utils/ray-ground';
 import {
   createReliefSampler,
   ReliefPins,
@@ -1705,7 +1705,7 @@ export const SceneryStageReliefTiles = ({
         }
         return null;
       };
-      const distance = reliefRayDistance(
+      const distance = rayGroundDistance(
         camera.position,
         direction,
         camera.far,

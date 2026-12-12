@@ -16,8 +16,9 @@ export const RELIEF_STORE_SLOTS = 512;
 
 /**
  * Of a renderer's relief slots, those left to the `Scenery`'s ground maps (`reliefGroundTiles`),
- * which take theirs in the frame they are drawn: the Earth's, from the base level (128 tiles round
- * the globe), and the two about the camera (some 30 tiles each at mid-latitudes).
+ * which take theirs in the frame they are drawn: the Earth's, from the base level (at depth 3 at
+ * most: 128 tiles round the globe), and the two about the camera (some 30 tiles each at
+ * mid-latitudes).
  */
 export const RELIEF_GROUND_MAP_SLOTS = 192;
 

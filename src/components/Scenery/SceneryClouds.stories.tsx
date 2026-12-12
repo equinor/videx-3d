@@ -57,6 +57,7 @@ const CloudsScene = ({
   minutes,
   timeScale,
   relief,
+  reliefBaseDepth,
 }: ClockArgs & { weather: WeatherState; sun?: ScenerySun }) => (
   <World frame={demoFrame}>
     <Weather weather={weather} time={minutes * 60} timeScale={timeScale}>
@@ -65,7 +66,11 @@ const CloudsScene = ({
         <SceneryClouds quality={quality} shadows={shadows} />
       </Scenery>
     </Weather>
-    <SceneryGlobalRelief depth={DEPTH} flat={!relief} />
+    <SceneryGlobalRelief
+      depth={DEPTH}
+      flat={!relief}
+      baseDepth={reliefBaseDepth}
+    />
   </World>
 );
 
@@ -84,6 +89,7 @@ const LocalClouds = ({
   minutes,
   timeScale,
   relief,
+  reliefBaseDepth,
 }: LocalArgs) => {
   // A new weather only for another sky: the `Weather` takes a new object as a new weather.
   const weather = useMemo(() => weatherPresetOf(sky), [sky]);
@@ -96,6 +102,7 @@ const LocalClouds = ({
       minutes={minutes}
       timeScale={timeScale}
       relief={relief}
+      reliefBaseDepth={reliefBaseDepth}
     />
   );
 };
@@ -115,6 +122,7 @@ const GlobalClouds = ({
   minutes,
   timeScale,
   relief,
+  reliefBaseDepth,
 }: GlobalArgs) => {
   const weather = useMemo<WeatherState>(
     () => ({ wind: GLOBAL_WIND, systems: { seed, cover, decks } }),
@@ -128,6 +136,7 @@ const GlobalClouds = ({
       minutes={minutes}
       timeScale={timeScale}
       relief={relief}
+      reliefBaseDepth={reliefBaseDepth}
     />
   );
 };

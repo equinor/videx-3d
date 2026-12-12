@@ -10,7 +10,10 @@ import {
   sceneryDecorators,
   sceneryHiddenArgTypes,
   sceneryProgressArgs,
+  sceneryReliefBaseArgs,
+  sceneryReliefBaseArgTypes,
   scenerySubsurfaceLookFromArgs,
+  type SceneryReliefBaseArgs,
   type ScenerySubsurfaceLookArgs,
 } from '../../storybook/components/scenery-controls';
 import { SceneryDemoField } from '../../storybook/components/scenery-features';
@@ -51,9 +54,15 @@ type SubsurfaceArgs = {
   water: boolean;
   relief: boolean;
 } & ScenerySubsurfaceLookArgs &
+  SceneryReliefBaseArgs &
   ProgressArgs;
 
-const SubsurfaceStory = ({ water, relief, ...look }: SubsurfaceArgs) => (
+const SubsurfaceStory = ({
+  water,
+  relief,
+  reliefBaseDepth,
+  ...look
+}: SubsurfaceArgs) => (
   <World frame={demoFrame}>
     <Scenery onProgress={reportSceneryProgress}>
       <ScenerySea level={0} depth={DEPTH} water={water} />
@@ -63,6 +72,7 @@ const SubsurfaceStory = ({ water, relief, ...look }: SubsurfaceArgs) => (
     <GeoRelief
       layers={relief ? SCENERY_DEMO_RELIEF_LAYERS : NO_LAYERS}
       depth={DEPTH}
+      baseDepth={reliefBaseDepth}
       onProgress={reportReliefProgress}
     />
     <SceneryDemoField reservoir />
@@ -107,6 +117,7 @@ const meta = {
     // Drained: the seabed seen bare.
     water: false,
     relief: true,
+    ...sceneryReliefBaseArgs,
     ...LOOK_ARGS,
   },
   argTypes: {
@@ -119,6 +130,7 @@ const meta = {
       'Relief',
       'The relief (`GeoRelief`), the sea\u2019s seabed: the demo reliefs about the field, land and seabed. Off, the flat seabed alone, at the sea\u2019s depth (a `<GeoRelief>` with no layers).',
     ),
+    ...sceneryReliefBaseArgTypes('relief'),
     ...LOOK_ARG_TYPES,
   },
 } satisfies Meta<typeof SubsurfaceStory>;

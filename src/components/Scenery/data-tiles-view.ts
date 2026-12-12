@@ -34,6 +34,7 @@ import { tileAddress, tileDepth } from '../../sdk/tiles/tile-keys';
 import type { TileStore } from '../../sdk/tiles/tile-store';
 import { isReversedDepth } from '../../sdk/utils/depth-buffer';
 import { pixelsPerUnit } from '../../sdk/utils/lod';
+import type { DataTilePick } from './data-tile-account';
 import { ReliefChoiceGate } from './scenery-relief-gate';
 import type { ReliefStoreSlots } from './scenery-relief-store';
 import {
@@ -74,6 +75,8 @@ export type DataTilesStats = {
   chooseMs: number;
   /** ms the last frame's two phases took on the main thread (its draws not counted) */
   updateMs: number;
+  /** the tile last clicked (Alt+click with `GeoRelief`'s `debug`), in short */
+  picked?: DataTilePick;
 };
 
 /** The materials the data tiles are drawn with (`createSceneryReliefTileMaterial`'s, their vertex shader swapped). */
@@ -185,6 +188,8 @@ export class DataTilesView {
   private drewKeys: number[] = [];
   private readonly unsubscribe: () => void;
   stats: DataTilesStats | null = null;
+  /** the tile last clicked, told in the stats (`DataTilesStats.picked`) */
+  picked: DataTilePick | null = null;
 
   constructor(
     private readonly globe: Globe,
@@ -438,6 +443,7 @@ export class DataTilesView {
       drawStep: selection.drawing.step,
       chooseMs: this.chooseMs,
       updateMs: this.selectMs + performance.now() - began,
+      ...(this.picked ? { picked: this.picked } : {}),
     };
   }
 

@@ -19,6 +19,8 @@ import {
   foamLifeOf,
   sceneryArgs,
   sceneryPropsFromArgs,
+  sceneryReliefBaseArgs,
+  sceneryReliefBaseArgTypes,
   sceneryReliefFrame,
   scenerySunPosition,
   type SceneryArgs,
@@ -166,6 +168,8 @@ type SeaBenchArgs = {
   stage: boolean;
   /** the global relief: the Scenery's seabed (off: the flat seabed alone) */
   relief: boolean;
+  /** its base level (`GeoRelief`'s `baseDepth`) */
+  reliefBaseDepth: number;
   /** the waves (and clouds) held still: the enclosing `Weather`'s clock paused */
   paused: boolean;
   /** the waves' (and clouds') pace: the `Weather`'s `timeScale` */
@@ -397,7 +401,11 @@ const SceneryScene = ({
       >
         {element}
       </Weather>
-      <SceneryGlobalRelief depth={DEPTH} flat={!args.relief} />
+      <SceneryGlobalRelief
+        depth={DEPTH}
+        flat={!args.relief}
+        baseDepth={args.reliefBaseDepth}
+      />
     </World>
   );
 };
@@ -875,6 +883,11 @@ const meta = {
         'The global demo relief (`GeoRelief`), the sea\u2019s seabed: land and seabed the world over, flat at the sea\u2019s depth where it has no data. Off, the flat seabed alone, at the sea\u2019s depth.',
       if: { arg: 'scene', eq: 'scenery' },
     },
+    reliefBaseDepth: {
+      ...sceneryReliefBaseArgTypes().reliefBaseDepth,
+      table: { category: 'Bench' },
+      if: { arg: 'scene', eq: 'scenery' },
+    },
     paused: {
       table: { category: 'Bench' },
       control: { type: 'boolean' },
@@ -955,6 +968,7 @@ const meta = {
     studioEnvironment: false,
     stage: true,
     relief: true,
+    ...sceneryReliefBaseArgs,
     paused: false,
     timeScale: 1,
     clouds: 'none',
