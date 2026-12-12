@@ -102,8 +102,8 @@ each `videx-progress-popup__card` in its `__stack`. The bar is decorative
   holes: waiting only for tiles with nothing drawn in their place, as today's tiles did (until
   2026-11-18 every tile counted and each move started a short run, which a popup's `delay`
   only partly hid), the first run ended with the view drawn from tiles 22.5° across. Nothing is
-  reported while it is hidden. Today's tiles (`TodayRelief`) report `shaders` too under a
-  `Scenery`, their overview's program past the tiles' reach. Its texts are
+  reported while it is hidden. Under a `Scenery` it reports `shaders` too, its overview's
+  program past the far plane, compiled in the background. Its texts are
   `RELIEF_PROGRESS_LABELS`, overridable through `progressLabels`.
 - Anything of the host's own can report through a source as well.
 

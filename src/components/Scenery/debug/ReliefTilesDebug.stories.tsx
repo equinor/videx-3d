@@ -143,7 +143,7 @@ function useDataTileStats(shown: boolean) {
       const picked = stats.picked;
       setHudText(
         element.current,
-        `data tiles ${stats.drawn} (${stats.fills} fills) from ${stats.drawnFrom} of ${stats.drawsOf}  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.deepest}  ·  swapping ${stats.blending}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}${stats.base < stats.baseOf ? `  ·  base ${stats.base} of ${stats.baseOf}` : ''}\n` +
+        `data tiles ${stats.drawn} (${stats.fills} fills) from ${stats.drawnFrom} of ${stats.drawsOf}${stats.overview > 0 ? `  ·  overview ${stats.overview}` : ''}  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.deepest}  ·  swapping ${stats.blending}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}${stats.base < stats.baseOf ? `  ·  base ${stats.base} of ${stats.baseOf}` : ''}\n` +
           `in ${stats.resident} (${(stats.bytes / MB).toFixed(1)} MB)  ·  budget ${(stats.budgetBytes / MB).toFixed(0)} of ${(stats.budgetOf / MB).toFixed(0)} MB  ·  loading ${stats.loading}  ·  companion ${stats.companionMs.toFixed(1)} ms  ·  choice ${stats.chooseMs.toFixed(2)} ms  ·  update ${stats.updateMs.toFixed(2)} ms${stats.step > 0 ? `  ·  load step ${stats.step}` : ''}${stats.drawStep > 0 ? `  ·  draw step ${stats.drawStep}` : ''}` +
           (picked
             ? `\npicked ${picked.key}: depth ${picked.depth} (${metres(picked.cell)} cells)  ·  ${picked.data === picked.key ? `mesh ${picked.mesh + 1} of ${picked.meshes}` : `filled from ${picked.data}`}  ·  ${picked.final ? 'final' : 'not final'}  ·  ${picked.layers.join(', ')}\n${picked.splits ? 'splits' : 'not split'}: ${picked.why}`
@@ -410,7 +410,7 @@ const meta = {
           control: { type: 'inline-radio' },
           options: ['today', 'data'],
           description:
-            'Which tiles draw the relief: DATA, `GeoRelief`\u2019s (documents/tiles-redesign.md): one Delatin mesh per tile of its data, chosen on the companion and drawn in one batched draw with today\u2019s materials, so it looks as today\u2019s tiles do: only the triangles and the choice differ; or TODAY\u2019s, as `GeoRelief` drew it before (`TodayRelief`), kept for comparison until the data tiles do all it did. Not yet with DATA: the overview past the far plane. `pixelError`, `tileDebug`, `tileWireframe` and `waterline` apply to both; `transition` is TODAY\u2019s, `dataTransition` DATA\u2019s.',
+            'Which tiles draw the relief: DATA, `GeoRelief`\u2019s (documents/tiles-redesign.md): one Delatin mesh per tile of its data, chosen on the companion and drawn in one batched draw with today\u2019s materials, so it looks as today\u2019s tiles do: only the triangles and the choice differ; past a short far plane, the overview drawn from the same choice; or TODAY\u2019s, as `GeoRelief` drew it before (`TodayRelief`), kept for comparison until the data tiles do all it did. `pixelError`, `tileDebug`, `tileWireframe` and `waterline` apply to both; `transition` is TODAY\u2019s, `dataTransition` DATA\u2019s.',
           table: { category: 'Relief' },
         },
         followUp: {
@@ -585,11 +585,11 @@ export const Default: Story = {};
 
 /**
  * A far plane of 200 km, short of the horizon from a few hundred metres up: the tiles end there,
- * and past it the overview draws the same tiles, coarser, flat on the sea, out to the horizon.
- * On today's tiles: the data tiles draw no overview.
+ * and past it the overview draws the ground flat on the sea, out to the horizon: on the data
+ * tiles from the same choice (its squares in the stats as `overview`), on today's (`tiles` TODAY)
+ * from a choice of its own, coarser.
  */
 export const ShortFarPlane: Story = {
-  args: { tiles: 'today' },
   parameters: { far: 200000 },
 };
 

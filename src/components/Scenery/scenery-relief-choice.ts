@@ -3,10 +3,6 @@ import {
   type ReliefTileInfo,
 } from '../../sdk/geometries/relief-tiles';
 import {
-  GEO_TILE_ROOT_SPAN,
-  geoTileRegion,
-} from '../../sdk/tiles/geo-tile-keys';
-import {
   selectPinnedTiles,
   selectQuadtreeTiles,
   type QuadtreeLayout,
@@ -16,6 +12,10 @@ import {
 import { fitTileBudget } from '../../sdk/tiles/tile-budget';
 import { tileDepth } from '../../sdk/tiles/tile-keys';
 import type { TileWant } from '../../sdk/tiles/tile-streamer';
+import {
+  reliefOverviewRegion,
+  RELIEF_OVERVIEW_MAX_DEPTH,
+} from './scenery-relief-overview';
 
 // ⚠️ Free of React and three.js: what the stage's relief chooses to draw, hold and load, from
 // one frame's inputs — the stage, the probe (`tests/relief-tile-ladder.test.ts`) and the
@@ -34,22 +34,11 @@ export const RELIEF_CELL_MIN_SLOPE = 0.01;
  */
 export const RELIEF_GROUND_PIXEL_ERROR = 0.5;
 /**
- * The deepest tile the overview past the tiles' reach draws: 180° / 2^14 / 32, about 38 m
- * cells north–south. A wide region is drawn coarser (see RELIEF_OVERVIEW_MAX_ENTRIES).
- */
-export const RELIEF_OVERVIEW_MAX_DEPTH = 14;
-/**
  * The most a cell of the overview's may span on screen, in pixels: it is coloured, lit and
  * its coast drawn per pixel from the tiles' heights, so they must be about as fine as the
  * pixels — the tiles', drawn as geometry and lit from filtered normals, need not be.
  */
 export const RELIEF_OVERVIEW_CELL_PIXELS = 2;
-/**
- * The most entries along a side of the overview's index (`SceneryReliefAtlas`): tiles no
- * narrower than an entry are drawn deeper than this allows over a wide region, so a region
- * that would need more is drawn from coarser tiles. 512 x 512 entries are 4 MB.
- */
-export const RELIEF_OVERVIEW_MAX_ENTRIES = 512;
 /** The streamer's lane the overview's tiles load in (`TileWant.lane`), beside the tiles'. */
 export const RELIEF_OVERVIEW_LANE = 1;
 
@@ -76,46 +65,6 @@ export const RELIEF_BUDGET_STEPS: readonly {
   { prefetch: false, overview: 3.375, easing: false, near: 2.25 },
   { prefetch: false, overview: 3.375, easing: false, near: 3.375 },
 ];
-
-/**
- * The region the overview's tiles cover (min X, min Z, max X, max Z in `geoTileSquare`'s
- * coordinates), and the deepest tile its index holds over it: no narrower than an entry of
- * at most RELIEF_OVERVIEW_MAX_ENTRIES along a side.
- */
-export function reliefOverviewRegion(draw: readonly number[]) {
-  let west = Infinity;
-  let north = Infinity;
-  let east = -Infinity;
-  let south = -Infinity;
-  for (const key of draw) {
-    // As `geoTileSquare`'s: west longitude, minus the north latitude.
-    const [a, north0, width] = geoTileRegion(key);
-    const b = -north0;
-    west = Math.min(west, a);
-    north = Math.min(north, b);
-    east = Math.max(east, a + width);
-    south = Math.max(south, b + width);
-  }
-  const extent = Math.max(east - west, south - north);
-  const depth =
-    extent > 0 && Number.isFinite(extent)
-      ? Math.max(
-          Math.min(
-            RELIEF_OVERVIEW_MAX_DEPTH,
-            Math.floor(
-              Math.log2(
-                (RELIEF_OVERVIEW_MAX_ENTRIES * GEO_TILE_ROOT_SPAN) / extent,
-              ),
-            ),
-          ),
-          0,
-        )
-      : RELIEF_OVERVIEW_MAX_DEPTH;
-  return {
-    bounds: [west, north, east, south] as [number, number, number, number],
-    depth,
-  };
-}
 
 /**
  * One frame's inputs to {@link chooseReliefTiles}: the view, the tiles in, and what the

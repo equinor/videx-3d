@@ -28,8 +28,9 @@ import {
   type DataTileDraw,
   type DataTileDrawView,
 } from '../src/sdk/tiles/data-tile-draws';
-import { geoTileSquare } from '../src/sdk/tiles/geo-tile-globe';
+import { geoTileSquare, geoTileWidth } from '../src/sdk/tiles/geo-tile-globe';
 import { pixelsPerUnit } from '../src/sdk/utils/lod';
+import { dataTileOverviewTiles } from '../src/components/Scenery/scenery-relief-overview';
 import { earth, place } from './relief-frame-harness';
 import {
   DATA_TILE_SKIRT_MARGIN,
@@ -1159,6 +1160,127 @@ describe('the data tiles over the ground handed out, and within their slots', ()
     const capped = run(free.squares - 1);
     expect(capped.step).toBeGreaterThan(0);
     expect(capped.squares).toBeLessThanOrEqual(free.squares - 1);
+  });
+});
+
+describe('the data tiles past a short far plane', () => {
+  // 2 km over the field, looking north toward a point 61 km off: the far plane at 20 km, the
+  // horizon some 160 km away.
+  const globe = earth();
+  const far = 20_000;
+  const horizon = 160_000;
+  const camera = new PerspectiveCamera(60, 1860 / 1008, 1, far);
+  const [lon, lat] = [1.89, 58.44];
+  const looked: [number, number] = [lat + 0.55, lon];
+  place(globe, camera, { lat, lon, altitude: 2000, look: looked });
+  const view = new Matrix4().multiplyMatrices(
+    camera.projectionMatrix,
+    camera.matrixWorldInverse,
+  );
+  const perUnit = pixelsPerUnit(camera, 1008)(1);
+  const info = (key: number, final = false): DataTileInfo => {
+    const cell = (geoTileRegion(key)[2] * (Math.PI / 180) * 6_371_000) / 128;
+    return {
+      key,
+      final,
+      cell,
+      min: 0,
+      max: 0,
+      bytes: 1000,
+      errors: [2, 1, 0.5].map(share => share * cell),
+    };
+  };
+  // Every tile in, down to the final ones at depth 11.
+  const every = (key: number) =>
+    tileDepth(key) <= 11 ? info(key, tileDepth(key) === 11) : undefined;
+  const drawView = (overview?: {
+    far: number;
+    from: number;
+  }): DataTileDrawView => ({
+    now: 0,
+    globe,
+    eye: camera.position,
+    view,
+    reversedDepth: false,
+    perUnit,
+    seen: overview ? horizon : far,
+    overview,
+  });
+
+  it('chooses out to the horizon for an overview: the meshes as without one, the squares past where it starts listed', () => {
+    const from = 0.8 * far;
+    const plain = new DataTileDrawing();
+    const near = plain.choose(drawView(), every).map(draw => draw.key);
+    expect(plain.overview).toEqual([]);
+
+    const drawing = new DataTileDrawing();
+    const drawn = drawing
+      .choose(drawView({ far, from }), every)
+      .map(draw => draw.key);
+    expect(new Set(drawn)).toEqual(new Set(near));
+    const distance = (key: number) => drawing.judge(key, every(key)!).distance;
+    const listed = drawing.overview;
+    // Past the far plane, not drawn; across it, drawn as well.
+    const past = listed.filter(square => distance(square.key) >= far);
+    const across = listed.filter(square => drawn.includes(square.key));
+    expect(past.length).toBeGreaterThan(0);
+    expect(across.length).toBeGreaterThan(0);
+    expect(past.length + across.length).toBe(listed.length);
+    // None lies wholly nearer than where it starts.
+    const nearest = Math.min(
+      ...listed.map(
+        square => distance(square.key) + 2 * geoTileWidth(globe, square.key),
+      ),
+    );
+    expect(nearest).toBeGreaterThan(from);
+  });
+
+  it('loads past the far plane for an overview', () => {
+    // The tiles over the point looked at, down to depth 9, in: its cells (305 m) span some 5 px
+    // there, so the depth-10 tile under it is wanted, but only with the far plane left out.
+    const path = Array.from({ length: 10 }, (_, depth) =>
+      geoTileKeyAt(depth, looked[1], looked[0]),
+    );
+    const next = geoTileKeyAt(10, looked[1], looked[0]);
+    const wants = (pastFar: boolean) =>
+      new DataTileFrame()
+        .frame({
+          now: 0,
+          globe: globe.state(),
+          eye: camera.position.toArray(),
+          view: view.toArray(),
+          reversedDepth: false,
+          perUnit,
+          seen: pastFar ? horizon : far,
+          pastFar,
+          keptDepth: 3,
+          tilesIn: path.map(key => info(key)),
+          tilesOut: [],
+        })
+        .want.some(want => want.key === next);
+    expect(wants(false)).toBe(false);
+    expect(wants(true)).toBe(true);
+  });
+
+  it('indexes the overview from tiles no deeper than its region allows, each once, the finest first', () => {
+    const up = (key: number, depth: number) => {
+      while (tileDepth(key) > depth) key = tileParent(key);
+      return key;
+    };
+    const a = geoTileKeyAt(12, lon, lat);
+    const b = geoTileKeyAt(12, lon + 0.02, lat);
+    // A fill: its square drawn from a coarser tile.
+    const coarse = geoTileKeyAt(8, lon + 5, lat);
+    const tiles = dataTileOverviewTiles(
+      [
+        { key: a, data: a },
+        { key: b, data: b },
+        { key: geoTileKeyAt(10, lon + 5, lat), data: coarse },
+      ],
+      10,
+    );
+    expect(up(a, 10)).toBe(up(b, 10));
+    expect(tiles).toEqual([up(a, 10), coarse]);
   });
 });
 

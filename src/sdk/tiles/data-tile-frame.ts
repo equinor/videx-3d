@@ -15,6 +15,7 @@ import { fitTileBudget } from './tile-budget';
 import { tileDepth } from './tile-keys';
 import { TILE_BUDGET } from './tile-store';
 import type { TileWant } from './tile-streamer';
+import { frustumPastFar } from '../utils/depth-buffer';
 
 /** What the frame knows of a data tile in (`dataTileInfo`): enough to choose, not to draw. */
 export type DataTileInfo = {
@@ -77,6 +78,11 @@ export type DataTileFrameInput = {
   perUnit: number;
   /** tiles wholly farther than this are left out */
   seen: number;
+  /**
+   * the view's far plane left out of the culling: tiles past it are chosen too, out to `seen`,
+   * for an overview drawn from them (`DataTileDrawView.overview`)
+   */
+  pastFar?: boolean;
   /** tiles this deep or shallower are never let go (the streamer's `keptDepth`): held whatever is chosen, outside the budget */
   keptDepth: number;
   /** bytes the tiles held and asked for may take now, those kept not counted: the store's room (`TileStore.roomBytes`) */
@@ -243,6 +249,7 @@ export class DataTileFrame {
       WebGLCoordinateSystem,
       input.reversedDepth,
     );
+    if (input.pastFar) frustumPastFar(geoView.frustum);
     const perUnit = (distance: number) =>
       input.perUnit / Math.max(distance, 1e-6);
 

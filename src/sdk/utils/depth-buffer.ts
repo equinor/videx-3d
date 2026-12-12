@@ -36,6 +36,18 @@ export function setFrustumFromMatrix(
 }
 
 /**
+ * `frustum` with its far plane left out of the culling (always passed): what lies past the
+ * camera's far plane is chosen too, as far as the view otherwise reaches (the horizon, say).
+ * Its far plane is the fifth (index 4), reversed or not.
+ *
+ * @group Utils
+ */
+export function frustumPastFar(frustum: Frustum): Frustum {
+  frustum.planes[4].setComponents(0, 0, 0, 1);
+  return frustum;
+}
+
+/**
  * The standard NDC z (-1 at the near plane, 1 at the far one) of `z`, a point's NDC z through
  * `camera` (`Vector3.project`): a reversed projection's runs from 1 at the near plane to 0 at
  * the far one. Behind the camera, past -1 or 1 either way, as the standard one.

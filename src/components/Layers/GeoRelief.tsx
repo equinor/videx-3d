@@ -94,6 +94,7 @@ import {
   type SceneryReliefTileDebug,
 } from '../Scenery/scenery-relief-tiles';
 import vertexShader from '../Scenery/shaders/data-tile-mesh-vertex.glsl';
+import { SceneryStageReliefOverview } from '../Scenery/SceneryStageReliefOverview';
 import { useReliefLooks } from '../Scenery/useReliefLooks';
 import { useWorld } from '../World/world-context';
 import { useWorldFields } from '../World/world-fields';
@@ -128,7 +129,6 @@ export type GeoReliefProps = {
    * by the `dataTile` and `dataTileMeshes` generators, so it needs a `GeneratorsProvider`; any
    * number, of any size: only the tiles in view are read. None (the default): the flat seabed at
    * `depth` alone, which a `Scenery` draws itself, with no tiles.
-   * ⏳ Not yet drawn past the camera's far plane (documents/tiles-redesign.md).
    */
   layers?: ReliefLayer[];
   /**
@@ -305,18 +305,19 @@ function dataMaterial(material: ShaderMaterial): ShaderMaterial {
  * seabed: without one (or hidden) the subsurface lies below the sea's water. With a `Scenery` and
  * its sea it is drawn with the sky: land where it rises above the sea, lit and fading into the
  * air as the far sea does, and seabed below it, seen through the water; from under it, the
- * subsurface's lid. With no layers the sky and a `SceneryStage` draw the flat seabed themselves,
- * no tiles loaded. Without a `Scenery` it is drawn plainly: its looks lit by the scene's lights,
- * out to the far plane, nothing of it from under the ground. Its tiles stay in as the `Scenery`
- * comes and goes.
+ * subsurface's lid; past the camera's far plane, out to the horizon, flat on the sea (the
+ * overview: the same tiles, read per pixel). With no layers the sky and a `SceneryStage` draw the
+ * flat seabed themselves, no tiles loaded. Without a `Scenery` it is drawn plainly: its looks lit
+ * by the scene's lights, out to the far plane, nothing of it from under the ground. Its tiles
+ * stay in as the `Scenery` comes and goes.
  *
- * ⏳ Moving to the data tiles (documents/tiles-redesign.md), not yet: the ground past the
- * camera's far plane. Contour labels are found on the tiles drawn; a
- * `GeoTileLayer` with `drape` draws its draws again; `GeoSymbols`, labels lifted over land, the
- * sea's depth and the camera's navigation read its heights (`WorldReliefHeights`); `onSampler`
- * hands out a sampler of its tiles, which what is placed with it pins; a `SceneryStage`'s
- * occupants are handed the ground as drawn (`DataTileGround`, held still there). See-through
- * over the fields and the stage's area, and the occupants' outlines and cut, are as before.
+ * Drawn by the data tiles (documents/tiles-redesign.md). Contour labels are found on the tiles
+ * drawn; a `GeoTileLayer` with `drape` draws its draws again; `GeoSymbols`, labels lifted over
+ * land, the sea's depth and the camera's navigation read its heights (`WorldReliefHeights`);
+ * `onSampler` hands out a sampler of its tiles, which what is placed with it pins; a
+ * `SceneryStage`'s occupants are handed the ground as drawn (`DataTileGround`, held still there).
+ * See-through over the fields and the stage's area, and the occupants' outlines and cut, are as
+ * before.
  *
  * One `GeoRelief` to a `World`.
  *
@@ -1053,6 +1054,7 @@ export const GeoRelief = ({
             state.size.height * state.viewport.dpr,
             camera.far,
             instance,
+            scenery,
           );
         }
       : null,
@@ -1097,6 +1099,22 @@ export const GeoRelief = ({
       visible={scenery ? scenery.visible && scenery.ready : true}
     >
       <primitive object={view.group} />
+      {/* Past the camera's far plane under a sky: the ground flat on the sea, out to the horizon,
+          from the squares the same choice put there. */}
+      {scenery && sceneryMaterial && (
+        <SceneryStageReliefOverview
+          scenery={sceneryMaterial}
+          atlas={view.atlas}
+          told={view.told}
+          base={base}
+          looks={looks.texture}
+          reach={reach}
+          definesKey={scenery.definesKey}
+          sceneryOrder={scenery.renderOrder}
+          visible={active}
+          trackCompile={progress.compiles.track}
+        />
+      )}
       {labelled && (
         <GeoReliefContourLabels
           tiles={tiles}

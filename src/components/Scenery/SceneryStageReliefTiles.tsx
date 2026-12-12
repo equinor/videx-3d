@@ -70,12 +70,16 @@ import { geoWarp } from './scenery-relief-geo';
 import { SceneryReliefAtlas } from './scenery-relief-atlas';
 import {
   reliefChoiceRules,
-  reliefOverviewRegion,
   RELIEF_CELL_MIN_SLOPE,
   RELIEF_MAX_DEPTH,
   RELIEF_OVERVIEW_CELL_PIXELS,
-  RELIEF_OVERVIEW_MAX_ENTRIES,
 } from './scenery-relief-choice';
+import {
+  reliefOverviewRegion,
+  RELIEF_OVERVIEW_HANDOVER_MIN,
+  RELIEF_OVERVIEW_HANDOVER_MIN_DRY,
+  RELIEF_OVERVIEW_MAX_ENTRIES,
+} from './scenery-relief-overview';
 import {
   reliefFrameStale,
   reliefFrameTile,
@@ -143,14 +147,6 @@ type TileClick = 'inspect' | 'finer' | 'coarser';
 // The share of the slots the streamer keeps tiles in (its budget, below): what is shown,
 // pinned, chosen near and in the overview, and asked for must fit in it together.
 const STREAM_SHARE = 0.9;
-// The nearest the overview starts, as a share of the tiles' reach (its shader's
-// uReliefHandoverMin, the same): where the view meets the deepest ground past the reach, but
-// not nearer. From low over deep water that point comes near the camera, and the overview
-// chose every tile out to it at its own detail. Over a dry sea nearer: the views that pass
-// over ground deeper than the floor allows reach it past the tiles, and a gap showed between
-// the two (0.70 wanted from 13 km over 5.8 km, 2026-11-19); under water the sea hides it.
-const OVERVIEW_HANDOVER_MIN = 0.8;
-const OVERVIEW_HANDOVER_MIN_DRY = 0.25;
 // A draw's hook without a sky: the plain relief reads none of the camera's globe uniforms.
 const NO_DRAW_HOOK = () => {};
 
@@ -385,7 +381,11 @@ export const SceneryStageReliefTiles = ({
   );
   useEffect(() => () => overviewAtlas.dispose(), [overviewAtlas]);
   const overviewState = useMemo<SceneryReliefOverviewState>(
-    () => ({ beyond: false, lowest: 0, handover: OVERVIEW_HANDOVER_MIN }),
+    () => ({
+      beyond: false,
+      lowest: 0,
+      handover: RELIEF_OVERVIEW_HANDOVER_MIN,
+    }),
     [],
   );
   // The patches a tile is drawn with (`reliefTilePatch`): the full, a half and a quarter as many
@@ -1027,8 +1027,8 @@ export const SceneryStageReliefTiles = ({
     // Where the overview starts, as a share of the tiles' reach: nearer over a dry sea. The
     // near tiles ease toward its rules, past half their reach (`reliefChoiceRules`).
     overviewState.handover = wet
-      ? OVERVIEW_HANDOVER_MIN
-      : OVERVIEW_HANDOVER_MIN_DRY;
+      ? RELIEF_OVERVIEW_HANDOVER_MIN
+      : RELIEF_OVERVIEW_HANDOVER_MIN_DRY;
 
     // Where the tiles lie: on the globe by their latitudes and longitudes.
     view.layout.globe = globe;

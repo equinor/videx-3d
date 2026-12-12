@@ -1412,11 +1412,26 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
    take every slot at once). A new store starts the companion's frame over (its `init` anew):
    what it knew was the old store's tiles, which with a new base level or `slots` it would have
    taken as in.
-5. **The ground past a short far plane**: to be designed (today's overview's atlas does not
-   carry over).
-6. **Today's relief removed**: `SceneryStageReliefTiles`, the overview, the hub
-   (`SceneryReliefHub`), what of the tile machinery only it uses, `TodayRelief` and the story's
-   `tiles` switch; relief.md, tiles.md and layers.md rewritten for the data tiles.
+5. **The ground past a short far plane** (2026-12-12): today's flat overview
+   (`SceneryStageReliefOverview`, `createSceneryReliefFarMaterial`, `SceneryReliefAtlas`), fed by
+   the data tiles' own choice rather than one of its own. Under a `Scenery`, while ground in view
+   lies past the far plane, the drawing and the companion choose out to the horizon with the far
+   plane left out of the culling (`frustumPastFar`, `DataTileDrawView.overview`,
+   `DataTileFrameInput.pastFar`), by the tiles' own rules (4 pixel cells by default, not today's
+   overview's 2); squares whose nearest point lies past the far plane are not drawn, and those
+   reaching past where the overview starts (`reliefOverviewFrom`) are listed for it
+   (`DataTileDrawing.overview`) and indexed in the atlas by `DataTilesView`, each from its tile
+   or that tile's ancestor where the region is too wide (`dataTileOverviewTiles`). The handover,
+   the shader and the region's index are today's (`scenery-relief-overview.ts`, shared). The
+   overview's compile is `onProgress`'s `shaders` again; `onStats` tells its tiles (`overview`).
+   Considered and left for later: drawing the data tiles' meshes themselves out to the horizon,
+   squashed onto the far plane (the ordering of overlapping far ground at one depth, what draws
+   behind far mountains, and the slots, untried).
+6. **Today's relief removed**: `SceneryStageReliefTiles`, the hub (`SceneryReliefHub`), what of
+   the tile machinery only it uses, `TodayRelief` and the story's `tiles` switch; relief.md,
+   tiles.md and layers.md rewritten for the data tiles. The overview stays
+   (`SceneryStageReliefOverview`, its material and shader path, `SceneryReliefAtlas`,
+   `scenery-relief-overview.ts`): the data tiles draw it.
 
 ### The relief in the field model story (2026-12-11, fixed)
 

@@ -33,6 +33,7 @@ import {
   reliefTileDisplay,
 } from './scenery-relief-display';
 import { manualReliefSelection } from './scenery-relief-manual';
+import { reliefOverviewFrom } from './scenery-relief-overview';
 
 /** A tile in, as the frame reads it: what choosing and drawing it read, and its texture slot (-1: none). */
 export type ReliefFrameTile = ReliefTileInfo & { slot: number };
@@ -588,10 +589,12 @@ export class ReliefFrame {
               overview.view.seen = input.horizon;
               overview.view.level = input.level;
               overview.view.floor = input.floor;
-              const above = Math.max(input.altitude, 1);
-              overview.reach =
-                input.reach *
-                Math.max(above / (above - lowest), input.handover);
+              overview.reach = reliefOverviewFrom(
+                input.reach,
+                input.altitude,
+                lowest,
+                input.handover,
+              );
               return overview.tiles;
             },
           }

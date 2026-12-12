@@ -695,6 +695,12 @@ sampled as a grid are its heights exactly (tested).
 
 ### The overview
 
+> **With the data tiles (2026-12-12):** `GeoRelief` draws this overview from its data tiles'
+> own choice, reaching the horizon with the far plane left out of its culling: the squares past
+> the far plane are indexed for it rather than drawn (relief.md,
+> [The far plane](./relief.md#the-far-plane); tiles-redesign.md, the migration's step 5). What
+> follows is today's tiles' choice of it.
+
 Built (2026-10-25) as the single-texture relief's own machinery, reused rather than a new
 generator: when the camera's far plane falls short of the farthest horizon, the stage
 draws the relief's FIRST, coarsest layer on a fullscreen far layer

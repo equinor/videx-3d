@@ -18,6 +18,7 @@ import {
   type DataTileDraw,
   type DataTileDrawOptions,
   type DataTileDrawView,
+  type DataTileOverviewSquare,
 } from './data-tile-draws';
 import type {
   DataTileFrameInput,
@@ -191,6 +192,11 @@ export class DataTileSelection {
     return this.drawing.draws;
   }
 
+  /** what it chose for an overview past the far plane (`DataTileDrawView.overview`): none without one */
+  get overview(): readonly DataTileOverviewSquare[] {
+    return this.drawing.overview;
+  }
+
   /** whether a swap is under way: {@link advance} each frame */
   get active(): boolean {
     return this.drawing.active;
@@ -261,6 +267,7 @@ export class DataTileSelection {
       reversedDepth: view.reversedDepth,
       perUnit: view.perUnit,
       seen: view.seen,
+      pastFar: view.overview !== undefined,
       keptDepth: this.store.streamer.keptDepth,
       budget: this.store.roomBytes,
       pinned: this.pinned.length > 0 ? this.pinned : undefined,

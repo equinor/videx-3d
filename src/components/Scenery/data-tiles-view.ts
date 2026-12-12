@@ -10,10 +10,13 @@ import {
 } from 'three';
 import type { CompanionInstance } from '../../sdk/companion/companion';
 import { DATA_TILE_CELLS, type DataTile } from '../../sdk/geometries/data-tile';
+import type { HeightFieldTile } from '../../sdk/geometries/height-field-clip';
 import type { Globe } from '../../sdk/projection/globe';
 import type {
   DataTileDraw,
   DataTileDrawOptions,
+  DataTileDrawView,
+  DataTileOverviewSquare,
 } from '../../sdk/tiles/data-tile-draws';
 import type {
   DataTileFrameInit,
@@ -35,8 +38,18 @@ import type { TileStore } from '../../sdk/tiles/tile-store';
 import { isReversedDepth } from '../../sdk/utils/depth-buffer';
 import { pixelsPerUnit } from '../../sdk/utils/lod';
 import type { DataTilePick } from './data-tile-account';
+import { SceneryReliefAtlas } from './scenery-relief-atlas';
 import { ReliefChoiceGate } from './scenery-relief-gate';
+import {
+  dataTileOverviewTiles,
+  reliefOverviewFrom,
+  reliefOverviewRegion,
+  RELIEF_OVERVIEW_HANDOVER_MIN,
+  RELIEF_OVERVIEW_HANDOVER_MIN_DRY,
+  RELIEF_OVERVIEW_MAX_ENTRIES,
+} from './scenery-relief-overview';
 import type { ReliefStoreSlots } from './scenery-relief-store';
+import type { SceneryReliefOverviewState } from './SceneryStageReliefOverview';
 import {
   setReliefRegions,
   type SceneryReliefRegions,
@@ -77,6 +90,8 @@ export type DataTilesStats = {
   /** tiles the draws drew from, and the most they may (`DataTileChoiceRules.slots`: `GeoRelief`'s `draws`) */
   drawnFrom: number;
   drawsOf: number;
+  /** tiles the overview past the far plane is drawn from (its index's): 0 while none is drawn */
+  overview: number;
   /** ms the last choice of what to draw took on the main thread (`DataTileSelection.choose`) */
   chooseMs: number;
   /** ms the last frame's two phases took on the main thread (its draws not counted) */
@@ -108,11 +123,12 @@ const CHOOSE_AHEAD = 0.5;
 // No tile a draw's shading blends from (texel 3): the data tiles' is their own at once.
 const NO_SOURCE = [0, 0, 1, -1];
 // What a choice of what to draw was made for (see `update`): the camera's view (16), the
-// screen's height, how far it reaches, the tiles in, the rules, the globe and where ground is
-// handed out.
-const DRAWN_FOR = 22;
+// screen's height, how far it reaches, the tiles in, the rules, the globe, where ground is
+// handed out and where the overview past the far plane starts.
+const DRAWN_FOR = 23;
 const scratchLon = new Float32Array(2);
 const scratchChi = new Float32Array(3);
+const NO_OVERVIEW: readonly DataTileOverviewSquare[] = [];
 
 // The view drawing each selection, for a layer draped on what it draws (`dataTilesViewOf`).
 const VIEWS = new WeakMap<DataTileSelection, DataTilesView>();
@@ -137,10 +153,24 @@ export function dataTilesViewOf(
  * normals and layers in the store's texture slots for this renderer (`DataTilesSlots`), so it is
  * shaded exactly as today's tiles are; with see-through regions, the tiles over them drawn again
  * see-through (`DataTileDrawList`s over the batch), the batch's own draw leaving the regions out.
+ * Under a sky, while ground in view lies past the camera's far plane, the same choice reaches the
+ * horizon: the squares past the far plane are not drawn but indexed (`atlas`) for the overview
+ * the host draws there (`SceneryStageReliefOverview`, told by `told`), as today's tiles' was.
  */
 export class DataTilesView {
   readonly group = new Group();
   readonly textures: SceneryReliefTileTextures;
+  /**
+   * The overview's index past the far plane (`SceneryStageReliefOverview`'s `atlas`): the tiles
+   * the choice drew there from, in their slots, over the region they cover
+   */
+  readonly atlas: SceneryReliefAtlas;
+  /** what the overview is told each frame (`SceneryStageReliefOverview`'s `told`) */
+  readonly told: SceneryReliefOverviewState = {
+    beyond: false,
+    lowest: 0,
+    handover: RELIEF_OVERVIEW_HANDOVER_MIN,
+  };
   // What is loaded is chosen for: a view wider than the camera's, and the eye then.
   private readonly gate = new ReliefChoiceGate(CHOOSE_AHEAD);
   private readonly chosenView = new Matrix4();
@@ -148,6 +178,20 @@ export class DataTilesView {
   private chosenSeen = 0;
   private chosenPerUnit = 1;
   private chosenReversed = false;
+  private chosenOverview: DataTileDrawView['overview'] = undefined;
+  // An overview past the far plane wanted by the last `select`; the deepest ground drawn and
+  // indexed (metres over the sea, 0 or below), which where it starts is found from.
+  private overviewWanted = false;
+  private lowest = 0;
+  private drewLowest = 0;
+  // The overview's squares last indexed, their tiles (each no deeper than the region allows) and
+  // the slots they were indexed in, and how many were.
+  private overviewOf: readonly DataTileOverviewSquare[] = [];
+  private overviewTiles: number[] = [];
+  private overviewRegion: [number, number, number, number] = [0, 0, 1, 1];
+  private overviewLowest = 0;
+  private readonly overviewSlots: number[] = [];
+  private indexed = 0;
   // What is drawn was last chosen for (DRAWN_FOR): chosen again once any of it changes.
   private readonly drawnFor = new Float64Array(DRAWN_FOR).fill(NaN);
   private readonly cameraView = new Matrix4();
@@ -206,6 +250,7 @@ export class DataTilesView {
   ) {
     this.group.name = 'data-tiles';
     this.textures = slots.textures;
+    this.atlas = new SceneryReliefAtlas(slots.textures);
     VIEWS.set(selection, this);
     this.unsubscribe = store.onChange((key, tile) => {
       if (tile) {
@@ -324,6 +369,7 @@ export class DataTilesView {
         reversedDepth: this.chosenReversed,
         perUnit: this.chosenPerUnit,
         seen: this.chosenSeen,
+        overview: this.chosenOverview,
       },
       generation,
     );
@@ -337,7 +383,9 @@ export class DataTilesView {
   /**
    * The `select` phase: the frame's answer taken (what to load), it run again where the camera
    * left the view it chose for, and what is drawn chosen again where anything it is chosen by
-   * changed, else its swaps moved on.
+   * changed, else its swaps moved on. Under a sky (`sea`), while ground in view lies past
+   * `reach` (the camera's far plane), chosen out to the horizon, the squares past it for the
+   * overview (`atlas`, `told`).
    */
   select(
     camera: PerspectiveCamera,
@@ -348,6 +396,7 @@ export class DataTilesView {
       DataTileFrameInput,
       DataTileFrameOutput
     > | null,
+    sea: { water: boolean } | null = null,
   ) {
     const { selection, store, globe } = this;
     const began = performance.now();
@@ -358,13 +407,33 @@ export class DataTilesView {
       selection.take(result.output);
     }
 
+    // No farther than can be seen: past the horizon of what hides the ground beyond it — the
+    // sea where it is water, else the deepest ground drawn (a dry sea's seabed is seen far past
+    // the sea's own horizon) — the highest ground's own, and the disc's flat sea.
+    const water = sea?.water ?? false;
+    const floor = water ? 0 : this.lowest;
     const altitude = globe.altitude(camera.position);
+    const over = altitude - floor;
     const R = globe.radius;
     const horizon =
       globe.discRadius +
-      Math.sqrt(2 * R * Math.max(altitude, 0) + altitude * altitude) +
-      Math.sqrt(2 * R * Math.max(this.highest, 0));
-    const seen = Math.min(reach, horizon);
+      Math.sqrt(2 * R * Math.max(over, 0) + over * over) +
+      Math.sqrt(2 * R * Math.max(this.highest - floor, 0));
+    // Under a sky, ground in view past the far plane: chosen out to the horizon, the overview
+    // drawn from it past where it starts.
+    const pastFar = sea !== null && horizon > reach;
+    const seen = pastFar ? horizon : Math.min(reach, horizon);
+    const handover = water
+      ? RELIEF_OVERVIEW_HANDOVER_MIN
+      : RELIEF_OVERVIEW_HANDOVER_MIN_DRY;
+    const overview = pastFar
+      ? {
+          far: reach,
+          from: reliefOverviewFrom(reach, altitude, this.lowest, handover),
+        }
+      : undefined;
+    this.overviewWanted = pastFar;
+    this.told.handover = handover;
     const perUnit = pixelsPerUnit(camera, heightPixels)(1);
     const at = globe.geographic(camera.position, { latitude: 0, longitude: 0 });
     const ground = Math.max(this.heightAt(at.longitude, at.latitude) ?? 0, 0);
@@ -382,6 +451,7 @@ export class DataTilesView {
       this.chosenSeen = seen;
       this.chosenPerUnit = perUnit;
       this.chosenReversed = isReversedDepth(camera);
+      this.chosenOverview = overview;
       this.due = true;
     }
     if (instance && (this.due || selection.pending)) {
@@ -396,7 +466,7 @@ export class DataTilesView {
         camera.projectionMatrix,
         camera.matrixWorldInverse,
       );
-      if (this.changed(heightPixels, seen)) {
+      if (this.changed(heightPixels, seen, overview?.from ?? -1)) {
         const start = performance.now();
         selection.choose({
           now,
@@ -406,6 +476,7 @@ export class DataTilesView {
           reversedDepth: isReversedDepth(camera),
           perUnit,
           seen,
+          overview,
         });
         this.chooseMs = performance.now() - start;
       } else if (selection.active) selection.advance(now);
@@ -435,6 +506,9 @@ export class DataTilesView {
       this.readVersion = selection.version;
       this.draw(selection.draws);
     } else this.slots.touch(this.drewFrom);
+    this.indexOverview(ready && visible && this.overviewWanted);
+    this.lowest = Math.min(this.drewLowest, this.overviewLowest, 0);
+    this.told.lowest = this.lowest;
     this.seeThrough(eye, under, visible && ready);
 
     const { resident, bytes, loading, queued } = store.streamer.stats;
@@ -451,14 +525,72 @@ export class DataTilesView {
       step: selection.loading?.step ?? 0,
       drawStep: selection.drawing.step,
       drawsOf: selection.drawing.slots,
+      overview: this.told.beyond ? this.indexed : 0,
       chooseMs: this.chooseMs,
       updateMs: this.selectMs + performance.now() - began,
       ...(this.picked ? { picked: this.picked } : {}),
     };
   }
 
+  // The overview's index (`atlas`) while it is wanted and shown: the tiles its squares are drawn
+  // from, each no deeper than the region they cover allows (`dataTileOverviewTiles`), in their
+  // slots, kept there each frame as the draws' are; indexed again only once the squares or a
+  // slot changed. The deepest ground among them noted for where the overview starts.
+  private indexOverview(wanted: boolean) {
+    const { selection, store, told } = this;
+    const squares = wanted ? selection.overview : NO_OVERVIEW;
+    if (squares !== this.overviewOf) {
+      this.overviewOf = squares;
+      const region = reliefOverviewRegion(squares.map(square => square.key));
+      const tiles = dataTileOverviewTiles(squares, region.depth);
+      // The same tiles over the same region (a choice again, nothing changed out there): the
+      // index stands.
+      const was = this.overviewTiles;
+      const same =
+        tiles.length === was.length &&
+        tiles.every((key, i) => key === was[i]) &&
+        region.bounds.every((value, i) => value === this.overviewRegion[i]);
+      if (!same) {
+        this.overviewRegion = region.bounds;
+        this.overviewTiles = tiles;
+        this.overviewSlots.length = 0;
+        let lowest = 0;
+        for (const key of tiles)
+          lowest = Math.min(lowest, store.get(key)?.min ?? 0);
+        this.overviewLowest = lowest;
+      }
+    }
+    const tiles = this.overviewTiles;
+    const slots = this.overviewSlots;
+    let moved = slots.length !== tiles.length;
+    for (let i = 0; i < tiles.length; i++) {
+      const tile = store.get(tiles[i]);
+      const slot = tile ? this.slots.slotOf(tiles[i], tile) : -1;
+      if (slots[i] !== slot) {
+        slots[i] = slot;
+        moved = true;
+      }
+    }
+    if (moved && tiles.length > 0) {
+      const indexed: HeightFieldTile[] = [];
+      tiles.forEach((key, i) => {
+        if (slots[i] < 0) return;
+        const [minX, minZ, width] = geoTileSquare(key);
+        indexed.push({ minX, minZ, width, slot: slots[i] });
+      });
+      // Two more entries for the region's ends, aligned to the entries.
+      this.atlas.set(
+        indexed,
+        this.overviewRegion,
+        RELIEF_OVERVIEW_MAX_ENTRIES + 2,
+      );
+      this.indexed = indexed.length;
+    } else if (tiles.length === 0) this.indexed = 0;
+    told.beyond = wanted && this.indexed > 0;
+  }
+
   // Whether what is drawn was chosen for anything else than now (DRAWN_FOR); noted if so.
-  private changed(heightPixels: number, seen: number): boolean {
+  private changed(heightPixels: number, seen: number, from: number): boolean {
     const was = this.drawnFor;
     const view = this.cameraView.elements;
     let changed = false;
@@ -474,6 +606,7 @@ export class DataTilesView {
     note(19, this.rules);
     note(20, this.globe.version);
     note(21, this.selection.groundsVersion);
+    note(22, from);
     return changed;
   }
 
@@ -559,9 +692,11 @@ export class DataTilesView {
     let deepest = 0;
     let blending = 0;
     let slotless = 0;
+    let lowest = 0;
     for (const draw of draws) {
       const tile = store.get(draw.data);
       if (!tile) continue;
+      lowest = Math.min(lowest, tile.min);
       const slot = this.slots.slotOf(tile.key, tile);
       if (slot < 0) {
         slotless++;
@@ -625,6 +760,7 @@ export class DataTilesView {
     );
     this.drewFrom = drewFrom;
     this.drewKeys = batchDraws.map(draw => draw.key);
+    this.drewLowest = lowest;
     this.seeDue = true;
     this.faces?.sync(batchDraws);
     this.wire?.sync(batchDraws);
@@ -665,6 +801,7 @@ export class DataTilesView {
       batch?.dispose();
     this.seeAbove?.dispose();
     this.seeBelow?.dispose();
+    this.atlas.dispose();
     this.group.clear();
   }
 }

@@ -3,9 +3,8 @@
 > **Moving to the data tiles (2026-12-10):** `GeoRelief` draws data tiles, each a mesh of its
 > own data, chosen on the companion (`dataTileFrameTask`) and built by the `dataTile` and
 > `dataTileMeshes` generators ([tiles-redesign.md](./tiles-redesign.md),
-> [generators.md](./generators.md)). Parts of this document still describe today's tiles. Not
-> yet with the data tiles: the ground past a short far plane (the overview); `manualTiles`
-> stays with today's tiles. See-through over the fields and the stage's
+> [generators.md](./generators.md)). Parts of this document still describe today's tiles.
+> `manualTiles` stays with today's tiles. See-through over the fields and the stage's
 > area, `opacity`, the occupants' outlines and cut, the ground handed to them (`onGround`), and
 > `onSampler` (and the pins of what is placed with it) are as before. A `GeoTileLayer`
 > with `drape` draws the relief's own draws again ([layers.md](./layers.md#on-the-relief-drape)). What reads its heights — `GeoSymbols` on the ground, labels lifted over land,
@@ -262,8 +261,8 @@ stories add them over the demo reliefs as their own finest layers (`reliefLayers
   `Scenery`'s: a run while its base level loads (nothing is drawn before), then while the view
   is drawn from tiles two levels coarser or more than it asks for (the first load, a long jump);
   tiles that only sharpen ground already loaded, or are held under what is placed on the
-  ground, are not waited for (see [progress.md](./progress.md#what-reports)). Today's tiles
-  report their overview's compile past the tiles' reach too; the data tiles have no overview yet.
+  ground, are not waited for (see [progress.md](./progress.md#what-reports)). Under a `Scenery`
+  it reports its overview's compile past the far plane too (`shaders`).
 - Its base level (`baseDepth`, 3 by default) is loaded first and kept: every tile down to that
   depth, the least detail drawn anywhere, and what a `Scenery`'s Earth map is drawn from (no
   deeper than 3). On the demo reliefs, 42 tiles (7 MB) at 2, 170 (27 MB, some 2.4 s to build on
@@ -551,18 +550,31 @@ sea was dry, 135 more tiles held at 2 km over the North Sea for nothing seen (20
 Started where the view
 met the sea's level, it left the background's own flat seabed showing in a ring between the
 two, widest over deep water seen at a slant, with the water off (2026-10-30). It starts no
-nearer than a share of the reach along the sea (`OVERVIEW_HANDOVER_MIN`, its shader's
+nearer than a share of the reach along the sea (`RELIEF_OVERVIEW_HANDOVER_MIN`, its shader's
 `uReliefHandoverMin`): from low over deep water the deepest ground's point comes near the
 camera, and the overview would choose every tile out to it at its own detail. 0.8 under
 water, which hides what lies between; over a dry sea 0.25, as views that pass over ground
 deeper than the share allows meet it past the tiles' reach, and a gap showed between the
 two (0.70 wanted from 13 km over 5.8 km of water, 2026-11-19). Toward their
-reach the tiles take the overview's detail (its 2 pixel cells, and every tile split by
+reach today's tiles take the overview's detail (its 2 pixel cells, and every tile split by
 them where it is coloured by height), eased in from half the reach, and where a pixel is
 finer than a cell the overview takes the tiles' contours and normals, so the two meet
 without a step. Left: flat on the sea, the overview's ground stands short of the tiles' by
 its depth over the slant (about 1.3 km, 2–3 pixels, from 380 km up over the Norwegian Sea).
 The overview is the sky's: without a `Scenery` the relief ends at the far plane.
+
+The data tiles' overview (2026-12-12) is drawn from the same choice as their meshes, not one of
+its own: under a `Scenery`, while ground in view lies past the far plane, that choice reaches
+the horizon, the far plane left out of its culling (`frustumPastFar`), by the tiles' own rules
+(`pixelError`, and `cellPixels`: 4 pixel cells by default, not the 2 of today's overview). A
+square whose nearest point lies past the far plane is not drawn as a mesh; those reaching past
+where the overview starts are indexed for it (`DataTileDrawing.overview`; each from its tile, or
+that tile's ancestor where the region is too wide for the index to hold it,
+`RELIEF_OVERVIEW_MAX_ENTRIES`). Squares across the far plane are both. So the two meet without
+easing: across the far plane both draw from the same tiles, wherever the index holds them that
+fine. Its tiles take slots
+as the meshes' do, and count against `draws`; they are loaded as the meshes' are, by the
+companion with the far plane left out too. The handover is today's.
 
 For mountains on the horizon, set the far plane past it from the highest the camera goes:
 about 360 km from 10 km up, 760 km from 45 km and 1130 km from 100 km (the sky stories

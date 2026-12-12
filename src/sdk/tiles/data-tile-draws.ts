@@ -15,6 +15,7 @@ import {
 import { geoTileLayout, type GeoTileView } from './geo-tile-globe';
 import { selectQuadtreeTiles, type QuadtreeSelection } from './quadtree';
 import { tileDepth, tileParent } from './tile-keys';
+import { frustumPastFar } from '../utils/depth-buffer';
 
 /** A square drawn ({@link DataTileDrawing}). */
 export type DataTileDraw = {
@@ -49,6 +50,20 @@ export type DataTileDrawView = {
   perUnit: number;
   /** tiles wholly farther than this are left out */
   seen: number;
+  /**
+   * An overview past the camera's far plane (`far`, metres), drawn from the same choice: the far
+   * plane left out of the culling, so the squares are chosen out to `seen`; those whose nearest
+   * point lies past `far` are not drawn, and those reaching past `from` (metres, at most `far`)
+   * listed for the overview ({@link DataTileDrawing.overview}). None: chosen inside the far plane
+   */
+  overview?: { far: number; from: number };
+};
+
+/** A square chosen for an overview past the far plane ({@link DataTileDrawing.overview}). */
+export type DataTileOverviewSquare = {
+  key: number;
+  /** the tile it is drawn from: its own, or (a fill) the deepest ancestor in */
+  data: number;
 };
 
 /**
@@ -128,6 +143,8 @@ export class DataTileDrawing {
   private readonly layout: ReturnType<typeof geoTileLayout>;
   /** what was last drawn */
   draws: DataTileDraw[] = [];
+  /** what was last chosen for the overview past the far plane (`DataTileDrawView.overview`): none without one */
+  overview: DataTileOverviewSquare[] = [];
   /** the step it was last chosen at: 0 as asked, each further one coarser, to fit the slots (`DataTileChoiceRules.slots`) */
   step = 0;
 
@@ -170,7 +187,8 @@ export class DataTileDrawing {
    * Over `grounds` (`geoTileSquare`'s coordinates: where ground is handed out) the tiles and
    * meshes are chosen to `DATA_TILE_GROUND_PIXEL_ERROR`, and a square touching one is drawn as
    * its mesh is, at once: no blend toward the coarser mesh, no swap. What is handed out there is
-   * then what is drawn.
+   * then what is drawn. With `view.overview`, chosen past the far plane too, the squares there
+   * listed in {@link overview} rather than drawn.
    */
   choose(
     view: DataTileDrawView,
@@ -178,6 +196,7 @@ export class DataTileDrawing {
     grounds?: readonly [number, number, number, number][],
   ): DataTileDraw[] {
     const { geoView, layout, rules } = this;
+    const pastFar = view.overview;
     this.perUnit = view.perUnit;
     this.grounds = grounds;
     geoView.globe = view.globe;
@@ -190,6 +209,7 @@ export class DataTileDrawing {
       WebGLCoordinateSystem,
       view.reversedDepth,
     );
+    if (pastFar) frustumPastFar(geoView.frustum);
     const perUnit = (distance: number) =>
       view.perUnit / Math.max(distance, 1e-6);
     const finer = dataTileGroundsFiner(grounds);
@@ -234,15 +254,23 @@ export class DataTileDrawing {
       }
     };
     const draws: DataTileDraw[] = [];
+    const overview: DataTileOverviewSquare[] = [];
     const place = (key: number, data: number) => {
       const known = tile(data);
       if (!known) return;
+      const distance = layout.distance(key, known.min, known.max);
+      // Past the far plane: the overview's where it reaches past where that starts, a mesh
+      // drawn only where its nearest point lies inside the far plane (both, across it).
+      if (pastFar) {
+        if (distance + 2 * layout.width(key) > pastFar.from)
+          overview.push({ key, data });
+        if (distance >= pastFar.far) return;
+      }
       const was = before.get(key);
       const over = was ?? drawnOver(key);
       const fixed = this.onGround(key);
       // Its mesh by its distance: the coarsest within `pixelError` (on the ground handed out,
       // half a pixel).
-      const distance = layout.distance(key, known.min, known.max);
       const allowed =
         (fixed ? DATA_TILE_GROUND_PIXEL_ERROR : rules.pixelError) /
         perUnit(distance);
@@ -296,6 +324,7 @@ export class DataTileDrawing {
     for (const { key, source } of selection.fills) place(key, source);
     this.shown = shown;
     this.draws = draws;
+    this.overview = overview;
     this.advance(now);
     return draws;
   }
