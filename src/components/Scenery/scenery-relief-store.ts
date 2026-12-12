@@ -11,8 +11,24 @@ import type { TileSlots, TileStore } from '../../sdk/tiles/tile-store';
 import type { SceneryGroundTiles } from './scenery-ground';
 import { SceneryReliefTileTextures } from './scenery-relief-tiles';
 
-/** Texture slots in a renderer for the relief store's tiles: as many as a view draws, with room for the ground's maps. */
+/** Texture slots in a renderer for the relief store's tiles by default (`GeoRelief`'s `slots`): as many as a view draws, with room for the ground's maps. */
 export const RELIEF_STORE_SLOTS = 512;
+
+/**
+ * Of a renderer's relief slots, those left to the `Scenery`'s ground maps (`reliefGroundTiles`),
+ * which take theirs in the frame they are drawn: the Earth's, from the base level (128 tiles round
+ * the globe), and the two about the camera (some 30 tiles each at mid-latitudes).
+ */
+export const RELIEF_GROUND_MAP_SLOTS = 192;
+
+/**
+ * The most tiles the relief draws from at once (`DataTileChoiceRules.slots`) in `slots` texture
+ * slots: those the ground's maps leave. Past them it draws coarser, never with holes (2026-12-12:
+ * the ground's half pixel took all 512, and the squares past them went undrawn).
+ */
+export function reliefDrawSlots(slots = RELIEF_STORE_SLOTS): number {
+  return Math.max(slots - RELIEF_GROUND_MAP_SLOTS, 0);
+}
 
 /** The relief store's tiles in a renderer: their heights, normals and layers, today's relief's texture format. */
 export type ReliefStoreSlots = TileSlots<

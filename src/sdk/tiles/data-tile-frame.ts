@@ -36,12 +36,18 @@ export type DataTileChoiceRules = {
   pixelError?: number;
   /**
    * the most pixels a cell of a tile not final may span at its nearest point before it splits:
-   * no more than twice `pixelError`, for its finest mesh (half a cell) to be within it there.
-   * Default 4
+   * what keeps its shading sharp, apart from its meshes' error (`pixelError`), which splits it
+   * too. Default 4
    */
   cellPixels?: number;
   /** the deepest tile. Default 20 */
   maxDepth?: number;
+  /**
+   * the most tiles drawn from at once, each taking a texture slot in the renderer: past it the
+   * view is chosen a step coarser ({@link DATA_TILE_ERROR_STEPS}), as for the budget, rather
+   * than drawn with holes. The ground handed out stays at its half pixel. Default no limit
+   */
+  slots?: number;
 };
 
 /** How a {@link DataTileFrame} chooses what to load. */
@@ -101,17 +107,23 @@ export type DataTileFrameOutput = {
   want: TileWant[];
   /** the tiles the choice split */
   split: number[];
-  /** the budget's step: 0 as asked, each further one a coarser error (`fitTileBudget`) */
+  /** the step taken: 0 as asked, each further one coarser ({@link DATA_TILE_ERROR_STEPS}), for the slots or the budget */
   step: number;
 };
 
-const ERROR_STEPS = [1, 1.5, 2.25, 3.375];
+/**
+ * The steps a choice of the data tiles takes coarser, `pixelError` and `cellPixels` times each in
+ * turn: for the budget (`fitTileBudget`), and for the slots (`DataTileChoiceRules.slots`).
+ */
+export const DATA_TILE_ERROR_STEPS = [1, 1.5, 2.25, 3.375];
 // Bytes a tile is taken to hold before any is in.
 const DATA_TILE_GUESS = 64 * 1024;
 
 /**
- * Over the ground handed out (`DataTileFrameInput.grounds`), the most a tile's error may show on
- * screen, pixels: a gap between a face ending there and the ground is then never seen.
+ * Over the ground handed out (`DataTileFrameInput.grounds`), the most a tile's meshes' error may
+ * show on screen, pixels: a gap between a face ending there and the ground is then never seen.
+ * Its cells are judged as anywhere (`cellPixels`): they hold the shading, not where the ground is
+ * drawn.
  */
 export const DATA_TILE_GROUND_PIXEL_ERROR = 0.5;
 
@@ -133,41 +145,50 @@ export function dataTileChoiceRules(
     pixelError: rules.pixelError ?? 2,
     cellPixels: rules.cellPixels ?? 4,
     maxDepth: rules.maxDepth ?? 20,
+    slots: rules.slots ?? Infinity,
   };
 }
 
 /**
  * A data tile as the quadtree's choice judges it: one holding all the data there is (`final`)
- * never splits, its error drawn by its meshes; another splits once its cells span more than
- * `cellPixels` at its nearest point, judged as an error at `pixelError`, or once its finest mesh
- * would show more than `pixelError` there: on the coarsest depths the globe's curve keeps even
- * that mesh farther off the data than half a cell (`dataTileSpatialError`), so the cells alone
- * left a depth-1 tile drawn some 6 pixels off at the Earth's rim.
+ * never splits, its error drawn by its meshes; another splits once its finest mesh would show
+ * more than `pixelError` at its nearest point — on the coarsest depths the globe's curve keeps
+ * even that mesh farther off the data than half a cell (`dataTileSpatialError`), so the cells
+ * alone left a depth-1 tile drawn some 6 pixels off at the Earth's rim — or once its cells
+ * (`cell`, along a meridian: their longest side) span more than `cellPixels` there
+ * ({@link dataTileCellPixels}). Kept apart: judged as an error, the cells split to a pixel
+ * where the error's limit is half a pixel (the ground handed out), up to 16 times the tiles
+ * there, more than the renderer's slots (2026-12-12).
  */
-export function dataTileQuadtreeInfo(
-  tile: DataTileInfo,
-  rules: Required<DataTileChoiceRules>,
-): QuadtreeTileInfo {
+export function dataTileQuadtreeInfo(tile: DataTileInfo): QuadtreeTileInfo {
   const finest = tile.errors.length ? tile.errors[tile.errors.length - 1] : 0;
   return {
-    error: tile.final
-      ? 0
-      : Math.max((tile.cell * rules.pixelError) / rules.cellPixels, finest),
+    error: tile.final ? 0 : finest,
     minY: tile.min,
     maxY: tile.max,
     leaf: tile.final,
+    cell: tile.cell,
   };
+}
+
+/** The quadtree's `cellPixels` for the data tiles, `scale` times coarser (a budget's step). */
+export function dataTileCellPixels(
+  rules: Required<DataTileChoiceRules>,
+  scale = 1,
+) {
+  return { pixels: rules.cellPixels * scale };
 }
 
 /**
  * What the data tiles load (documents/tiles-redesign.md, "The design"), on the companion: the
  * tiles the view draws when all are in — a tile holding all the data never split, another split
- * once its cells span more than `cellPixels` — and the level a zoom-out or a turn draws from
+ * once its finest mesh's error shows more than `pixelError` or its cells span more than
+ * `cellPixels` ({@link dataTileQuadtreeInfo}) — and the level a zoom-out or a turn draws from
  * next (each drawn tile's parent and its siblings), fetched ahead, and the tiles under the
  * pinned squares down to the final ones, wanted first (`DataTileFrameInput.pinned`), all within
- * the budget. It knows the tiles by their {@link DataTileInfo} alone. What is drawn is chosen
- * apart, on the main thread, from the tiles in (`DataTileDrawing`): this frame's latency delays
- * loading only.
+ * the budget, and no more squares than the slots once their tiles are in. It knows the tiles by
+ * their {@link DataTileInfo} alone. What is drawn is chosen apart, on the main thread, from the
+ * tiles in (`DataTileDrawing`): this frame's latency delays loading only.
  */
 export class DataTileFrame {
   private readonly rules: Required<DataTileChoiceRules>;
@@ -227,7 +248,7 @@ export class DataTileFrame {
 
     const info = (key: number) => {
       const tile = known.get(key);
-      return tile ? dataTileQuadtreeInfo(tile, rules) : undefined;
+      return tile ? dataTileQuadtreeInfo(tile) : undefined;
     };
     const finer = dataTileGroundsFiner(input.grounds);
     const choose = (scale: number) =>
@@ -236,11 +257,12 @@ export class DataTileFrame {
         reach: input.seen,
         pixelsPerUnit: perUnit,
         pixelError: rules.pixelError * scale,
+        cellPixels: dataTileCellPixels(rules, scale),
         maxDepth: rules.maxDepth,
         info,
         split: this.split,
         layout,
-        // Over the ground handed out, half a pixel whatever the budget asks.
+        // Over the ground handed out, the meshes to half a pixel whatever the budget asks.
         finer,
         // A split tile's children in view not in yet: their squares drawn from it, so the
         // others in are drawn as chosen (as DataTileDrawing draws them).
@@ -273,13 +295,33 @@ export class DataTileFrame {
         kept.push(key);
         keptBytes += tile.bytes;
       }
+    // Each step's choice, once.
+    const chosen = new Map<number, QuadtreeSelection>();
+    const chooseAt = (step: number) => {
+      let selection = chosen.get(step);
+      if (!selection) {
+        selection = choose(DATA_TILE_ERROR_STEPS[step]);
+        chosen.set(step, selection);
+      }
+      return selection;
+    };
+    // From the first step whose squares, once their own tiles are in, fit the slots: nothing
+    // finer than can be drawn is loaded.
+    const last = DATA_TILE_ERROR_STEPS.length - 1;
+    let first = 0;
+    while (first < last) {
+      const { draw, fills } = chooseAt(first);
+      if (draw.length + fills.length <= rules.slots) break;
+      first++;
+    }
     const fit = fitTileBudget({
       capacity: (input.budget ?? this.budget) + keptBytes,
       size: key => known.get(key)?.bytes ?? typical,
       keep: pinning ? [...kept, ...pinning.keep] : kept,
-      steps: ERROR_STEPS.length - 1,
-      choose: step => {
-        const selection = choose(ERROR_STEPS[step]);
+      steps: last - first,
+      choose: from => {
+        const step = first + from;
+        const selection = chooseAt(step);
         // Fetched ahead only while the view fits as asked.
         const ahead = step === 0;
         const want: TileWant[] = selection.want
@@ -305,7 +347,7 @@ export class DataTileFrame {
       held: [...new Set(fit.choice.held)],
       want: fit.want,
       split: [...selection.split],
-      step: fit.step,
+      step: first + fit.step,
     };
   }
 }

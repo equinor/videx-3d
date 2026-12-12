@@ -11,6 +11,7 @@ import {
 import {
   tileAddress,
   tileChildren,
+  tileDepth,
   tileKey,
   tileKeyAt,
   tileParent,
@@ -947,8 +948,8 @@ describe('DataTileFrame and pinned squares', () => {
   });
 });
 
-describe('the data tiles over the ground handed out', () => {
-  // 5 km over the field, looking down: a depth-13 tile's cells (19 m) show 1.7 px.
+describe('the data tiles over the ground handed out, and within their slots', () => {
+  // 5 km over the field, looking down: a depth-13 tile's cells (19 m) span 3.3 px.
   const globe = earth();
   const camera = new PerspectiveCamera(60, 1860 / 1008, 1, 5e7);
   const [lon, lat] = [1.89, 58.44];
@@ -958,8 +959,8 @@ describe('the data tiles over the ground handed out', () => {
     camera.matrixWorldInverse,
   );
   const perUnit = pixelsPerUnit(camera, 1008)(1);
-  // Meshes from two cells' error halving to an eighth of one, as a tile's.
-  const info = (key: number, final = false): DataTileInfo => {
+  // Meshes from two cells' error halving to `finest` of one, as a tile's.
+  const info = (key: number, final = false, finest = 0.125): DataTileInfo => {
     const cell = (geoTileRegion(key)[2] * (Math.PI / 180) * 6_371_000) / 128;
     return {
       key,
@@ -968,7 +969,9 @@ describe('the data tiles over the ground handed out', () => {
       min: 0,
       max: 0,
       bytes: 1000,
-      errors: [2, 1, 0.5, 0.25, 0.125].map(share => share * cell),
+      errors: [2, 1, 0.5, 0.25, 0.125]
+        .filter(share => share >= finest)
+        .map(share => share * cell),
     };
   };
   const pathTo = (depth: number) =>
@@ -984,29 +987,45 @@ describe('the data tiles over the ground handed out', () => {
     ];
   };
 
-  it('the companion chooses to half a pixel there', () => {
-    const tilesIn = pathTo(13).map(key => info(key));
+  it('the companion chooses the meshes there to half a pixel, the cells as anywhere', () => {
     const next = geoTileKeyAt(14, lon, lat);
-    const run = (grounds?: [number, number, number, number][]) =>
-      new DataTileFrame().frame({
-        now: 0,
-        globe: globe.state(),
-        eye: camera.position.toArray(),
-        view: view.toArray(),
-        reversedDepth: false,
-        perUnit,
-        seen: 300_000,
-        keptDepth: 3,
-        grounds,
-        tilesIn,
-        tilesOut: [],
-      });
-    expect(run().want.map(w => w.key)).not.toContain(next);
-    expect(run([inside(next)]).want.map(w => w.key)).toContain(next);
+    // Whether the depth-13 tile is split for its child there, its finest mesh `finest` of a
+    // cell off.
+    const wants = (
+      finest: number,
+      grounds?: [number, number, number, number][],
+      final = false,
+    ) =>
+      new DataTileFrame()
+        .frame({
+          now: 0,
+          globe: globe.state(),
+          eye: camera.position.toArray(),
+          view: view.toArray(),
+          reversedDepth: false,
+          perUnit,
+          seen: 300_000,
+          keptDepth: 3,
+          grounds,
+          tilesIn: pathTo(13).map((key, depth) =>
+            depth === 13 ? info(key, final, finest) : info(key),
+          ),
+          tilesOut: [],
+        })
+        .want.some(want => want.key === next);
+    const ground = [inside(next)];
+    // 4.8 m off, 0.8 px: split there alone.
+    expect(wants(0.25)).toBe(false);
+    expect(wants(0.25, ground)).toBe(true);
+    // 2.4 m off, 0.4 px: not split, though its cells span 3.3 px (judged as an error, they split
+    // it, to a pixel: 2026-12-12).
+    expect(wants(0.125, ground)).toBe(false);
+    // Holding all the data: never split.
+    expect(wants(0.25, ground, true)).toBe(false);
   });
 
   it('draws a square there as its mesh is, at once, to half a pixel', () => {
-    // From 20 km up the depth-10 tile in splits (its cells show 3.3 px): its children (final)
+    // From 20 km up the depth-10 tile in splits (its cells span 6.7 px): its children (final)
     // come in and swap in from it, drawn with their 38 m meshes, or on the ground their 9.5 m.
     const high = new PerspectiveCamera(60, 1860 / 1008, 1, 5e7);
     place(globe, high, { lat, lon, altitude: 20_000 });
@@ -1050,6 +1069,63 @@ describe('the data tiles over the ground handed out', () => {
       morph: [Infinity, Infinity],
     });
     expect(of(still, held).mesh).toBeGreaterThan(of(plain, held).mesh);
+  });
+
+  // Every tile in, down to the final ones at depth 14.
+  const every = (key: number) =>
+    tileDepth(key) <= 14 ? info(key, tileDepth(key) === 14) : undefined;
+  const drawView: DataTileDrawView = {
+    now: 0,
+    globe,
+    eye: camera.position,
+    view,
+    reversedDepth: false,
+    perUnit,
+    seen: 300_000,
+  };
+  const drawnFrom = (draws: readonly DataTileDraw[]) =>
+    new Set(draws.map(draw => draw.data)).size;
+
+  it('draws coarser, never from more tiles than its slots', () => {
+    const free = new DataTileDrawing();
+    const tiles = drawnFrom(free.choose(drawView, every));
+    expect(free.step).toBe(0);
+    const capped = new DataTileDrawing({ slots: tiles - 1 });
+    const draws = capped.choose(drawView, every);
+    expect(capped.step).toBeGreaterThan(0);
+    expect(drawnFrom(draws)).toBeLessThanOrEqual(tiles - 1);
+  });
+
+  it('loads no more squares than its slots', () => {
+    // The tiles the view draws, and every ancestor of them, in.
+    const keys = new Set<number>();
+    for (const draw of new DataTileDrawing().choose(drawView, every))
+      for (let at = draw.key; ; at = tileParent(at)) {
+        keys.add(at);
+        if (tileDepth(at) === 0) break;
+      }
+    const run = (slots?: number) => {
+      const frame = new DataTileFrame({ slots });
+      const { step } = frame.frame({
+        now: 0,
+        globe: globe.state(),
+        eye: camera.position.toArray(),
+        view: view.toArray(),
+        reversedDepth: false,
+        perUnit,
+        seen: 300_000,
+        keptDepth: 3,
+        tilesIn: [...keys].map(key => every(key)!),
+        tilesOut: [],
+      });
+      const { draw, fills } = frame.chosen!;
+      return { step, squares: draw.length + fills.length };
+    };
+    const free = run();
+    expect(free.step).toBe(0);
+    const capped = run(free.squares - 1);
+    expect(capped.step).toBeGreaterThan(0);
+    expect(capped.squares).toBeLessThanOrEqual(free.squares - 1);
   });
 });
 

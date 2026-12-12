@@ -40,6 +40,12 @@ export type QuadtreeTileInfo = {
    * whatever `minSlope` says
    */
   rough?: boolean;
+  /**
+   * how wide its cells are along the ground, in scene units, as `cellPixels` judges them:
+   * where they are not its width over `cellPixels.cells` (a grid of longitude and latitude,
+   * whose cells are longest along the meridians, say)
+   */
+  cell?: number;
 };
 
 /**
@@ -109,15 +115,17 @@ export type QuadtreeSelectOptions = {
   }[];
   /**
    * What a tile holds besides its shape — its shading, say — read at its cells: a tile
-   * that is not a leaf is also split while its cells (`cells` along its side) span more
-   * than `pixels` on screen at its nearest point, however small its error — but only where
-   * the ground's slope strays from the tile's by more than `minSlope` (its error over half
-   * a cell; default 0, everywhere), or the tile is `rough`: flat ground is shaded alike at
-   * any depth. `pixels` may be a function of the tile's distance (from its nearest point),
-   * for a limit that changes across the view. Omitted, only the error splits.
+   * that is not a leaf is also split while its cells (its own `cell`, else its width over
+   * `cells`) span more than `pixels` on screen at its nearest point, however small its
+   * error — but only where the ground's slope strays from the tile's by more than
+   * `minSlope` (its error over half a cell; default 0, everywhere), or the tile is
+   * `rough`: flat ground is shaded alike at any depth. `pixels` may be a function of the
+   * tile's distance (from its nearest point), for a limit that changes across the view.
+   * Neither `finer` nor `errorCap` changes it. Omitted, only the error splits.
    */
   cellPixels?: {
-    cells: number;
+    /** cells along a tile's side, where its info gives no `cell` */
+    cells?: number;
     pixels: number | ((distance: number) => number);
     minSlope?: number;
   };
@@ -346,9 +354,12 @@ export function selectQuadtreeTiles(
     const shown = tile.error * scale;
     // How far a cell spans on screen, over its limit (0 at the limit); only where the
     // ground's slope strays from the tile's.
-    const cell = cellPixels
-      ? (layout ? layout.width(key) : sizeOf(key)) / cellPixels.cells
-      : 0;
+    const cell = !cellPixels
+      ? 0
+      : (tile.cell ??
+        (cellPixels.cells
+          ? (layout ? layout.width(key) : sizeOf(key)) / cellPixels.cells
+          : 0));
     const cellLimit = !cellPixels
       ? 0
       : typeof cellPixels.pixels === 'function'

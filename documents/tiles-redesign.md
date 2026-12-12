@@ -1370,6 +1370,28 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
    warped as today's (`buildHeightFieldIndex`, `geoWarp`), the finest tile in past what is drawn.
    Exact at the nodes; between them off only where an edge of the mesh crosses a cell. Live while
    the stage's ground is drawn (`groundLive`) and the relief shown.
+
+   **The ground's half pixel and the slots** (2026-12-12, fixed). With ground handed out, the
+   Field model's relief went missing in squares (flat grey with the sea off, flickering under
+   it): its draws had taken all 512 texture slots, and those past them went undrawn. A tile's
+   cells were judged as an error (its cell × `pixelError` / `cellPixels`), so the ground's half
+   pixel split them to a pixel rather than four, up to 16 times the tiles there: 415 drawn from at
+   the user's pose on a 2440 × 2050 canvas, 253 without the ground (the harness). Now the cells
+   are the quadtree's `cellPixels`, judged at each tile's own `cell` (along a meridian, as
+   before: `QuadtreeTileInfo.cell`), and the error is its finest mesh's alone
+   (`dataTileQuadtreeInfo`): the ground tightens the meshes, not the shading, as today's relief
+   does. Without ground the choice is the same as before; over the field the ground now asks for
+   no tile more (253 at that pose, at 3 km and at 1 km up alike), the cells taking the flat seabed
+   to its final depth before its meshes (some 2 m off at depths 12–13) show half a pixel. There a
+   tile's grid lies within 5 cm of the data from depth 11 (0.8 m at depth 8), so its mesh's error
+   is the whole of it. ⚠️ A data tile does not measure how far its grid lies off finer data, as
+   today's error does: under a column on steep data, the column's `margin` is what covers it.
+   And a safety net: the drawing chooses again a step coarser (`DATA_TILE_ERROR_STEPS`,
+   `pixelError` and `cellPixels` together) while it would draw from more tiles than its slots
+   (`DataTileChoiceRules.slots`), and the companion loads no more squares than those from the
+   same step on; the ground keeps its half pixel. The slots are `GeoRelief`'s `slots` (512 by
+   default, the renderer's texture array) less 192 for the `Scenery`'s ground maps
+   (`reliefDrawSlots`); `onStats` tells the steps taken (`step`, `drawStep`).
 4. **Progress and accounts**: `onProgress` (the base level first, then the tiles wanted), a
    tile's account (Alt+click).
 5. **The ground past a short far plane**: to be designed (today's overview's atlas does not

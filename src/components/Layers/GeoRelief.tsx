@@ -67,7 +67,11 @@ import {
   ReliefPins,
   type ReliefSampler,
 } from '../Scenery/scenery-relief-sampler';
-import { reliefStoreSlots } from '../Scenery/scenery-relief-store';
+import {
+  RELIEF_STORE_SLOTS,
+  reliefDrawSlots,
+  reliefStoreSlots,
+} from '../Scenery/scenery-relief-store';
 import {
   createReliefTilePlainMaterial,
   createReliefTileWireframeMaterial,
@@ -135,6 +139,14 @@ export type GeoReliefProps = {
   cellPixels?: number;
   /** The deepest tile chosen. Default 20 */
   maxDepth?: number;
+  /**
+   * Texture slots for its tiles in the renderer: their heights, normals and layers, some 154 KB
+   * each on the GPU, and as much in memory. A `Scenery`'s ground maps share them, taking up to
+   * 192 in the frame they are drawn; the relief draws from no more tiles than the rest, and where
+   * a view would need more it is drawn coarser (a `pixelError` and `cellPixels` 1.5 times larger,
+   * in steps), never with holes. A change loads every tile again. Default 512
+   */
+  slots?: number;
   /**
    * ms a swap takes: each square is drawn from the finest tile in over it, and a finer tile is
    * swapped in as soon as it is in, its vertices moving from the ground it replaces to their own
@@ -290,6 +302,7 @@ export const GeoRelief = ({
   pixelError = 2,
   cellPixels = 4,
   maxDepth = 20,
+  slots = RELIEF_STORE_SLOTS,
   transition = DATA_TILE_TRANSITION,
   color,
   contours,
@@ -412,14 +425,17 @@ export const GeoRelief = ({
 
   // What is loaded is chosen by these on the companion: started over when any changes, or what
   // it loads from. The room it has comes with each run (the store's, within the World's budget).
+  // No more squares than it can draw from its slots: those the ground's maps leave.
+  const drawSlots = reliefDrawSlots(slots);
   const init = useMemo<DataTileFrameInit>(
     () => ({
       pixelError,
       cellPixels,
       maxDepth,
+      slots: drawSlots,
       source: sourceKey,
     }),
-    [pixelError, cellPixels, maxDepth, sourceKey],
+    [pixelError, cellPixels, maxDepth, drawSlots, sourceKey],
   );
   // The World's relief store, the camera's selection of it, and their drawing: anew for new tiles.
   const tiles = useMemo(() => {
@@ -448,15 +464,18 @@ export const GeoRelief = ({
       },
       { room: registry.budgetBytes },
     );
-    const selection = new DataTileSelection(store);
+    const selection = new DataTileSelection(store, {
+      slots: reliefDrawSlots(slots),
+    });
     return {
       store,
       selection,
+      // Its slots made here first, as many as asked: the Scenery's maps share them.
       view: new DataTilesView(
         globe,
         store,
         selection,
-        reliefStoreSlots(store, gl),
+        reliefStoreSlots(store, gl, slots),
       ),
     };
   }, [
@@ -469,6 +488,7 @@ export const GeoRelief = ({
     base,
     sourceKey,
     gl,
+    slots,
   ]);
   useEffect(() => {
     if (!tiles || !registry) return;
@@ -486,8 +506,15 @@ export const GeoRelief = ({
   const view = tiles?.view ?? null;
   // What is drawn is chosen by the same, here: the next frame draws by them.
   useEffect(
-    () => view?.configure({ pixelError, cellPixels, maxDepth, transition }),
-    [view, pixelError, cellPixels, maxDepth, transition],
+    () =>
+      view?.configure({
+        pixelError,
+        cellPixels,
+        maxDepth,
+        slots: drawSlots,
+        transition,
+      }),
+    [view, pixelError, cellPixels, maxDepth, drawSlots, transition],
   );
 
   // Today's relief materials, their vertex shader the data meshes': with a sky, its own (and

@@ -3,7 +3,9 @@
 import { Frustum, Matrix4, Vector3, WebGLCoordinateSystem } from 'three';
 import { Globe } from '../projection/globe';
 import {
+  DATA_TILE_ERROR_STEPS,
   DATA_TILE_GROUND_PIXEL_ERROR,
+  dataTileCellPixels,
   dataTileChoiceRules,
   dataTileGroundsFiner,
   dataTileQuadtreeInfo,
@@ -11,7 +13,7 @@ import {
   type DataTileInfo,
 } from './data-tile-frame';
 import { geoTileLayout, type GeoTileView } from './geo-tile-globe';
-import { selectQuadtreeTiles } from './quadtree';
+import { selectQuadtreeTiles, type QuadtreeSelection } from './quadtree';
 import { tileDepth, tileParent } from './tile-keys';
 
 /** A square drawn ({@link DataTileDrawing}). */
@@ -70,6 +72,13 @@ type Shown = {
   fromMesh: number;
 };
 
+/** How many tiles a choice draws from: its own, and the ancestors its fills are drawn from. */
+export function dataTilesDrawnFrom(selection: QuadtreeSelection): number {
+  const sources = new Set<number>();
+  for (const { source } of selection.fills) sources.add(source);
+  return selection.draw.length + sources.size;
+}
+
 /**
  * What the data tiles draw (documents/tiles-redesign.md, "The design"), on the main thread, from
  * the tiles in: each square the view chooses (as `DataTileFrame` chooses what to load, by the
@@ -89,6 +98,8 @@ export class DataTileDrawing {
   private readonly layout: ReturnType<typeof geoTileLayout>;
   /** what was last drawn */
   draws: DataTileDraw[] = [];
+  /** the step it was last chosen at: 0 as asked, each further one coarser, to fit the slots (`DataTileChoiceRules.slots`) */
+  step = 0;
 
   constructor(options: DataTileDrawOptions = {}) {
     this.rules = dataTileChoiceRules(options);
@@ -119,7 +130,8 @@ export class DataTileDrawing {
 
   /**
    * What to draw for `view`, from the tiles in (`tile`): the squares chosen, each from the
-   * finest tile in over it, with its mesh by its distance, and the swaps begun or under way.
+   * finest tile in over it, with its mesh by its distance, and the swaps begun or under way;
+   * chosen a step coarser while they would draw from more tiles than `slots` ({@link step}).
    * Over `grounds` (`geoTileSquare`'s coordinates: where ground is handed out) the tiles and
    * meshes are chosen to `DATA_TILE_GROUND_PIXEL_ERROR`, and a square touching one is drawn as
    * its mesh is, at once: no blend toward the coarser mesh, no swap. What is handed out there is
@@ -143,23 +155,34 @@ export class DataTileDrawing {
     );
     const perUnit = (distance: number) =>
       view.perUnit / Math.max(distance, 1e-6);
-    const selection = selectQuadtreeTiles({
-      eye: [0, geoView.altitude, 0],
-      reach: view.seen,
-      pixelsPerUnit: perUnit,
-      pixelError: rules.pixelError,
-      maxDepth: rules.maxDepth,
-      info: key => {
-        const known = tile(key);
-        return known ? dataTileQuadtreeInfo(known, rules) : undefined;
-      },
-      split: this.split,
-      layout,
-      // Over the ground handed out, half a pixel.
-      finer: dataTileGroundsFiner(grounds),
-      // A split tile's children in view not in yet: their squares drawn from it.
-      fill: true,
-    });
+    const finer = dataTileGroundsFiner(grounds);
+    const select = (scale: number) =>
+      selectQuadtreeTiles({
+        eye: [0, geoView.altitude, 0],
+        reach: view.seen,
+        pixelsPerUnit: perUnit,
+        pixelError: rules.pixelError * scale,
+        cellPixels: dataTileCellPixels(rules, scale),
+        maxDepth: rules.maxDepth,
+        info: key => {
+          const known = tile(key);
+          return known ? dataTileQuadtreeInfo(known) : undefined;
+        },
+        split: this.split,
+        layout,
+        // Over the ground handed out, the meshes to half a pixel.
+        finer,
+        // A split tile's children in view not in yet: their squares drawn from it.
+        fill: true,
+      });
+    // A step coarser while it would draw from more tiles than the slots hold: drawn coarser
+    // rather than with holes.
+    const last = DATA_TILE_ERROR_STEPS.length - 1;
+    let step = 0;
+    let selection = select(DATA_TILE_ERROR_STEPS[0]);
+    while (step < last && dataTilesDrawnFrom(selection) > rules.slots)
+      selection = select(DATA_TILE_ERROR_STEPS[++step]);
+    this.step = step;
     this.split = selection.split;
 
     // Whether a square touches the ground handed out.

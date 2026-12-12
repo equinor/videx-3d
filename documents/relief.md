@@ -12,7 +12,9 @@
 > the sea's depth under what floats, `CameraNavigation` — reads them where its tiles are in
 > (`WorldReliefHeights`); contour labels are found on the tiles drawn. Gone:
 > `detail` and `settleTimeout`; by default `transition` is 150 ms and `cellPixels` 4; new:
-> `maxDepth` and `skirts`. Today's tiles stay in the debug stories (`TodayRelief`) for comparison
+> `maxDepth`, `skirts` and `slots` (its texture slots in the renderer, 512 by default: it
+> draws from no more tiles than a `Scenery`'s maps leave of them, coarser where a view would
+> need more). Today's tiles stay in the debug stories (`TodayRelief`) for comparison
 > until the data tiles do all they did.
 
 A `GeoRelief` puts land and seabed from your own elevation data on the Earth: merged from
@@ -164,7 +166,8 @@ stories add them over the demo reliefs as their own finest layers (`reliefLayers
   relief stays whole under an occupant's `cut` unless its `keepBed` is off; then it is cut
   with the occupant inside the outline (one occupant at most).
 - Each occupant's `onGround` hands out the ground as drawn over its outline's bounds (a
-  `HeightFieldClip`), and there the tiles' error shows no more than half a pixel. With the data
+  `HeightFieldClip`), and there the tiles' error shows no more than half a pixel (with the
+  data tiles, their meshes' error: their cells are chosen as anywhere). With the data
   tiles, what is drawn there is held still (no blend toward a coarser mesh, no swap) and baked
   as drawn (`DataTileGround`: each square's mesh at its grid's nodes). The
   relief's `onSampler` hands out its sampler (`ReliefSampler`), which answers from the

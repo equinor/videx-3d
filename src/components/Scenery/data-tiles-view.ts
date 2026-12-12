@@ -61,9 +61,11 @@ export type DataTilesStats = {
   /** of the base level's tiles, how many came back, of how many: nothing is drawn before all have */
   base: number;
   baseOf: number;
-  /** the companion's last run, ms, and the budget's step it took */
+  /** the companion's last run, ms, and the step it took (for the slots or the budget) */
   companionMs: number;
   step: number;
+  /** the step what is drawn was chosen at, to fit the slots: 0 as asked (`DataTileDrawing.step`) */
+  drawStep: number;
   /** swaps under way */
   blending: number;
   /** draws left out for want of a texture slot */
@@ -433,6 +435,7 @@ export class DataTilesView {
       baseOf: store.baseKeys.length,
       companionMs: this.companionMs,
       step: selection.loading?.step ?? 0,
+      drawStep: selection.drawing.step,
       chooseMs: this.chooseMs,
       updateMs: this.selectMs + performance.now() - began,
     };

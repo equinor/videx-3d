@@ -135,7 +135,7 @@ function useDataTileStats(shown: boolean) {
       setHudText(
         element.current,
         `data tiles ${stats.drawn} (${stats.fills} fills)  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.deepest}  ·  swapping ${stats.blending}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}${stats.base < stats.baseOf ? `  ·  base ${stats.base} of ${stats.baseOf}` : ''}\n` +
-          `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  loading ${stats.loading}  ·  companion ${stats.companionMs.toFixed(1)} ms  ·  choice ${stats.chooseMs.toFixed(2)} ms  ·  update ${stats.updateMs.toFixed(2)} ms${stats.step > 0 ? `  ·  budget step ${stats.step}` : ''}`,
+          `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  loading ${stats.loading}  ·  companion ${stats.companionMs.toFixed(1)} ms  ·  choice ${stats.chooseMs.toFixed(2)} ms  ·  update ${stats.updateMs.toFixed(2)} ms${stats.step > 0 ? `  ·  load step ${stats.step}` : ''}${stats.drawStep > 0 ? `  ·  draw step ${stats.drawStep}` : ''}`,
       );
     },
     [element],
@@ -399,7 +399,7 @@ const meta = {
         dataCellPixels: {
           control: { type: 'range', min: 1, max: 16, step: 0.5 },
           description:
-            'DATA tiles: the most pixels a cell of a tile not holding all the data may span before it splits (`cellPixels`). Up to twice `pixelError` its meshes stay within `pixelError`; larger draws fewer, coarser tiles.',
+            'DATA tiles: the most pixels a cell of a tile not holding all the data may span before it splits (`cellPixels`): what keeps the shading sharp. Its meshes\u2019 error splits it apart, at `pixelError`. Larger draws fewer tiles, shaded coarser.',
           table: { category: 'Relief' },
         },
         dataMaxDepth: {
