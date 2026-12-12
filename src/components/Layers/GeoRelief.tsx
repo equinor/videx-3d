@@ -48,6 +48,7 @@ import {
   type CameraProbe,
 } from '../../sdk/utils/camera-site';
 import type { ProgressReport } from '../Progress/progress-store';
+import { DataTileGround } from '../Scenery/data-tile-ground';
 import { DataTilesView, type DataTilesStats } from '../Scenery/data-tiles-view';
 import { dataTile, dataTileMeshes } from '../Scenery/scenery-defs';
 import { sceneryDefaults } from '../Scenery/scenery-model';
@@ -260,12 +261,12 @@ function dataMaterial(material: ShaderMaterial): ShaderMaterial {
  * comes and goes.
  *
  * ⏳ Moving to the data tiles (documents/tiles-redesign.md), not yet: the ground past the
- * camera's far plane, the ground handed to a `SceneryStage`'s occupants, and `onProgress`. Contour
- * labels are found on the tiles drawn; a `GeoTileLayer` with `drape` draws its draws again;
- * `GeoSymbols`, labels lifted over land, the sea's depth and the camera's navigation read its
- * heights (`WorldReliefHeights`); `onSampler` hands out a sampler of its tiles, which what is
- * placed with it pins. See-through over the fields and the stage's area, and the occupants'
- * outlines and cut, are as before.
+ * camera's far plane, and `onProgress`. Contour labels are found on the tiles drawn; a
+ * `GeoTileLayer` with `drape` draws its draws again; `GeoSymbols`, labels lifted over land, the
+ * sea's depth and the camera's navigation read its heights (`WorldReliefHeights`); `onSampler`
+ * hands out a sampler of its tiles, which what is placed with it pins; a `SceneryStage`'s
+ * occupants are handed the ground as drawn (`DataTileGround`, held still there). See-through
+ * over the fields and the stage's area, and the occupants' outlines and cut, are as before.
  *
  * One `GeoRelief` to a `World`.
  *
@@ -762,6 +763,57 @@ export const GeoRelief = ({
   }, [sampler, handsSampler]);
   useEffect(() => () => announceSampler.current?.(null), []);
 
+  // The ground as drawn over each region a stage asks for (an occupant's), handed out while
+  // asked for, keyed by the regions (a request written inline is new every render): what is
+  // drawn over them held still and chosen to half a pixel (`DataTileSelection.setGrounds`),
+  // baked as drawn (`DataTileGround`), live while the stage's ground is drawn and the relief
+  // shown.
+  const groundRequests = stage?.grounds;
+  const groundLive = stage?.groundLive ?? false;
+  const groundsKey = JSON.stringify(groundRequests?.map(g => g.bounds) ?? []);
+  const requests = useRef(groundRequests);
+  useEffect(() => {
+    requests.current = groundRequests;
+  });
+  const handed = useMemo(
+    () =>
+      (JSON.parse(groundsKey) as [number, number, number, number][]).map(
+        bounds => new DataTileGround(bounds),
+      ),
+    [groundsKey],
+  );
+  useEffect(() => {
+    handed.forEach((clip, i) => requests.current?.[i]?.onGround(clip));
+    return () => {
+      handed.forEach((clip, i) => {
+        requests.current?.[i]?.onGround(null);
+        clip.dispose();
+      });
+    };
+  }, [handed]);
+  // Without tiles, nothing is drawn there.
+  useEffect(() => {
+    if (!tiles) for (const clip of handed) clip.setLive(false);
+  }, [tiles, handed]);
+  const groundSquares = useRef<{
+    from: unknown;
+    version: number;
+    squares: [number, number, number, number][];
+  }>({ from: null, version: -1, squares: [] });
+  const groundsOn = () => {
+    const known = groundSquares.current;
+    if (
+      globe?.frame &&
+      (known.from !== handed || known.version !== globe.version)
+    )
+      groundSquares.current = {
+        from: handed,
+        version: globe.version,
+        squares: handed.map(clip => clip.squareOn(globe)),
+      };
+    return groundSquares.current.squares;
+  };
+
   const generation = useRef(0);
   const instance = useCompanionTask(dataTileFrameTask, init, () =>
     view!.input(generation.current),
@@ -776,6 +828,7 @@ export const GeoRelief = ({
       ? state => {
           camera.updateMatrixWorld();
           tiles?.selection.pin(pinnedSquares());
+          tiles?.selection.setGrounds(groundsOn());
           view.select(
             camera,
             state.size.height * state.viewport.dpr,
@@ -798,6 +851,19 @@ export const GeoRelief = ({
             pinnedIn.current = false;
             setSamplerVersion(version => version + 1);
           }
+          // The ground handed out, as drawn this frame.
+          if (tiles && globe?.frame)
+            for (const clip of handed) {
+              clip.update(
+                globe,
+                tiles.selection.draws,
+                key => tiles.store.get(key),
+                globe.level,
+                tiles.store.version,
+                maxDepth,
+              );
+              clip.setLive(groundLive && active);
+            }
           if (onStats && view.stats && frames.current++ % 10 === 0)
             onStats(view.stats);
         }

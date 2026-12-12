@@ -3,7 +3,9 @@
 import { Frustum, Matrix4, Vector3, WebGLCoordinateSystem } from 'three';
 import { Globe } from '../projection/globe';
 import {
+  DATA_TILE_GROUND_PIXEL_ERROR,
   dataTileChoiceRules,
+  dataTileGroundsFiner,
   dataTileQuadtreeInfo,
   type DataTileChoiceRules,
   type DataTileInfo,
@@ -118,10 +120,15 @@ export class DataTileDrawing {
   /**
    * What to draw for `view`, from the tiles in (`tile`): the squares chosen, each from the
    * finest tile in over it, with its mesh by its distance, and the swaps begun or under way.
+   * Over `grounds` (`geoTileSquare`'s coordinates: where ground is handed out) the tiles and
+   * meshes are chosen to `DATA_TILE_GROUND_PIXEL_ERROR`, and a square touching one is drawn as
+   * its mesh is, at once: no blend toward the coarser mesh, no swap. What is handed out there is
+   * then what is drawn.
    */
   choose(
     view: DataTileDrawView,
     tile: (key: number) => DataTileInfo | undefined,
+    grounds?: readonly [number, number, number, number][],
   ): DataTileDraw[] {
     const { geoView, layout, rules } = this;
     geoView.globe = view.globe;
@@ -148,10 +155,22 @@ export class DataTileDrawing {
       },
       split: this.split,
       layout,
+      // Over the ground handed out, half a pixel.
+      finer: dataTileGroundsFiner(grounds),
       // A split tile's children in view not in yet: their squares drawn from it.
       fill: true,
     });
     this.split = selection.split;
+
+    // Whether a square touches the ground handed out.
+    const onGround = (key: number) => {
+      if (!grounds || grounds.length === 0) return false;
+      const [x, z, size] = layout.square(key);
+      return grounds.some(
+        ([a0, b0, a1, b1]) =>
+          x < a1 && z < b1 && x + size > a0 && z + size > b0,
+      );
+    };
 
     const before = this.shown;
     const shown = new Map<number, Shown>();
@@ -170,14 +189,19 @@ export class DataTileDrawing {
       if (!known) return;
       const was = before.get(key);
       const over = was ?? drawnOver(key);
-      // Its mesh by its distance: the coarsest within `pixelError`.
+      const fixed = onGround(key);
+      // Its mesh by its distance: the coarsest within `pixelError` (on the ground handed out,
+      // half a pixel).
       const distance = layout.distance(key, known.min, known.max);
-      const allowed = rules.pixelError / perUnit(distance);
+      const allowed =
+        (fixed ? DATA_TILE_GROUND_PIXEL_ERROR : rules.pixelError) /
+        perUnit(distance);
       let mesh = known.errors.findIndex(error => error <= allowed);
       if (mesh < 0) mesh = known.errors.length - 1;
       let entry: Shown;
       if (was && was.data === data) entry = was;
       else if (
+        !fixed &&
         data === key &&
         over !== null &&
         over.data !== data &&
@@ -194,12 +218,15 @@ export class DataTileDrawing {
         };
       else entry = { data, mesh, since: -Infinity, from: null, fromMesh: 0 };
       entry.mesh = mesh;
+      // On the ground handed out, a swap under way ends at once.
+      if (fixed) entry.from = null;
       shown.set(key, entry);
       // Where the next coarser mesh is allowed, and a little nearer: the blend toward it. None
-      // for a fill: it is drawn cut to its square (`dataTileMeshClip`), its mesh as it is.
+      // for a fill: it is drawn cut to its square (`dataTileMeshClip`), its mesh as it is; nor on
+      // the ground handed out.
       const coarser = mesh > 0 ? known.errors[mesh - 1] : 0;
       const morph: [number, number] =
-        mesh > 0 && data === key
+        mesh > 0 && data === key && !fixed
           ? [
               (0.7 * coarser * view.perUnit) / rules.pixelError,
               (coarser * view.perUnit) / rules.pixelError,

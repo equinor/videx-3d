@@ -1360,7 +1360,16 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
    under them down to the final ones whatever the view, the first missing on each path wanted
    ahead of the view's (`DataTileFrameInput.pinned`, `selectPinnedTiles`), within the budget. A
    tile coming in with its meshes under a pin makes the sampler anew, once a frame: the signal
-   to settle again. To come: the ground handed to occupants.
+   to settle again. The ground handed to occupants (2026-12-12): over each region a stage asks
+   for (an occupant's bounds) what is drawn is held still — its tiles and meshes chosen to half a
+   pixel on the companion and in the drawing (`finer`, `DATA_TILE_GROUND_PIXEL_ERROR`), and each
+   square touching it drawn as its mesh is, no blend toward the coarser mesh, no swap
+   (`DataTileSelection.setGrounds`) — and handed out as a `HeightFieldClip` baked as drawn
+   (`DataTileGround`): each square's mesh (a fill's, its ancestor's) at the square's 129 × 129
+   grid nodes, a layer of a texture of its own, kept per tile, mesh and square, indexed and
+   warped as today's (`buildHeightFieldIndex`, `geoWarp`), the finest tile in past what is drawn.
+   Exact at the nodes; between them off only where an edge of the mesh crosses a cell. Live while
+   the stage's ground is drawn (`groundLive`) and the relief shown.
 4. **Progress and accounts**: `onProgress` (the base level first, then the tiles wanted), a
    tile's account (Alt+click).
 5. **The ground past a short far plane**: to be designed (today's overview's atlas does not

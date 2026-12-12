@@ -81,6 +81,12 @@ export type DataTileFrameInput = {
    * what is placed on the ground there settles on the finest data (`ReliefSampler.pin`)
    */
   pinned?: [number, number, number, number][];
+  /**
+   * squares (as `pinned`'s) where ground is handed out (a stage's occupants'): there tiles are
+   * chosen to {@link DATA_TILE_GROUND_PIXEL_ERROR}, so what ends at the drawn ground never
+   * stands off it visibly
+   */
+  grounds?: [number, number, number, number][];
   tilesIn: DataTileInfo[];
   tilesOut: number[];
 };
@@ -102,6 +108,22 @@ export type DataTileFrameOutput = {
 const ERROR_STEPS = [1, 1.5, 2.25, 3.375];
 // Bytes a tile is taken to hold before any is in.
 const DATA_TILE_GUESS = 64 * 1024;
+
+/**
+ * Over the ground handed out (`DataTileFrameInput.grounds`), the most a tile's error may show on
+ * screen, pixels: a gap between a face ending there and the ground is then never seen.
+ */
+export const DATA_TILE_GROUND_PIXEL_ERROR = 0.5;
+
+/** `squares` as the quadtree's choice takes them, each to {@link DATA_TILE_GROUND_PIXEL_ERROR}. */
+export function dataTileGroundsFiner(
+  squares: readonly [number, number, number, number][] | undefined,
+) {
+  return squares?.map(bounds => ({
+    bounds,
+    pixelError: DATA_TILE_GROUND_PIXEL_ERROR,
+  }));
+}
 
 /** `rules` with their defaults. */
 export function dataTileChoiceRules(
@@ -207,6 +229,7 @@ export class DataTileFrame {
       const tile = known.get(key);
       return tile ? dataTileQuadtreeInfo(tile, rules) : undefined;
     };
+    const finer = dataTileGroundsFiner(input.grounds);
     const choose = (scale: number) =>
       selectQuadtreeTiles({
         eye: [0, geoView.altitude, 0],
@@ -217,6 +240,8 @@ export class DataTileFrame {
         info,
         split: this.split,
         layout,
+        // Over the ground handed out, half a pixel whatever the budget asks.
+        finer,
         // A split tile's children in view not in yet: their squares drawn from it, so the
         // others in are drawn as chosen (as DataTileDrawing draws them).
         fill: true,

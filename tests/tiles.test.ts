@@ -22,6 +22,12 @@ import {
   DataTileFrame,
   type DataTileInfo,
 } from '../src/sdk/tiles/data-tile-frame';
+import {
+  DataTileDrawing,
+  type DataTileDraw,
+  type DataTileDrawView,
+} from '../src/sdk/tiles/data-tile-draws';
+import { geoTileSquare } from '../src/sdk/tiles/geo-tile-globe';
 import { pixelsPerUnit } from '../src/sdk/utils/lod';
 import { earth, place } from './relief-frame-harness';
 import {
@@ -938,6 +944,112 @@ describe('DataTileFrame and pinned squares', () => {
     expect(done.want.some(w => w.priority === PINNED_TILE_PRIORITY)).toBe(
       false,
     );
+  });
+});
+
+describe('the data tiles over the ground handed out', () => {
+  // 5 km over the field, looking down: a depth-13 tile's cells (19 m) show 1.7 px.
+  const globe = earth();
+  const camera = new PerspectiveCamera(60, 1860 / 1008, 1, 5e7);
+  const [lon, lat] = [1.89, 58.44];
+  place(globe, camera, { lat, lon, altitude: 5000 });
+  const view = new Matrix4().multiplyMatrices(
+    camera.projectionMatrix,
+    camera.matrixWorldInverse,
+  );
+  const perUnit = pixelsPerUnit(camera, 1008)(1);
+  // Meshes from two cells' error halving to an eighth of one, as a tile's.
+  const info = (key: number, final = false): DataTileInfo => {
+    const cell = (geoTileRegion(key)[2] * (Math.PI / 180) * 6_371_000) / 128;
+    return {
+      key,
+      final,
+      cell,
+      min: 0,
+      max: 0,
+      bytes: 1000,
+      errors: [2, 1, 0.5, 0.25, 0.125].map(share => share * cell),
+    };
+  };
+  const pathTo = (depth: number) =>
+    Array.from({ length: depth + 1 }, (_, d) => geoTileKeyAt(d, lon, lat));
+  // `geoTileSquare`'s coordinates of a tile's square, a little inside it.
+  const inside = (key: number): [number, number, number, number] => {
+    const [a, b, width] = geoTileSquare(key);
+    return [
+      a + width / 4,
+      b + width / 4,
+      a + (3 * width) / 4,
+      b + (3 * width) / 4,
+    ];
+  };
+
+  it('the companion chooses to half a pixel there', () => {
+    const tilesIn = pathTo(13).map(key => info(key));
+    const next = geoTileKeyAt(14, lon, lat);
+    const run = (grounds?: [number, number, number, number][]) =>
+      new DataTileFrame().frame({
+        now: 0,
+        globe: globe.state(),
+        eye: camera.position.toArray(),
+        view: view.toArray(),
+        reversedDepth: false,
+        perUnit,
+        seen: 300_000,
+        keptDepth: 3,
+        grounds,
+        tilesIn,
+        tilesOut: [],
+      });
+    expect(run().want.map(w => w.key)).not.toContain(next);
+    expect(run([inside(next)]).want.map(w => w.key)).toContain(next);
+  });
+
+  it('draws a square there as its mesh is, at once, to half a pixel', () => {
+    // From 20 km up the depth-10 tile in splits (its cells show 3.3 px): its children (final)
+    // come in and swap in from it, drawn with their 38 m meshes, or on the ground their 9.5 m.
+    const high = new PerspectiveCamera(60, 1860 / 1008, 1, 5e7);
+    place(globe, high, { lat, lon, altitude: 20_000 });
+    const highView = new Matrix4().multiplyMatrices(
+      high.projectionMatrix,
+      high.matrixWorldInverse,
+    );
+    const parent = geoTileKeyAt(10, lon, lat);
+    const children = tileChildren(parent);
+    const tiles = new Map(pathTo(10).map(key => [key, info(key)]));
+    const drawView = (now: number): DataTileDrawView => ({
+      now,
+      globe,
+      eye: high.position,
+      view: highView,
+      reversedDepth: false,
+      perUnit: pixelsPerUnit(high, 1008)(1),
+      seen: 300_000,
+    });
+    const drawn = (grounds?: [number, number, number, number][]) => {
+      const drawing = new DataTileDrawing();
+      const known = new Map(tiles);
+      drawing.choose(drawView(0), key => known.get(key), grounds);
+      for (const child of children) known.set(child, info(child, true));
+      return drawing.choose(drawView(10), key => known.get(key), grounds);
+    };
+    const [held, ...others] = children;
+    const plain = drawn();
+    const still = drawn([inside(held)]);
+    const of = (draws: DataTileDraw[], key: number) =>
+      draws.find(draw => draw.key === key)!;
+    // Elsewhere, a swap from the parent, and a blend toward the coarser mesh far off.
+    expect(of(plain, held)).toMatchObject({ data: held, from: parent });
+    expect(of(still, others[0])).toMatchObject({ from: parent });
+    expect(of(plain, held).morph[0]).toBeLessThan(Infinity);
+    // On the ground: its own mesh at once, held still, at least as fine.
+    expect(of(still, held)).toMatchObject({
+      data: held,
+      from: null,
+      blend: 1,
+      morph: [Infinity, Infinity],
+    });
+    expect(of(still, held).mesh).toBeGreaterThan(of(plain, held).mesh);
   });
 });
 

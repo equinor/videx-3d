@@ -137,6 +137,11 @@ export class DataTileSelection {
   // The squares pinned (`pin`), and whether the frame was told of them.
   private pinned: [number, number, number, number][] = [];
   private pinsSent = true;
+  // Where ground is handed out (`setGrounds`), and whether the frame was told of it.
+  private grounds: [number, number, number, number][] = [];
+  private groundsSent = true;
+  /** counts the changes to where ground is handed out ({@link setGrounds}): what is drawn is chosen again */
+  groundsVersion = 0;
   private readonly eyeAt = { latitude: 0, longitude: 0 };
   // What is drawn: the tiles drawn from and those swaps start from, kept in.
   private drawnKeys: number[] = [];
@@ -191,9 +196,14 @@ export class DataTileSelection {
     return this.drawing.active;
   }
 
-  /** whether tiles came or went, or the pins changed, that the frame has not been told of */
+  /** whether tiles came or went, or the pins or the grounds changed, that the frame has not been told of */
   get pending(): boolean {
-    return this.tilesIn.size > 0 || this.tilesOut.size > 0 || !this.pinsSent;
+    return (
+      this.tilesIn.size > 0 ||
+      this.tilesOut.size > 0 ||
+      !this.pinsSent ||
+      !this.groundsSent
+    );
   }
 
   /**
@@ -205,6 +215,19 @@ export class DataTileSelection {
     if (squares === this.pinned) return;
     this.pinned = squares;
     this.pinsSent = false;
+  }
+
+  /**
+   * Where ground is handed out (`geoTileSquare`'s coordinates; a stage's occupants'): chosen
+   * there to half a pixel, loaded (`DataTileFrameInput.grounds`) and drawn, each square touching
+   * one drawn as its mesh is, at once (`DataTileDrawing.choose`). A change makes the frame due
+   * and counts in {@link groundsVersion}; the same array again changes nothing.
+   */
+  setGrounds(squares: [number, number, number, number][]) {
+    if (squares === this.grounds) return;
+    this.grounds = squares;
+    this.groundsSent = false;
+    this.groundsVersion++;
   }
 
   /** What choosing a tile in reads; undefined while it is not in. */
@@ -241,12 +264,14 @@ export class DataTileSelection {
       keptDepth: this.store.streamer.keptDepth,
       budget: this.store.roomBytes,
       pinned: this.pinned.length > 0 ? this.pinned : undefined,
+      grounds: this.grounds.length > 0 ? this.grounds : undefined,
       tilesIn: [...this.tilesIn.values()],
       tilesOut: [...this.tilesOut],
     };
     this.tilesIn.clear();
     this.tilesOut.clear();
     this.pinsSent = true;
+    this.groundsSent = true;
     return input;
   }
 
@@ -261,7 +286,11 @@ export class DataTileSelection {
    * it, its mesh by its distance, and the swaps begun or under way (`DataTileDrawing.choose`).
    */
   choose(view: DataTileDrawView): readonly DataTileDraw[] {
-    const draws = this.drawing.choose(view, key => this.infos.get(key));
+    const draws = this.drawing.choose(
+      view,
+      key => this.infos.get(key),
+      this.grounds,
+    );
     this.drawn(draws);
     this.noteSquares(draws);
     this.version++;

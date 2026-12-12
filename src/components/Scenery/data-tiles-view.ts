@@ -97,8 +97,9 @@ const CHOOSE_AHEAD = 0.5;
 // No tile a draw's shading blends from (texel 3): the data tiles' is their own at once.
 const NO_SOURCE = [0, 0, 1, -1];
 // What a choice of what to draw was made for (see `update`): the camera's view (16), the
-// screen's height, how far it reaches, the tiles in, the rules and the globe.
-const DRAWN_FOR = 21;
+// screen's height, how far it reaches, the tiles in, the rules, the globe and where ground is
+// handed out.
+const DRAWN_FOR = 22;
 const scratchLon = new Float32Array(2);
 const scratchChi = new Float32Array(3);
 
@@ -453,6 +454,7 @@ export class DataTilesView {
     note(18, this.store.version);
     note(19, this.rules);
     note(20, this.globe.version);
+    note(21, this.selection.groundsVersion);
     return changed;
   }
 
