@@ -12,6 +12,7 @@ import type {
 } from '../src/sdk/data/types/ReliefMeta';
 import {
   buildDataTile,
+  buildDataTileRelief,
   DATA_TILE_CELLS,
   DATA_TILE_ERROR_FLOOR,
   dataTileDrop,
@@ -782,3 +783,25 @@ describe.skipIf(!HAS_DATA)(
     });
   },
 );
+
+describe('buildDataTile with no data', () => {
+  // Flat at the base everywhere, as the sea's seabed is where no layer has data.
+  const source = { layers: [], base: -100 };
+  const none = () => new ReliefReader(async () => null);
+
+  it('is final only once its grid follows the globe, meshed to half a cell before', async () => {
+    const shallow = await buildDataTile(
+      none(),
+      source,
+      geoTileKeyAt(1, 120, 30),
+    );
+    expect(shallow.final).toBe(false);
+    // From two cells' error to half a cell: three meshes, not 19 toward the floor.
+    expect(shallow.meshes.length).toBe(3);
+    const finalAt = async (depth: number) =>
+      (await buildDataTileRelief(none(), source, geoTileKeyAt(depth, 120, 30)))
+        .final;
+    expect(await finalAt(5)).toBe(false);
+    expect(await finalAt(6)).toBe(true);
+  });
+});

@@ -247,6 +247,15 @@ size's error (its span / 64), halving to a floor of 0.5 m where it holds all the
 (`final`: a mesh of 32 cells a side would be twice as dense as its finest data). Final tiles are
 never split; the choice judges others by their coarsest mesh's error. Some 8 ms a tile.
 
+Since 2026-12-12 a tile is final only once its grid also follows the globe's curve within that
+floor (`dataTileFollowsCurve`: the sphere sags under a cell's diagonal by at most 0.5 m, from
+depth 6). A tile holding no data at all, flat at the base, was final from the root: refined toward
+the floor through 19 meshes up to its whole grid, each one's error measured in space, 3 s a
+depth-1 tile. With a regional layer alone (the relief tiles story's North Europe) the 170 tiles of
+the base level took 270 s to build, against 2 s with the world's, and those empty tiles still
+drew the base as flat 78 km cells sagging 120 m under the sphere, never split to follow it. Now
+they split by their cells as any tile does, three meshes each: 1.3 s for the 170.
+
 **Nested meshes** (dropped after P3, [below](#the-prototype-drawn-p3-2026-12-07)). A vertex blending toward the coarser mesh as a tile is drawn farther needs
 the coarser mesh's surface under it, and Delaunay refinement is not nested: a finer mesh's
 triangles straddle the coarser's, and at the switch the surface popped by up to 1.56 times the

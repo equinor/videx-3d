@@ -24,8 +24,9 @@ export const DATA_TILE_EDGE_LEVELS = Math.log2(DATA_TILE_CELLS);
 export const DATA_TILE_ERROR_FLOOR = 0.5;
 /**
  * A tile holds all the data there is (`final`) once a mesh of this many cells along its side
- * would be twice as dense as its finest data: it is never split, and is drawn finer than its
- * own error only with its finer meshes.
+ * would be twice as dense as its finest data, and its grid follows the globe's curve
+ * (`dataTileFollowsCurve`): it is never split, and is drawn finer than its own error only with
+ * its finer meshes.
  */
 const FINAL_CELLS = 32;
 
@@ -60,7 +61,7 @@ export type DataTile = {
   depth: number;
   /** what it holds: {@link DATA_TILE_RELIEF}, and {@link DATA_TILE_MESHES} once meshed */
   parts: number;
-  /** it holds all the data there is: never split */
+  /** it holds all the data there is, and its grid follows the globe's curve: never split */
   final: boolean;
   /** the finest data under it, metres between its points (the read layers' spacing) */
   spacing: number;
@@ -153,6 +154,24 @@ export function dataTileDrop(key: number): (x: number, y: number) => number {
     // 1 − cos θ, as 2 sin²(θ / 2): exact however small.
     return 2 * EARTH_RADIUS * a;
   };
+}
+
+/**
+ * Whether the grid of a tile spanning `span` degrees follows the globe's curve within
+ * `DATA_TILE_ERROR_FLOOR`: the sphere sags under a cell's diagonal (where its cells are widest,
+ * along the equator) by no more. From depth 6 (0.23 m; 0.94 m at depth 5). Until then no tile is
+ * final, however little data it holds: one holding none, flat at the base, was final from the
+ * root, so refined toward the floor through 19 meshes up to its whole grid, its error measured
+ * in space for each (3 s a depth-1 tile; the base level's 170 tiles took 270 s with a regional
+ * layer alone, 2 s with the world's: 2026-12-12), and still never split to follow the curve its
+ * 78 km cells sagged 120 m under.
+ */
+function dataTileFollowsCurve(span: number): boolean {
+  const diagonal = (Math.SQRT2 * span * DEG) / DATA_TILE_CELLS;
+  // 1 − cos(diagonal / 2), as 2 sin²(diagonal / 4): exact however small.
+  return (
+    2 * EARTH_RADIUS * Math.sin(diagonal / 4) ** 2 <= DATA_TILE_ERROR_FLOOR
+  );
 }
 
 // The most a flat triangle across a part of a tile's lattice may sag under the sphere, as a
@@ -352,7 +371,8 @@ export async function buildDataTileRelief(
     false,
     DATA_TILE_DETAIL,
   );
-  // The finest data under it, and whether a mesh of FINAL_CELLS would be twice as dense.
+  // The finest data under it, and whether a mesh of FINAL_CELLS would be twice as dense (final
+  // once its grid follows the globe's curve too).
   let across = 0;
   let spacing = Infinity;
   for (const read of dense.reads ?? []) {
@@ -372,7 +392,7 @@ export async function buildDataTileRelief(
     key,
     depth: tileDepth(key),
     parts: DATA_TILE_RELIEF,
-    final: across * (cells / FINAL_CELLS) <= 0.5,
+    final: across * (cells / FINAL_CELLS) <= 0.5 && dataTileFollowsCurve(span),
     spacing,
     min,
     max,
