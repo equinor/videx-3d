@@ -341,6 +341,11 @@ export class TileStore<T> implements TileStoreLike {
     this.room = bytes;
   }
 
+  /** Loads at a time per lane from the next flush (`TileStreamer.setConcurrency`): a map's lane keeps its own. */
+  setConcurrency(loads: number) {
+    this.streamer.setConcurrency(loads);
+  }
+
   /**
    * Once a frame, after its users have said what they use (`TileRegistry.frame` calls it):
    * their tiles marked used, the base level wanted first and then what they want, loads

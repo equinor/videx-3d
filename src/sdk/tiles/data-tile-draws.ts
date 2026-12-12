@@ -153,6 +153,11 @@ export class DataTileDrawing {
     this.transition = options.transition ?? DATA_TILE_TRANSITION;
   }
 
+  /** the most tiles it draws from (`DataTileChoiceRules.slots`): Infinity without a limit */
+  get slots(): number {
+    return this.rules.slots;
+  }
+
   /** whether a swap is under way: {@link advance} each frame */
   get active(): boolean {
     return this.draws.some(draw => draw.from !== null);

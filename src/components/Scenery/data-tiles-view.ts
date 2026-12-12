@@ -58,6 +58,9 @@ export type DataTilesStats = {
   deepest: number;
   resident: number;
   bytes: number;
+  /** bytes its tiles hold, its base level not counted, and the most they may: its share of the `World`'s `tileBudget` */
+  budgetBytes: number;
+  budgetOf: number;
   loading: number;
   /** of the base level's tiles, how many came back, of how many: nothing is drawn before all have */
   base: number;
@@ -71,6 +74,9 @@ export type DataTilesStats = {
   blending: number;
   /** draws left out for want of a texture slot */
   slotless: number;
+  /** tiles the draws drew from, and the most they may (`DataTileChoiceRules.slots`: `GeoRelief`'s `draws`) */
+  drawnFrom: number;
+  drawsOf: number;
   /** ms the last choice of what to draw took on the main thread (`DataTileSelection.choose`) */
   chooseMs: number;
   /** ms the last frame's two phases took on the main thread (its draws not counted) */
@@ -161,6 +167,7 @@ export class DataTilesView {
     deepest: 0,
     blending: 0,
     slotless: 0,
+    drawnFrom: 0,
   };
   private drewFrom: number[] = [];
   /** per tile, where it lies on the sphere, and for which globe */
@@ -435,12 +442,15 @@ export class DataTilesView {
       ...this.drew,
       resident,
       bytes,
+      budgetBytes: store.heldBytes,
+      budgetOf: store.roomBytes,
       loading: loading + queued,
       base: store.baseSettledCount,
       baseOf: store.baseKeys.length,
       companionMs: this.companionMs,
       step: selection.loading?.step ?? 0,
       drawStep: selection.drawing.step,
+      drawsOf: selection.drawing.slots,
       chooseMs: this.chooseMs,
       updateMs: this.selectMs + performance.now() - began,
       ...(this.picked ? { picked: this.picked } : {}),
@@ -625,6 +635,7 @@ export class DataTilesView {
       deepest,
       blending,
       slotless,
+      drawnFrom: new Set(drewFrom).size,
     };
   }
 

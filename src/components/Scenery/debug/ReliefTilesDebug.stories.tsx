@@ -14,6 +14,7 @@ import {
   sceneryReliefArgs,
   SceneryReliefArgs,
   sceneryReliefArgTypes,
+  sceneryReliefBaseArgTypes,
   sceneryReliefFromArgs,
   SCENERY_DEMO_RELIEF_LAYERS,
 } from '../../../storybook/components/scenery-controls';
@@ -43,6 +44,7 @@ import { SceneryGenerators } from '../../../storybook/decorators/scenery-generat
 import { CameraNavigation } from '../../CameraNavigation/CameraNavigation';
 import { setHudText } from '../../Html/hud';
 import { DATA_TILE_TRANSITION } from '../../../sdk/tiles/data-tile-draws';
+import { TILE_BUDGET } from '../../../sdk/tiles/tile-store';
 import { TodayRelief } from './TodayRelief';
 import { GeoRelief, type GeoReliefStats } from '../../Layers/GeoRelief';
 import { GeoTubes } from '../../Layers/GeoTubes';
@@ -50,6 +52,7 @@ import { World } from '../../World/World';
 import { Scenery } from '../Scenery';
 import { SceneryBelowGround } from '../SceneryGroundSides';
 import { SceneryStage } from '../SceneryStage';
+import { RELIEF_STORE_SLOTS } from '../scenery-relief-store';
 import type { SceneryReliefTileDebug } from '../scenery-relief-tiles';
 import type { SceneryStageBounds } from '../scenery-stage';
 import type { SceneryReliefTileStats } from '../SceneryStageReliefTiles';
@@ -126,7 +129,12 @@ function useTileStats(shown: boolean) {
   );
 }
 
-// What the data tiles draw and hold (`GeoRelief`'s `onStats`).
+// Bytes in a megabyte, as the budget's control has them.
+const MB = 2 ** 20;
+// The controls' group for what the data tiles choose, hold and load within.
+const LIMITS = 'Relief limits';
+
+// What the data tiles draw and hold (`GeoRelief`'s `onStats`), and the limits they draw and hold to.
 function useDataTileStats(shown: boolean) {
   const element = useHud(shown);
   return useCallback(
@@ -135,8 +143,8 @@ function useDataTileStats(shown: boolean) {
       const picked = stats.picked;
       setHudText(
         element.current,
-        `data tiles ${stats.drawn} (${stats.fills} fills)  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.deepest}  ·  swapping ${stats.blending}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}${stats.base < stats.baseOf ? `  ·  base ${stats.base} of ${stats.baseOf}` : ''}\n` +
-          `in ${stats.resident} (${(stats.bytes / 1e6).toFixed(1)} MB)  ·  loading ${stats.loading}  ·  companion ${stats.companionMs.toFixed(1)} ms  ·  choice ${stats.chooseMs.toFixed(2)} ms  ·  update ${stats.updateMs.toFixed(2)} ms${stats.step > 0 ? `  ·  load step ${stats.step}` : ''}${stats.drawStep > 0 ? `  ·  draw step ${stats.drawStep}` : ''}` +
+        `data tiles ${stats.drawn} (${stats.fills} fills) from ${stats.drawnFrom} of ${stats.drawsOf}  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.deepest}  ·  swapping ${stats.blending}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}${stats.base < stats.baseOf ? `  ·  base ${stats.base} of ${stats.baseOf}` : ''}\n` +
+          `in ${stats.resident} (${(stats.bytes / MB).toFixed(1)} MB)  ·  budget ${(stats.budgetBytes / MB).toFixed(0)} of ${(stats.budgetOf / MB).toFixed(0)} MB  ·  loading ${stats.loading}  ·  companion ${stats.companionMs.toFixed(1)} ms  ·  choice ${stats.chooseMs.toFixed(2)} ms  ·  update ${stats.updateMs.toFixed(2)} ms${stats.step > 0 ? `  ·  load step ${stats.step}` : ''}${stats.drawStep > 0 ? `  ·  draw step ${stats.drawStep}` : ''}` +
           (picked
             ? `\npicked ${picked.key}: depth ${picked.depth} (${metres(picked.cell)} cells)  ·  ${picked.data === picked.key ? `mesh ${picked.mesh + 1} of ${picked.meshes}` : `filled from ${picked.data}`}  ·  ${picked.final ? 'final' : 'not final'}  ·  ${picked.layers.join(', ')}\n${picked.splits ? 'splits' : 'not split'}: ${picked.why}`
             : ''),
@@ -153,6 +161,10 @@ type ReliefTilesArgs = {
   levelHorizonMode: LevelHorizonMode;
   dataCellPixels: number;
   dataMaxDepth: number;
+  dataSlots: number;
+  dataDraws: number;
+  tileBudget: number;
+  dataLoads: number;
   waterline: boolean;
   pixelError: number;
   cellPixels: number;
@@ -208,7 +220,11 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
   const onDataStats = useDataTileStats(args.tileStats && data);
 
   return (
-    <World frame={demoFrame} globe={args.globe}>
+    <World
+      frame={demoFrame}
+      globe={args.globe}
+      tileBudget={args.tileBudget * MB}
+    >
       <SceneryStoryRendering args={args} />
       {/* The keys' navigation, the story's own (`parameters.cameraNavigation` false), so its up
           may be left alone while moving; and the horizon levelled, while asked for. */}
@@ -247,6 +263,9 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
             pixelError={args.pixelError}
             cellPixels={args.dataCellPixels}
             maxDepth={args.dataMaxDepth}
+            slots={args.dataSlots}
+            draws={args.dataDraws > 0 ? args.dataDraws : undefined}
+            loads={args.dataLoads}
             transition={args.dataTransition}
             skirts={
               args.dataSkirts === 'highlight'
@@ -302,8 +321,11 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
  * its depth and outlined, red where it is a leaf), which relief gave the ground (`layers`: grey
  * for the flat base), and what they draw and hold (`tileStats`, bottom left). With `tileDebug`,
  * Alt+click a tile for its account in the browser's console; draw TODAY's tiles by hand with
- * `tileManual`. Set the base level every tile is loaded and kept down to (`reliefBaseDepth`), the
- * levels of detail (`pixelError`, `cellPixels`), how much finer than the triangles the heights
+ * `tileManual`. Under Relief limits, what the data tiles choose, hold and load within: the base
+ * level every tile is loaded and kept down to (`reliefBaseDepth`), the levels of detail
+ * (`pixelError`, `dataCellPixels`, `dataMaxDepth`), the texture slots and the tiles drawn from
+ * (`dataSlots`, `dataDraws`), the `World`'s memory budget (`tileBudget`) and the loads at a time
+ * (`dataLoads`). Set how much finer than TODAY's triangles the heights
  * are shaded from (`detail`), how a swap between them blends (`transition`),
  * and fly from the field over the Norwegian Trench to the fjords with the debug `panel`. Drawn
  * by the data tiles, `GeoRelief`'s (`tiles` DATA, documents/tiles-redesign.md); today's tiles,
@@ -349,6 +371,10 @@ const meta = {
         levelHorizonMode: 'rest',
         dataCellPixels: 4,
         dataMaxDepth: 20,
+        dataSlots: RELIEF_STORE_SLOTS,
+        dataDraws: 0,
+        tileBudget: TILE_BUDGET / MB,
+        dataLoads: 4,
         waterline: false,
         pixelError: 2,
         cellPixels: 8,
@@ -374,6 +400,10 @@ const meta = {
         ...sceneryArgTypes({ debug: true }),
         ...progressArgTypes,
         ...sceneryReliefArgTypes(),
+        reliefBaseDepth: {
+          ...sceneryReliefBaseArgTypes().reliefBaseDepth,
+          table: { category: LIMITS },
+        },
         // There are no fields over it.
         reliefFieldOpacity: { table: { disable: true } },
         tiles: {
@@ -404,14 +434,38 @@ const meta = {
         dataCellPixels: {
           control: { type: 'range', min: 1, max: 16, step: 0.5 },
           description:
-            'DATA tiles: the most pixels a cell of a tile not holding all the data may span before it splits (`cellPixels`): what keeps the shading sharp. Its meshes\u2019 error splits it apart, at `pixelError`. Larger draws fewer tiles, shaded coarser.',
-          table: { category: 'Relief' },
+            'DATA tiles: the most pixels a cell of a tile not holding all the data may span before it splits (`cellPixels`): what keeps the shading sharp. Its meshes\u2019 error splits it apart, at `pixelError`. Larger draws fewer tiles, shaded coarser; 2 draws up to four times as many where the cells decide, within `dataDraws`.',
+          table: { category: LIMITS },
         },
         dataMaxDepth: {
           control: { type: 'range', min: 0, max: 20, step: 1 },
           description:
             'DATA tiles: the deepest tile chosen (`maxDepth`). At the base level (`reliefBaseDepth`, 3 by default: tiles 22.5\u00b0 across, some 20 km between data nodes) the base level alone, every tile always in; step up to see where each coast resolves.',
-          table: { category: 'Relief' },
+          table: { category: LIMITS },
+        },
+        dataSlots: {
+          control: { type: 'range', min: 256, max: 2048, step: 64 },
+          description:
+            'DATA tiles: texture slots for the relief\u2019s tiles in the renderer (`slots`): their heights, normals and layers, some 154 KB each on the GPU and as much in memory (2048: some 315 MB of each). The Scenery\u2019s ground maps take up to 192 of them, the relief draws from the rest (`dataDraws`). No more than the GPU\u2019s array textures hold (2048 layers on most). A change loads every tile again.',
+          table: { category: LIMITS },
+        },
+        dataDraws: {
+          control: { type: 'range', min: 0, max: 1856, step: 16 },
+          description:
+            'DATA tiles: the most tiles the relief draws from at once (`draws`; in the stats, \u201cfrom \u2026 of \u2026\u201d). 0: as many as the slots leave the ground maps (`dataSlots` less 192), the default and the most. Where a view would need more it is drawn coarser, a step at a time (\u201cdraw step\u201d). A change loads nothing again.',
+          table: { category: LIMITS },
+        },
+        tileBudget: {
+          control: { type: 'range', min: 64, max: 2048, step: 64 },
+          description:
+            'DATA tiles: megabytes the tiles may hold, their base level not counted (the `World`\u2019s `tileBudget`; in the stats, \u201cbudget \u2026 of \u2026\u201d): past it the least recently used are let go, and a view that would need more is chosen coarser (\u201cload step\u201d). TODAY\u2019s tiles keep a budget of their own. A change loads nothing again.',
+          table: { category: LIMITS },
+        },
+        dataLoads: {
+          control: { type: 'range', min: 1, max: 16, step: 1 },
+          description:
+            'DATA tiles: tiles loaded at a time (`loads`), each built on the generators\u2019 worker: fewer wastes less building on tiles no longer wanted as the view moves on, more keeps the worker busier. The minimap\u2019s stay one at a time beside them. A change loads nothing again.',
+          table: { category: LIMITS },
         },
         waterline: {
           description:
@@ -422,7 +476,7 @@ const meta = {
           control: { type: 'range', min: 0.5, max: 16, step: 0.5 },
           description:
             'The most a tile\u2019s error may show on screen, in pixels (`pixelError`): larger draws coarser tiles.',
-          table: { category: 'Relief' },
+          table: { category: LIMITS },
         },
         cellPixels: {
           control: { type: 'range', min: 1, max: 64, step: 1 },
@@ -493,7 +547,7 @@ const meta = {
         },
         tileStats: {
           description:
-            'What the tiles draw and hold, bottom left (`onStats`): tiles drawn and how many are leaves, triangles, the deepest tile and its cells, tiles in, their memory, loading and waiting; and the tile last clicked.',
+            'What the tiles draw and hold, bottom left (`onStats`): tiles drawn and how many are leaves, triangles, the deepest tile and its cells, tiles in, their memory, loading and waiting; and the tile last clicked. DATA\u2019s against their limits too: the tiles drawn from of the most (`dataDraws`), the memory held of the budget (`tileBudget`), and the steps taken coarser to keep within them.',
           table: { category: 'Debug' },
         },
         pipelines: {

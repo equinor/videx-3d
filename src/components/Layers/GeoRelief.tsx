@@ -161,11 +161,24 @@ export type GeoReliefProps = {
   /**
    * Texture slots for its tiles in the renderer: their heights, normals and layers, some 154 KB
    * each on the GPU, and as much in memory. A `Scenery`'s ground maps share them, taking up to
-   * 192 in the frame they are drawn; the relief draws from no more tiles than the rest, and where
-   * a view would need more it is drawn coarser (a `pixelError` and `cellPixels` 1.5 times larger,
-   * in steps), never with holes. A change loads every tile again. Default 512
+   * 192 in the frame they are drawn; the relief draws from no more tiles than the rest (`draws`),
+   * and where a view would need more it is drawn coarser (a `pixelError` and `cellPixels` 1.5
+   * times larger, in steps), never with holes. No more than the GPU's array textures hold (2048
+   * layers on most, 256 on some). A change loads every tile again. Default 512
    */
   slots?: number;
+  /**
+   * The most tiles it draws from at once: fewer draws, and the view drawn coarser where it would
+   * need more, as for the `slots`. No more than the `slots` leave the ground's maps (the
+   * default). A change loads nothing again
+   */
+  draws?: number;
+  /**
+   * Tiles loaded at a time (each built by the generators): fewer wastes less building on tiles
+   * no longer wanted once the view moves on, more keeps the generators busier. A change loads
+   * nothing again. Default 4
+   */
+  loads?: number;
   /**
    * ms a swap takes: each square is drawn from the finest tile in over it, and a finer tile is
    * swapped in as soon as it is in, its vertices moving from the ground it replaces to their own
@@ -329,6 +342,8 @@ export const GeoRelief = ({
   maxDepth = 20,
   baseDepth = DATA_TILE_BASE_DEPTH,
   slots = RELIEF_STORE_SLOTS,
+  draws,
+  loads = 4,
   transition = DATA_TILE_TRANSITION,
   color,
   contours,
@@ -452,8 +467,18 @@ export const GeoRelief = ({
   const layerKey = JSON.stringify(layers.map(plainReliefLayer));
   // No deeper than the deepest tile chosen.
   const baseLevel = Math.max(0, Math.min(Math.round(baseDepth), maxDepth));
-  // No more squares than it can draw from its slots: those the ground's maps leave.
-  const drawSlots = reliefDrawSlots(slots);
+  // No more than the GPU's array textures hold: the slots are their layers.
+  const maxSlots = useMemo(() => {
+    // three draws with WebGL2 only.
+    const context = gl.getContext() as WebGL2RenderingContext;
+    return context.getParameter(context.MAX_ARRAY_TEXTURE_LAYERS) as number;
+  }, [gl]);
+  const slotCount = Math.max(Math.min(Math.round(slots), maxSlots), 1);
+  // No more tiles drawn from than its slots leave the ground's maps, nor than `draws`.
+  const drawSlots = Math.min(
+    Math.max(Math.round(draws ?? Infinity), 0),
+    reliefDrawSlots(slotCount),
+  );
 
   // The World's relief store, the camera's selection of it, and their drawing: anew for new tiles.
   const tiles = useMemo(() => {
@@ -482,8 +507,10 @@ export const GeoRelief = ({
       },
       { room: registry.budgetBytes },
     );
+    // At most what its slots leave the ground's maps until `draws` is configured (below): a
+    // change of it loads nothing again.
     const selection = new DataTileSelection(store, {
-      slots: drawSlots,
+      slots: reliefDrawSlots(slotCount),
     });
     return {
       store,
@@ -493,7 +520,7 @@ export const GeoRelief = ({
         globe,
         store,
         selection,
-        reliefStoreSlots(store, gl, slots),
+        reliefStoreSlots(store, gl, slotCount),
       ),
     };
   }, [
@@ -506,8 +533,7 @@ export const GeoRelief = ({
     base,
     sourceKey,
     gl,
-    slots,
-    drawSlots,
+    slotCount,
     baseLevel,
   ]);
   // What is loaded is chosen by these on the companion: started over when any changes, or for
@@ -539,6 +565,8 @@ export const GeoRelief = ({
     };
   }, [tiles, registry]);
   const view = tiles?.view ?? null;
+  // Loads at a time, from the next flush.
+  useEffect(() => tiles?.store.setConcurrency(loads), [tiles, loads]);
   // What is drawn is chosen by the same, here: the next frame draws by them.
   useEffect(
     () =>

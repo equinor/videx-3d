@@ -74,7 +74,7 @@ export type TileWant = {
  */
 export class TileStreamer<T> {
   private readonly source: TileSource<T>;
-  private readonly concurrency: number;
+  private concurrency: number;
   private budget: number;
   private readonly keepDepth: number;
   private readonly retryAfter: number;
@@ -130,6 +130,14 @@ export class TileStreamer<T> {
   /** What the tiles in may hold together, in bytes, from now on: a smaller budget lets go at the next update. */
   setBudget(bytes: number) {
     this.budget = bytes;
+  }
+
+  /**
+   * Loads at a time per lane (`concurrency`; lanes with a count of their own keep it), at least
+   * one, from the next update: fewer lets none of those under way go.
+   */
+  setConcurrency(loads: number) {
+    this.concurrency = Math.max(Math.floor(loads), 1);
   }
 
   /**

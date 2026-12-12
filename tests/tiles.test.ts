@@ -1277,6 +1277,30 @@ describe('TileStreamer', () => {
     expect(streamer.get(1)).toBeUndefined();
   });
 
+  it('loads more at a time once its concurrency is raised, and lets none under way go once lowered', () => {
+    const order: number[] = [];
+    const streamer = new TileStreamer(
+      {
+        load: key => {
+          order.push(key);
+          return new Promise<number>(() => {});
+        },
+        bytes: () => 1,
+      },
+      { concurrency: 1 },
+    );
+    const wanted = [1, 2, 3, 4].map(key => ({ key, priority: -key }));
+    streamer.update([], wanted);
+    expect(order).toEqual([1]);
+    streamer.setConcurrency(3);
+    streamer.update([], wanted);
+    expect(order).toEqual([1, 2, 3]);
+    streamer.setConcurrency(1);
+    streamer.update([], wanted);
+    expect(order).toEqual([1, 2, 3]);
+    expect(streamer.stats.loading).toBe(3);
+  });
+
   it('loads a lane of its own count no more at a time than it, beside the others', () => {
     const order: number[] = [];
     const streamer = new TileStreamer(

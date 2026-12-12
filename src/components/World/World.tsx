@@ -21,6 +21,7 @@ import {
 } from '../../sdk/projection/place-frame';
 import type { Vec2 } from '../../sdk/types/common';
 import { TileRegistry } from '../../sdk/tiles/tile-registry';
+import { TILE_BUDGET } from '../../sdk/tiles/tile-store';
 import type { ReliefTileLoader } from '../Layers/relief-tile-loader';
 import type { ScenerySeaState } from '../Scenery/scenery-context';
 import { SceneryReliefHub } from '../Scenery/scenery-relief-hub';
@@ -117,6 +118,12 @@ export type WorldProps = {
    * after the next two animation frames whether drawn or not: invalidate on `onFrameChange`.
    */
   onFrameSettled?: () => void;
+  /**
+   * Bytes the tiles of every store in it (the `GeoRelief`'s) may hold together, their base levels
+   * not counted: past it the least recently used are let go, and a view that would need more is
+   * chosen coarser. Changing it loads nothing again. Default 512 MB
+   */
+  tileBudget?: number;
   children?: ReactNode;
 };
 
@@ -165,6 +172,7 @@ export const World = ({
   globe: curved = true,
   onFrameChange,
   onFrameSettled,
+  tileBudget = TILE_BUDGET,
   children,
 }: WorldProps) => {
   // By its content: a frame written inline is a new object every render.
@@ -251,7 +259,13 @@ export const World = ({
   const [tiles] = useState(() => new SceneryReliefHub());
   // The tiles' stores and selections, shared by all in it (documents/tiles-redesign.md, "Tiles as
   // a service"): the data tiles' only, for now.
-  const [tileRegistry] = useState(() => new TileRegistry<RootState>());
+  const [tileRegistry] = useState(
+    () => new TileRegistry<RootState>(tileBudget),
+  );
+  // From the next frame's flush on.
+  useEffect(() => {
+    tileRegistry.setBudget(tileBudget);
+  }, [tileRegistry, tileBudget]);
   // Its relief's heights where its tiles are in: from its relief store, else from the hub.
   const [heights] = useState(() => new WorldReliefHeights(tileRegistry, tiles));
 

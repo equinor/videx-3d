@@ -749,8 +749,8 @@ replaced:
 
 ### Decided (2026-12-08)
 
-- **The budget**: one for all stores, 512 MB by default (`TILE_BUDGET`), shared by priority; the
-  base levels outside it, never let go.
+- **The budget**: one for all stores, 512 MB by default (`TILE_BUDGET`; the `World`'s
+  `tileBudget` since 2026-12-12), shared by priority; the base levels outside it, never let go.
 - **The data on the GPU for readers per pixel**: maps about the camera, as the ground maps are; a
   page table over the slots only if a reader needs any point.
 - **Fields over the relief**: draped (design point 7).

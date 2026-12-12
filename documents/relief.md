@@ -12,13 +12,15 @@
 > the sea's depth under what floats, `CameraNavigation` — reads them where its tiles are in
 > (`WorldReliefHeights`); contour labels are found on the tiles drawn. Gone:
 > `detail` and `settleTimeout`; by default `transition` is 150 ms and `cellPixels` 4; new:
-> `maxDepth`, `skirts`, `slots` (its texture slots in the renderer, 512 by default: it
-> draws from no more tiles than a `Scenery`'s maps leave of them, coarser where a view would
-> need more) and `baseDepth` (its base level, 3 by default: every tile down to it loaded first
-> and kept, the least detail drawn anywhere). `onProgress` reports the base level, then the view
-> where it is drawn two levels coarser or more than it asks for; with `debug`, Alt+click a tile
-> for its account. Today's tiles stay in the debug stories (`TodayRelief`) for comparison
-> until the data tiles do all they did.
+> `maxDepth`, `skirts`, `slots` (its texture slots in the renderer, 512 by default, no more than
+> the GPU's array textures hold: it draws from no more tiles than a `Scenery`'s maps leave of
+> them, nor than `draws`, coarser where a view would need more), `loads` (tiles loaded at a
+> time, 4 by default) and `baseDepth` (its base level, 3 by default: every tile down to it loaded
+> first and kept, the least detail drawn anywhere). What all of a `World`'s tiles may hold, their
+> base levels not counted, is its `tileBudget` (512 MB by default). `onProgress` reports the base
+> level, then the view where it is drawn two levels coarser or more than it asks for; with
+> `debug`, Alt+click a tile for its account. Today's tiles stay in the debug stories
+> (`TodayRelief`) for comparison until the data tiles do all they did.
 
 A `GeoRelief` puts land and seabed from your own elevation data on the Earth: merged from
 several data sets at once — global, regional, local — and drawn from tiles, as fine as the
@@ -266,6 +268,13 @@ stories add them over the demo reliefs as their own finest layers (`reliefLayers
   depth, the least detail drawn anywhere, and what a `Scenery`'s Earth map is drawn from (no
   deeper than 3). On the demo reliefs, 42 tiles (7 MB) at 2, 170 (27 MB, some 2.4 s to build on
   one thread) at 3, 682 (108 MB, some 7 s) at 4. A change loads every tile again.
+- Its limits, beside the levels of detail (`pixelError`, `cellPixels`, `maxDepth`): its texture
+  slots (`slots`, 512; a change loads every tile again), the most tiles it draws from at once
+  (`draws`, at most what the slots leave a `Scenery`'s maps), the tiles loaded at a time
+  (`loads`, 4) and the `World`'s memory budget (`tileBudget`, 512 MB, the base levels not
+  counted). Past `draws` or the budget the view is chosen coarser, a step at a time, never with
+  holes; `onStats` tells the tiles drawn from (`drawnFrom` of `drawsOf`) and the memory held
+  (`budgetBytes` of `budgetOf`). The relief tiles story sets them all under Relief limits.
 
 ## Without a Scenery
 
