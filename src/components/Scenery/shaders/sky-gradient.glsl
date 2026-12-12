@@ -4,7 +4,7 @@
 
 #include ../../../sdk/materials/shaderLib/globe.glsl
 
-uniform float uScenerySky; // 1 while the sky is drawn; 0 with none (Scenery's `sky`): no haze is drawn then
+uniform float uScenerySky; // 1 while the sky is drawn; 0 with none (Scenery's `sky`): no haze is drawn then, nor its own light on the ground (skyGroundFromSpace)
 uniform vec3 uSceneryUp; // normalised
 uniform vec3 uSkyZenithColor;
 uniform vec3 uSkyHorizonColor;
@@ -311,9 +311,11 @@ vec3 skyDeepZenith() {
 // seen from space: by the air's mass the view crosses there, as the Chapman function gives it
 // for a round Earth — 1 / cos of the view's angle from up, but no more than
 // SKY_AIR_LEVEL_MASS along the level — so the haze thickens toward the Earth's edge. The
-// column is the clear air's and the low haze layer's, by its share.
+// column is the clear air's and the low haze layer's, by its share. None with the sky not drawn
+// (uScenerySky), as skyAirHaze: until 2026-12-12 it hazed the ground and the sea from high up
+// with the sky off.
 float skySpaceHaze(vec3 p, vec3 up) {
-  if(uSkyAir.z <= 0.0)
+  if(uSkyAir.z <= 0.0 || uScenerySky < 0.5)
     return 0.0;
   float facing = max(dot(normalize(cameraPosition - p), up), 0.0);
   float mass = (1.0 + 1.0 / SKY_AIR_LEVEL_MASS) / (facing + 1.0 / SKY_AIR_LEVEL_MASS);
@@ -369,6 +371,28 @@ vec3 skyFromSpaceOver(vec3 near, vec3 lit, vec3 p) {
   float haze = skySpaceHaze(p, up);
   vec3 air = skySpaceAir(haze, dot(uSkySunDirection, up));
   return mix(near, mix(lit, air, haze) * day, space);
+}
+
+// The ground (the relief, the seabed) is shaded by the sky's own light only while the sky is
+// drawn (uScenerySky). With none, the scene's lights light it at every height, as they do over
+// the field: the steady light the Scenery puts in the sun's place, which has no night. So it is
+// never shaded as from space (skySpaceGround, skyFromSpaceOver) nor darkened where the sun has
+// set far round the Earth (skyDayFrom). The sea reflects the sky, drawn or not, and keeps its
+// look from space; only the air's haze over it goes (skySpaceHaze).
+
+// skyFromSpace for the ground: 0 with the sky not drawn.
+float skyGroundFromSpace() {
+  return uScenerySky < 0.5 ? 0.0 : skyFromSpace();
+}
+
+// skyFromSpaceOver for the ground: `near` with the sky not drawn.
+vec3 skyGroundFromSpaceOver(vec3 near, vec3 lit, vec3 p) {
+  return uScenerySky < 0.5 ? near : skyFromSpaceOver(near, lit, p);
+}
+
+// skyDayFrom for the ground: all of the light with the sky not drawn.
+float skyGroundDayFrom(vec3 ref, vec3 up) {
+  return uScenerySky < 0.5 ? 1.0 : skyDayFrom(ref, up);
 }
 
 // The sine `y` of an elevation, measured from the horizon as seen (`horizon`, its sine)

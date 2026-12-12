@@ -175,7 +175,8 @@ stories add them over the demo reliefs as their own finest layers (`reliefLayers
   from below the sea's level the ground fades as from above it, the overview's included. The
   colours it fades into are read from the air's lookup, drawn once for the camera's place
   (scenery.md, "The air"). From space the sky's own dry seabed past the tiles is lit and hazed
-  as their ground is, so the two meet without a seam at their reach.
+  as their ground is, so the two meet without a seam at their reach; with the sky off neither
+  is, both lit by the scene's lights (scenery.md, "From space").
 - Over a dry sea the sky's own seabed lies as deep as the ground where the view meets it (the
   `Scenery`'s ground map, once it is in; the sea's `depth` until then), its edge eased over its
   last two pixels: a view that passes over deeper ground meets none of it. Flat, the sea's

@@ -874,8 +874,9 @@ export class SceneryMaterial extends ShaderMaterial {
   }
 
   /**
-   * The sky is drawn (the `Scenery`'s `sky`): off, only its own layer and the air's haze over
-   * what is drawn are left out; everything that reads its surface (the seas' reflections,
+   * The sky is drawn (the `Scenery`'s `sky`): off, its own layer, the air's haze over what is
+   * drawn (from space too) and its own light on the ground (from space, and its night side far
+   * round the Earth) are left out; everything that reads its surface (the seas' reflections,
    * Snell's window, the bakes) reads it as ever. A uniform: nothing recompiles.
    */
   get sky(): boolean {

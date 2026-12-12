@@ -263,7 +263,8 @@ export type SceneryProps = {
    * (`ScenerySubsurface`'s `environment`) wherever the camera is, and by a directional light
    * from the sun's bearing, its elevation held within the subsurface light's `elevationRange`,
    * in that light's colour and intensity; below the seabed by the subsurface's own light, as
-   * with the sky. Switched without recompiling. Default true
+   * with the sky. From high up too: the ground is not shaded by the sun where it lies, has no
+   * night side and is not hazed. Switched without recompiling. Default true
    */
   sky?: boolean;
   /** bake the sky into `scene.environment`, which lights MeshStandard/MeshPhysical materials. Default true */

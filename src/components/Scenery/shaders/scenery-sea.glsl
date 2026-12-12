@@ -143,7 +143,8 @@ vec3 scenerySeabedAlbedo(vec3 world, float depth) {
 // At twilight the horizon's glow keeps to the far sea, and the air below is the dusk overhead.
 // The colours from the air's lookup (sky-air-colors.glsl).
 // From high up, as space sees it where it lies (skyFromSpaceOver): the sea, or `dry`, the
-// seabed as the relief's ground is lit there, so the two meet without a seam at its reach.
+// seabed as the relief's ground is lit there, so the two meet without a seam at its reach (the
+// seabed not with the sky off: skyGroundFromSpace).
 // `keep` is how much of `surface.rgb` the result keeps: the rest is the air's own.
 vec4 scenerySeaThroughAirOver(vec4 surface, vec3 origin, vec3 dir, float dist, bool dry, out float keep) {
   float haze = skyAirHaze(origin, dir, dist);
@@ -162,7 +163,7 @@ vec4 scenerySeaThroughAirOver(vec4 surface, vec3 origin, vec3 dir, float dist, b
     near = vec4((haze * horizon + (1.0 - haze) * surface.a * surface.rgb) / alpha, alpha);
     keep = (1.0 - haze) * surface.a / alpha;
   }
-  float space = skyFromSpace();
+  float space = dry ? skyGroundFromSpace() : skyFromSpace();
   if(space <= 0.0)
     return near;
   keep *= 1.0 - space;
@@ -366,8 +367,8 @@ vec4 scenerySeaOverVoid(vec4 layer, vec3 dir, vec3 origin) {
 // The seabed at `world`, `depth` under the surface, facing `up` (its up there, globeUpAt):
 // lit by the scene's lights, and dimmed by the water over it. The lights are the field's:
 // far round the Earth, where the sun has set, it is dark as by night, as the relief's ground
-// is (skyDayFrom). Its colour scenerySeabedAlbedo's; under a relief without the seabed's detail,
-// which no one would see. ⚠️ Derivatives.
+// is (skyGroundDayFrom; not with the sky off). Its colour scenerySeabedAlbedo's; under a relief
+// without the seabed's detail, which no one would see. ⚠️ Derivatives.
 vec3 scenerySeabed(vec3 world, vec3 up, float depth) {
   vec3 position = (viewMatrix * vec4(world, 1.0)).xyz;
   vec3 normal = normalize(mat3(viewMatrix) * up);
@@ -375,7 +376,7 @@ vec3 scenerySeabed(vec3 world, vec3 up, float depth) {
   #if defined(SURFACE_DETAIL) && !defined(SCENERY_SEABED_LOOK)
   albedo *= surfaceDetail(normal, world, position, 0.0, true);
   #endif
-  vec3 lit = sceneBlinnPhong(albedo, uScenerySeabedSpecular, uScenerySeabedShininess, uScenerySeabedAmbient, position, normal) * skyDayFrom(uSceneryUp, up);
+  vec3 lit = sceneBlinnPhong(albedo, uScenerySeabedSpecular, uScenerySeabedShininess, uScenerySeabedAmbient, position, normal) * skyGroundDayFrom(uSceneryUp, up);
   // The sky's own scale is applied to everything it draws, last; a lit surface keeps the scene's.
   return lit * scenerySeaDim(depth) / max(uSceneryIntensity, 1e-4);
 }
@@ -743,9 +744,9 @@ vec4 scenerySeaFromAir(vec3 dir, vec3 origin, float blend, vec3 reach, vec3 bed,
   float cutaway = scenerySeaCutawayAlong(origin, bedPoint);
   vec4 seen = scenerySeaFloorOver(bed, cutaway, bedPoint);
   // Dry, from high up: through the air and as space sees it, as the relief's ground past
-  // which it shows. Eased in by the same share, so nothing changes in the air. Over an
-  // opaque surface the air's light is what it adds to the share of it that it keeps.
-  float space = skyFromSpace();
+  // which it shows (not with the sky off). Eased in by the same share, so nothing changes in the
+  // air. Over an opaque surface the air's light is what it adds to the share of it that it keeps.
+  float space = skyGroundFromSpace();
   if(!wet && space > 0.0) {
     float keep;
     vec3 air = scenerySeaThroughAirOver(vec4(vec3(0.0), 1.0), origin, dir, reach.x, true, keep).rgb;

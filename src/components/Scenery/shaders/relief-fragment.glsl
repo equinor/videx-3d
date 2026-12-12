@@ -349,11 +349,11 @@ void main() {
   float shade = under ? 1.0 : skyCloudShadow(world, pixel);
   vec3 color = sceneBlinnPhongShaded(albedo, specular, shininess, uScenerySeabedAmbient, position, normalize(mat3(viewMatrix) * normal), shade);
   // The scene's lights are the field's: far round the Earth, where the sun has set, the
-  // ground is dark as by night (skyDayFrom).
-  color *= skyDayFrom(uSceneryUp, up);
-  // From high up, as the sun lights it where it lies (skyFromSpaceOver): the same for every
-  // pixel, so the branch is uniform.
-  bool fromSpace = skyFromSpace() > 0.0;
+  // ground is dark as by night (skyGroundDayFrom; not with the sky off, whose light has none).
+  color *= skyGroundDayFrom(uSceneryUp, up);
+  // From high up, as the sun lights it where it lies (skyGroundFromSpaceOver): the same for every
+  // pixel, so the branch is uniform. Never with the sky off: lit by the scene's lights.
+  bool fromSpace = skyGroundFromSpace() > 0.0;
   vec3 lit = fromSpace ? skySpaceGround(albedo, normal, world) : color;
   // Lines over the lit ground, under the air and the water it is seen through.
   color = reliefContours(color, height, gHeight, look);
@@ -367,8 +367,8 @@ void main() {
   lit /= max(uSceneryIntensity, 1e-4);
 
   #ifdef RELIEF_FAR
-  // From high up, as lit where it lies (skyFromSpaceOver): dark over the Earth's night side.
-  color = skyFromSpaceOver(reliefThroughAir(color, dir, dist), lit, world);
+  // From high up, as lit where it lies (skyGroundFromSpaceOver): dark over the Earth's night side.
+  color = skyGroundFromSpaceOver(reliefThroughAir(color, dir, dist), lit, world);
   #else
   // The triangles' chords sag under the globe's sea, by up to tens of metres on the coarse
   // tiles far off. So the ground's height decides which of the two shows: the seabed stays
@@ -412,7 +412,7 @@ void main() {
     // anything (relief.md: a dry seabed fades through the air). Until 2026-11-27 only from above
     // the sea's level: below it the seabed showed unhazed, a step darker as the camera crossed
     // the level.
-    color = skyFromSpaceOver(reliefThroughAir(color, dir, dist), lit, world);
+    color = skyGroundFromSpaceOver(reliefThroughAir(color, dir, dist), lit, world);
     // Also where the land only just clears the sea: there the two depths tie, and the sea
     // won. Land met in front of the sea clears it, however near: its own depth lay within the
     // depth buffer's grain of the sea's, and the two fought along every coast, speckled as tiles

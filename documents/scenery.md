@@ -341,6 +341,14 @@ the night side was lit as by day.
 The clouds from space are `SceneryClouds`' ([clouds.md](./clouds.md)). Below 100 km nothing
 changes. A physical atmosphere (scattering tables) is not done.
 
+With the sky off ([No sky](#no-sky-sky-and-backgroundgradient)) the ground is not shaded as
+from space at all: the relief, the sky's own dry seabed and the seabed under the water are lit
+by the scene's lights at every height, with no night side far round the Earth (the
+`skyGround…` helpers: `skyGroundFromSpace`, `skyGroundFromSpaceOver`, `skyGroundDayFrom`). The
+sea keeps its look from space, and nothing is hazed: `skySpaceHaze` is 0, as `skyAirHaze` is.
+Until 2026-12-12 both still applied with the sky off, so from the `Earth` story's 20 000 km
+the scene's lights changed nothing, and the haze paled the globe.
+
 ## The globe
 
 `globe` (default on) lets the sea, the sky and the clouds follow the Earth's curve
@@ -523,11 +531,15 @@ subsurface's environment and light probe
 (`ScenerySubsurface`'s `environment`) wherever the camera is, and by a directional light from
 the sun's bearing, its elevation held within the subsurface light's `elevationRange` (30° to
 60° by default), in that light's colour and intensity; below the seabed the subsurface's own
-light takes over, as with the sky. It is a uniform: switching it recompiles nothing. While it
+light takes over, as with the sky. So from high up too: the ground is not shaded as from space
+by the sun where it lies, has no night side and is not hazed; the sea keeps its look from space,
+unhazed ([From space](#from-space-built-2026-10-26)). It is a uniform: switching it recompiles
+nothing. While it
 is off only the subsurface's and the air's bakes are kept up (the air's for the seas'
 reflections); the water's wait for the sky to come back. Until 2026-12-10 the void's gradient
 stood in for the sky's light with the sky off; from then to 2026-12-11 the scene was lit by the
-sky's bakes and the sun's and the moon's light, as with it.
+sky's bakes and the sun's and the moon's light, as with it; until 2026-12-12 the ground from
+high up was still shaded and hazed by the sky.
 
 `<BackgroundGradient>` sets a gradient all round as the scene's background while it is
 mounted (`scene.background`, the one before it put back after): `top` overhead fading to the
