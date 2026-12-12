@@ -1,10 +1,10 @@
-// The session the relief's contracts replay (relief-frame-contracts, data-tile-contracts): in from
+// The session the relief's contracts replay (data-tile-contracts, data-tile-map): in from
 // space to the skerries off Stavanger, over to Lysefjorden, three views saved and jumped between
 // at random (`RELIEF_SESSION_SEED` another order), a fast zoom out, view 1 once more. Run on any
 // driver: a frame loop stepped a frame at a time on a simulated clock.
 
 import { tileDepth } from '../src/sdk/tiles/tile-keys';
-import type { Pose } from './relief-frame-harness';
+import type { Pose } from './relief-demo-harness';
 
 export const SPACE: Pose = { lat: 58.95, lon: 5.52, altitude: 2_000_000 };
 // Over the skerries off Stavanger, looking in toward the coast.

@@ -20,7 +20,7 @@ import {
 } from '../src/sdk/tiles/data-tile-selection';
 import { geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
 import { DataTileHarness } from './data-tile-harness';
-import { HAS_RELIEF_DATA, type Pose } from './relief-frame-harness';
+import { HAS_RELIEF_DATA, type Pose } from './relief-demo-harness';
 import { V1, V2 } from './relief-session';
 
 const C = DATA_TILE_CELLS;

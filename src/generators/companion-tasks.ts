@@ -1,4 +1,3 @@
-import { sceneryReliefFrame } from '../components/Scenery/scenery-relief-frame';
 import type { AnyCompanionTask } from '../sdk/companion/companion-task';
 import { dataTileFrameTask } from '../sdk/tiles/data-tile-frame';
 
@@ -15,6 +14,5 @@ import { dataTileFrameTask } from '../sdk/tiles/data-tile-frame';
  * @group Companion
  */
 export const LIBRARY_COMPANION_TASKS: readonly AnyCompanionTask[] = [
-  sceneryReliefFrame,
   dataTileFrameTask,
 ];

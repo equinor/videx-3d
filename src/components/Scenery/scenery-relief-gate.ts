@@ -6,15 +6,15 @@ import { Matrix4, Quaternion, Vector3, type Camera } from 'three';
 // ground nearest in view shifts, and the share its detail changes by) together. A camera on
 // the move does not choose every frame (until 2026-12-03 it did, 10–48 ms a frame orbiting at
 // 1.8 km over Lysefjorden). Tiles coming in choose again at most every
-// RELIEF_CHOICE_ARRIVALS_MS; their swaps are committed as they come.
+// RELIEF_CHOICE_ARRIVALS_MS.
 export const RELIEF_CHOICE_MARGIN = 0.25;
 export const RELIEF_CHOICE_ARRIVALS_MS = 100;
 
 /**
- * When the relief's tiles are chosen again (`SceneryStageReliefTiles`'s frame loop): what they
- * were last chosen for — the settings (`key`), the objects they were chosen with (`deps`, by
- * identity), the camera's pose and the tiles in then — and the view they were chosen for, wider
- * than the camera's.
+ * When what the relief's tiles load is chosen again (`DataTilesView`, on the companion's frame):
+ * what it was last chosen for — the settings (`key`), the objects it was chosen with (`deps`, by
+ * identity), the camera's pose and the tiles in then — and the view it was chosen for, wider than
+ * the camera's.
  */
 export class ReliefChoiceGate {
   private key = '';

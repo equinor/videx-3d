@@ -31,7 +31,7 @@ import {
 import { geoTileSquare, geoTileWidth } from '../src/sdk/tiles/geo-tile-globe';
 import { pixelsPerUnit } from '../src/sdk/utils/lod';
 import { dataTileOverviewTiles } from '../src/components/Scenery/scenery-relief-overview';
-import { earth, place } from './relief-frame-harness';
+import { earth, place } from './relief-demo-harness';
 import {
   DATA_TILE_SKIRT_MARGIN,
   dataTileSkirts,

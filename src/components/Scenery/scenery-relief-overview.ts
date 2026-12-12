@@ -5,9 +5,8 @@ import {
 } from '../../sdk/tiles/geo-tile-keys';
 import { tileDepth, tileParent } from '../../sdk/tiles/tile-keys';
 
-// ⚠️ Free of React and three.js: the relief's overview past the tiles' reach as both reliefs
-// choose and index it — today's on the companion (scenery-relief-choice.ts,
-// scenery-relief-frame.ts), the data tiles' on the main thread (DataTilesView).
+// ⚠️ Free of React and three.js: the relief's overview past the far plane as the data tiles
+// choose and index it (DataTilesView).
 
 /**
  * The deepest tile the overview past the tiles' reach draws: 180° / 2^14 / 32, about 38 m

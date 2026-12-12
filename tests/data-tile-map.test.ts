@@ -16,7 +16,7 @@ import {
   DataTileHarness,
   type DataFrameRecord,
 } from './data-tile-harness';
-import { HAS_RELIEF_DATA } from './relief-frame-harness';
+import { HAS_RELIEF_DATA } from './relief-demo-harness';
 import { pingPongs, runSession, type Tagged } from './relief-session';
 
 type Run = Awaited<ReturnType<typeof runSession<DataFrameRecord>>> & {

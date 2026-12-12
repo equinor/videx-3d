@@ -1,5 +1,5 @@
-// The data tiles prototype (documents/tiles-redesign.md) on a simulated clock, as
-// relief-frame-harness has the stage's: the same session (relief-session), screen and globe.
+// The data tiles (documents/tiles-redesign.md) on a simulated clock: a session
+// (relief-session) over the demo reliefs, screen and globe (relief-demo-harness).
 // The frame (`DataTileFrame`, what to load) runs as on the companion, its answer taken the frame
 // after it was sent, one run out at a time; the store (`TileStore`) and the camera's selection
 // of it (`DataTileSelection`: what to load as the frame answers, and what is drawn, chosen from
@@ -60,7 +60,7 @@ import {
   SOURCE,
   WIDTH,
   type Pose,
-} from './relief-frame-harness';
+} from './relief-demo-harness';
 import type { SessionDriver, SessionRecord } from './relief-session';
 
 // Simulated ms a tile takes to build, on one worker (`buildDataTile` measured some 8 ms warm):

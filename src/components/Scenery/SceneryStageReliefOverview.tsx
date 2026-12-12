@@ -15,7 +15,7 @@ import {
   type SceneryMaterial,
 } from './scenery-material';
 
-/** What the tiles tell the overview each frame (see `SceneryStageReliefTiles`). */
+/** What the tiles tell the overview each frame (see `DataTilesView`'s `told`). */
 export type SceneryReliefOverviewState = {
   /** the farthest ground in view lies past the tiles' reach: the overview is wanted */
   beyond: boolean;

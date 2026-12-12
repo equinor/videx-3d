@@ -21,7 +21,7 @@ import {
 } from '../src/sdk/geometries/relief-tiles';
 import { geoAt } from '../src/sdk/tiles/geo-tile-globe';
 import { geoTileKeyAt, geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
-import { earth } from './relief-frame-harness';
+import { earth } from './relief-demo-harness';
 
 const CELLS = 4;
 

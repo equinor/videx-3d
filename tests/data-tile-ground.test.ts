@@ -17,7 +17,7 @@ import { ReliefReader } from '../src/sdk/geometries/relief-tiles';
 import type { DataTileDraw } from '../src/sdk/tiles/data-tile-draws';
 import { geoAt } from '../src/sdk/tiles/geo-tile-globe';
 import { geoTileKeyAt, geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
-import { earth } from './relief-frame-harness';
+import { earth } from './relief-demo-harness';
 
 // Over the field (the harness's globe): a depth-13 tile and its parent, from a plane and from
 // bumps in longitude and latitude.

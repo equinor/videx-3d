@@ -1,5 +1,5 @@
-// The relief's contracts over time (relief-frame-contracts) on the data tiles prototype
-// (data-tile-harness, documents/tiles-redesign.md): the same session, the same five contracts.
+// The relief's contracts over time on the data tiles (data-tile-harness,
+// documents/tiles.md): a session replayed (relief-session), and these contracts.
 //
 // - C1, settles to the choice: held still, once nothing loads, every tile drawn in view is
 //   drawn as chosen: none the choice splits, none drawn from an ancestor while its own is in.
@@ -20,7 +20,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { tileDepth } from '../src/sdk/tiles/tile-keys';
 import { DataTileHarness, type DataFrameRecord } from './data-tile-harness';
-import { HAS_RELIEF_DATA } from './relief-frame-harness';
+import { HAS_RELIEF_DATA } from './relief-demo-harness';
 import { pingPongs, runSession, V1 } from './relief-session';
 
 // The p-th share of `values`, sorted.
