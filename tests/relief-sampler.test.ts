@@ -1,12 +1,27 @@
-import { describe, expect, it } from 'vitest';
+import { Vector3 } from 'three';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  createDataTileReliefSampler,
   createReliefSampler,
   RELIEF_SURFACE,
   ReliefPins,
   ReliefSamplerTile,
   reliefSquareTile,
 } from '../src/components/Scenery/scenery-relief-sampler';
-import type { ReliefTile } from '../src/sdk/geometries/relief-tiles';
+import { gridToRelief } from '../src/sdk/data/relief/grid-to-relief';
+import { reliefWindow } from '../src/sdk/data/relief/relief-window';
+import type {
+  ReliefData,
+  ReliefWindow,
+} from '../src/sdk/data/types/ReliefMeta';
+import { buildDataTile, type DataTile } from '../src/sdk/geometries/data-tile';
+import {
+  ReliefReader,
+  type ReliefTile,
+} from '../src/sdk/geometries/relief-tiles';
+import { geoAt } from '../src/sdk/tiles/geo-tile-globe';
+import { geoTileKeyAt, geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
+import { earth } from './relief-frame-harness';
 
 const CELLS = 4;
 
@@ -110,6 +125,127 @@ describe('createReliefSampler', () => {
     const pinned = createReliefSampler(() => undefined, 0, pins);
     const release = pinned.pin([[0, 0, 1, 1]]);
     expect(pins.squares).toEqual([[0, 0, 1, 1]]);
+    release();
+    expect(pins.squares).toEqual([]);
+  });
+});
+
+describe('createDataTileReliefSampler', () => {
+  // Over the field (the harness's globe): a depth-12 data tile of a plane in longitude and
+  // latitude, which its every mesh draws exactly, and over part of it a depth-13 one of the
+  // plane 5 m higher.
+  const DEG = Math.PI / 180;
+  const globe = earth();
+  const { latitude: lat0, longitude: lon0 } = geoAt(globe, 0, 0);
+  const KEY = geoTileKeyAt(12, lon0, lat0);
+  const [WEST, NORTH, SPAN] = geoTileRegion(KEY);
+  const CHILD = geoTileKeyAt(13, WEST + SPAN / 4, NORTH - SPAN / 4);
+  // Rising 0.02 a metre east and 0.01 a metre south.
+  const metres = DEG * globe.radius;
+  const plane = (lon: number, lat: number) =>
+    -60 +
+    0.02 * (lon - WEST) * metres * Math.cos(lat0 * DEG) +
+    0.01 * (NORTH - lat) * metres;
+  const gridOf = (id: string, raise: number): ReliefData => {
+    const cell = SPAN / 128;
+    const n = 128 + 2 * 8 + 1;
+    const values = new Float32Array(n * n);
+    for (let row = 0; row < n; row++)
+      for (let col = 0; col < n; col++)
+        values[row * n + col] =
+          raise + plane(WEST + (col - 8) * cell, NORTH + (8 - row) * cell);
+    return gridToRelief(
+      {
+        values,
+        size: [n, n],
+        origin: [WEST - 8 * cell, NORTH - SPAN - 8 * cell],
+        cell: [cell, cell],
+        crs: '+proj=longlat +datum=WGS84 +no_defs',
+      },
+      { id, name: id },
+    );
+  };
+  const reliefs = [gridOf('plane', 0), gridOf('raised', 5)];
+  const reader = new ReliefReader(
+    async (dataType: string, id: string, window?: ReliefWindow) => {
+      const relief = reliefs.find(r => r.meta.id === id);
+      if (!relief) return null;
+      if (dataType === 'relief-meta') return relief.meta;
+      return reliefWindow(relief, window!);
+    },
+  );
+  const tiles = new Map<number, DataTile>();
+  beforeAll(async () => {
+    tiles.set(
+      KEY,
+      await buildDataTile(
+        reader,
+        { layers: [{ id: 'plane' }], base: -100 },
+        KEY,
+      ),
+    );
+    tiles.set(
+      CHILD,
+      await buildDataTile(
+        reader,
+        { layers: [{ id: 'raised' }], base: -100 },
+        CHILD,
+      ),
+    );
+  });
+  const pins = new ReliefPins();
+  const sampler = createDataTileReliefSampler(
+    { get: key => tiles.get(key) },
+    globe,
+    pins,
+  );
+  // The scene point over a share of the tile east and south of its corner, and where it lies.
+  const over = (east: number, south: number) => {
+    const p = globe.geodetic(
+      NORTH - south * SPAN,
+      WEST + east * SPAN,
+      0,
+      new Vector3(),
+    );
+    return { x: p.x, z: p.z, at: geoAt(globe, p.x, p.z) };
+  };
+
+  it('answers from the finest tile in, on its mesh, from the globe’s level, with its slope', () => {
+    // Off the child: the depth-12 tile's plane.
+    const { x, z, at } = over(0.7, 0.6);
+    const ground = sampler.sampleAt(x, z)!;
+    expect(ground.y).toBeCloseTo(
+      globe.level + plane(at.longitude, at.latitude),
+      3,
+    );
+    // Up the slope east and south, in the scene's X/Z as the globe turns them.
+    const east = [-globe.north.z, globe.north.x];
+    const south = [-east[1], east[0]];
+    const nx = -0.02 * east[0] - 0.01 * south[0];
+    const nz = -0.02 * east[1] - 0.01 * south[1];
+    const length = Math.hypot(nx, 1, nz);
+    expect(ground.normal[0]).toBeCloseTo(nx / length, 4);
+    expect(ground.normal[1]).toBeCloseTo(1 / length, 4);
+    expect(ground.normal[2]).toBeCloseTo(nz / length, 4);
+    expect(sampler.cellAt(x, z)).toBe(tiles.get(KEY)!.cell);
+    // On the child, which is finer: its plane, 5 m higher.
+    const on = over(0.2, 0.3);
+    expect(sampler.getHeightAt(on.x, on.z)).toBeCloseTo(
+      globe.level + 5 + plane(on.at.longitude, on.at.latitude),
+      3,
+    );
+    expect(sampler.cellAt(on.x, on.z)).toBe(tiles.get(CHILD)!.cell);
+  });
+
+  it('answers for the relief alone, nothing where no tile is in, and pins on its pins', () => {
+    const { x, z } = over(0.7, 0.6);
+    expect(sampler.getHeightAt(x, z, 'bed')).toBeNull();
+    expect(sampler.getHeightAt(x + 50_000, z)).toBeNull();
+    expect(sampler.cellAt(x + 50_000, z)).toBeNull();
+    const ground = sampler.getHeightAt(x, z)!;
+    expect(sampler.solidAt(x, ground - 12, z)).toBeCloseTo(12, 5);
+    const release = sampler.pin!([[x - 10, z - 10, x + 10, z + 10]]);
+    expect(pins.squares).toHaveLength(1);
     release();
     expect(pins.squares).toEqual([]);
   });

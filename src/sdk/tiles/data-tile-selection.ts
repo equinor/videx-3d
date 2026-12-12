@@ -134,6 +134,9 @@ export class DataTileSelection {
   private readonly tilesOut = new Set<number>();
   private sentGlobe = -1;
   private sentGeneration = -1;
+  // The squares pinned (`pin`), and whether the frame was told of them.
+  private pinned: [number, number, number, number][] = [];
+  private pinsSent = true;
   private readonly eyeAt = { latitude: 0, longitude: 0 };
   // What is drawn: the tiles drawn from and those swaps start from, kept in.
   private drawnKeys: number[] = [];
@@ -188,9 +191,20 @@ export class DataTileSelection {
     return this.drawing.active;
   }
 
-  /** whether tiles came or went that the frame has not been told of */
+  /** whether tiles came or went, or the pins changed, that the frame has not been told of */
   get pending(): boolean {
-    return this.tilesIn.size > 0 || this.tilesOut.size > 0;
+    return this.tilesIn.size > 0 || this.tilesOut.size > 0 || !this.pinsSent;
+  }
+
+  /**
+   * Hold the tiles under `squares` (`geoTileSquare`'s coordinates) in down to the final ones,
+   * whatever the view, and want those missing first (`DataTileFrameInput.pinned`): from the
+   * frame's next run, which a change makes due. The same array again changes nothing.
+   */
+  pin(squares: [number, number, number, number][]) {
+    if (squares === this.pinned) return;
+    this.pinned = squares;
+    this.pinsSent = false;
   }
 
   /** What choosing a tile in reads; undefined while it is not in. */
@@ -226,11 +240,13 @@ export class DataTileSelection {
       seen: view.seen,
       keptDepth: this.store.streamer.keptDepth,
       budget: this.store.roomBytes,
+      pinned: this.pinned.length > 0 ? this.pinned : undefined,
       tilesIn: [...this.tilesIn.values()],
       tilesOut: [...this.tilesOut],
     };
     this.tilesIn.clear();
     this.tilesOut.clear();
+    this.pinsSent = true;
     return input;
   }
 

@@ -5,9 +5,10 @@
 > `dataTileMeshes` generators ([tiles-redesign.md](./tiles-redesign.md),
 > [generators.md](./generators.md)). Parts of this document still describe today's tiles. Not
 > yet with the data tiles: the ground past a short far plane (the overview), the ground handed
-> to a stage's occupants and `onSampler`, `onProgress`, a tile's account (Alt+click) and
-> `manualTiles`. See-through over the fields and the stage's area, `opacity`, and the
-> occupants' outlines and cut are as before. A `GeoTileLayer`
+> to a stage's occupants, `onProgress`, a tile's account (Alt+click) and
+> `manualTiles`. See-through over the fields and the stage's area, `opacity`, the
+> occupants' outlines and cut, and `onSampler` (and the pins of what is placed with it) are as
+> before. A `GeoTileLayer`
 > with `drape` draws the relief's own draws again ([layers.md](./layers.md#on-the-relief-drape)). What reads its heights — `GeoSymbols` on the ground, labels lifted over land,
 > the sea's depth under what floats, `CameraNavigation` — reads them where its tiles are in
 > (`WorldReliefHeights`); contour labels are found on the tiles drawn. Gone:
@@ -166,8 +167,10 @@ stories add them over the demo reliefs as their own finest layers (`reliefLayers
 - Each occupant's `onGround` hands out the ground as drawn over its outline's bounds (a
   `HeightFieldClip`), and there the tiles' error shows no more than half a pixel. The
   relief's `onSampler` hands out its sampler (`ReliefSampler`), which answers from the
-  finest tiles in, as their triangles draw them; what is placed with it pins the finest
-  tiles under it, whatever the view.
+  finest tiles in, as their triangles draw them (with the data tiles: the finest tile in, on
+  its finest mesh, within half a metre of the data where the tile holds all there is); what is
+  placed with it pins the finest tiles under it, whatever the view, and the sampler is a new
+  one once they come in.
 - Each time it chooses, it tells the tiles it draws to its `World`
   (`WorldReliefState.tiles`, `useWorldRelief`; a `Scenery` in the `World` hands on the same as
   `ScenerySeaState.reliefTiles`): a `SceneryReliefHub` — the heights' texture array, per

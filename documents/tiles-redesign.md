@@ -1352,7 +1352,15 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
    ground: `DataTileDrawList`s, `BatchedMesh`es over the relief batch's geometry whose draws read
    the batch's own rows (through the indirect texture), what `GeoTileDataMirror` is built on too.
    Without a `Scenery`, below an `opacity` of 1 every draw is see-through (one draw, as today).
-   To come: the ground handed to occupants, `onSampler`.
+   `onSampler` (2026-12-12): what is placed on the relief samples the data tiles
+   (`createDataTileReliefSampler`): the finest tile in with its meshes at a point, on its finest
+   mesh's triangles, from the globe's level, the curve left out as today's sampler's. Its pins
+   (`ReliefPins`, world squares) are laid on the tiles' squares (`geoSquareOver`) and handed to
+   the selection (`DataTileSelection.pin`), and the frame on the companion holds the tiles
+   under them down to the final ones whatever the view, the first missing on each path wanted
+   ahead of the view's (`DataTileFrameInput.pinned`, `selectPinnedTiles`), within the budget. A
+   tile coming in with its meshes under a pin makes the sampler anew, once a frame: the signal
+   to settle again. To come: the ground handed to occupants.
 4. **Progress and accounts**: `onProgress` (the base level first, then the tiles wanted), a
    tile's account (Alt+click).
 5. **The ground past a short far plane**: to be designed (today's overview's atlas does not

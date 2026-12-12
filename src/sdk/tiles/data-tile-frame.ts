@@ -6,6 +6,7 @@ import type { CompanionTask } from '../companion/companion-task';
 import { Globe, type GlobeState } from '../projection/globe';
 import { geoTileLayout, type GeoTileView } from './geo-tile-globe';
 import {
+  selectPinnedTiles,
   selectQuadtreeTiles,
   type QuadtreeSelection,
   type QuadtreeTileInfo,
@@ -74,6 +75,12 @@ export type DataTileFrameInput = {
   keptDepth: number;
   /** bytes the tiles held and asked for may take now, those kept not counted: the store's room (`TileStore.roomBytes`) */
   budget?: number;
+  /**
+   * squares (`geoTileSquare`'s coordinates: west longitude, minus north latitude, east, minus
+   * south) whose tiles are held in down to the final ones, whatever the view, wanted first:
+   * what is placed on the ground there settles on the finest data (`ReliefSampler.pin`)
+   */
+  pinned?: [number, number, number, number][];
   tilesIn: DataTileInfo[];
   tilesOut: number[];
 };
@@ -134,9 +141,11 @@ export function dataTileQuadtreeInfo(
  * What the data tiles load (documents/tiles-redesign.md, "The design"), on the companion: the
  * tiles the view draws when all are in — a tile holding all the data never split, another split
  * once its cells span more than `cellPixels` — and the level a zoom-out or a turn draws from
- * next (each drawn tile's parent and its siblings), fetched ahead, all within the budget. It
- * knows the tiles by their {@link DataTileInfo} alone. What is drawn is chosen apart, on the
- * main thread, from the tiles in (`DataTileDrawing`): this frame's latency delays loading only.
+ * next (each drawn tile's parent and its siblings), fetched ahead, and the tiles under the
+ * pinned squares down to the final ones, wanted first (`DataTileFrameInput.pinned`), all within
+ * the budget. It knows the tiles by their {@link DataTileInfo} alone. What is drawn is chosen
+ * apart, on the main thread, from the tiles in (`DataTileDrawing`): this frame's latency delays
+ * loading only.
  */
 export class DataTileFrame {
   private readonly rules: Required<DataTileChoiceRules>;
@@ -217,6 +226,20 @@ export class DataTileFrame {
     // A tile not in yet: as large as those in are, on average.
     const typical =
       known.size > 0 ? this.knownBytes / known.size : DATA_TILE_GUESS;
+    // The pinned: held down to the final tiles, the first missing on each path wanted ahead of
+    // the view's; within the budget, as what is shown is.
+    const pinning =
+      input.pinned && input.pinned.length > 0
+        ? selectPinnedTiles({
+            squares: input.pinned,
+            info: key => {
+              const tile = known.get(key);
+              return tile ? { leaf: tile.final } : undefined;
+            },
+            maxDepth: rules.maxDepth,
+            layout,
+          })
+        : null;
     // Never let go, so held whatever is chosen, and outside the budget: the base level.
     const kept: number[] = [];
     let keptBytes = 0;
@@ -228,7 +251,7 @@ export class DataTileFrame {
     const fit = fitTileBudget({
       capacity: (input.budget ?? this.budget) + keptBytes,
       size: key => known.get(key)?.bytes ?? typical,
-      keep: kept,
+      keep: pinning ? [...kept, ...pinning.keep] : kept,
       steps: ERROR_STEPS.length - 1,
       choose: step => {
         const selection = choose(ERROR_STEPS[step]);
@@ -239,11 +262,12 @@ export class DataTileFrame {
           .sort((a, b) => b.priority - a.priority);
         return {
           held: [
+            ...(pinning?.keep ?? []),
             ...selection.draw,
             ...selection.split,
             ...(ahead ? selection.prefetched : []),
           ],
-          want,
+          want: pinning ? [...pinning.want, ...want] : want,
           selection,
         };
       },

@@ -20,6 +20,7 @@ import { useCompanionTask } from '../../hooks/useCompanionTask';
 import { useGenerator } from '../../hooks/useGenerator';
 import { releaseMaterial } from '../../rendering/precompile';
 import {
+  DATA_TILE_MESHES,
   DATA_TILE_PARTS,
   dataTileBytes,
   dataTileWithMeshes,
@@ -40,6 +41,7 @@ import {
   DATA_TILE_BASE_DEPTH,
   DataTileSelection,
 } from '../../sdk/tiles/data-tile-selection';
+import { geoSquareOver, geoTileSquare } from '../../sdk/tiles/geo-tile-globe';
 import { TileStore } from '../../sdk/tiles/tile-store';
 import {
   CAMERA_PROBE_ORDER,
@@ -59,7 +61,11 @@ import {
   type ReliefLook,
   type ReliefSeabed,
 } from '../Scenery/scenery-relief-look';
-import type { ReliefSampler } from '../Scenery/scenery-relief-sampler';
+import {
+  createDataTileReliefSampler,
+  ReliefPins,
+  type ReliefSampler,
+} from '../Scenery/scenery-relief-sampler';
 import { reliefStoreSlots } from '../Scenery/scenery-relief-store';
 import {
   createReliefTilePlainMaterial,
@@ -204,8 +210,8 @@ export type GeoReliefProps = {
   /** Told what the tiles draw and hold, every few frames */
   onStats?: (stats: GeoReliefStats) => void;
   /**
-   * told the relief's sampler (see `ReliefSampler`), for what is placed on the relief.
-   * ⏳ Not yet told with the data tiles
+   * told the relief's sampler (see `ReliefSampler`), for what is placed on the relief: a new one
+   * whenever a tile under a pin comes in, and null once gone
    */
   onSampler?: (sampler: ReliefSampler | null) => void;
   /**
@@ -254,11 +260,12 @@ function dataMaterial(material: ShaderMaterial): ShaderMaterial {
  * comes and goes.
  *
  * ⏳ Moving to the data tiles (documents/tiles-redesign.md), not yet: the ground past the
- * camera's far plane, the ground handed to a `SceneryStage`'s occupants and `onSampler`, and
- * `onProgress`. Contour labels are found on the tiles drawn; a `GeoTileLayer` with `drape` draws
- * its draws again; `GeoSymbols`, labels lifted over land, the sea's depth and the camera's
- * navigation read its heights (`WorldReliefHeights`). See-through over the fields and the stage's
- * area, and the occupants' outlines and cut, are as before.
+ * camera's far plane, the ground handed to a `SceneryStage`'s occupants, and `onProgress`. Contour
+ * labels are found on the tiles drawn; a `GeoTileLayer` with `drape` draws its draws again;
+ * `GeoSymbols`, labels lifted over land, the sea's depth and the camera's navigation read its
+ * heights (`WorldReliefHeights`); `onSampler` hands out a sampler of its tiles, which what is
+ * placed with it pins. See-through over the fields and the stage's area, and the occupants'
+ * outlines and cut, are as before.
  *
  * One `GeoRelief` to a `World`.
  *
@@ -295,6 +302,7 @@ export const GeoRelief = ({
   waterline,
   skirts = true,
   onStats,
+  onSampler,
 }: GeoReliefProps) => {
   const world = useWorld();
   const relief = useWorldRelief();
@@ -696,6 +704,64 @@ export const GeoRelief = ({
     scenery?.definesKey,
   ]);
 
+  // What is placed on the relief pins the ground under it (see `ReliefSampler`): its squares
+  // (world X/Z on the level plane) laid on the tiles' (`geoTileSquare`'s), found again when the
+  // pins or the globe change, and held in down to the final tiles by the selection.
+  const pins = useMemo(() => new ReliefPins(), []);
+  const geoPins = useRef<{
+    from: unknown;
+    version: number;
+    squares: [number, number, number, number][];
+  }>({ from: null, version: -1, squares: [] });
+  const pinnedSquares = () => {
+    const squares = pins.squares;
+    const known = geoPins.current;
+    if (globe && (known.from !== squares || known.version !== globe.version))
+      geoPins.current = {
+        from: squares,
+        version: globe.version,
+        squares: globe.frame
+          ? squares.map(square => geoSquareOver(globe, square))
+          : [],
+      };
+    return geoPins.current.squares;
+  };
+  // A tile in with its meshes under a pin: the sampler made anew (once a frame, in `read`), the
+  // signal for what settled on the ground to settle again.
+  const pinnedIn = useRef(false);
+  useEffect(() => {
+    if (!tiles) return;
+    return tiles.store.onChange((key, tile) => {
+      if (!tile || !(tile.parts & DATA_TILE_MESHES)) return;
+      const [x0, z0, size] = geoTileSquare(key);
+      for (const [a0, b0, a1, b1] of geoPins.current.squares)
+        if (a0 <= x0 + size && b0 <= z0 + size && a1 >= x0 && b1 >= z0) {
+          pinnedIn.current = true;
+          return;
+        }
+    });
+  }, [tiles]);
+  const [samplerVersion, setSamplerVersion] = useState(0);
+  const store = tiles?.store ?? null;
+  const sampler = useMemo(
+    () =>
+      store && globe
+        ? createDataTileReliefSampler(store, globe, pins, maxDepth)
+        : null,
+    // A new one is the signal to settle again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [store, globe, pins, maxDepth, samplerVersion],
+  );
+  const announceSampler = useRef(onSampler);
+  useEffect(() => {
+    announceSampler.current = onSampler;
+  });
+  const handsSampler = !!onSampler;
+  useEffect(() => {
+    if (handsSampler) announceSampler.current?.(sampler);
+  }, [sampler, handsSampler]);
+  useEffect(() => () => announceSampler.current?.(null), []);
+
   const generation = useRef(0);
   const instance = useCompanionTask(dataTileFrameTask, init, () =>
     view!.input(generation.current),
@@ -709,6 +775,7 @@ export const GeoRelief = ({
     view && active
       ? state => {
           camera.updateMatrixWorld();
+          tiles?.selection.pin(pinnedSquares());
           view.select(
             camera,
             state.size.height * state.viewport.dpr,
@@ -727,6 +794,10 @@ export const GeoRelief = ({
             visible && shown,
             camera.position,
           );
+          if (pinnedIn.current) {
+            pinnedIn.current = false;
+            setSamplerVersion(version => version + 1);
+          }
           if (onStats && view.stats && frames.current++ % 10 === 0)
             onStats(view.stats);
         }

@@ -1,3 +1,4 @@
+import { Matrix4, PerspectiveCamera } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import {
   BALANCE_TILE_PRIORITY,
@@ -15,8 +16,14 @@ import {
   tileParent,
   tileSquare,
 } from '../src/sdk/tiles/tile-keys';
-import { geoTileKeyAt } from '../src/sdk/tiles/geo-tile-keys';
+import { geoTileKeyAt, geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
 import { DATA_TILE_EDGE_LEVELS } from '../src/sdk/geometries/data-tile';
+import {
+  DataTileFrame,
+  type DataTileInfo,
+} from '../src/sdk/tiles/data-tile-frame';
+import { pixelsPerUnit } from '../src/sdk/utils/lod';
+import { earth, place } from './relief-frame-harness';
 import {
   DATA_TILE_SKIRT_MARGIN,
   dataTileSkirts,
@@ -863,6 +870,74 @@ describe('selectPinnedTiles', () => {
       maxDepth: 2,
     });
     expect(keep.sort()).toEqual(path(105, 105, 2).sort());
+  });
+});
+
+describe('DataTileFrame and pinned squares', () => {
+  // Over the field from 2 km up, and a pin over Africa, where no view from there holds a tile.
+  const globe = earth();
+  const camera = new PerspectiveCamera(60, 1860 / 1008, 1, 5e7);
+  place(globe, camera, { lat: 58.44, lon: 1.89, altitude: 2000 });
+  const view = new Matrix4().multiplyMatrices(
+    camera.projectionMatrix,
+    camera.matrixWorldInverse,
+  );
+  const info = (key: number, final = false): DataTileInfo => {
+    const cell = (geoTileRegion(key)[2] * (Math.PI / 180) * 6_371_000) / 128;
+    return {
+      key,
+      final,
+      cell,
+      min: 0,
+      max: 0,
+      bytes: 1000,
+      errors: [2 * cell, cell, cell / 2],
+    };
+  };
+  const [lon, lat] = [20.3, 9.7];
+  // `geoTileSquare`'s coordinates: west, minus north, east, minus south.
+  const square: [number, number, number, number] = [
+    lon - 0.001,
+    -(lat + 0.001),
+    lon + 0.001,
+    -(lat - 0.001),
+  ];
+  const path = [0, 1, 2, 3, 4].map(depth => geoTileKeyAt(depth, lon, lat));
+  const next = geoTileKeyAt(5, lon, lat);
+  const run = (tilesIn: DataTileInfo[], pinned?: (typeof square)[]) =>
+    new DataTileFrame().frame({
+      now: 0,
+      globe: globe.state(),
+      eye: camera.position.toArray(),
+      view: view.toArray(),
+      reversedDepth: false,
+      perUnit: pixelsPerUnit(camera, 1008)(1),
+      seen: 300_000,
+      keptDepth: 3,
+      pinned,
+      tilesIn,
+      tilesOut: [],
+    });
+
+  it('holds the tiles under a pin down to the final ones, whatever the view, the missing wanted first', () => {
+    const tilesIn = path.map(key => info(key));
+    const plain = run(tilesIn);
+    expect(plain.held).not.toContain(path[4]);
+    expect(plain.want.map(w => w.key)).not.toContain(next);
+
+    const pinned = run(tilesIn, [square]);
+    expect(pinned.held).toEqual(expect.arrayContaining(path));
+    expect(pinned.want[0]).toMatchObject({
+      key: next,
+      priority: PINNED_TILE_PRIORITY,
+    });
+
+    // In and final, the path ends there: held, nothing more wanted under the pin.
+    const done = run([...tilesIn, info(next, true)], [square]);
+    expect(done.held).toEqual(expect.arrayContaining([...path, next]));
+    expect(done.want.some(w => w.priority === PINNED_TILE_PRIORITY)).toBe(
+      false,
+    );
   });
 });
 
