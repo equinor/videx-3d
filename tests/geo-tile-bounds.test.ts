@@ -1,6 +1,11 @@
 import { Frustum, Matrix4, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { GeoTileBounds } from '../src/components/Layers/geo-tile-layer';
+import {
+  createGeoTileStore,
+  GeoTileBounds,
+  geoTileSlotOf,
+  geoTileSlots,
+} from '../src/components/Layers/geo-tile-layer';
 import { getProjectionDefFromUtmZone } from '../src/sdk/projection/crs';
 import { Globe } from '../src/sdk/projection/globe';
 import { geoTileKeyAt, geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
@@ -121,4 +126,47 @@ describe('GeoTileBounds', () => {
       expect(farther).toEqual([]);
     });
   }
+});
+
+describe('geoTileSlotOf', () => {
+  it('puts a tile with something on it in a slot, and an empty one in none', async () => {
+    // Tiles of 8 texels a side, one channel: 10² values with their border.
+    const texels = 10 * 10;
+    const [full, empty] = [geoTileKeyAt(6, 5, 55), geoTileKeyAt(6, 8, 52)];
+    const store = createGeoTileStore(
+      'field:test',
+      {
+        covers: () => true,
+        load: async key => ({
+          key,
+          data: key === full ? new Uint8Array(texels) : new Uint8Array(0),
+          leaf: false,
+          empty: key !== full,
+        }),
+      },
+      1000,
+    );
+    store.use(
+      {},
+      [],
+      [full, empty].map(key => ({ key, priority: 1 })),
+    );
+    store.flush();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const slots = geoTileSlots(store, {}, 2, 8, { channels: 1 });
+    expect(geoTileSlotOf(store, slots, empty)).toBe(-1);
+    expect(geoTileSlotOf(store, slots, full)).toBe(0);
+    // One slot taken: the other is still free.
+    expect(
+      slots.textures.put({
+        key: 0,
+        data: new Uint8Array(texels),
+        leaf: false,
+        empty: false,
+      }),
+    ).toBe(1);
+    // An empty tile counts as a few bytes, not none.
+    expect(store.heldBytes).toBe(texels + 64);
+    store.dispose();
+  });
 });

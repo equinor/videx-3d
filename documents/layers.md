@@ -122,6 +122,7 @@ other area data (a raster, a heat map). It takes two things, both kept stable (`
 
 ```tsx
 const source: GeoTileLayerSource = {
+  key: `heat:${datasetId}`,                 // what the tiles are made from: layers of one key share them
   size: 64,                                 // texels a side, a border of one aside
   format: { channels: 4, type: 'u8' },      // R, RG or RGBA; 'u8', 'f16' or 'f32'
   covers: key => index.over(key).length > 0, // is anything over the geographic tile?
@@ -139,8 +140,17 @@ const shader: GeoTileLayerShader = {
 
 - **A tile** (`GeoTileContent`) is `size + 2` texels a side, row by row from the north-west,
   with a `leaf` (nothing finer to see: never split) and an `empty` flag (nothing on it: it
-  holds no texels and no slot). The tiles in sit in one texture array (`GeoTileTextures`),
-  a slot each, at most 512 or the GPU's limit.
+  holds no texels and no slot).
+- **Its tiles' store** (`TileStore`, see [tiles.md](./tiles.md#the-store)): in a `World`, shared
+  by every layer whose source has the same `key`, `size` and `format`
+  (`TileRegistry.shareStore`, under `field:<size>:<format>:<key>`), so the same data is loaded
+  once, kept within the World's tile budget beside the relief's, and let go with the last layer
+  drawing it; a source without a `key` has a store of its own. Outside a `World`, the layer's
+  own, as many tiles as most of its slots hold. Its tiles are put in a texture array of the
+  store's in each renderer (`GeoTileTextures`, `field` slots: at most 512 or the GPU's limit),
+  shared by its layers there, a slot taken as a tile is drawn and given back the least recently
+  used first; an empty tile takes none. A layer keeps the slots of what it draws every frame,
+  so another layer of the store cannot take them.
 - **The sampling** reads them through `geoTileRead(slot, uv)` (filtered as the format
   says), `geoTileFetch(slot, uv)` (the texel under it) and `geoTileTexel(uv)`; `texelMetres`
   is a texel's width along a meridian, for sizes given in metres. Both a tile and the tile it
@@ -284,7 +294,7 @@ from meshes of the polygons — a `GeoTileLayer`, `water` `'clear'` by default:
   (`generateOverlayTile`) where it is registered, else on the main thread; only the polygons
   over a tile are sent to it (`packOverlayShapes`), so a feed of new polygons needs nothing
   of the store.
-- **Chosen where there are polygons** (`OverlayFeatureIndex`, by their bounds) and split until
+- **Chosen where there are polygons** (`GeoFeatureIndex`, by their bounds) and split until
   a texel spans no more than `texelPixels` (2) pixels: edges stay sharp at any zoom, a
   distance field magnifies well. A tile no edge comes near is a leaf (wholly inside or
   outside), so the inside of a large polygon is never split. A polygon smaller than a texel
@@ -296,7 +306,12 @@ from meshes of the polygons — a `GeoTileLayer`, `water` `'clear'` by default:
   fixed height (or between the lowest and highest ground, draped), on a globe placed once —
   are kept between frames (`GeoTileBounds`), so
   choosing costs a few vector operations a tile rather than `geoTileInView`'s placements.
-  An empty tile holds no texels, so the streamer's budget goes to what is drawn.
+  An empty tile holds no texels and no slot, so the budget and the slots go to what is drawn.
+- **Shared by their polygons** (`key` `polygons:<band>:<hash>`, `overlayShapesKey`: every
+  polygon's id and coordinates, in order): two `GeoPolygons` of the same polygons in a `World`
+  share one store and its tiles, whatever their styles (each draws its own from the tiles' ids).
+  Another order, or a point moved, is another key: a new store, the old one let go with its last
+  layer (measured in `Discoveries`: `producingOnly` swaps the store, the old disposed).
 - **Never a blur while loading, never a hole.** The relief must load a tile to know whether
   to split it; an overlay's tile is flat with no error, so whether it splits is known without
   it. A tile too coarse to bring in — its texels wider on screen than `fallbackPixels`

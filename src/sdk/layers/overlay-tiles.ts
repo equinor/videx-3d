@@ -86,6 +86,48 @@ export function packOverlayShapes(
 }
 
 /**
+ * What polygons' overlay tiles are made from, as a key: their ids and coordinates, in order —
+ * every value's bits in two 32-bit hashes of their own, with how many shapes and points there
+ * are. The same polygons give the same key, so layers drawing them share their tiles
+ * (`GeoTileLayerSource.key`); a point moved, or the shapes in another order, another.
+ *
+ * @group Layers
+ */
+export function overlayShapesKey(
+  shapes: { id: number; polygon: PlanarPolygonCoordinates }[],
+): string {
+  const value = new Float64Array(1);
+  const words = new Uint32Array(value.buffer);
+  let a = 0x811c9dc5;
+  let b = 0x9e3779b9;
+  let points = 0;
+  const add = (x: number) => {
+    value[0] = x;
+    for (let i = 0; i < 2; i++) {
+      a = Math.imul(a ^ words[i], 16777619);
+      b = Math.imul(b ^ words[i], 0x85ebca6b);
+      b ^= b >>> 13;
+    }
+  };
+  for (const { id, polygon } of shapes) {
+    add(id);
+    add(polygon.length);
+    for (const part of polygon) {
+      add(part.length);
+      for (const ring of part) {
+        add(ring.length);
+        for (const [lon, lat] of ring) {
+          add(lon);
+          add(lat);
+          points++;
+        }
+      }
+    }
+  }
+  return `${shapes.length}:${points}:${(a >>> 0).toString(36)}:${(b >>> 0).toString(36)}`;
+}
+
+/**
  * An overlay tile: polygons over a geographic tile (`geo-tile-keys`), as `size + 2`
  * texels a side — the tile's `size`, and a border of one all round so neighbours filter
  * alike across their edge — RGBA, row by row from the north-west:

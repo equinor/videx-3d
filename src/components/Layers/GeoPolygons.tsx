@@ -13,6 +13,7 @@ import {
   buildOverlayTile,
   OVERLAY_TILE_BAND,
   OVERLAY_TILE_SIZE,
+  overlayShapesKey,
   packOverlayShapes,
   type OverlayTile,
 } from '../../sdk/layers/overlay-tiles';
@@ -97,29 +98,32 @@ export const GeoPolygons = <P,>({
 }: GeoPolygonsProps<P>) => {
   const features = useGeoFeatures(data);
 
-  // Each feature's id is its place among the features: its styles are found by it.
-  const index = useMemo(
-    () =>
-      new GeoFeatureIndex(
-        features.flatMap((feature, id) =>
-          feature.geometry instanceof PlanarPolygonGeometry
-            ? [
-                {
-                  value: {
-                    id,
-                    polygon: feature.geometry
-                      .coordinates as PlanarPolygonCoordinates,
-                  },
-                  bounds: feature.bounds,
-                },
-              ]
-            : [],
-        ),
+  // Each feature's id is its place among the features: its styles are found by it. What its
+  // tiles are made from, as a key: layers of the same polygons share them.
+  const { index, tilesKey } = useMemo(() => {
+    const shapes = features.flatMap((feature, id) =>
+      feature.geometry instanceof PlanarPolygonGeometry
+        ? [
+            {
+              shape: {
+                id,
+                polygon: feature.geometry
+                  .coordinates as PlanarPolygonCoordinates,
+              },
+              bounds: feature.bounds,
+            },
+          ]
+        : [],
+    );
+    return {
+      index: new GeoFeatureIndex(
+        shapes.map(({ shape, bounds }) => ({ value: shape, bounds })),
         OVERLAY_TILE_BAND,
         OVERLAY_TILE_SIZE,
       ),
-    [features],
-  );
+      tilesKey: `polygons:${OVERLAY_TILE_BAND}:${overlayShapesKey(shapes.map(({ shape }) => shape))}`,
+    };
+  }, [features]);
 
   const styles = useMemo(() => new GeoTileStyles(2), []);
   useEffect(() => () => styles.dispose(), [styles]);
@@ -161,6 +165,7 @@ export const GeoPolygons = <P,>({
     if (index.count === 0) return null;
     let worker = true;
     return {
+      key: tilesKey,
       size: OVERLAY_TILE_SIZE,
       covers: key => index.over(key).length > 0,
       load: async key => {
@@ -177,7 +182,7 @@ export const GeoPolygons = <P,>({
         return buildOverlayTile(shapes, key, OVERLAY_TILE_SIZE);
       },
     };
-  }, [index, generate]);
+  }, [index, tilesKey, generate]);
 
   return (
     <GeoTileLayer source={source} shader={shader} water={water} {...options} />

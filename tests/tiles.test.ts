@@ -1812,6 +1812,45 @@ describe('TileRegistry', () => {
     expect(order).toEqual(['select 7', 'read 7', 'flush a', 'flush b']);
     expect([a.room, b.room]).toEqual([50, 70]);
   });
+
+  it('shares a store by name: made once, flushed with the others, disposed with its last user', () => {
+    const made: { disposed: boolean; flushed: number }[] = [];
+    const create = () => {
+      const store = {
+        key: 'field',
+        heldBytes: 0,
+        disposed: false,
+        flushed: 0,
+        setRoom: () => {},
+        flush: () => {
+          store.flushed++;
+        },
+        dispose: () => {
+          store.disposed = true;
+        },
+      };
+      made.push(store);
+      return store;
+    };
+    const registry = new TileRegistry();
+    const one = registry.shareStore('field:x', create);
+    const two = registry.shareStore('field:x', create);
+    expect(two.store).toBe(one.store);
+    expect(made).toHaveLength(1);
+    expect(registry.store('field:x')).toBe(one.store);
+    registry.flush();
+    expect(made[0].flushed).toBe(1);
+    // Let go of twice, the first user counts once.
+    one.release();
+    one.release();
+    expect(made[0].disposed).toBe(false);
+    two.release();
+    expect(made[0].disposed).toBe(true);
+    expect(registry.store('field:x')).toBeNull();
+    // Asked for again: a new one.
+    registry.shareStore('field:x', create);
+    expect(made).toHaveLength(2);
+  });
 });
 
 describe('dataTileSkirts', () => {

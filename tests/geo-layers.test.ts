@@ -17,6 +17,7 @@ import {
 import {
   buildOverlayTile,
   OVERLAY_TILE_BAND,
+  overlayShapesKey,
   packOverlayShapes,
 } from '../src/sdk/layers/overlay-tiles';
 import { advanceTrack, courseToHeading, knots } from '../src/sdk/layers/tracks';
@@ -242,6 +243,20 @@ describe('buildOverlayTile', () => {
     expect(inside.empty).toBe(false);
     const none = buildOverlayTile(packOverlayShapes([]), key, size);
     expect(none.empty).toBe(true);
+  });
+
+  it('keys the same polygons alike, and others apart: a point moved, or another order', () => {
+    const shapes = [
+      { id: 7, polygon: a },
+      { id: 300, polygon: b },
+    ];
+    const copy = JSON.parse(JSON.stringify(shapes)) as typeof shapes;
+    expect(overlayShapesKey(copy)).toBe(overlayShapesKey(shapes));
+    copy[1].polygon[0][0][2] = [mid + span / 4, midLat + 1e-9];
+    expect(overlayShapesKey(copy)).not.toBe(overlayShapesKey(shapes));
+    expect(overlayShapesKey([shapes[1], shapes[0]])).not.toBe(
+      overlayShapesKey(shapes),
+    );
   });
 });
 

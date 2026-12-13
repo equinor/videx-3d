@@ -488,7 +488,8 @@ A `TileStore` (`tile-store.ts`) is one source's tiles, whoever reads them:
   `slots`, no more than the GPU's array textures hold), of which a `Scenery`'s ground maps may
   take `RELIEF_GROUND_MAP_SLOTS` (192) in the frame they are drawn, the relief drawing from the
   rest (`reliefDrawSlots`). A map draws in a context of its own, with slots of its own there
-  (64 to 512, by its size).
+  (64 to 512, by its size). A `GeoTileLayer`'s (`geoTileSlots`, `field`): its texels, a
+  `GeoTileTextures` layer each, an empty tile none.
 - **Its answers:** `heightAt` (the finest tile in over a point) and `baseHeightAt` (the base
   level's), null outside the extent, in a hole or before a tile is in: never a default.
 
@@ -502,6 +503,14 @@ every frame task at 0: every selection chooses (`select`), then every reader rea
 then each store is flushed with the room the others leave it. Negative, so the host keeps its
 render loop. The budget is the `World`'s `tileBudget` (`TILE_BUDGET`, 512 MB), shared by all its
 stores, their base levels outside it.
+
+**Stores shared by what they are made from** (`shareStore`, `useSharedTileStore`): a name says
+what a store's tiles are made from, and every user of the name gets the same store, made by the
+first and disposed with the last; it is added as any other, so its tiles count in the budget and
+it is flushed in the World's frame, and a reader finds it by name. A `GeoTileLayer`'s is
+`field:<size>:<format>:<key>`, its source's `key` saying what its texels are made from
+(`GeoPolygons`': its polygons, hashed). Outside a `World` the user makes a store of its own, and
+flushes it.
 
 ### Generators and workers
 
@@ -1170,7 +1179,10 @@ test covers: check those in the browser (the `Earth` story; the seam audit, `win
   ground over each cell (an envelope); until then they lie on the drawn ground.
 - **Each drawn point's heights once a frame** in a small pass, a texel a point, which the tubes
   read, rather than every ring vertex working out both nodes' heights: some 18 times less.
-- **`GeoTileLayer` onto the core** (a field source and its selection), and regional surfaces as
-  stores of their own once there is data for them.
+- **`GeoTileLayer`'s choice onto the core** (its tiles are in a store shared by key since
+  2026-12-13; it still chooses them itself, by its texels on screen): a selection, published
+  and ordered, that may follow another's drawing — a draped layer the relief's
+  (tiles-redesign.md, the migration, step 8). And regional surfaces as stores of their own once
+  there is data for them.
 - **Overlays on the sea's surface:** polygons drawn over the sea are lifted; waves higher than the
   lift show through close up (layers.md, "Later").

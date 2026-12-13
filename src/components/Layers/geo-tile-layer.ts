@@ -26,6 +26,7 @@ import { DATA_TILE_CELLS } from '../../sdk/geometries/data-tile';
 import type { Globe } from '../../sdk/projection/globe';
 import { geoTileRegion } from '../../sdk/tiles/geo-tile-keys';
 import { tileAddress, tileParent } from '../../sdk/tiles/tile-keys';
+import { TileStore, type TileSlots } from '../../sdk/tiles/tile-store';
 import type { SceneryMaterial } from '../Scenery/scenery-material';
 import { scenerySeaDefines } from '../Scenery/scenery-stage';
 import fragmentTemplate from './shaders/geo-tile-fragment.glsl';
@@ -78,6 +79,80 @@ export type GeoTileContent = {
   empty: boolean;
 };
 
+/** Bytes a geographic tile layer's tile of `size` texels a side (its border aside) holds in `format`. */
+export function geoTileBytes(size: number, format: GeoTileFormat = {}): number {
+  const { channels = 4, type = 'u8' } = format;
+  const n = size + 2;
+  return n * n * channels * (type === 'u8' ? 1 : type === 'f16' ? 2 : 4);
+}
+
+/** What a geographic tile layer's store loads from (`GeoTileLayerSource`, with its `load`). */
+export type GeoTileStoreSource = {
+  covers: (key: number) => boolean;
+  load: (key: number) => Promise<GeoTileContent>;
+};
+
+/**
+ * A geographic tile layer's tiles (`TileStore`): `name` says what they are made from, so
+ * layers of the same name share them. No base level. An empty tile holds no texels, and is
+ * counted as a few bytes. `room` is what they may hold outside a `World`; in one, the budget
+ * sets it.
+ */
+export function createGeoTileStore(
+  name: string,
+  source: GeoTileStoreSource,
+  room: number,
+): TileStore<GeoTileContent> {
+  return new TileStore<GeoTileContent>(
+    {
+      key: name,
+      load: key => source.load(key),
+      bytes: tile => Math.max(tile.data.byteLength, 64),
+      covers: source.covers,
+    },
+    { room },
+  );
+}
+
+/** A layer store's tiles in a renderer's texture slots: shared by every layer of the store there. */
+export type GeoTileSlots = TileSlots<
+  GeoTileContent,
+  GeoTileContent,
+  GeoTileTextures
+>;
+
+/**
+ * `store`'s tiles in `renderer`'s texture slots, `slots` of them (`size` and `format` the
+ * layer's), made by the first layer to ask there.
+ */
+export function geoTileSlots(
+  store: TileStore<GeoTileContent>,
+  renderer: object,
+  slots: number,
+  size: number,
+  format: GeoTileFormat,
+): GeoTileSlots {
+  return store.slots(
+    renderer,
+    'field',
+    () => new GeoTileTextures(slots, size, format),
+    tile => tile,
+  );
+}
+
+/**
+ * The slot tile `key` is drawn from: put in one if it has none (`TileSlots.slotOf`); -1 while it
+ * is not in, when it is empty (nothing drawn on it holds no slot), and while every slot is used.
+ */
+export function geoTileSlotOf(
+  store: TileStore<GeoTileContent>,
+  slots: GeoTileSlots,
+  key: number,
+): number {
+  const tile = store.get(key);
+  return tile && !tile.empty ? slots.slotOf(key, tile) : -1;
+}
+
 /**
  * The tiles in, one layer each of a texture array, by slot.
  */
@@ -117,12 +192,6 @@ export class GeoTileTextures {
     this.texture.unpackAlignment = 1;
     this.texture.needsUpdate = true;
     for (let slot = slots - 1; slot >= 0; slot--) this.free.push(slot);
-  }
-
-  /** Bytes a tile takes. */
-  get tileBytes() {
-    const n = this.size + 2;
-    return n * n * this.channels * this.texture.image.data!.BYTES_PER_ELEMENT;
   }
 
   /** Put a tile in a free slot, and return it: -1 when none is free. */

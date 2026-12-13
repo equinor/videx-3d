@@ -713,13 +713,13 @@ under the seabed lies at other distances from the camera, with other spacing, th
 | `TileStreamer` | a store's cache (`TileStore.streamer`) |
 | `selectQuadtreeTiles`, `selectGeoMapTiles`, `selectPinnedTiles` | a selection's choice |
 | `DataTileDrawing`, `TileTransitions` | a selection's draws and swaps (a surface's, a field's) |
-| `GeoTileTextures`, `SceneryReliefTileTextures` | a store's slots per renderer and kind (`TileSlots`; the relief's built) |
+| `GeoTileTextures`, `SceneryReliefTileTextures` | a store's slots per renderer and kind (`TileSlots`; the relief's built, a layer's too: `field`) |
 | `DataTileHost` | gone: the relief's store (`TileStore`) and its main selection (`DataTileSelection`) |
 | `DataTileFrame`, on the companion | the main selection's wants, the store's room with each run |
 | `DataTilesView` | the main selection driven (`select`) and drawn (`read`), its slots the store's |
 | `SceneryReliefHub` | a selection's published drawing (data tiles only) |
 | `useReliefTileLoader`, the ground maps' grids, `GeoMap`'s loader | readers of the relief's store (the ground maps: done, [below](#ground-maps-from-the-tiles-2026-12-08); `GeoMap`: done, with a selection of its own, [below](#the-minimaps-selection-and-parts-on-demand-2026-12-08); of another relief, a store of its own, the loader gone: [the migration](#the-migration-2026-12-10), step 7) |
-| `GeoTileLayer` | a field source and its selection; its drape a reader of the relief's |
+| `GeoTileLayer` | a field source and its selection; its drape a reader of the relief's (its store, shared by key: done, [the migration](#the-migration-2026-12-10), step 8) |
 
 ### Order
 
@@ -1477,6 +1477,21 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
      was 5.6 (64 slots, which a minimap needs at 6 km across). A tile only partly in view is
      uploaded whole, and covers 16 times the ground: over the session 228 tiles and 35 MB built
      where it was some 1 700 tiles and 18.7 MB.
+8. **Layer stores shared by key** (2026-12-13): a `GeoTileLayer`'s tiles are a `TileStore` (no
+   base level, `covers`, an empty tile counted as 64 bytes), not a streamer of its own. In a
+   `World`, stores are shared by name (`TileRegistry.shareStore`, `useSharedTileStore`: made by
+   the first user, disposed with the last), so the layer's is
+   `field:<size>:<format>:<key>`, its source's new `key` saying what its texels are made from
+   (`GeoPolygons`': `overlayShapesKey`, its polygons' ids and coordinates hashed); its tiles count
+   in the World's budget beside the relief's, flushed in the World's frame. Outside a `World`,
+   the layer's own, as many tiles as 90 % of its slots hold (the old budget), flushed by the
+   layer. Its texels are the store's slots in the renderer (`geoTileSlots`, `field`), shared by
+   its layers there: taken as a tile is drawn, an empty tile none, and kept every frame for what
+   the layer draws (`TileSlots.touch`) even while it chooses nothing new. Where it was, all of a
+   layer's tiles in held slots from their load. The layer still chooses its tiles itself (C:
+   a selection that may follow another's drawing). Checked in `Discoveries`: one store of the
+   discoveries (154 of 512 slots at the story's pose, 194 over the shelf), `producingOnly`
+   another, the first disposed; settled frames the same as before (over the shelf identical).
 
 ### The relief in the field model story (2026-12-11, fixed)
 

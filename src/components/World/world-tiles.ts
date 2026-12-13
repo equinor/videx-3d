@@ -5,10 +5,12 @@ import {
   useContext,
   useEffect,
   useRef,
+  useState,
   useSyncExternalStore,
 } from 'react';
 import {
   TileRegistry,
+  type SharedTileStore,
   type TilePhase,
   type TileSelectionLike,
 } from '../../sdk/tiles/tile-registry';
@@ -88,4 +90,43 @@ export function useTileSelection<
     subscribe,
     () => registry?.selection<T>(name) ?? null,
   );
+}
+
+/**
+ * A store under `name` made by `create`: in a `World`, its tiles' store shared with every other
+ * user of the name (`TileRegistry.shareStore`), within its budget and flushed in its frame; outside
+ * one, a store of the caller's own (`own`), which the caller flushes. Null for no name or no
+ * `create`, and until made: in an effect, so a remount takes another share. `create` is read
+ * when the name changes; let go of on unmount, or for another name.
+ */
+export function useSharedTileStore<T extends SharedTileStore>(
+  name: string | null,
+  create: (() => T) | null,
+): { store: T; own: boolean } | null {
+  const registry = useWorldTiles();
+  const latest = useRef(create);
+  latest.current = create;
+  const made = create !== null;
+  const [held, setHeld] = useState<{
+    name: string;
+    store: T;
+    own: boolean;
+  } | null>(null);
+  useEffect(() => {
+    const make = latest.current;
+    if (name === null || !make) return;
+    const share = registry
+      ? registry.shareStore(name, make)
+      : (() => {
+          const store = make();
+          return { store, release: () => store.dispose() };
+        })();
+    const value = { name, store: share.store, own: !registry };
+    setHeld(value);
+    return () => {
+      setHeld(was => (was === value ? null : was));
+      share.release();
+    };
+  }, [registry, name, made]);
+  return held && held.name === name ? held : null;
 }

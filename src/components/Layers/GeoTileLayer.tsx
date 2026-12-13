@@ -33,7 +33,6 @@ import {
 import type { DataTileDraw } from '../../sdk/tiles/data-tile-draws';
 import type { DataTileSelection } from '../../sdk/tiles/data-tile-selection';
 import { tileAddress } from '../../sdk/tiles/tile-keys';
-import { TileStreamer } from '../../sdk/tiles/tile-streamer';
 import {
   tileOffsetIn,
   TileTransitions,
@@ -47,7 +46,11 @@ import { useScenerySea } from '../Scenery/scenery-context';
 import { useCameraSite } from '../../hooks/useCameraSite';
 import { dataTilesViewOf } from '../Scenery/data-tiles-view';
 import { useWorldRelief } from '../World/world-relief';
-import { RELIEF_TILES_MAIN, useTileSelection } from '../World/world-tiles';
+import {
+  RELIEF_TILES_MAIN,
+  useSharedTileStore,
+  useTileSelection,
+} from '../World/world-tiles';
 import {
   GEO_TILE_DATA_TEXELS,
   GeoTileDataMirror,
@@ -56,11 +59,15 @@ import {
 import {
   createGeoTileMaterial,
   createGeoTilePatch,
+  createGeoTileStore,
   GEO_TILE_ATTRIBUTES,
   GEO_TILE_FLAT_CELLS,
   GEO_TILE_IDENTITY,
   GEO_TILE_MAX_INSTANCES,
   GeoTileBounds,
+  geoTileBytes,
+  geoTileSlotOf,
+  geoTileSlots,
   GeoTileTextures,
   type GeoTileContent,
   type GeoTileFormat,
@@ -80,6 +87,13 @@ export type { GeoTileContent, GeoTileFormat } from './geo-tile-layer';
  * @group Layers
  */
 export type GeoTileLayerSource = {
+  /**
+   * what the tiles are made from — the data, and anything else their texels depend on — with
+   * `load`: in a `World`, layers whose sources have the same key, `size` and `format` share one
+   * store of tiles (`TileRegistry.shareStore`), loaded once and kept within the World's budget.
+   * Without, the layer's tiles are its own
+   */
+  key?: string;
   /**
    * texels along a tile's side, its border aside. Without `load`, how finely the layer is
    * split all the same: a tile until `size` cells of it span no more than `texelPixels`
@@ -214,6 +228,18 @@ const NO_SOURCE = [0, 0, 1, -1];
 // No floor under a draped layer.
 const NO_FLOOR = -1e9;
 
+// A number per source object, for the store of a source with no key: its own.
+const sourceIds = new WeakMap<object, number>();
+let lastSourceId = 0;
+function sourceId(source: object): number {
+  let id = sourceIds.get(source);
+  if (id === undefined) {
+    id = ++lastSourceId;
+    sourceIds.set(source, id);
+  }
+  return id;
+}
+
 // A relief's lowest and highest ground over a geographic tile.
 type RangeAt = (key: number) => [low: number, high: number] | null;
 
@@ -264,11 +290,12 @@ function squaresDrawn({ geometry, count }: Squares, mesh: Mesh | null) {
  * of them breaks up there (draw lines as `GeoTubes`, points as `GeoSymbols`).
  *
  * Tiles are chosen only where `source.covers` says there is something, and split until a
- * texel spans no more than `texelPixels` pixels; loaded as wanted, nearest first, and kept
- * in while there is room; swapped softly between levels of detail. A view held still costs
- * nothing; nothing is drawn or loaded while the layer is out of its heights (`minHeight`,
- * `maxHeight`). A source with no `load` is drawn from the shader alone, every tile at once
- * (`GeoGraticule`'s lines, say).
+ * texel spans no more than `texelPixels` pixels; loaded as wanted, nearest first, into a store
+ * — in a `World`, shared by every layer of the same source `key`, within the World's tile
+ * budget — and kept in while there is room; swapped softly between levels of detail. A view
+ * held still costs nothing; nothing is drawn or loaded while the layer is out of its heights
+ * (`minHeight`, `maxHeight`). A source with no `load` is drawn from the shader alone, every
+ * tile at once (`GeoGraticule`'s lines, say).
  *
  * Placed on the globe by latitude and longitude: inside a `Scenery`, on its globe; inside a
  * `World` alone, flat on its frame; outside both, on `frame`. Flat at `height` over the
@@ -338,23 +365,57 @@ export const GeoTileLayer = ({
       context.getParameter(context.MAX_ARRAY_TEXTURE_LAYERS) as number,
     );
   }, [gl]);
-  const textures = useMemo(
+  // Its tiles' store: in a World, shared by every layer of the same source key, size and format
+  // (a source with no key: its own, by the source object); outside one, the layer's own, as
+  // many tiles as most of its slots hold. None drawn from its shader alone.
+  const load = source?.load;
+  const storeName =
+    source && load
+      ? `field:${size}:${formatKey}:${source.key ?? `#${sourceId(source)}`}`
+      : null;
+  const createStore =
+    source && load
+      ? () =>
+          createGeoTileStore(
+            storeName!,
+            { covers: source.covers, load },
+            Math.floor(slots * 0.9) *
+              geoTileBytes(size, JSON.parse(formatKey) as GeoTileFormat),
+          )
+      : null;
+  const shared = useSharedTileStore(storeName, createStore);
+  const store = shared?.store ?? null;
+  // Its texels: the store's slots in this renderer, shared by its layers here; drawn from its
+  // shader alone, one placeholder slot for the sampler.
+  const fieldSlots = useMemo(
     () =>
-      new GeoTileTextures(
-        shaded ? 1 : slots,
-        shaded ? 1 : size,
-        JSON.parse(formatKey) as GeoTileFormat,
-      ),
-    [slots, size, formatKey, shaded],
+      store
+        ? geoTileSlots(
+            store,
+            gl,
+            slots,
+            size,
+            JSON.parse(formatKey) as GeoTileFormat,
+          )
+        : null,
+    [store, gl, slots, size, formatKey],
   );
-  useEffect(() => () => textures.dispose(), [textures]);
+  const placeholder = useMemo(
+    () =>
+      shaded
+        ? new GeoTileTextures(1, 1, JSON.parse(formatKey) as GeoTileFormat)
+        : null,
+    [shaded, formatKey],
+  );
+  useEffect(() => () => placeholder?.dispose(), [placeholder]);
+  const textures = placeholder ?? fieldSlots?.textures ?? null;
   // Flat: where no relief is drawn under it, and every square without `drape`.
   const geometry = useMemo(() => createGeoTilePatch(GEO_TILE_FLAT_CELLS), []);
   useEffect(() => () => geometry.dispose(), [geometry]);
   const definesKey = scenery ? scenerySea?.definesKey : '';
   const material = useMemo(
     () =>
-      globe
+      globe && textures
         ? createGeoTileMaterial({
             globe,
             textures,
@@ -373,7 +434,7 @@ export const GeoTileLayer = ({
   // relief is drawn flat (`material`).
   const dataMaterial = useMemo(
     () =>
-      globe && onData
+      globe && textures && onData
         ? createGeoTileMaterial({
             globe,
             textures,
@@ -415,49 +476,25 @@ export const GeoTileLayer = ({
     }
   }, [material, dataMaterial, height, floor, lift, liftPerDistance]);
 
+  // How the frame reads the tiles: the store's (null drawn from its shader alone, every tile
+  // in, in the placeholder slot), each tile's slot, and the tiles split last.
   const streaming = useMemo(() => {
     if (!source) return null;
-    const slotOf = new Map<number, number>();
-    // Tiles come in or go: what was chosen last is stale.
-    const resident = { changes: 0 };
-    const load = source.load;
-    // Drawn from its shader alone: every tile in, in the placeholder slot.
-    if (!load) {
+    if (!source.load)
       return {
-        streamer: null,
+        store: null,
+        own: false,
         slotIn: () => 0,
-        slotOf,
-        resident,
         split: new Set<number>(),
       };
-    }
-    const streamer = new TileStreamer<GeoTileContent>(
-      {
-        load: key => load(key),
-        bytes: tile => Math.max(tile.data.byteLength, 64),
-      },
-      {
-        budget: Math.floor(slots * 0.9) * textures.tileBytes,
-        onLoad: (key, tile) => {
-          slotOf.set(key, tile.empty ? -1 : textures.put(tile));
-          resident.changes++;
-        },
-        onEvict: key => {
-          textures.release(slotOf.get(key) ?? -1);
-          slotOf.delete(key);
-          resident.changes++;
-        },
-      },
-    );
+    if (!store || !fieldSlots) return null;
     return {
-      streamer,
-      slotIn: (key: number) => slotOf.get(key) ?? -1,
-      slotOf,
-      resident,
+      store,
+      own: shared!.own,
+      slotIn: (key: number) => geoTileSlotOf(store, fieldSlots, key),
       split: new Set<number>(),
     };
-  }, [source, textures, slots]);
-  useEffect(() => () => streaming?.streamer?.dispose(), [streaming]);
+  }, [source, store, shared, fieldSlots]);
 
   const mesh = useRef<Mesh>(null);
   const view = useMemo(() => {
@@ -500,6 +537,9 @@ export const GeoTileLayer = ({
       transitions: new TileTransitions(),
       // What was drawn last, to lay on the relief again as it changes.
       drawn: [] as { key: number; from: number | null; blend: number }[],
+      // Its tiles and the tiles they blend from: their slots kept every frame, as other layers
+      // of the store in this renderer may take any not used.
+      slotted: [] as number[],
       // The data tiles' drawing it was last laid on (their selection's version).
       dataVersion: -1,
     };
@@ -508,6 +548,8 @@ export const GeoTileLayer = ({
   visibility.current = { visible, minHeight, maxHeight, fade };
   const revealRef = useRef(reveal);
   revealRef.current = reveal;
+  // What it keeps and wants of its store, let go of with the store or the view.
+  useEffect(() => () => store?.release(view), [store, view]);
 
   // The squares drawn: each tile drawn, or, draped, its parts over the relief's tiles drawn
   // under it, each lying on its own. Again whenever either changes.
@@ -645,6 +687,9 @@ export const GeoTileLayer = ({
       }
       view.chosen.key = '';
       view.drawn = [];
+      view.slotted = [];
+      // Keeping nothing in: the room is the other stores' while it is hidden.
+      streaming?.store?.release(view);
       // Shown again, it fades in again.
       transitions.clear();
     };
@@ -695,15 +740,18 @@ export const GeoTileLayer = ({
       camera.matrixWorldInverse,
     );
     // Nothing moved, nothing came in or went: the tiles chosen last time stand. A view held
-    // still costs nothing, once the swaps' blends are done.
-    const { streamer, slotIn, resident } = streaming;
+    // still costs nothing, once the swaps' blends are done, but keeping its tiles' slots.
+    const { store: tileStore, slotIn } = streaming;
     const e = view.matrix.elements;
-    const chosenKey = `${e.join(',')}|${canvas.width}x${canvas.height}x${viewport.dpr}|${resident.changes}|${laid}|${heightsVersion ?? '-'}|${texelPixels}|${fallbackPixels}|${minDepth}|${maxDepth}|${reach}|${globe.version}`;
+    const chosenKey = `${e.join(',')}|${canvas.width}x${canvas.height}x${viewport.dpr}|${tileStore?.version ?? 0}|${laid}|${heightsVersion ?? '-'}|${texelPixels}|${fallbackPixels}|${minDepth}|${maxDepth}|${reach}|${globe.version}`;
     const choose = chosenKey !== view.chosen.key;
     // On the data tiles, laid on their draws again as these change.
     const relaid =
       !!dataTiles && onData && dataTiles.version !== view.dataVersion;
-    if (!choose && !transitions.active && !relaid) return;
+    if (!choose && !transitions.active && !relaid) {
+      fieldSlots?.touch(view.slotted);
+      return;
+    }
     if (dataTiles) view.dataVersion = dataTiles.version;
     view.chosen.key = chosenKey;
 
@@ -755,8 +803,8 @@ export const GeoTileLayer = ({
         info: key => {
           const deepest = tileAddress(key)[0] >= maxDepth;
           // Drawn from its shader alone: always in, split by its size on screen alone.
-          if (!streamer) return { error: 0, minY: y, maxY: y, leaf: deepest };
-          const tile = streamer.get(key);
+          if (!tileStore) return { error: 0, minY: y, maxY: y, leaf: deepest };
+          const tile = tileStore.get(key);
           if (!tile) {
             return tooCoarse(key)
               ? { error: 0, minY: y, maxY: y, leaf: deepest }
@@ -780,9 +828,9 @@ export const GeoTileLayer = ({
       view.chosen.targets = selection.draw;
       view.chosen.drawable = new Set(
         selection.draw.filter(key => {
-          if (!streamer) return true;
+          if (!tileStore) return true;
           if (slotIn(key) < 0) return false;
-          return streamer.get(key)!.leaf || !tooCoarse(key);
+          return tileStore.get(key)!.leaf || !tooCoarse(key);
         }),
       );
       view.chosen.used = [...selection.draw, ...selection.split];
@@ -795,15 +843,27 @@ export const GeoTileLayer = ({
     view.drawn = transitions.update(view.chosen.targets, performance.now(), {
       isIn,
       drawable: key => isIn(key) && view.chosen.drawable.has(key),
-      isBlank: key => !source.covers(key) || !!streamer?.get(key)?.empty,
+      isBlank: key => !source.covers(key) || !!tileStore?.get(key)?.empty,
     });
-    streamer?.update(
-      transitions.keep.length
-        ? [...view.chosen.used, ...transitions.keep]
-        : view.chosen.used,
-      view.chosen.want,
-    );
+    // What it keeps in and wants, told its store: in a World, flushed in the World's next
+    // frame with every other user's; its own, now.
+    if (tileStore) {
+      tileStore.use(
+        view,
+        transitions.keep.length
+          ? [...view.chosen.used, ...transitions.keep]
+          : view.chosen.used,
+        view.chosen.want,
+      );
+      if (streaming.own) tileStore.flush();
+    }
     compose();
+    const slotted: number[] = [];
+    for (const { key, from } of view.drawn) {
+      slotted.push(key);
+      if (from !== null) slotted.push(from);
+    }
+    view.slotted = slotted;
   });
 
   if (!material) return null;

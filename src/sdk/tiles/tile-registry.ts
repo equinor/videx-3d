@@ -18,12 +18,15 @@ export type TileSelectionLike = {
   readonly version: number;
 };
 
+/** A store {@link TileRegistry.shareStore} hands out: let go of with its last user. */
+export type SharedTileStore = TileStoreLike & { dispose(): void };
+
 /**
  * The tiles of a `World` (documents/tiles-redesign.md, "Tiles as a service"): its stores and
- * selections by name (`relief`, `relief/main`), what runs in each phase of a frame, and the
- * budget all stores share. {@link frame} runs once a frame: every `select`, every `read`, then
- * each store flushed with the room the others leave it. `S` is what each phase is handed (the
- * frame's state).
+ * selections by name (`relief`, `relief/main`; stores shared by what their tiles are made from,
+ * `field:…`), what runs in each phase of a frame, and the budget all stores share. {@link frame}
+ * runs once a frame: every `select`, every `read`, then each store flushed with the room the
+ * others leave it. `S` is what each phase is handed (the frame's state).
  */
 export class TileRegistry<S = void> {
   /** counts the stores and selections added and gone */
@@ -36,6 +39,10 @@ export class TileRegistry<S = void> {
     read: new Set(),
   };
   private readonly listeners = new Set<() => void>();
+  private readonly shared = new Map<
+    string,
+    { store: SharedTileStore; users: number; remove: () => void }
+  >();
 
   /** @param budget bytes all its stores' tiles may hold together, their base levels not counted */
   constructor(budget = TILE_BUDGET) {
@@ -60,6 +67,38 @@ export class TileRegistry<S = void> {
   /** The store under `name`, or null. */
   store<T extends TileStoreLike = TileStoreLike>(name: string): T | null {
     return (this.stores.get(name) as T | undefined) ?? null;
+  }
+
+  /**
+   * The store under `name` for one more user, made by `create` (and added, as {@link addStore})
+   * if there is none: users of the same name share its tiles, so the name must say what they
+   * are made from. `release` lets go of this user's share, once; with the last, the store is
+   * taken out and disposed.
+   */
+  shareStore<T extends SharedTileStore>(
+    name: string,
+    create: () => T,
+  ): { store: T; release: () => void } {
+    let shared = this.shared.get(name);
+    if (!shared) {
+      const store = create();
+      shared = { store, users: 0, remove: this.addStore(name, store) };
+      this.shared.set(name, shared);
+    }
+    const held = shared;
+    held.users++;
+    let released = false;
+    return {
+      store: held.store as T,
+      release: () => {
+        if (released) return;
+        released = true;
+        if (--held.users > 0) return;
+        if (this.shared.get(name) === held) this.shared.delete(name);
+        held.remove();
+        held.store.dispose();
+      },
+    };
   }
 
   /** A selection under `name` (`<store>/<view>`), as {@link addStore}. Returns the release. */
