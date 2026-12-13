@@ -1460,9 +1460,23 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
    choice since no `World` runs it, made in an effect so a remount makes another. Removed: the
    map's own tiles and streamer (32-cell relief tiles, up to 2048 slots of 11 KB), the
    `sceneryReliefTile` generator (`generateSceneryReliefTile`, `SceneryReliefTileResponse`) and
-   `useReliefTileLoader` (`ReliefTileLoader`); `reliefSourceKey` is in `relief-tiles.ts`. A
-   map's slots are now 64 to 512 of 154 KB: a full page at 1920 × 1080 and a ratio of 2 takes
-   400 slots (some 62 MB on the GPU) where it took 2048 (22 MB).
+   `useReliefTileLoader` (`ReliefTileLoader`); `reliefSourceKey` is in `relief-tiles.ts`.
+
+   **Measured** (2026-12-13, against the commit before, in the browser, interleaved; a window of
+   1600 × 1000 at a ratio of 1, Lysefjorden). The detail is the same: a depth-*d* tile of 128
+   cells has the cells of a depth-*d*+2 tile of 32, so both choose the same cell on screen (at
+   25 km across, 0.3 % of pixels more than 6 levels apart).
+   - **Sooner sharp:** a standalone map from nothing at 400 km in 0.99 s at the median (0.74–1.35,
+     3 runs) where it took 1.98 (1.75–2.40); after a zoom to 100 km its last tile 0–0.05 s after
+     the clicks where it was 0.31–0.43; a minimap of its own store moved to Lysefjord at 10 km
+     0.80–0.89 s where it was 0.91–1.16. Some 7 times fewer tiles, each a call to the worker with
+     reads of its own, and two levels fewer from the roots, each waiting for the one above. (A
+     minimap's first fill while the 3D scene starts, 3.0–5.7 s against 2.6–8.3, is the scene's.)
+   - **More memory:** slots of 154 KB (64 to 512, by the map's size) where they were 11 KB (512
+     to 2048): 15.4 MB on the GPU for that window where it was 12.2, 9.9 MB for a minimap where it
+     was 5.6 (64 slots, which a minimap needs at 6 km across). A tile only partly in view is
+     uploaded whole, and covers 16 times the ground: over the session 228 tiles and 35 MB built
+     where it was some 1 700 tiles and 18.7 MB.
 
 ### The relief in the field model story (2026-12-11, fixed)
 
