@@ -1,7 +1,6 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
-  DataArrayTexture,
   Frustum,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
@@ -210,10 +209,8 @@ const LAYERS_FOG = createLayers(LAYERS.NOT_EMITTER);
 // The most tiles in at once with something drawn on them: a layer of the tiles' texture
 // each. Empty tiles hold none.
 const MAX_SLOTS = 512;
-// A tile blending from nothing; a square flat, over no relief.
+// A tile blending from nothing.
 const NO_SOURCE = [0, 0, 1, -1];
-// Cells along a draped patch: the relief's own, so its nodes include the relief's.
-const DRAPED_CELLS = 32;
 // No floor under a draped layer.
 const NO_FLOOR = -1e9;
 
@@ -228,11 +225,6 @@ type Squares = {
   chis: Float32Array;
   uvs: Float32Array;
   froms: Float32Array;
-  reliefs: Float32Array;
-  reliefFroms: Float32Array;
-  reliefBlends: Float32Array;
-  reliefEdges: Float32Array;
-  reliefStitch: Float32Array;
 };
 
 function squaresInto(geometry: InstancedBufferGeometry): Squares {
@@ -246,11 +238,6 @@ function squaresInto(geometry: InstancedBufferGeometry): Squares {
     chis: attribute('layerTileChi'),
     uvs: attribute('layerTileUv'),
     froms: attribute('layerTileFrom'),
-    reliefs: attribute('layerTileRelief'),
-    reliefFroms: attribute('layerTileReliefFrom'),
-    reliefBlends: attribute('layerTileReliefBlend'),
-    reliefEdges: attribute('layerTileReliefEdges'),
-    reliefStitch: attribute('layerTileReliefStitch'),
   };
 }
 
@@ -285,7 +272,7 @@ function squaresDrawn({ geometry, count }: Squares, mesh: Mesh | null) {
  *
  * Placed on the globe by latitude and longitude: inside a `Scenery`, on its globe; inside a
  * `World` alone, flat on its frame; outside both, on `frame`. Flat at `height` over the
- * sea, or, with `drape` inside a `Scenery`, on the relief its stage draws. With `water`
+ * sea, or, with `drape`, on the relief the `World`'s `GeoRelief` draws. With `water`
  * 'fog' inside a `Scenery` it is seen through the sea as the seabed is. Not picked.
  *
  * See `documents/layers.md`.
@@ -329,9 +316,6 @@ export const GeoTileLayer = ({
   // Draped on the World's data tiles, where it has them: their draws drawn again (a mirror).
   const dataTiles = useTileSelection<DataTileSelection>(RELIEF_TILES_MAIN);
   const onData = drape && !!dataTiles;
-  // Else on the relief's tiles drawn: the World's, else the sky's.
-  const reliefTiles = worldRelief?.tiles ?? scenerySea?.reliefTiles ?? null;
-  const hub = drape && !onData ? reliefTiles : null;
   // On the data tiles, the relief's heights where its tiles are in: how high each tile lies.
   const reliefHeights = onData
     ? (worldRelief?.heights ?? scenerySea?.reliefHeights ?? null)
@@ -364,46 +348,9 @@ export const GeoTileLayer = ({
     [slots, size, formatKey, shaded],
   );
   useEffect(() => () => textures.dispose(), [textures]);
-  const cells = hub ? DRAPED_CELLS : GEO_TILE_FLAT_CELLS;
-  const geometry = useMemo(() => createGeoTilePatch(cells), [cells]);
+  // Flat: where no relief is drawn under it, and every square without `drape`.
+  const geometry = useMemo(() => createGeoTilePatch(GEO_TILE_FLAT_CELLS), []);
   useEffect(() => () => geometry.dispose(), [geometry]);
-  // Draped with a floor, the tiles wholly at or below it (open sea under a layer on the
-  // sea's level) are drawn apart, as flat patches: a quarter of the triangles, and no
-  // relief read per vertex.
-  const floored = !!hub && floor !== undefined;
-  const floorGeometry = useMemo(
-    () => (floored ? createGeoTilePatch(GEO_TILE_FLAT_CELLS) : null),
-    [floored],
-  );
-  useEffect(() => () => floorGeometry?.dispose(), [floorGeometry]);
-
-  // The relief's heights, once one is drawn: the material is made with them. Kept when the
-  // relief goes, so it is not made again for nothing: flat squares never read them.
-  const [reliefTextures, setReliefTextures] = useState<{
-    heights: DataArrayTexture;
-    cells: number;
-    detail: number;
-  } | null>(null);
-  useEffect(() => {
-    if (!hub) return;
-    const take = () => {
-      const current = hub.current;
-      if (!current) return;
-      setReliefTextures(known =>
-        known?.heights === current.heights &&
-        known.cells === current.cells &&
-        known.detail === current.detail
-          ? known
-          : {
-              heights: current.heights,
-              cells: current.cells,
-              detail: current.detail,
-            },
-      );
-    };
-    take();
-    return hub.subscribe(take);
-  }, [hub]);
   const definesKey = scenery ? scenerySea?.definesKey : '';
   const material = useMemo(
     () =>
@@ -413,34 +360,15 @@ export const GeoTileLayer = ({
             textures,
             sample: shader.sample,
             uniforms: shader.uniforms,
-            cells,
-            relief: hub ? reliefTextures : null,
+            cells: GEO_TILE_FLAT_CELLS,
             scenery,
           })
         : null,
     // The sky's defines are compiled in: new ones need a new material.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [globe, textures, shader, cells, hub, reliefTextures, scenery, definesKey],
+    [globe, textures, shader, scenery, definesKey],
   );
   useEffect(() => () => material?.dispose(), [material]);
-  const floorMaterial = useMemo(
-    () =>
-      globe && floored
-        ? createGeoTileMaterial({
-            globe,
-            textures,
-            sample: shader.sample,
-            uniforms: shader.uniforms,
-            cells: GEO_TILE_FLAT_CELLS,
-            relief: null,
-            scenery,
-          })
-        : null,
-    // The sky's defines are compiled in: new ones need a new material.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [globe, textures, shader, floored, scenery, definesKey],
-  );
-  useEffect(() => () => floorMaterial?.dispose(), [floorMaterial]);
   // Draped on the data tiles: the relief's draws drawn again with this, its squares where no
   // relief is drawn flat (`material`).
   const dataMaterial = useMemo(
@@ -452,7 +380,6 @@ export const GeoTileLayer = ({
             sample: shader.sample,
             uniforms: shader.uniforms,
             cells: GEO_TILE_FLAT_CELLS,
-            relief: null,
             data: true,
             scenery,
           })
@@ -479,22 +406,14 @@ export const GeoTileLayer = ({
     mesh.onBeforeRender = scenery ? scenery.onBeforeDraw : () => {};
   }, [mirror, scenery, renderOrder]);
   useEffect(() => {
-    for (const m of [material, floorMaterial, dataMaterial]) {
+    for (const m of [material, dataMaterial]) {
       if (!m) continue;
       const u = m.uniforms;
       u.uGeoTileHeight.value = height;
       u.uGeoTileFloor.value = floor ?? NO_FLOOR;
       (u.uGeoTileLift.value as Vector2).set(lift, liftPerDistance);
     }
-  }, [
-    material,
-    floorMaterial,
-    dataMaterial,
-    height,
-    floor,
-    lift,
-    liftPerDistance,
-  ]);
+  }, [material, dataMaterial, height, floor, lift, liftPerDistance]);
 
   const streaming = useMemo(() => {
     if (!source) return null;
@@ -541,7 +460,6 @@ export const GeoTileLayer = ({
   useEffect(() => () => streaming?.streamer?.dispose(), [streaming]);
 
   const mesh = useRef<Mesh>(null);
-  const floorMesh = useRef<Mesh>(null);
   const view = useMemo(() => {
     const frustum = new Frustum();
     const layout: GeoTileView = {
@@ -636,10 +554,8 @@ export const GeoTileLayer = ({
   const compose = () => {
     if (!mesh.current || !globe || !streaming) return;
     const { slotIn } = streaming;
-    const relief = hub?.current ?? null;
-    const draped = squaresInto(geometry);
-    // Without a draw of its own for the floor, flat squares go with the rest.
-    const flat = floorGeometry ? squaresInto(floorGeometry) : draped;
+    // Flat: where no relief's draw is drawn again under it.
+    const flat = squaresInto(geometry);
     // On the data tiles: the batch their draws are in, drawn again by the mirror.
     const batch =
       mirror && dataTiles ? (dataTilesViewOf(dataTiles)?.batch ?? null) : null;
@@ -655,15 +571,9 @@ export const GeoTileLayer = ({
       // square on it, rather than one per relief tile under it. Otherwise one square per
       // relief tile drawn under it, and flat squares over what no relief tile is drawn
       // under (past the far plane, say): none of the tile left out.
-      const range = relief
-        ? relief.rangeAt(key)
-        : squares && heightsRange
-          ? heightsRange(key)
-          : null;
+      const range = squares && heightsRange ? heightsRange(key) : null;
       const onFloor = !!range && floor !== undefined && range[1] <= floor;
-      if (relief && !onFloor)
-        tilesUnder(key, relief.index, relief.ancestors, covers, true);
-      else if (squares && !onFloor)
+      if (squares && !onFloor)
         tilesUnder(key, squares.map, squares.ancestors, covers, true);
       if (covers.length === 0) covers.push({ square: key, under: -1 });
       for (const { square, under } of covers) {
@@ -697,21 +607,10 @@ export const GeoTileLayer = ({
           ]);
           if (mirror!.add(triangles, mirrorRow)) continue;
         }
-        // Lying on no relief tile: flat, in the floor's own draw where there is one.
-        const into = under >= 0 && relief ? draped : flat;
-        if (into.count >= GEO_TILE_MAX_INSTANCES) continue;
-        const i = into.count++;
-        const {
-          tiles,
-          chis,
-          uvs,
-          froms,
-          reliefs,
-          reliefFroms,
-          reliefBlends,
-          reliefEdges,
-          reliefStitch,
-        } = into;
+        // Lying on no relief draw: flat.
+        if (flat.count >= GEO_TILE_MAX_INSTANCES) continue;
+        const i = flat.count++;
+        const { tiles, chis, uvs, froms } = flat;
         const own =
           square === key ? GEO_TILE_IDENTITY : tileOffsetIn(square, key);
         geoTileOffsets(globe, square, tiles, 4 * i, chis, 3 * i);
@@ -724,47 +623,15 @@ export const GeoTileLayer = ({
         } else {
           froms.set(NO_SOURCE, 4 * i);
         }
-        const at = under >= 0 && relief ? relief.index.get(under) : undefined;
-        if (relief && at !== undefined) {
-          const onRelief =
-            square === under ? GEO_TILE_IDENTITY : tileOffsetIn(square, under);
-          reliefs.set(onRelief, 4 * i);
-          reliefs[4 * i + 3] = relief.tiles[4 * at + 3];
-          const sourceSlot = relief.froms[4 * at + 3];
-          if (sourceSlot >= 0) {
-            // The relief's tile's own: its vertices are drawn from it (geoTileReliefGround).
-            for (let k = 0; k < 4; k++)
-              reliefFroms[4 * i + k] = relief.froms[4 * at + k];
-          } else {
-            reliefFroms.set(NO_SOURCE, 4 * i);
-          }
-          reliefBlends[i] = relief.blends[at];
-          reliefEdges[2 * i] = relief.edges[2 * at];
-          reliefEdges[2 * i + 1] = relief.edges[2 * at + 1];
-          for (let k = 0; k < 4; k++)
-            reliefStitch[4 * i + k] = relief.stitch[4 * at + k];
-        } else {
-          reliefs.set(NO_SOURCE, 4 * i);
-          reliefFroms.set(NO_SOURCE, 4 * i);
-          reliefBlends[i] = 1;
-          reliefEdges[2 * i] = 0;
-          reliefEdges[2 * i + 1] = -1;
-          reliefStitch.fill(0, 4 * i, 4 * i + 4);
-        }
       }
     }
-    squaresDrawn(draped, mesh.current);
-    if (floorGeometry) squaresDrawn(flat, floorMesh.current);
+    squaresDrawn(flat, mesh.current);
     if (mirror && dataMaterial && batch) {
       dataMaterial.uniforms.uDataDraws.value = batch.draws;
       dataMaterial.uniforms.uGeoTileDraws.value = mirror.draws;
     }
     mirror?.end();
   };
-  const composeRef = useRef(compose);
-  composeRef.current = compose;
-  // The relief chose again (after this layer did, or before): lie on what it draws now.
-  useEffect(() => hub?.subscribe(() => composeRef.current()), [hub]);
 
   useFrame(({ camera, size: canvas, viewport }) => {
     if (!mesh.current || !material) return;
@@ -772,8 +639,6 @@ export const GeoTileLayer = ({
     const hide = () => {
       geometry.instanceCount = 0;
       mesh.current!.visible = false;
-      if (floorGeometry) floorGeometry.instanceCount = 0;
-      if (floorMesh.current) floorMesh.current.visible = false;
       if (mirror) {
         mirror.begin(null);
         mirror.end();
@@ -795,7 +660,7 @@ export const GeoTileLayer = ({
         cameraSite.get(camera),
         globe,
         visibility.current,
-        hub || onData ? 'ground' : laid,
+        onData ? 'ground' : laid,
       ) * opacity;
     if (shown <= 0) return hide();
     // Only a 'fog' layer is revealed; a 'clear' one stays on LAYERS.OVERLAY as made, or an
@@ -803,11 +668,9 @@ export const GeoTileLayer = ({
     if (scenery) {
       const order = renderOrder ?? 0.5;
       drawOverSea(mesh.current, revealed > 0, order);
-      if (floorMesh.current)
-        drawOverSea(floorMesh.current, revealed > 0, order);
       if (mirror) drawOverSea(mirror.mesh, revealed > 0, order);
     }
-    for (const m of [material, floorMaterial, dataMaterial]) {
+    for (const m of [material, dataMaterial]) {
       if (!m) continue;
       (m.uniforms.uGeoReveal.value as Vector2).set(
         revealed > 0 ? 1 : 0,
@@ -821,17 +684,9 @@ export const GeoTileLayer = ({
     const y = level + laid;
     // Draped, each tile lies on the ground under it (GeoTileBounds, by the relief's range
     // there, never below the floor); the highest ground reaches farthest past the horizon.
-    const relief = hub?.current ?? null;
-    const high = relief
-      ? Math.max(laid, relief.highest)
-      : reliefHeights
-        ? Math.max(laid, reliefHeights.highest)
-        : laid;
-    const ranges = relief?.rangeAt ?? heightsRange;
-    const rangeAt = ranges ? flooredRangeAt(ranges, floorAt) : null;
-    const heightsVersion = relief
-      ? relief.resident
-      : (reliefHeights?.version ?? undefined);
+    const high = reliefHeights ? Math.max(laid, reliefHeights.highest) : laid;
+    const rangeAt = heightsRange ? flooredRangeAt(heightsRange, floorAt) : null;
+    const heightsVersion = reliefHeights?.version ?? undefined;
     // Controls move the camera before this runs but leave its matrices to the render: last
     // frame's frustum culls the tiles a quick turn brings in at the edges.
     camera.updateMatrixWorld();
@@ -843,7 +698,7 @@ export const GeoTileLayer = ({
     // still costs nothing, once the swaps' blends are done.
     const { streamer, slotIn, resident } = streaming;
     const e = view.matrix.elements;
-    const chosenKey = `${e.join(',')}|${canvas.width}x${canvas.height}x${viewport.dpr}|${resident.changes}|${laid}|${relief ? `${relief.resident},${relief.floor}` : (heightsVersion ?? '-')}|${texelPixels}|${fallbackPixels}|${minDepth}|${maxDepth}|${reach}|${globe.version}`;
+    const chosenKey = `${e.join(',')}|${canvas.width}x${canvas.height}x${viewport.dpr}|${resident.changes}|${laid}|${heightsVersion ?? '-'}|${texelPixels}|${fallbackPixels}|${minDepth}|${maxDepth}|${reach}|${globe.version}`;
     const choose = chosenKey !== view.chosen.key;
     // On the data tiles, laid on their draws again as these change.
     const relaid =
@@ -863,20 +718,19 @@ export const GeoTileLayer = ({
       layout.altitude = altitude;
       layout.level = level;
       // No farther than the camera sees (unless reaching for the horizon), nor past the
-      // horizon of what hides the ground beyond it: draped, as the relief chose its tiles by
-      // (the sea where it is water, the deepest ground over a dry one), else the sea.
+      // horizon of the sea, which hides the ground beyond it.
       const far = pastFar
         ? Infinity
         : ((camera as { far?: number }).far ?? Infinity);
-      const hiding = relief?.floor ?? 0;
-      const over = altitude - hiding;
-      layout.floor = hiding;
+      layout.floor = 0;
       layout.seen = globe.enabled
         ? Math.min(
             far,
             globe.discRadius +
-              Math.sqrt(2 * globe.radius * Math.max(over, 0) + over * over) +
-              Math.sqrt(2 * globe.radius * Math.max(high - hiding, 0)),
+              Math.sqrt(
+                2 * globe.radius * Math.max(altitude, 0) + altitude * altitude,
+              ) +
+              Math.sqrt(2 * globe.radius * Math.max(high, 0)),
           )
         : far;
 
@@ -965,18 +819,6 @@ export const GeoTileLayer = ({
         visible={false}
         onBeforeRender={scenery ? scenery.onBeforeDraw : undefined}
       />
-      {floorGeometry && floorMaterial && (
-        <mesh
-          ref={floorMesh}
-          geometry={floorGeometry}
-          material={floorMaterial}
-          frustumCulled={false}
-          renderOrder={renderOrder ?? (scenery ? 0.5 : OVER_SEA_ORDER)}
-          layers={scenery ? LAYERS_FOG : LAYERS_OVERLAY}
-          visible={false}
-          onBeforeRender={scenery ? scenery.onBeforeDraw : undefined}
-        />
-      )}
       {mirror && <primitive object={mirror.mesh} />}
     </>
   );

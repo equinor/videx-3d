@@ -1,7 +1,6 @@
 import { createContext, useContext } from 'react';
 import { Color, Object3D, Vector3 } from 'three';
 import type { SceneryMaterial } from './scenery-material';
-import type { SceneryReliefHub } from './scenery-relief-hub';
 import type { WorldReliefHeights } from '../World/world-relief-heights';
 
 /**
@@ -67,12 +66,6 @@ export type ScenerySeaState = {
    * either is drawn; again whenever they change. Returns the release.
    */
   stage: (parts: Object3D) => () => void;
-  /**
-   * The relief tiles drawn, as drawn: what a layer lying on the ground meets (a
-   * `GeoTileLayer`'s `drape`) — inside a `World`, the World's (`WorldReliefState.tiles`).
-   * Stable.
-   */
-  reliefTiles: SceneryReliefHub;
   /**
    * the relief's heights where its tiles are in, for what reads the ground (see
    * `WorldReliefHeights`) — inside a `World`, the World's (`WorldReliefState.heights`). Stable.

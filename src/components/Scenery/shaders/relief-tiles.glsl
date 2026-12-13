@@ -1,37 +1,19 @@
-// The relief drawn from tiles (RELIEF_TILES): the height and the normal under a
-// pixel, from the tile it lies on. Stands in for relief-atlas.glsl's lookup in
-// relief-fragment.glsl, which the overview past the tiles reads the same tiles through.
-
-#include ../../../sdk/materials/shaderLib/tile-edges.glsl
+// The relief drawn from its data tiles (RELIEF_TILES, data-tile-mesh-vertex.glsl): the height
+// and the normal under a pixel, from the tile it is drawn from. Stands in for relief-atlas.glsl's
+// lookup in relief-fragment.glsl, which the overview past the tiles reads the same tiles through.
 
 uniform highp sampler2DArray uReliefTileHeights;
 uniform highp sampler2DArray uReliefTileNormals;
 uniform float uReliefTileNodes;
-// The heights' cells along a side, and how many of them to a cell of the patch drawn: the
-// pixel reads them all, its edges blend over cells of the patch (tile-edges.glsl).
+// The heights' cells along a side: the pixel reads them all.
 uniform float uReliefTileCells;
-uniform float uReliefTileDetail;
-
-// The patch's cells along a side.
-float reliefTilePatchCells() {
-  return uReliefTileCells / uReliefTileDetail;
-}
 
 varying vec2 vReliefTileNode;
 flat varying float vReliefTileSlot;
 flat varying vec2 vReliefTileLongitude;
 flat varying vec3 vReliefTileLatitude;
 flat varying vec2 vReliefTileDepthCell;
-// The tile it blends from (TileTransitions): where it lies there and that tile's slot (-1
-// for none), and how far it is from that tile's look (0) to its own (1).
-flat varying vec4 vReliefTileFrom;
-flat varying float vReliefTileBlend;
-// Its edge mask, toward the edges a coarser tile touches, and its parent's slot (-1: none):
-// tile-edges.glsl.
-flat varying vec2 vReliefTileEdges;
 varying vec3 vReliefEast;
-// The height the pixel lies at on its triangle, metres over the sea (the vertex shader's).
-varying float vReliefHeight;
 
 // The height at `node` of the texel grid of the tile in `slot`: bilinear between the four
 // nodes around it (32-bit floats, which are not filtered).
@@ -46,46 +28,12 @@ float reliefTileHeightIn(int slot, vec2 node) {
   return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
 }
 
-// Whether the tile is blending from another (see vReliefTileFrom). Never the data tiles: their
-// shading — the coast with it — is their own at once, only their vertices moving from the
-// ground they replace (DataTileDrawing): blended, the coast swept between the two tiles' over
-// kilometres, a far ancestor's to the new tile's (2026-12-08).
-bool reliefTileBlending() {
-  #ifdef RELIEF_DATA_TILES
-  return false;
-  #else
-  return vReliefTileBlend < 1.0 && vReliefTileFrom.w >= 0.0;
-  #endif
-}
-
-// The node of the tile it blends from at `node` of its own grid.
-vec2 reliefTileFromNode(vec2 node) {
-  vec2 t = (node - 1.5) / uReliefTileCells;
-  return (vReliefTileFrom.xy + t * vReliefTileFrom.z) * uReliefTileCells + 1.5;
-}
-
-// Whether the tile blends toward its parent's surface where a coarser tile touches it.
-bool reliefTileEdged() {
-  return vReliefTileEdges.y >= 0.0;
-}
-
-// `node` of the tile's texel grid, in its parent's (see reliefTileEdged).
-vec2 reliefTileParentNode(vec2 node) {
-  return tileEdgeParentAt(vReliefTileEdges.x, (node - 1.5) / uReliefTileCells) * uReliefTileCells + 1.5;
-}
-
-// The height at `node` of the tile's texel grid: toward an edge a coarser tile touches, its
-// parent's, which meets that tile; blended from the tile it replaces while it does.
+// The height at `node` of the tile's texel grid. Its shading — the coast with it — is the tile's
+// own at once, only its vertices moving from the ground it replaces (DataTileDrawing): blended,
+// the coast swept between the two tiles' over kilometres, a far ancestor's to the new tile's
+// (2026-12-08).
 float reliefTileHeightAt(vec2 node) {
-  float height = reliefTileHeightIn(int(vReliefTileSlot + 0.5), node);
-  if(reliefTileEdged()) {
-    float edge = tileEdgeWeight(vReliefTileEdges.x, (node - 1.5) / uReliefTileCells, reliefTilePatchCells());
-    if(edge > 0.0)
-      height = mix(height, reliefTileHeightIn(int(vReliefTileEdges.y + 0.5), reliefTileParentNode(node)), edge);
-  }
-  if(reliefTileBlending())
-    height = mix(reliefTileHeightIn(int(vReliefTileFrom.w + 0.5), reliefTileFromNode(node)), height, vReliefTileBlend);
-  return height;
+  return reliefTileHeightIn(int(vReliefTileSlot + 0.5), node);
 }
 
 // The height at this pixel, as the tile holds it.
@@ -98,14 +46,13 @@ float reliefTileCell() {
   return vReliefTileDepthCell.y;
 }
 
-#ifdef RELIEF_DATA_TILES
 // The most its triangles may lie off the data (metres): how far the drawn surface's height may
 // differ from the data's under it without saying more of land or sea than the data does.
 flat varying float vReliefDataError;
 
 // How far the drawn point's height may lie off the data's without telling land from sea
 // otherwise than the data does: the geometry's error (measured at the data's nodes, with half
-// again for between them), and the metre over the waves (RELIEF_ALOFT's). Not a skirt's hang:
+// again for between them), and a metre over the waves. Not a skirt's hang:
 // the part of a skirt seen through a crack lies between the two tiles' surfaces, within that.
 float reliefDataTolerance() {
   return 1.0 + 1.5 * vReliefDataError;
@@ -127,7 +74,6 @@ vec3 reliefDataSkirt(vec3 color) {
   #endif
   return shown && abs(vReliefSkirt) > 1e-4 ? vec3(1.0, 0.0, 1.0) : color;
 }
-#endif
 
 #ifdef RELIEF_WATERLINE
 // The waterline's colour (rgb) and width in pixels (w).
@@ -152,15 +98,8 @@ float reliefWaterline(float height) {
 uniform highp sampler2DArray uReliefTileLayers;
 
 // The layer that gave the nearest node: 1 + its place among the relief's, or 0 for the base.
-// While a tile looks mostly like the one it blends from — a fill, all of it — that one's.
 int reliefTileLayer() {
-  vec2 node = vReliefTileNode;
-  float slot = vReliefTileSlot;
-  if(reliefTileBlending() && vReliefTileBlend < 0.5) {
-    node = reliefTileFromNode(node);
-    slot = vReliefTileFrom.w;
-  }
-  return int(texelFetch(uReliefTileLayers, ivec3(ivec2(node), int(slot + 0.5)), 0).r * 255.0 + 0.5);
+  return int(texelFetch(uReliefTileLayers, ivec3(ivec2(vReliefTileNode), int(vReliefTileSlot + 0.5)), 0).r * 255.0 + 0.5);
 }
 
 // The ground under `p` as the tile holds it: 1 at or above the sea, 0 below it, -1 off the
@@ -261,19 +200,9 @@ bool reliefTileLeftToOther(vec3 world) {
 }
 
 // The normal at this pixel, along true east (x), up (y) and true south (z) where its node
-// lies on the globe: toward an edge a coarser tile touches, its parent's; blended from the
-// tile it replaces while it does.
+// lies on the globe.
 vec3 reliefTileNormal() {
   vec2 n = texture(uReliefTileNormals, vec3(vReliefTileNode / uReliefTileNodes, vReliefTileSlot)).rg;
-  // Sampled whatever the weight: the condition is the triangle's, so derivatives hold.
-  if(reliefTileEdged()) {
-    vec2 parent = texture(uReliefTileNormals, vec3(reliefTileParentNode(vReliefTileNode) / uReliefTileNodes, vReliefTileEdges.y)).rg;
-    n = mix(n, parent, tileEdgeWeight(vReliefTileEdges.x, (vReliefTileNode - 1.5) / uReliefTileCells, reliefTilePatchCells()));
-  }
-  if(reliefTileBlending()) {
-    vec2 from = texture(uReliefTileNormals, vec3(reliefTileFromNode(vReliefTileNode) / uReliefTileNodes, vReliefTileFrom.w)).rg;
-    n = mix(from, n, vReliefTileBlend);
-  }
   return normalize(vec3(n.x, sqrt(max(1.0 - dot(n, n), 0.0)), n.y));
 }
 

@@ -109,8 +109,8 @@ export type DataTile = {
   /**
    * the tile as the relief's tiles hold it (`buildGeoReliefTile`, `DATA_TILE_CELLS` cells at
    * `DATA_TILE_DETAIL`): its heights, normals (the data's slopes, smooth across its cells) and the
-   * layer each node came from, a border of one about its nodes. Shaded per pixel from them as
-   * today's tiles are, whatever mesh is drawn; its meshes are made from its heights
+   * layer each node came from, a border of one about its nodes. Shaded per pixel from them,
+   * whatever mesh is drawn; its meshes are made from its heights
    */
   relief: ReliefTile;
 };

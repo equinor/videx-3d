@@ -218,11 +218,6 @@ export const GEO_TILE_ATTRIBUTES = [
   ['layerTileChi', 3],
   ['layerTileUv', 3],
   ['layerTileFrom', 4],
-  ['layerTileRelief', 4],
-  ['layerTileReliefFrom', 4],
-  ['layerTileReliefBlend', 1],
-  ['layerTileReliefEdges', 2],
-  ['layerTileReliefStitch', 4],
 ] as const;
 
 /**
@@ -234,12 +229,8 @@ export const GEO_TILE_ATTRIBUTES = [
  *   disc's centre, its blend from the tile it replaces and its slot; `layerTileChi`: its north
  *   edge's, middle's and south edge's latitude there (`geoTileOffsets`);
  * - `layerTileUv`: where it lies in its tile's data (`tileOffsetIn`: a square drawn is its
- *   tile, or part of it over a finer tile of the relief); `layerTileFrom`: where it lies in
- *   the tile it blends from, and that tile's slot, -1 for none (`TileTransitions`);
- * - `layerTileRelief`, `layerTileReliefFrom`, `layerTileReliefBlend`, `layerTileReliefEdges`,
- *   `layerTileReliefStitch`: draped, where it lies in the relief's tile drawn under it and its
- *   slot (-1: flat), that tile's own blend from its source, its edge mask and parent's slot
- *   (`SceneryReliefDrawn.edges`) and its stitch (`.stitch`), as the relief draws it.
+ *   tile, or part of it, draped, where no relief's draw lies under it); `layerTileFrom`: where
+ *   it lies in the tile it blends from, and that tile's slot, -1 for none (`TileTransitions`).
  *
  * No skirts: drawn see-through, two over each other would show.
  */
@@ -283,8 +274,7 @@ export function createGeoTilePatch(
  * colour at `uv` across the tile in `slot`, whose texels are `texelMetres` across along a
  * meridian. It may read `uGeoTiles` (the texture array) and `uGeoTileSize`, and `uniforms`.
  *
- * - `drape` with the relief's heights: lies on the relief's tiles, as they are drawn.
- * - `data`: draped on the relief's data tiles instead, their draws drawn again
+ * - `data`: draped on the relief's data tiles, their draws drawn again
  *   (`GeoTileDataMirror`, geo-tile-data-vertex.glsl): set `uDataDraws` to the relief batch's
  *   rows and `uGeoTileDraws` to the mirror's, and draw it on the mirror's mesh.
  * - `sky`: seen through the sea as its seabed is, before the sea's surface, wired for an
@@ -298,7 +288,6 @@ export function createGeoTileMaterial({
   sample,
   uniforms,
   cells,
-  relief,
   data = false,
   scenery,
 }: {
@@ -307,7 +296,6 @@ export function createGeoTileMaterial({
   sample: string;
   uniforms?: Record<string, IUniform>;
   cells: number;
-  relief: { heights: DataArrayTexture; cells: number; detail: number } | null;
   data?: boolean;
   scenery: SceneryMaterial | null;
 }): ShaderMaterial {
@@ -333,11 +321,6 @@ export function createGeoTileMaterial({
     own.uDataDraws = new Uniform(null);
     own.uGeoTileDraws = new Uniform(null);
     own.uReliefTileCells = new Uniform(DATA_TILE_CELLS);
-  } else if (relief) {
-    defines.GEO_TILE_DRAPE = '';
-    own.uReliefTileHeights = new Uniform(relief.heights);
-    own.uReliefTileCells = new Uniform(relief.cells);
-    own.uReliefTileDetail = new Uniform(relief.detail);
   }
   if (scenery) defines.GEO_TILE_WATER = '';
   // The sky's own uniform objects, inherited rather than copied, as its other materials do.

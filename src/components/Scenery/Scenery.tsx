@@ -96,7 +96,6 @@ import {
 } from './scenery-registry';
 import { createSceneryGeometry, SceneryMaterial } from './scenery-material';
 import { SceneryVoidRock } from './scenery-void-rock';
-import { SceneryReliefHub } from './scenery-relief-hub';
 import { WorldReliefHeights } from '../World/world-relief-heights';
 import type { ReliefSeabed } from './scenery-relief-look';
 import { SceneryGround } from './scenery-ground';
@@ -720,12 +719,7 @@ export const Scenery = ({
 
   // The ground from the World's relief, drawn once its program is compiled (in a scene of its
   // own, without lights: see precompile), and the scene's while this is mounted: from the tiles
-  // of its relief store where it has one (the data tiles, documents/tiles-redesign.md), in this
-  // renderer's slots, else from its relief's loader.
-  const groundSource = worldRelief?.loader ?? null;
-  useEffect(() => {
-    sceneryGround.setSource(groundSource);
-  }, [sceneryGround, groundSource]);
+  // of its relief store (the data tiles), in this renderer's slots.
   const reliefStore = useTileStore<TileStore<DataTile>>(RELIEF_TILES);
   const groundTiles = useMemo(
     () =>
@@ -989,15 +983,9 @@ export const Scenery = ({
     };
   }, []);
 
-  // The relief tiles drawn, for layers lying on them: the World's, inside one.
-  const ownReliefHub = useMemo(() => new SceneryReliefHub(), []);
-  const reliefHub = worldRelief?.tiles ?? ownReliefHub;
-  // The relief's heights where its tiles are in, for what reads the ground: the World's, else
-  // from its own hub.
-  const ownReliefHeights = useMemo(
-    () => new WorldReliefHeights(null, ownReliefHub),
-    [ownReliefHub],
-  );
+  // The relief's heights where its tiles are in, for what reads the ground: the World's; outside
+  // one there is no relief, and none answers.
+  const ownReliefHeights = useMemo(() => new WorldReliefHeights(null), []);
   const reliefHeights = worldRelief?.heights ?? ownReliefHeights;
 
   // The waves floating children ride (wavePlane above) shoal and break by the depth there, as
@@ -1046,7 +1034,6 @@ export const Scenery = ({
             visible: drawn,
             ready,
             stage: addStage,
-            reliefTiles: reliefHub,
             reliefHeights,
           }
         : null,
@@ -1063,7 +1050,6 @@ export const Scenery = ({
       drawn,
       ready,
       addStage,
-      reliefHub,
       reliefHeights,
     ],
   );

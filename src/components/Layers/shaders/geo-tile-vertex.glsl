@@ -1,8 +1,7 @@
-// A geographic tile layer (GeoTileLayer): one patch per square drawn — a tile, or the part
-// of it over a finer tile of the relief — each node placed on the globe where its latitude
-// and longitude lie (globeGeodetic): flat at `uGeoTileHeight` over the sea's level, or,
-// draped (GEO_TILE_DRAPE), on the relief's tile drawn under it, on its triangles as the
-// relief draws them, through its soft swaps too, never below `uGeoTileFloor`. Then drawn
+// A geographic tile layer (GeoTileLayer), flat: one patch per square drawn — a tile, or, draped,
+// the part of it where no relief's draw lies under it — each node placed on the globe where its
+// latitude and longitude lie (globeGeodetic), at `uGeoTileHeight` over the sea's level, never
+// below `uGeoTileFloor` (draped on the relief's draws: geo-tile-data-vertex.glsl). Then drawn
 // toward the camera by a lift, so the surface it lies on does not cut through it: a move of
 // the vertex, not a depth bias, so it holds with any depth buffer — linear, logarithmic or
 // reversed.
@@ -32,18 +31,6 @@ attribute vec3 layerTileChi;
 attribute vec3 layerTileUv;
 attribute vec4 layerTileFrom;
 
-#ifdef GEO_TILE_DRAPE
-#include ./relief-tile-height.glsl
-// Where it lies in the relief's tile drawn under it, and that tile's slot (-1: flat); where
-// it lies in the tile that one blends from, and its slot; that blend; and that tile's edge
-// mask and its parent's slot (SceneryReliefDrawn.edges).
-attribute vec4 layerTileRelief;
-attribute vec4 layerTileReliefFrom;
-attribute float layerTileReliefBlend;
-attribute vec2 layerTileReliefEdges;
-attribute vec4 layerTileReliefStitch;
-#endif
-
 // Across its tile's data, and across the data of the tile it blends from.
 varying vec2 vGeoTileUv;
 varying vec2 vGeoTileFromUv;
@@ -65,11 +52,7 @@ varying vec3 vViewPosition;
 
 void main() {
   vec2 t = position.xz / uGeoTileCells;
-  float height = uGeoTileHeight;
-  #ifdef GEO_TILE_DRAPE
-  height = geoTileReliefGround(layerTileRelief, layerTileReliefFrom, layerTileReliefBlend, layerTileReliefEdges, layerTileReliefStitch, t, height);
-  #endif
-  height = max(height, uGeoTileFloor);
+  float height = max(uGeoTileHeight, uGeoTileFloor);
   // Revealed as a map, on the sea where it lies under it.
   height = geoRevealHeight(height);
   vec3 world = globeGeodetic(geoTileOffset(layerTile.xy, layerTileChi, t), height);

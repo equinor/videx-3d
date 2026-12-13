@@ -1,9 +1,9 @@
 // GeoTubes: lines in longitude and latitude drawn as tubes, one instance a
 // segment between two nodes, each ring placed here (tube-segment.glsl): on the globe where
-// its node's latitude and longitude lie (globeGeodetic), on the ground — the relief drawn
-// under it with GEO_TUBE_DRAPE (relief-tile-height.glsl), the data tiles' triangles as drawn
-// with GEO_TUBE_DATA (data-tile-drawn.glsl, a point a node: A the instance's, B the next),
-// else the ground found when the nodes were made — lifted off it by its free span and then by
+// its node's latitude and longitude lie (globeGeodetic), on the ground — the data tiles'
+// triangles as drawn with GEO_TUBE_DATA (data-tile-drawn.glsl, a point a node: A the
+// instance's, B the next), else the ground found when the nodes were made — lifted off it by
+// its free span and then by
 // its own radius, so it rests on the ground. Its radius is its diameter as built, exaggerated,
 // never under `uTubeMinPixels` across on screen. Rings at a shared node are built from the same
 // node's data in both segments, so the tube runs on without a seam.
@@ -15,9 +15,6 @@
 #include ../../../sdk/materials/shaderLib/depth.glsl
 #include ../../../sdk/materials/shaderLib/tube-segment.glsl
 #include ./geo-reveal.glsl
-#ifdef GEO_TUBE_DRAPE
-#include ./relief-tile-height.glsl
-#endif
 #ifdef GEO_TUBE_DATA
 #include ../../../sdk/materials/shaderLib/data-tile-drawn.glsl
 // The ground as drawn now (0), where the swaps end (1), or where they start (2).
@@ -34,23 +31,13 @@ uniform float uTubeStylesWidth;
 attribute vec3 vertex;
 // Per node, A the segment's start and B its end: its place on the conformal sphere from the
 // globe's disc's centre (Globe.sphereOffset), its lift off the ground (a free span), and the
-// ground found when it was made (where no relief tile is drawn under it).
+// ground found when it was made (where no relief is drawn under it).
 attribute vec4 tubeNodeA;
 attribute vec4 tubeNodeB;
 // Its way along the line, east, north and up; and 1 where it ends a part (A: no segment).
 attribute vec4 tubeTangentA;
 attribute vec4 tubeTangentB;
 attribute float tubeIdA;
-// The relief's tile drawn under it: where it lies across it (0…1 east and south), and its
-// group (-1: none), whose texels say what the relief draws there now (GeoTubeReliefGroups).
-attribute vec3 tubeReliefA;
-attribute vec3 tubeReliefB;
-#ifdef GEO_TUBE_DRAPE
-// Three texels a group: its tile's slot and blend, its edge mask and its parent's slot
-// (x, y, z, w); where it lies in the tile it blends from, and that tile's slot; its stitch
-// (SceneryReliefDrawn.stitch).
-uniform highp sampler2D uTubeReliefGroups;
-#endif
 
 varying vec3 vNormal;
 varying vec3 vViewPosition;
@@ -64,18 +51,9 @@ vec4 tubeStyle(int index) {
   return texelFetch(uTubeStyles, ivec2(index % width, index / width), 0);
 }
 
-float tubeGround(vec4 node, vec3 relief, int point) {
-  #if defined(GEO_TUBE_DATA)
+float tubeGround(vec4 node, int point) {
+  #ifdef GEO_TUBE_DATA
   return dataTileDrawnHeight(point, node.xy, uTubeDrawn, node.w);
-  #elif defined(GEO_TUBE_DRAPE)
-  if(relief.z < -0.5)
-    return node.w;
-  int i = 3 * int(relief.z + 0.5);
-  int width = GEO_TUBE_GROUPS_WIDTH;
-  vec4 own = texelFetch(uTubeReliefGroups, ivec2(i % width, i / width), 0);
-  vec4 from = texelFetch(uTubeReliefGroups, ivec2((i + 1) % width, (i + 1) / width), 0);
-  vec4 stitch = texelFetch(uTubeReliefGroups, ivec2((i + 2) % width, (i + 2) / width), 0);
-  return geoTileReliefGround(vec4(0.0, 0.0, 1.0, own.x), from, own.y, own.zw, stitch, relief.xy, node.w);
   #else
   return node.w;
   #endif
@@ -106,8 +84,8 @@ void main() {
 
   float t = vertex.y;
   // Revealed as a map, on the sea where it lies under it.
-  float heightA = geoRevealHeight(tubeGround(tubeNodeA, tubeReliefA, gl_InstanceID) + tubeNodeA.z);
-  float heightB = geoRevealHeight(tubeGround(tubeNodeB, tubeReliefB, gl_InstanceID + 1) + tubeNodeB.z);
+  float heightA = geoRevealHeight(tubeGround(tubeNodeA, gl_InstanceID) + tubeNodeA.z);
+  float heightB = geoRevealHeight(tubeGround(tubeNodeB, gl_InstanceID + 1) + tubeNodeB.z);
   vec2 offset = mix(tubeNodeA.xy, tubeNodeB.xy, t);
   float height = mix(heightA, heightB, t);
   vec3 axis = mix(globeGeodetic(tubeNodeA.xy, heightA), globeGeodetic(tubeNodeB.xy, heightB), t);

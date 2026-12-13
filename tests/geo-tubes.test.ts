@@ -16,9 +16,6 @@ import {
   conformalSphere,
   type ConformalOrigin,
 } from '../src/sdk/projection/conformal-sphere';
-import { geoTileKeyAt } from '../src/sdk/tiles/geo-tile-keys';
-import { geoDrawnTileAt, tileAncestors } from '../src/sdk/tiles/tile-cover';
-import { tileChildren } from '../src/sdk/tiles/tile-keys';
 
 const centre: LonLat = [1.9, 58.44];
 const origin: ConformalOrigin = {
@@ -46,22 +43,6 @@ const route = (parts: LonLat[][], id = 0): GeoTubeRoute => {
   };
 };
 const routes = (...list: GeoTubeRoute[]) => packGeoTubeRoutes(list);
-describe('geoDrawnTileAt', () => {
-  it('finds the tile drawn over a point, from the roots down', () => {
-    const key = geoTileKeyAt(9, centre[0], centre[1]);
-    const children = tileChildren(key);
-    const drawn = new Set(children);
-    const found = geoDrawnTileAt(
-      centre[0],
-      centre[1],
-      drawn,
-      tileAncestors(drawn),
-    );
-    expect(found).toBe(geoTileKeyAt(10, centre[0], centre[1]));
-    expect(children).toContain(found);
-    expect(geoDrawnTileAt(10, 60, drawn, tileAncestors(drawn))).toBeNull();
-  });
-});
 
 describe('packGeoTubeRoutes', () => {
   it('packs every part of two vertices or more, with its feature and bounds', () => {
@@ -308,7 +289,14 @@ describe('groundGeoTubeNodes', () => {
     const { out, count } = lay();
     out.near[0] = 0;
     out.near[count - 1] = 1;
-    groundGeoTubeNodes(out, count, () => false, () => 5, -100, true);
+    groundGeoTubeNodes(
+      out,
+      count,
+      () => false,
+      () => 5,
+      -100,
+      true,
+    );
     expect(out.nodes[(count - 1) * S + 3]).toBe(-100);
     expect(out.nodes[3]).toBe(5);
   });

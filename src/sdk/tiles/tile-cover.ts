@@ -103,28 +103,6 @@ export function tilesUnder(
 }
 
 /**
- * The geographic tile drawn over a point (`longitude`, `latitude`, degrees) among another
- * layer's tiles `drawn`, found from the roots down through their `ancestors`
- * ({@link tileAncestors}); null where none is drawn there.
- *
- * @group Tiles
- */
-export function geoDrawnTileAt(
-  longitude: number,
-  latitude: number,
-  drawn: { has(key: number): boolean },
-  ancestors: ReadonlySet<number>,
-  maxDepth = 30,
-): number | null {
-  for (let depth = 0; depth <= maxDepth; depth++) {
-    const key = geoTileKeyAt(depth, longitude, latitude);
-    if (drawn.has(key)) return key;
-    if (!ancestors.has(key)) return null;
-  }
-  return null;
-}
-
-/**
  * The geographic squares of one depth over a box, each with the tile that covers it
  * ({@link geoTileCoverIndex}): what a map drawn from the tiles in reads through, a texel a
  * square.

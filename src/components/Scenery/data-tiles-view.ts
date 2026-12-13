@@ -148,14 +148,14 @@ export function dataTilesViewOf(
  * the camera's and again once the camera leaves it, `ReliefChoiceGate`) and chooses what to
  * draw from the tiles in whenever the camera, the tiles in or the rules change (each square from
  * the finest tile in over it, nothing before the base level is in), else moves its swaps on;
- * {@link read} draws it, as one batched draw (`DataTileBatch`) with today's relief materials,
+ * {@link read} draws it, as one batched draw (`DataTileBatch`) with the relief's materials,
  * their vertex shader the data meshes' (data-tile-mesh-vertex.glsl), each tile's heights,
  * normals and layers in the store's texture slots for this renderer (`DataTilesSlots`), so it is
- * shaded exactly as today's tiles are; with see-through regions, the tiles over them drawn again
+ * shaded per pixel from the tile's data; with see-through regions, the tiles over them drawn again
  * see-through (`DataTileDrawList`s over the batch), the batch's own draw leaving the regions out.
  * Under a sky, while ground in view lies past the camera's far plane, the same choice reaches the
  * horizon: the squares past the far plane are not drawn but indexed (`atlas`) for the overview
- * the host draws there (`SceneryStageReliefOverview`, told by `told`), as today's tiles' was.
+ * the host draws there (`SceneryStageReliefOverview`, told by `told`).
  */
 export class DataTilesView {
   readonly group = new Group();

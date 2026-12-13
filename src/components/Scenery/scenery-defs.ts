@@ -1,14 +1,10 @@
-import type {
-  GeoReliefGrid,
-  ReliefTile,
-} from '../../sdk/geometries/relief-tiles';
+import type { ReliefTile } from '../../sdk/geometries/relief-tiles';
 
 /**
- * Generator key for one tile of the relief (a `GeoRelief`): its layers merged onto the
- * tile, a geographic one (see `generateSceneryReliefTile`, `buildGeoReliefTile`). The
- * relief's tiles, the overview past them and a `GeoMap` (a `Minimap`'s too) are all drawn
- * from these. Asked for a `GeoReliefGridRequest` instead of a tile's key, the heights of
- * that grid of tiles stitched into one (`buildGeoReliefTileGrid`): a `Scenery`'s ground map.
+ * Generator key for one tile of a relief: its layers merged onto the tile, a geographic one
+ * (see `generateSceneryReliefTile`, `buildGeoReliefTile`). What a `GeoMap` draws (a
+ * `Minimap`'s too) where no `GeoRelief` in its `World` holds the same relief: the
+ * `GeoRelief`'s own tiles are the `dataTile` generator's.
  */
 export const sceneryReliefTile = 'sceneryReliefTile';
 
@@ -27,6 +23,3 @@ export const dataTileMeshes = 'dataTileMeshes';
 
 /** What the {@link sceneryReliefTile} generator returns for a tile. */
 export type SceneryReliefTileResponse = ReliefTile | null;
-
-/** What the {@link sceneryReliefTile} generator returns for a grid of tiles. */
-export type SceneryReliefGridResponse = GeoReliefGrid | null;

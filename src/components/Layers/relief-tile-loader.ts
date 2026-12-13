@@ -3,22 +3,18 @@ import { GeneratorsContext } from '../../contexts/GeneratorsContext';
 import { useGenerator } from '../../hooks/useGenerator';
 import {
   plainReliefLayer,
-  type GeoReliefGrid,
-  type GeoReliefGridRequest,
   type ReliefLayer,
   type ReliefLayersSource,
   type ReliefTile,
 } from '../../sdk/geometries/relief-tiles';
 import {
   sceneryReliefTile,
-  type SceneryReliefGridResponse,
   type SceneryReliefTileResponse,
 } from '../Scenery/scenery-defs';
 
 /**
  * A relief's geographic tiles on demand, merged from its layers by the `sceneryReliefTile`
- * generator: for what draws or samples the same ground as a `GeoRelief` (a `GeoMap`, the
- * clouds' terrain).
+ * generator: for a `GeoMap` drawing a relief no `GeoRelief` in its `World` holds.
  */
 export type ReliefTileLoader = {
   /** what the tiles are merged from, its layers and its base: a new key, other tiles */
@@ -34,14 +30,6 @@ export type ReliefTileLoader = {
     cells: number,
     heightsOnly?: boolean,
   ) => Promise<ReliefTile | null>;
-  /**
-   * a grid of geographic tiles' heights with `cells` along each tile's side, stitched where
-   * they are built (`buildGeoReliefTileGrid`), null where the generator gives none
-   */
-  loadGrid: (
-    request: GeoReliefGridRequest,
-    cells: number,
-  ) => Promise<GeoReliefGrid | null>;
 };
 
 /**
@@ -67,8 +55,6 @@ export function useReliefTileLoader(
 ): ReliefTileLoader | null {
   const provided = useContext(GeneratorsContext) !== null;
   const generate = useGenerator<SceneryReliefTileResponse>(sceneryReliefTile);
-  const generateGrid =
-    useGenerator<SceneryReliefGridResponse>(sceneryReliefTile);
   const layerKey = JSON.stringify(layers.map(plainReliefLayer));
   return useMemo<ReliefTileLoader | null>(() => {
     const specs = JSON.parse(layerKey) as ReliefLayer[];
@@ -82,8 +68,7 @@ export function useReliefTileLoader(
       base,
       load: (key, cells, heightsOnly) =>
         generate(source, key, cells, heightsOnly ?? false),
-      loadGrid: (request, cells) => generateGrid(source, request, cells),
     };
     // Without a provider the generator is new each render, and there are no tiles: null.
-  }, [provided, generate, generateGrid, layerKey, base]);
+  }, [provided, generate, layerKey, base]);
 }

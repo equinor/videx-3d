@@ -31,7 +31,7 @@ export function reliefDrawSlots(slots = RELIEF_STORE_SLOTS): number {
   return Math.max(slots - RELIEF_GROUND_MAP_SLOTS, 0);
 }
 
-/** The relief store's tiles in a renderer: their heights, normals and layers, today's relief's texture format. */
+/** The relief store's tiles in a renderer: their heights, normals and layers, as the relief's materials read them. */
 export type ReliefStoreSlots = TileSlots<
   DataTile,
   ReliefTile,

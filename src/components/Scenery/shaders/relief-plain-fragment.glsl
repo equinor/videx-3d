@@ -2,7 +2,7 @@
 // and seabed coloured as its looks say (relief-look.glsl), lit by the scene's lights, and
 // nothing of the sea, the air or the subsurface — no water over the seabed, no haze, no lid from
 // below. The seabed's own colour and shine are uniforms of its own (the relief's `seabed`).
-// The tiles are relief-fragment.glsl's (relief-tiles-vertex.glsl, relief-tiles.glsl); with a
+// The tiles are relief-fragment.glsl's (data-tile-mesh-vertex.glsl, relief-tiles.glsl); with a
 // see-through area, RELIEF_STAGE_AROUND leaves it out and RELIEF_SEE_THROUGH draws it alone;
 // RELIEF_SEE_THROUGH_ALL draws every tile see-through (uReliefOpacity).
 
@@ -67,9 +67,7 @@ void main() {
   #if defined(RELIEF_DEBUG_TILES) || defined(RELIEF_DEBUG_LAYERS)
   color = reliefTileDebug(color);
   #endif
-  #ifdef RELIEF_DATA_TILES
   color = reliefDataSkirt(color);
-  #endif
   gl_FragColor = vec4(color, 1.0);
 
   #include <tonemapping_fragment>

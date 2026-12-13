@@ -1,14 +1,12 @@
-// The relief drawn from data tiles (GeoRelief, documents/tiles-redesign.md), in place of
-// relief-tiles-vertex.glsl under the same fragment shaders: every
-// varying they read is written as that shader writes it, so the look, the sky's air and water
-// and the subsurface's lid are the same; only the triangles differ. One batched draw (three's
-// BatchedMesh): per draw, its parameters in `uDataDraws` (DataTileBatch), a row of 6 texels:
+// The relief drawn from data tiles (GeoRelief, documents/tiles.md): the vertex shader of the
+// relief's tile materials (relief-fragment.glsl, relief-plain-fragment.glsl). One batched draw
+// (three's BatchedMesh): per draw, its parameters in `uDataDraws` (DataTileBatch), a row of 6
+// texels:
 //   0: the tile's west and east longitude, north and middle latitude on the conformal sphere
 //   1: its south latitude, its slot, its depth (+ 0.5 holding all the data), its cell in metres
 //   2: the distances the vertices its mesh adds blend toward the coarser mesh over, the first
 //      of them (its vertex index), and the swap's blend (0 from `start`, 1 its own)
-//   3: none (-1 for its slot): today's tile a swap's shading blends from; the data tiles' is
-//      their own at once (reliefTileBlending), only their vertices move
+//   3: unused (-1 in w): a swap's shading is the tile's own at once, only its vertices move
 //   4: x, the most its triangles may lie off the data, metres: its mesh's error, the coarser
 //      mesh's it morphs toward, and the surface a swap starts from (DataTilesView)
 //   5: metres its skirts hang on its west, east, north and south sides (dataTileSkirts)
@@ -54,14 +52,10 @@ flat varying float vReliefTileSlot;
 flat varying vec2 vReliefTileLongitude;
 flat varying vec3 vReliefTileLatitude;
 flat varying vec2 vReliefTileDepthCell;
-flat varying vec4 vReliefTileFrom;
-flat varying float vReliefTileBlend;
-flat varying vec2 vReliefTileEdges;
 flat varying float vReliefDataError;
 // Metres a skirt's point lies below its edge (0 at the edge and off the skirts; negative from
 // below the ground, where skirts stand up).
 varying float vReliefSkirt;
-varying float vReliefHeight;
 #ifdef RELIEF_CUT_OCCUPANT
 varying vec3 vReliefFlat;
 #endif
@@ -78,7 +72,6 @@ void main() {
   vec4 place = texelFetch(uDataDraws, ivec2(0, row), 0);
   vec4 tile = texelFetch(uDataDraws, ivec2(1, row), 0);
   vec4 blend = texelFetch(uDataDraws, ivec2(2, row), 0);
-  vec4 from = texelFetch(uDataDraws, ivec2(3, row), 0);
   float error = texelFetch(uDataDraws, ivec2(4, row), 0).x;
   vec4 skirts = texelFetch(uDataDraws, ivec2(5, row), 0);
   vec3 chi = vec3(place.zw, tile.x);
@@ -99,12 +92,7 @@ void main() {
   vReliefTileLongitude = place.xy;
   vReliefTileLatitude = chi;
   vReliefTileDepthCell = tile.zw;
-  vReliefTileFrom = from;
-  vReliefTileBlend = blend.w;
-  // No edge blended toward a parent: a crack to a coarser tile is closed by its skirts.
-  vReliefTileEdges = vec2(0.0, -1.0);
   vReliefDataError = error;
-  vReliefHeight = h;
   #ifdef RELIEF_CUT_OCCUPANT
   vReliefFlat = vec3(world.x, globeLevel() + h, world.z);
   #endif

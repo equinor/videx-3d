@@ -19,7 +19,6 @@ import type {
 } from '../data/types/ReliefMeta';
 import { WGS84_A, WGS84_E2 } from '../projection/conformal-sphere';
 import { geoTileRegion } from '../tiles/geo-tile-keys';
-import { tileKey } from '../tiles/tile-keys';
 import type { Vec2 } from '../types/common';
 import { toHalfFloatBits } from '../utils/half-float';
 import { chamferDistance } from './chamfer';
@@ -137,22 +136,6 @@ export type ReliefSource = ReliefTileSource & {
 };
 
 /**
- * How many times coarser than `RELIEF_TILE_CELLS` a tile's patch may be drawn, each in turn: its
- * cells a half and a quarter as many along a side (`ReliefTile.patchErrors`).
- *
- * @group Geometries
- */
-export const RELIEF_PATCH_COARSER = [2, 4] as const;
-
-/**
- * The full patch's cells a cell of each patch a tile may be drawn with spans: the full patch's
- * 1, then `RELIEF_PATCH_COARSER`'s. A patch is told by its index here.
- *
- * @group Geometries
- */
-export const RELIEF_PATCH_STEPS = [1, ...RELIEF_PATCH_COARSER] as const;
-
-/**
  * One tile of a relief: its heights on a grid of `cells + 1` nodes along each side, and a
  * border of one node around it, row by row from the tile's min Z. Drawn with a patch of
  * `cells / detail` cells, a node every `detail` of its own: what is shaded per pixel (its
@@ -182,11 +165,6 @@ export type ReliefTile = {
    */
   error: number;
   /**
-   * its `error` were it drawn with fewer of the patch's cells: `RELIEF_PATCH_COARSER`'s, in turn (a
-   * half, a quarter); never less than `error`. Absent for a tile of heights only
-   */
-  patchErrors?: number[];
-  /**
    * no layer under it has data finer than the cells it is drawn with, nor, where its data
    * crosses the sea's level, coarser than a few of them: its children would hold no finer
    * data, nor another coast. Its cells' size on screen need not split it; its error still
@@ -207,17 +185,6 @@ export type ReliefTile = {
   /** each layer with data under it, as it was read: what made it a leaf or not */
   reads?: ReliefTileRead[];
 };
-
-/**
- * What choosing and drawing a tile read of it (`chooseReliefTiles`, `reliefTileDisplay`): its
- * heights' range, errors and kind, not its heights. Small enough to send to a worker.
- *
- * @group Geometries
- */
-export type ReliefTileInfo = Pick<
-  ReliefTile,
-  'min' | 'max' | 'error' | 'leaf' | 'sharp' | 'edge' | 'patchErrors'
->;
 
 /**
  * A layer as a tile read it (`ReliefTile.reads`): whether its data lets the tile be split.
@@ -1733,147 +1700,6 @@ export function geoReliefTileHeightAt(
 }
 
 /**
- * Heights on a grid of longitude and latitude (see {@link geoReliefTileGrid}): row by row
- * south from its north-west node, column by column east, `step` degrees apart.
- *
- * @group Geometries
- */
-export type GeoReliefGrid = {
-  /** `columns × rows` heights, metres above mean sea level */
-  heights: Float32Array;
-  columns: number;
-  rows: number;
-  /** the north-west node's longitude and latitude, degrees */
-  west: number;
-  north: number;
-  /** degrees between nodes, along both */
-  step: number;
-  /** the lowest and highest of its heights */
-  min: number;
-  max: number;
-};
-
-/**
- * Geographic relief tiles of one `depth` (`buildGeoReliefTile`, `cells` along each side)
- * stitched into one {@link GeoReliefGrid} of their nodes: `tileColumns × tileRows` tiles from
- * column `firstColumn` and row `firstRow` (`geoTileRegion`'s), the columns wrapping round the
- * Earth. Where two tiles meet their edge's nodes are taken once; a tile `tileAt` has none
- * of leaves `fill` under it.
- *
- * @group Geometries
- */
-export function geoReliefTileGrid(
-  tileAt: (key: number) => ReliefTile | null | undefined,
-  depth: number,
-  firstColumn: number,
-  tileColumns: number,
-  firstRow: number,
-  tileRows: number,
-  cells: number,
-  fill = 0,
-): GeoReliefGrid {
-  const columns = tileColumns * cells + 1;
-  const rows = tileRows * cells + 1;
-  const heights = new Float32Array(columns * rows).fill(fill);
-  const around = 2 ** (depth + 1);
-  const nodes = cells + 3;
-  for (let r = 0; r < tileRows; r++) {
-    for (let c = 0; c < tileColumns; c++) {
-      const i = (((firstColumn + c) % around) + around) % around;
-      const tile = tileAt(tileKey(depth, i, firstRow + r));
-      if (!tile) continue;
-      if (tile.cells !== cells)
-        throw new Error(
-          `geoReliefTileGrid: a tile of ${tile.cells} cells, not ${cells}`,
-        );
-      for (let j = 0; j <= cells; j++) {
-        const from = (1 + j) * nodes + 1;
-        const to = (r * cells + j) * columns + c * cells;
-        heights.set(tile.heights.subarray(from, from + cells + 1), to);
-      }
-    }
-  }
-  let min = Infinity;
-  let max = -Infinity;
-  for (let k = 0; k < heights.length; k++) {
-    const h = heights[k];
-    if (h < min) min = h;
-    if (h > max) max = h;
-  }
-  const [west, north, span] = geoTileRegion(tileKey(depth, 0, firstRow));
-  return {
-    heights,
-    columns,
-    rows,
-    west: west + firstColumn * span,
-    north,
-    step: span / cells,
-    min,
-    max,
-  };
-}
-
-/**
- * The tiles a {@link GeoReliefGrid} is stitched from (see {@link buildGeoReliefTileGrid}):
- * `tileColumns × tileRows` geographic tiles of `depth` from column `firstColumn` and row
- * `firstRow` (`geoTileRegion`'s), the columns wrapping round the Earth.
- *
- * @group Geometries
- */
-export type GeoReliefGridRequest = {
-  depth: number;
-  firstColumn: number;
-  tileColumns: number;
-  firstRow: number;
-  tileRows: number;
-};
-
-/**
- * The {@link GeoReliefGrid} of a relief's geographic tiles, built where its tiles are (a
- * generator's worker): each tile's heights alone (`buildGeoReliefTile`), stitched by
- * {@link geoReliefTileGrid}. A tile that fails to build is left out, its nodes the fill (0).
- *
- * @group Geometries
- */
-export async function buildGeoReliefTileGrid(
-  reader: ReliefReader,
-  source: ReliefLayersSource,
-  request: GeoReliefGridRequest,
-  cells = RELIEF_TILE_CELLS,
-): Promise<GeoReliefGrid> {
-  const { depth, firstColumn, tileColumns, firstRow, tileRows } = request;
-  const around = 2 ** (depth + 1);
-  const keys: number[] = [];
-  for (let r = 0; r < tileRows; r++)
-    for (let c = 0; c < tileColumns; c++)
-      keys.push(
-        tileKey(
-          depth,
-          (((firstColumn + c) % around) + around) % around,
-          firstRow + r,
-        ),
-      );
-  const tiles = new Map<number, ReliefTile>();
-  await Promise.all(
-    keys.map(key =>
-      buildGeoReliefTile(reader, source, key, cells, true).then(
-        tile => void tiles.set(key, tile),
-        () => undefined,
-      ),
-    ),
-  );
-  return geoReliefTileGrid(
-    key => tiles.get(key),
-    depth,
-    firstColumn,
-    tileColumns,
-    firstRow,
-    tileRows,
-    cells,
-  );
-}
-
-/**
  * The cells a relief tile is drawn with along its side: its own over its `detail`.
  *
  * @group Geometries
@@ -2181,13 +2007,6 @@ async function buildTile(
     base,
     triangleError(detail, !heightsOnly && detail > 1),
   );
-  // As drawn with a half and a quarter of the patch's cells: what a distant tile may be drawn
-  // with (`patchErrors`).
-  const patchErrors = heightsOnly
-    ? undefined
-    : RELIEF_PATCH_COARSER.map(k =>
-        Math.max(error, base, triangleError(detail * k, true)),
-      );
   // Each node's slope across its neighbours. Where its height came from a layer read finer
   // than its own values (detail over 1, at the deepest tiles), the layer's own slope there
   // instead, as a tile no finer than the data would be lit between its nodes (`slopes`): the
@@ -2228,7 +2047,6 @@ async function buildTile(
     min,
     max,
     error: heightsOnly ? 0 : error,
-    patchErrors,
     leaf,
     sharp,
     edge,

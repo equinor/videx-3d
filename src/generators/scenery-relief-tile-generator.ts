@@ -1,13 +1,8 @@
 import { transfer } from 'comlink';
-import type {
-  SceneryReliefGridResponse,
-  SceneryReliefTileResponse,
-} from '../components/Scenery/scenery-defs';
+import type { SceneryReliefTileResponse } from '../components/Scenery/scenery-defs';
 import type { ReadonlyStore } from '../sdk';
 import {
   buildGeoReliefTile,
-  buildGeoReliefTileGrid,
-  type GeoReliefGridRequest,
   ReliefLayersSource,
   ReliefReader,
 } from '../sdk/geometries/relief-tiles';
@@ -23,12 +18,8 @@ const READER_BUDGET = 64 * 1024 * 1024;
  * records and windows of their `relief-values` — merged onto the tile. The blocks read are kept
  * where the generator runs, so neighbouring tiles read them once.
  *
- * Asked for a grid of geographic tiles instead of one (`key` a `GeoReliefGridRequest`), their
- * heights alone stitched into one grid (`buildGeoReliefTileGrid`), so what samples a wide
- * stretch of ground (a `Scenery`'s ground map) takes it whole, the stitching off its thread.
- *
  * @param source the layers and the base
- * @param key the tile (see `geoTileKeyAt`), or the tiles of a grid
+ * @param key the tile (see `geoTileKeyAt`)
  * @param cells cells along its side
  * @param heightsOnly a geographic tile's heights alone (`buildGeoReliefTile`'s), for what
  * samples the ground without drawing it
@@ -38,11 +29,11 @@ const READER_BUDGET = 64 * 1024 * 1024;
 export async function generateSceneryReliefTile(
   this: ReadonlyStore,
   source: ReliefLayersSource,
-  key: number | GeoReliefGridRequest,
+  key: number,
   cells?: number,
   heightsOnly?: boolean,
   detail?: number,
-): Promise<SceneryReliefTileResponse | SceneryReliefGridResponse> {
+): Promise<SceneryReliefTileResponse> {
   let reader = readers.get(this);
   if (!reader) {
     reader = new ReliefReader(
@@ -50,10 +41,6 @@ export async function generateSceneryReliefTile(
       READER_BUDGET,
     );
     readers.set(this, reader);
-  }
-  if (typeof key !== 'number') {
-    const grid = await buildGeoReliefTileGrid(reader, source, key, cells);
-    return transfer(grid, [grid.heights.buffer as ArrayBuffer]);
   }
   const tile = await buildGeoReliefTile(
     reader,

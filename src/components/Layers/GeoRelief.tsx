@@ -8,13 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import {
-  Group,
-  Vector3,
-  type PerspectiveCamera,
-  type ShaderMaterial,
-  type Vector2,
-} from 'three';
+import { Group, Vector3, type PerspectiveCamera, type Vector2 } from 'three';
 import { GeneratorsContext } from '../../contexts/GeneratorsContext';
 import { useCameraProbe } from '../../hooks/useCameraSite';
 import { useCompanionTask } from '../../hooks/useCompanionTask';
@@ -93,7 +87,6 @@ import {
   type ReliefWaterline,
   type SceneryReliefTileDebug,
 } from '../Scenery/scenery-relief-tiles';
-import vertexShader from '../Scenery/shaders/data-tile-mesh-vertex.glsl';
 import { SceneryStageReliefOverview } from '../Scenery/SceneryStageReliefOverview';
 import { useReliefLooks } from '../Scenery/useReliefLooks';
 import { useWorld } from '../World/world-context';
@@ -273,16 +266,6 @@ export type GeoReliefProps = {
   /** the texts of its progress (see `RELIEF_PROGRESS_LABELS`) */
   progressLabels?: Partial<ReliefProgressLabels>;
 };
-
-// Today's relief materials for the data tiles: their vertex shader the data meshes'.
-function dataMaterial(material: ShaderMaterial): ShaderMaterial {
-  material.vertexShader = vertexShader;
-  material.defines.RELIEF_DATA_TILES = '';
-  material.uniforms.uDataDraws = { value: null };
-  material.uniforms.uDataSkirts = { value: 1 };
-  material.uniforms.uDataSkirtHighlight = { value: 0 };
-  return material;
-}
 
 /**
  * The ground — land and seabed — from the store, drawn from tiles: Earth data, as the
@@ -581,8 +564,8 @@ export const GeoRelief = ({
     [view, pixelError, cellPixels, maxDepth, drawSlots, transition],
   );
 
-  // Today's relief materials, their vertex shader the data meshes': with a sky, its own (and
-  // from below, the lid); without, the plain one. See-through over the regions (the stage's area,
+  // The relief's materials: with a sky, its own (and from below, the lid); without, the plain
+  // one. See-through over the regions (the stage's area,
   // the fields) while the seabed is there — with a sky, the sea's seabed; without one, at
   // `fieldOpacity` — the opaque draw leaving them out; without a sky below an `opacity` of 1,
   // see-through everywhere, drawn instead of the opaque.
@@ -594,23 +577,21 @@ export const GeoRelief = ({
   const material = useMemo(() => {
     if (!view || !globe) return null;
     const line = JSON.parse(waterlineKey) as ReliefWaterline | boolean;
-    return dataMaterial(
-      sceneryMaterial
-        ? createSceneryReliefTileMaterial(
-            sceneryMaterial,
-            view.textures,
-            looks.texture,
-            seeThrough ? 'around' : undefined,
-            debug,
-            occupants,
-            line,
-          )
-        : createReliefTilePlainMaterial(globe, view.textures, looks.texture, {
-            stage: seeThrough && !seeAll ? 'around' : undefined,
-            debug,
-            waterline: line,
-          }),
-    );
+    return sceneryMaterial
+      ? createSceneryReliefTileMaterial(
+          sceneryMaterial,
+          view.textures,
+          looks.texture,
+          seeThrough ? 'around' : undefined,
+          debug,
+          occupants,
+          line,
+        )
+      : createReliefTilePlainMaterial(globe, view.textures, looks.texture, {
+          stage: seeThrough && !seeAll ? 'around' : undefined,
+          debug,
+          waterline: line,
+        });
     // The sky's defines are compiled in: new ones need a new material.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [

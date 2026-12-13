@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { SceneryReliefDrawn } from '../src/components/Scenery/scenery-relief-hub';
-import { SceneryReliefHub } from '../src/components/Scenery/scenery-relief-hub';
 import {
   WorldReliefHeights,
   type WorldReliefHeightsTiles,
@@ -46,7 +44,6 @@ describe('WorldReliefHeights', () => {
     const tiles = new Map<number, FakeTile>([[child, { min: -300, max: 900 }]]);
     const heights = new WorldReliefHeights(
       fakeTiles(fakeStore(tiles)) as unknown as WorldReliefHeightsTiles,
-      new SceneryReliefHub(),
     );
     expect(heights.rangeAt(grandchild)).toEqual([-300, 900]);
     expect(heights.rangeAt(child)).toEqual([-300, 900]);
@@ -55,21 +52,15 @@ describe('WorldReliefHeights', () => {
     expect(heights.rangeAt(grandchild)).toEqual([10, 20]);
   });
 
-  it('answers from the relief store once there is one, else from the hub', () => {
-    const hub = new SceneryReliefHub();
-    hub.current = {
-      heightAt: () => 7,
-      rangeAt: () => [1, 2],
-      highest: 99,
-      resident: 3,
-    } as unknown as SceneryReliefDrawn;
+  it('answers nothing without a relief store, and from it once there is one', () => {
     const tiles = fakeTiles(null);
     const heights = new WorldReliefHeights(
       tiles as unknown as WorldReliefHeightsTiles,
-      hub,
     );
-    expect(heights.heightAt(0, 0)).toBe(7);
-    expect(heights.highest).toBe(99);
+    expect(heights.present).toBe(false);
+    expect(heights.heightAt(0, 0)).toBeNull();
+    expect(heights.rangeAt(child)).toBeNull();
+    expect(heights.highest).toBe(0);
     const before = heights.version;
 
     tiles.current = fakeStore(new Map([[root, { min: -50, max: 1200 }]]));
@@ -77,6 +68,7 @@ describe('WorldReliefHeights', () => {
     expect(heights.heightAt(0, 0)).toBe(42);
     expect(heights.rangeAt(child)).toEqual([-50, 1200]);
     expect(heights.highest).toBe(1200);
+    expect(heights.present).toBe(true);
     expect(heights.version).not.toBe(before);
   });
 
@@ -85,7 +77,6 @@ describe('WorldReliefHeights', () => {
     const store = fakeStore(tiles);
     const heights = new WorldReliefHeights(
       fakeTiles(store) as unknown as WorldReliefHeightsTiles,
-      new SceneryReliefHub(),
     );
     expect(heights.highest).toBe(500);
     tiles.set(child, { min: 0, max: 2400 });

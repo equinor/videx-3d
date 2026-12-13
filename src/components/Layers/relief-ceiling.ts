@@ -4,8 +4,8 @@ import {
   geoTileKeyAt,
 } from '../../sdk/tiles/geo-tile-keys';
 import { useScenerySea } from '../Scenery/scenery-context';
-import type { SceneryReliefDrawn } from '../Scenery/scenery-relief-hub';
 import { useWorldRelief } from '../World/world-relief';
+import type { WorldReliefHeights } from '../World/world-relief-heights';
 
 const DEG = Math.PI / 180;
 // Metres along a meridian per degree of latitude, on the Earth's mean sphere.
@@ -25,7 +25,7 @@ const MAX_DEPTH = 24;
  * @group Layers
  */
 export function reliefCeiling(
-  rangeAt: SceneryReliefDrawn['rangeAt'],
+  rangeAt: WorldReliefHeights['rangeAt'],
   west: number,
   south: number,
   east: number,
@@ -57,7 +57,7 @@ export function reliefCeiling(
  * @group Layers
  */
 export function reliefCeilingAround(
-  rangeAt: SceneryReliefDrawn['rangeAt'],
+  rangeAt: WorldReliefHeights['rangeAt'],
   longitude: number,
   latitude: number,
   reach: number,

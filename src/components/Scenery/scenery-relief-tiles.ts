@@ -1,22 +1,17 @@
 import {
   BackSide,
   type ColorRepresentation,
-  BufferAttribute,
   Color,
   DataArrayTexture,
   DataTexture,
-  DynamicDrawUsage,
   FloatType,
   HalfFloatType,
-  InstancedBufferAttribute,
-  InstancedBufferGeometry,
   IUniform,
   LinearFilter,
   Matrix4,
   NearestFilter,
   Object3D,
   RedFormat,
-  RGBAFormat,
   RGFormat,
   ShaderMaterial,
   Texture,
@@ -30,13 +25,6 @@ import {
 } from 'three';
 import { colorRampTexture } from '../../common/color-ramps';
 import { drawsSharedTextures } from '../../common/shared-textures';
-import {
-  buildHeightFieldIndex,
-  HeightFieldIndex,
-  heightFieldIndexAt,
-  heightFieldPatchAt,
-  HeightFieldTile,
-} from '../../sdk/geometries/height-field-clip';
 import type { PolygonDistanceField } from '../../sdk/geometries/polygon-distance-field';
 import { polygonDistanceField } from '../../sdk/geometries/polygon-distance-field';
 import {
@@ -48,27 +36,16 @@ import {
 import type { Vec2 } from '../../sdk/types/common';
 import type { ReliefTile } from '../../sdk/geometries/relief-tiles';
 import { applyFenceField, CutUniforms } from '../../sdk/materials/fence-field';
-import type {
-  HeightFieldClip,
-  HeightFieldClipUniforms,
-} from '../../sdk/materials/height-field-clip';
-import {
-  HEIGHT_FIELD_NO_WARP,
-  heightFieldWarp,
-} from '../../sdk/materials/height-field-clip';
 import { attachOitVariants } from '../../rendering/oit-material';
 import type { Globe } from '../../sdk/projection/globe';
 import fragmentShader from './shaders/relief-fragment.glsl';
 import plainFragmentShader from './shaders/relief-plain-fragment.glsl';
-import vertexShader from './shaders/relief-tiles-vertex.glsl';
+import vertexShader from './shaders/data-tile-mesh-vertex.glsl';
 import wireframeFragmentShader from './shaders/relief-wireframe-fragment.glsl';
 import type { SceneryMaterial } from './scenery-material';
 import { sceneryDefaults } from './scenery-model';
 import type { ReliefSeabed } from './scenery-relief-look';
 import { scenerySeaDefines } from './scenery-stage';
-
-/** The most relief tiles drawn at once. */
-export const SCENERY_RELIEF_MAX_TILES = 2048;
 
 /**
  * The most see-through regions a relief tells apart at once, the anchored stage and loaded
@@ -76,54 +53,11 @@ export const SCENERY_RELIEF_MAX_TILES = 2048;
  */
 export const SCENERY_RELIEF_MAX_REGIONS = 8;
 
-// SceneryReliefTileGround.heightAt's warped point.
-const warped: [number, number] = [0, 0];
-
-/**
- * The patch every relief tile is drawn with: `cells` x `cells` cells over node coordinates
- * 0…`cells` in X/Z, facing up. Instanced per geographic tile by a `reliefTile` (its west and
- * east edges' longitude on the conformal sphere from the globe's disc's centre, its depth and
- * its slot), a `reliefTileChi` (its north edge's, middle's and south edge's latitude there:
- * `Globe.sphereOffset`), a `reliefTileFrom` (where it lies in the tile it blends from,
- * `tileOffsetIn`, and that tile's slot, -1 for none), a `reliefTileBlend` (0 that tile's look, 1
- * its own: see `TileTransitions`) and a `reliefTileEdges` (its edge mask and its parent's slot,
- * -1 for none: on an edge a coarser tile touches, its vertices lie on that tile's edge,
- * `reliefTileVertexHeight`). Its triangles' diagonals run from node (i + 1, j) to (i, j + 1), as
- * `buildGeoReliefTile` measures a tile's error. With `step`, its nodes lie `step` apart
- * (0…`cells * step`): a coarser patch over the same node coordinates (`RELIEF_PATCH_COARSER`).
- */
-export function createSceneryReliefTilePatch(
-  cells: number,
-  maxTiles = SCENERY_RELIEF_MAX_TILES,
-  step = 1,
-): InstancedBufferGeometry {
-  const n = cells + 1;
-  const positions = new Float32Array(n * n * 3);
-  for (let j = 0; j < n; j++) {
-    for (let i = 0; i < n; i++) {
-      positions[3 * (j * n + i)] = i * step;
-      positions[3 * (j * n + i) + 2] = j * step;
-    }
-  }
-  const indices: number[] = [];
-  for (let j = 0; j < cells; j++) {
-    for (let i = 0; i < cells; i++) {
-      const a = j * n + i;
-      indices.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
-    }
-  }
-  const geometry = new InstancedBufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
-  addTileAttributes(geometry, maxTiles);
-  return geometry;
-}
-
 /**
  * The relief tiles in: their heights (32-bit floats, read by `texelFetch`), normals
  * (X and Z as half floats, filtered) and which layer gave each node (8 bits, for the debug
- * view), one layer of each per slot: `cells` along a side, drawn with a patch of
- * `cells / detail` (`ReliefTile.detail`).
+ * view), one layer of each per slot: `cells` along a side, built at `detail` nodes a cell
+ * (`ReliefTile.detail`).
  */
 export class SceneryReliefTileTextures {
   readonly nodes: number;
@@ -209,141 +143,6 @@ export class SceneryReliefTileTextures {
     this.heights.dispose();
     this.normals.dispose();
     this.layers.dispose();
-  }
-}
-
-/** A relief tile drawn over a region, with its square and slot. */
-export type SceneryReliefTileGroundTile = {
-  square: HeightFieldTile;
-  tile: ReliefTile;
-};
-
-/**
- * The ground the relief's tiles draw over a region, handed out as a
- * `HeightFieldClip`: an index of the tiles there over the tiles' own heights texture, the
- * tiles' squares in the coordinates the `warp` (`heightFieldWarp`) takes the consumer's
- * X/Z into. `set` it when the tiles there change; it is live while `live` is set and it has
- * tiles.
- */
-export class SceneryReliefTileGround implements HeightFieldClip {
-  readonly uniforms: HeightFieldClipUniforms;
-  margin = 0;
-  private readonly textures: SceneryReliefTileTextures;
-  // The patch's cells: the ground as drawn, a node every `detail` of the heights'.
-  private readonly cells: number;
-  private index: HeightFieldIndex | null = null;
-  private live = false;
-
-  constructor(textures: SceneryReliefTileTextures) {
-    this.textures = textures;
-    this.cells = textures.cells / textures.detail;
-    this.uniforms = {
-      heightClipTiles: { value: textures.heights },
-      heightClipIndex: { value: null },
-      heightClipRegion: { value: new Vector4(0, 0, 0, textures.detail) },
-      heightClipParams: { value: new Vector4(0, 0, 0, this.cells) },
-      heightClipWarp: { value: HEIGHT_FIELD_NO_WARP.clone() },
-    };
-  }
-
-  /**
-   * Index `tiles` over `region` (min, max of the warp's coordinates), the drawn ones
-   * first; where none is, `fill`'s at a point of them. Heights are measured from `level`;
-   * `warp` takes X/Z to the tiles' coordinates.
-   */
-  set(
-    tiles: SceneryReliefTileGroundTile[],
-    region: [number, number, number, number],
-    level: number,
-    warp: Matrix4,
-    fill?: (x: number, z: number) => SceneryReliefTileGroundTile | undefined,
-  ) {
-    this.uniforms.heightClipWarp.value.copy(warp);
-    let margin = 0;
-    let lowest = Infinity;
-    const take = ({ square, tile }: SceneryReliefTileGroundTile) => {
-      margin = Math.max(margin, tile.error);
-      lowest = Math.min(lowest, tile.min);
-      return square;
-    };
-    const index = buildHeightFieldIndex(
-      tiles.map(take),
-      region,
-      fill &&
-        ((x, z) => {
-          const found = fill(x, z);
-          return found ? take(found) : undefined;
-        }),
-    );
-    this.index = index;
-    this.margin = margin;
-    const params = this.uniforms.heightClipParams.value;
-    if (!index) {
-      params.x = 0;
-      return;
-    }
-    const [nx, nz] = index.size;
-    let texture = this.uniforms.heightClipIndex.value as DataTexture | null;
-    if (!texture || texture.image.width !== nx || texture.image.height !== nz) {
-      texture?.dispose();
-      texture = new DataTexture(index.data, nx, nz, RGBAFormat, FloatType);
-      texture.minFilter = NearestFilter;
-      texture.magFilter = NearestFilter;
-      texture.generateMipmaps = false;
-      this.uniforms.heightClipIndex.value = texture;
-    } else {
-      (texture.image.data as Float32Array).set(index.data);
-    }
-    texture.needsUpdate = true;
-    this.uniforms.heightClipRegion.value.set(
-      index.origin[0],
-      index.origin[1],
-      index.entry,
-      this.textures.detail,
-    );
-    params.set(this.live ? 1 : 0, level, level + lowest, this.cells);
-  }
-
-  /** Clip while `live` and there are tiles: while the ground is drawn. */
-  setLive(live: boolean) {
-    this.live = live;
-    this.uniforms.heightClipParams.value.x = live && this.index ? 1 : 0;
-  }
-
-  heightAt(x: number, z: number): number | null {
-    const index = this.index;
-    if (!index) return null;
-    const [qx, qz] = heightFieldWarp(
-      this.uniforms.heightClipWarp.value,
-      x,
-      z,
-      warped,
-    );
-    const at = heightFieldIndexAt(index, qx, qz);
-    if (at < 0) return null;
-    const { data } = index;
-    const cells = this.cells;
-    const nodes = this.textures.nodes;
-    const step = this.textures.detail;
-    const heights = this.textures.heights.image.data as Float32Array;
-    const offset = Math.round(data[at + 3]) * nodes * nodes;
-    const width = data[at + 2];
-    return (
-      this.uniforms.heightClipParams.value.y +
-      heightFieldPatchAt(
-        (i, j) => heights[offset + (1 + j * step) * nodes + 1 + i * step],
-        cells,
-        ((qx - data[at]) / width) * cells,
-        ((qz - data[at + 1]) / width) * cells,
-      )
-    );
-  }
-
-  dispose() {
-    (this.uniforms.heightClipIndex.value as DataTexture | null)?.dispose();
-    this.uniforms.heightClipIndex.value = null;
-    this.index = null;
-    this.uniforms.heightClipParams.value.x = 0;
   }
 }
 
@@ -577,8 +376,8 @@ function reliefTileDefines(
   if (debug === 'layers') defines.RELIEF_DEBUG_LAYERS = '';
 }
 
-// What every relief tile material reads: its tiles' textures, its reach, the see-through
-// regions, and its looks.
+// What every relief tile material reads: its tiles' textures and draws, its reach, the
+// see-through regions, and its looks.
 function reliefTileUniforms(
   textures: SceneryReliefTileTextures,
   looks: Texture,
@@ -589,8 +388,12 @@ function reliefTileUniforms(
     uReliefTileLayers: new Uniform(textures.layers),
     uReliefTileNodes: new Uniform(textures.nodes),
     uReliefTileCells: new Uniform(textures.cells),
-    uReliefTileDetail: new Uniform(textures.detail),
     uReliefReach: new Uniform(1e30),
+    // The data tiles' draws (DataTileBatch's rows), set as they are drawn; their skirts hung
+    // (1) or collapsed (0), and painted magenta (1).
+    uDataDraws: new Uniform<Texture | null>(null),
+    uDataSkirts: new Uniform(1),
+    uDataSkirtHighlight: new Uniform(0),
     uReliefRegionCount: new Uniform(0),
     uReliefRegions: new Uniform(
       Array.from({ length: SCENERY_RELIEF_MAX_REGIONS }, () => new Matrix4()),
@@ -891,53 +694,3 @@ export function createSceneryReliefTileSeeThroughMaterial(
   material.opacity = 0.999;
   return attachOitVariants(material);
 }
-
-/**
- * A second patch geometry for a relief's tiles, sharing `patch`'s vertices and its
- * triangles, with tiles of its own: to draw some of the tiles again with another material.
- */
-export function createSceneryReliefTileSubset(
-  patch: InstancedBufferGeometry,
-  maxTiles = SCENERY_RELIEF_MAX_TILES,
-): InstancedBufferGeometry {
-  const geometry = new InstancedBufferGeometry();
-  geometry.setAttribute('position', patch.getAttribute('position'));
-  geometry.setIndex(patch.getIndex());
-  addTileAttributes(geometry, maxTiles);
-  return geometry;
-}
-
-// Per tile (see createSceneryReliefTilePatch): `reliefTile`, `reliefTileChi`,
-// `reliefTileFrom`, `reliefTileBlend`, `reliefTileEdges` and `reliefTileStitch`, for
-// `maxTiles` tiles, none drawn yet.
-function addTileAttributes(
-  geometry: InstancedBufferGeometry,
-  maxTiles: number,
-) {
-  for (const [name, size] of [
-    ['reliefTile', 4],
-    ['reliefTileChi', 3],
-    ['reliefTileFrom', 4],
-    ['reliefTileBlend', 1],
-    ['reliefTileEdges', 2],
-    ['reliefTileStitch', 4],
-  ] as const) {
-    const attribute = new InstancedBufferAttribute(
-      new Float32Array(size * maxTiles),
-      size,
-    );
-    attribute.setUsage(DynamicDrawUsage);
-    geometry.setAttribute(name, attribute);
-  }
-  geometry.instanceCount = 0;
-}
-
-/** A relief tile's attributes for one draw (see `createSceneryReliefTilePatch`). */
-export const SCENERY_RELIEF_TILE_ATTRIBUTES = [
-  'reliefTile',
-  'reliefTileChi',
-  'reliefTileFrom',
-  'reliefTileBlend',
-  'reliefTileEdges',
-  'reliefTileStitch',
-] as const;

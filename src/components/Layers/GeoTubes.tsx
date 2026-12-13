@@ -1,12 +1,6 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Color,
-  ColorRepresentation,
-  DataArrayTexture,
-  Mesh,
-  Vector2,
-} from 'three';
+import { useEffect, useMemo, useRef } from 'react';
+import { Color, ColorRepresentation, Mesh, Vector2 } from 'three';
 import { useGenerator } from '../../hooks/useGenerator';
 import { createLayers, LAYERS } from '../../layers/layers';
 import {
@@ -37,13 +31,11 @@ import { DataTileDrawnPoints } from '../../sdk/tiles/data-tile-drawn-points';
 import type { DataTileSelection } from '../../sdk/tiles/data-tile-selection';
 import { useScenerySea } from '../Scenery/scenery-context';
 import { useCameraSite } from '../../hooks/useCameraSite';
-import { useWorldRelief } from '../World/world-relief';
 import { RELIEF_TILES_MAIN, useTileSelection } from '../World/world-tiles';
 import { GeoTileStyles } from './geo-tile-layer';
 import {
   createGeoTubeGeometry,
   createGeoTubeMaterial,
-  GEO_TUBE_RELIEF_STRIDE,
   GeoTubeNodes,
 } from './geo-tubes';
 import { geoTubeNodes } from './layer-defs';
@@ -122,13 +114,13 @@ const color = new Color();
 const foot = { longitude: 0, latitude: 0 };
 
 /**
- * Lines in longitude and latitude — pipelines, cables — as 3D tubes lying on the ground:
- * inside a `Scenery`, on the relief its stage draws, as drawn, through its swaps between
- * levels of detail (the relief's heights read per node on the GPU; with the World's data
- * tiles, on their triangles as drawn, `DataTileDrawnPoints`); a pipe's free spans over
- * the hollows (`span`) laid on the CPU. Each its diameter as built, exaggerated, and never
- * thinner than `minPixels` (as a `Trajectory` is), so the same tube reads as a line from
- * afar, at any angle; its silhouette shaded; seen through the sea as the seabed is (`water`).
+ * Lines in longitude and latitude — pipelines, cables — as 3D tubes lying on the ground: on
+ * the relief the `World`'s `GeoRelief` draws, as drawn, through its swaps between levels of
+ * detail (on its data tiles' triangles as drawn, `DataTileDrawnPoints`); a pipe's free spans
+ * over the hollows (`span`) laid on the CPU. Without a relief, at `height`. Each its diameter
+ * as built, exaggerated, and never thinner than `minPixels` (as a `Trajectory` is), so the same
+ * tube reads as a line from afar, at any angle; its silhouette shaded; seen through the sea as
+ * the seabed is (`water`).
  *
  * One instanced draw for the whole network. Nodes are laid every `spacing` metres near the
  * camera and farther apart farther off (`spacingPerDistance`), and laid again as the camera
@@ -183,9 +175,6 @@ export const GeoTubes = <P,>({
     [dataTiles],
   );
   useEffect(() => () => drawn?.dispose(), [drawn]);
-  // Else the relief's tiles drawn: the World's, else the sky's.
-  const reliefHub = useWorldRelief()?.tiles ?? scenerySea?.reliefTiles ?? null;
-  const hub = drawn ? null : reliefHub;
   const size = useThree(state => state.size);
   const features = useGeoFeatures(data);
 
@@ -235,40 +224,11 @@ export const GeoTubes = <P,>({
   const translucent = !split && (anyTranslucent || opacity < 1);
 
   const nodes = useMemo(() => new GeoTubeNodes(maxNodes), [maxNodes]);
-  useEffect(() => () => nodes.dispose(), [nodes]);
   const geometry = useMemo(
     () => createGeoTubeGeometry(radialSegments, nodes),
     [radialSegments, nodes],
   );
   useEffect(() => () => geometry.dispose(), [geometry]);
-
-  // The relief's heights, once one is drawn: the material is made with them (as
-  // GeoTileLayer's drape), kept when it goes.
-  const [reliefTextures, setReliefTextures] = useState<{
-    heights: DataArrayTexture;
-    cells: number;
-    detail: number;
-  } | null>(null);
-  useEffect(() => {
-    if (!hub) return;
-    const take = () => {
-      const current = hub.current;
-      if (!current) return;
-      setReliefTextures(known =>
-        known?.heights === current.heights &&
-        known.cells === current.cells &&
-        known.detail === current.detail
-          ? known
-          : {
-              heights: current.heights,
-              cells: current.cells,
-              detail: current.detail,
-            },
-      );
-    };
-    take();
-    return hub.subscribe(take);
-  }, [hub]);
 
   const definesKey = scenery ? scenerySea?.definesKey : '';
   const material = useMemo(
@@ -277,8 +237,6 @@ export const GeoTubes = <P,>({
         ? createGeoTubeMaterial({
             globe,
             styles: styleTexture,
-            relief: hub ? reliefTextures : null,
-            groups: nodes.groups,
             drawn,
             scenery,
             translucent,
@@ -287,17 +245,7 @@ export const GeoTubes = <P,>({
         : null,
     // The style's texture is set below; the sky's defines are compiled in.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      globe,
-      hub,
-      reliefTextures,
-      nodes,
-      drawn,
-      scenery,
-      translucent,
-      split,
-      definesKey,
-    ],
+    [globe, drawn, scenery, translucent, split, definesKey],
   );
   useEffect(() => () => material?.dispose(), [material]);
   // Drawn apart: the see-through features, after the opaque ones.
@@ -307,8 +255,6 @@ export const GeoTubes = <P,>({
         ? createGeoTubeMaterial({
             globe,
             styles: styleTexture,
-            relief: hub ? reliefTextures : null,
-            groups: nodes.groups,
             drawn,
             scenery,
             translucent: true,
@@ -317,7 +263,7 @@ export const GeoTubes = <P,>({
         : null,
     // The style's texture is set below; the sky's defines are compiled in.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [globe, hub, reliefTextures, nodes, drawn, scenery, split, definesKey],
+    [globe, drawn, scenery, split, definesKey],
   );
   useEffect(() => () => seeThrough?.dispose(), [seeThrough]);
   useEffect(() => {
@@ -343,13 +289,6 @@ export const GeoTubes = <P,>({
     shadingFalloff,
     size,
   ]);
-
-  // The relief chose again: the groups' tiles as drawn now, the nodes over tiles no longer
-  // drawn placed again.
-  useEffect(
-    () => hub?.subscribe(() => nodes.groups.update(nodes, hub.current)),
-    [hub, nodes],
-  );
 
   const packed = useMemo(() => packGeoTubeRoutes(routes), [routes]);
   // Laid on a worker where the generator is registered; on this thread if not.
@@ -395,8 +334,7 @@ export const GeoTubes = <P,>({
       { span, smoothing },
       store
         ? (longitude, latitude) => store.heightAt(longitude, latitude)
-        : (longitude, latitude) =>
-            hub?.current?.heightAt(longitude, latitude) ?? null,
+        : () => null,
       height,
     );
     if (written) nodes.upload(written[0], written[1]);
@@ -417,26 +355,11 @@ export const GeoTubes = <P,>({
         span > 0,
       );
       if (written) nodes.upload(written[0], written[1]);
-      return;
     }
-    const relief = hubRef.current?.current;
-    if (!relief) return;
-    const onTiles = nodes.relief.array as Float32Array;
-    const written = groundGeoTubeNodes(
-      nodes.arrays,
-      nodes.count,
-      i => onTiles[i * GEO_TUBE_RELIEF_STRIDE + 2] >= 0,
-      (longitude, latitude) => relief.heightAt(longitude, latitude),
-      height,
-      span > 0,
-    );
-    if (written) nodes.upload(written[0], written[1]);
   };
   // Read when a request comes back, frames later.
   const nodesRef = useRef(nodes);
   nodesRef.current = nodes;
-  const hubRef = useRef(hub);
-  hubRef.current = hub;
   const drawnRef = useRef(drawn);
   drawnRef.current = drawn;
   const liftRef = useRef(lift);
@@ -481,7 +404,6 @@ export const GeoTubes = <P,>({
     }
     globe.geographic(camera.position, foot);
     const here: LonLat = [foot.longitude, foot.latitude];
-    const relief = hub?.current ?? null;
     const origin = globe.conformalOrigin!;
     const key = `${spacing}|${spacingPerDistance}|${maxDistance}|${span}|${smoothing}|${height}|${maxNodes}|${origin.sphere.latitude0},${origin.longitude0}`;
     const state = built.current;
@@ -530,9 +452,7 @@ export const GeoTubes = <P,>({
         }
         nodes.set(laid);
         const points = drawnRef.current;
-        state.resident = points
-          ? points.selection.store.version
-          : (hubRef.current?.current?.resident ?? -1);
+        state.resident = points ? points.selection.store.version : -1;
         state.time = performance.now();
         liftRef.current();
         // Placed on what is drawn now, before the ground is read where nothing is.
@@ -540,7 +460,7 @@ export const GeoTubes = <P,>({
           points.place(nodes.lonLat, nodes.count);
           points.update(globe);
           state.placed = points;
-        } else nodes.groups.place(nodes, hubRef.current?.current ?? null);
+        }
         groundRef.current();
       };
       if (job.current.worker) {
@@ -569,7 +489,7 @@ export const GeoTubes = <P,>({
     // The ground on the CPU (for the spans) sharpens as finer relief tiles come in: the
     // nodes near the camera rest on it again, no more often than every half second.
     const store = drawn?.selection.store ?? null;
-    const resident = store ? store.version : relief ? relief.resident : null;
+    const resident = store ? store.version : null;
     if (
       span > 0 &&
       resident !== null &&
@@ -591,7 +511,7 @@ export const GeoTubes = <P,>({
       }
       drawn.update(globe);
     }
-    const keys = drawn ? drawn.selection.keysVersion : relief?.keysVersion;
+    const keys = drawn?.selection.keysVersion;
     const groundKey = resident !== null ? `${resident}|${keys}` : '';
     if (
       resident !== null &&

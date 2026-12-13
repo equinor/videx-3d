@@ -1,9 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { Boundary } from '../../sdk/geometries/boundary';
 import type { HeightFieldClip } from '../../sdk/materials/height-field-clip';
-import type { ReliefTileLoader } from '../Layers/relief-tile-loader';
 import type { ScenerySeaState } from '../Scenery/scenery-context';
-import type { SceneryReliefHub } from '../Scenery/scenery-relief-hub';
 import type { ReliefSeabed } from '../Scenery/scenery-relief-look';
 import type { WorldReliefHeights } from './world-relief-heights';
 import type { SceneryReliefTileOccupants } from '../Scenery/scenery-relief-tiles';
@@ -50,8 +48,6 @@ export type WorldReliefGround = {
  * without a `Scenery`, and what it shares with what lies on it and around it.
  */
 export type WorldReliefState = {
-  /** the relief tiles drawn, as drawn: what a layer lying on the ground meets (a `GeoTileLayer`'s `drape`). Stable */
-  tiles: SceneryReliefHub;
   /** the relief's heights where its tiles are in, for what reads the ground (see `WorldReliefHeights`). Stable */
   heights: WorldReliefHeights;
   /** a `GeoRelief` draws tiles in the world: it has layers, or no `Scenery` draws its flat seabed */
@@ -62,11 +58,6 @@ export type WorldReliefState = {
   scenery: ScenerySeaState | null;
   /** the anchored stage's part, null without a `SceneryStage` */
   stage: WorldReliefStage | null;
-  /**
-   * its tiles on demand, as its `GeoRelief` merges them: for what samples the same ground
-   * elsewhere (the clouds' terrain). Null without a relief with layers, or a generator
-   */
-  loader: ReliefTileLoader | null;
   /** A `GeoRelief` that draws tiles tells it is there; returns the release. */
   addRelief: () => () => void;
   /** A shown `GeoRelief` hands over its ground; again whenever it changes. Returns the release. */
@@ -75,8 +66,6 @@ export type WorldReliefState = {
   provideScenery: (scenery: ScenerySeaState) => () => void;
   /** A `SceneryStage` hands over its part; again whenever it changes. Returns the release. */
   provideStage: (stage: WorldReliefStage) => () => void;
-  /** A `GeoRelief` hands over its tiles' loader; again whenever it changes. Returns the release. */
-  provideLoader: (loader: ReliefTileLoader) => () => void;
 };
 
 export const WorldReliefContext = createContext<WorldReliefState | null>(null);

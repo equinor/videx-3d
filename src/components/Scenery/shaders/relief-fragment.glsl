@@ -4,7 +4,7 @@
 // scene's lights as the stage's seabed is. The seabed is seen through the water as the
 // stage's is; the land, and a dry seabed, through the air, turning blue with distance
 // before it fades into the horizon. One of:
-// RELIEF_TILES draws it from tiles (relief-tiles-vertex.glsl), which cover everything, the
+// RELIEF_TILES draws it from its data tiles (data-tile-mesh-vertex.glsl), which cover everything, the
 // stage's own area included; with a see-through seabed, RELIEF_STAGE_AROUND leaves that
 // area out and RELIEF_SEE_THROUGH draws it alone, at the sea's seabed opacity
 // (relief-tiles.glsl). RELIEF_OCCUPANTS keeps the cutaway off the ground over the stage's
@@ -76,13 +76,6 @@ vec3 reliefAlbedo(float height, float weight, int look, float edge) {
 // more: the 3D clouds (SceneryClouds) lie a few hundred metres over the sea, and land drawn
 // 1e-4 of 20 000 km nearer (2 km) cut through them from space.
 #define RELIEF_DEPTH_TIE 1e-5
-// Metres over the sea's level the seabed's triangle stands at before it is dry ground (`height`
-// in main): over the waves, and over the few centimetres a gentle shore's triangles lie off its
-// heights, so the waterline there stays the data's. ⚠️ Only as long as a tile crossing the sea's
-// level is drawn with the full patch (reliefTilePatch): a coarser one's triangles across a coast
-// stand in the air over sea far out, which this took for land. The data tiles, whose meshes lie
-// off the data by up to their error, take that error as well (reliefDataTolerance).
-#define RELIEF_ALOFT 1.0
 
 // The depth of the point `t` along this pixel's view ray `dir`, as the stage writes the curved sea's.
 #ifndef RELIEF_FAR
@@ -181,9 +174,7 @@ void main() {
   gl_FragColor = vec4(color, 1.0);
   gl_FragColor.rgb = sceneryDebugTint(gl_FragColor.rgb, vec3(0.95, 0.6, 0.1));
   gl_FragColor.rgb *= uSceneryIntensity;
-  #ifdef RELIEF_DATA_TILES
   gl_FragColor.rgb = reliefDataSkirt(gl_FragColor.rgb);
-  #endif
 
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -288,7 +279,6 @@ void main() {
   // the waterline's cover likewise (RELIEF_WATERLINE).
   float gHeight = contourGradient(height);
   float waterline = reliefWaterline(height);
-  #ifdef RELIEF_DATA_TILES
   // The data tiles' triangles lie off the data by up to their error, which far off is kilometres
   // (within `pixelError` on screen): over shallow sea by a high coast a whole triangle stands in
   // the air, and each refinement changes which. So the seabed stands over the sea only by more
@@ -306,14 +296,10 @@ void main() {
   // front of the sea below every far coast, fins a few pixels tall (until 2026-12-09).
   if(skirtDrop > 0.0 && drawnAltitude < 0.0)
     height = min(height, drawnAltitude);
-  #else
-  bool standsOver = vReliefHeight > RELIEF_ALOFT;
-  #endif
   // Seabed by the data, but its triangle stands in the air, clear of the waves, or the view
-  // meets no sea before it: dry ground at the water's edge. The patch has a node every
-  // uReliefTileDetail of the heights, and on steep ground its triangles lie tens of metres off
-  // the heights between (25 m, up to 70, along a fjord's walls by Stavanger): the sea covers
-  // only what both put under it. Until 2026-12-01 such seabed, met in front of the sea, was put
+  // meets no sea before it: dry ground at the water's edge. On steep ground a tile's triangles
+  // lie tens of metres off the data between their vertices: the sea covers only what both put
+  // under it. Until 2026-12-01 such seabed, met in front of the sea, was put
   // behind it, the sea drawn up the wall; past the stage, seen looking up, it was left to a sea
   // that lay nowhere behind it, holes into the sky. (Land whose triangles sag under the sea is
   // the other half: `clears`, below.)
@@ -433,7 +419,6 @@ void main() {
     if(water) {
       float ground = reliefTileGroundAt(cameraPosition + dir * sea);
       bool clears = height >= 0.0 && (sea >= dist || ground > 0.5 || dist - sea < 2.0 * reliefTileCell());
-      #ifdef RELIEF_DATA_TILES
       // Land whose triangle sags under the sea by no more than it may lie off the data clears
       // it too: under the sea's level itself (land past the horizon is not: it lies over it,
       // the view having passed under the sea's bulge to reach it), and the view between the sea
@@ -443,7 +428,6 @@ void main() {
         float deepest = min(drawnAltitude, globeAltitude(cameraPosition + dir * clamp(-nearest, sea, dist)));
         clears = deepest >= -reliefDataTolerance();
       }
-      #endif
       if(sea < dist * 1.0001 && clears)
         gl_FragDepth = reliefDepthAt(dir, min(sea, dist) * (1.0 - RELIEF_DEPTH_TIE));
       beyond = seaHit.z < 0.5 && sea < dist && !clears;
@@ -460,9 +444,7 @@ void main() {
   gl_FragColor = vec4(color, 1.0);
   gl_FragColor.rgb = sceneryDebugTint(gl_FragColor.rgb, vec3(0.95, 0.6, 0.1));
   gl_FragColor.rgb *= uSceneryIntensity;
-  #ifdef RELIEF_DATA_TILES
   gl_FragColor.rgb = reliefDataSkirt(gl_FragColor.rgb);
-  #endif
 
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

@@ -22,9 +22,7 @@ import {
 import type { Vec2 } from '../../sdk/types/common';
 import { TileRegistry } from '../../sdk/tiles/tile-registry';
 import { TILE_BUDGET } from '../../sdk/tiles/tile-store';
-import type { ReliefTileLoader } from '../Layers/relief-tile-loader';
 import type { ScenerySeaState } from '../Scenery/scenery-context';
-import { SceneryReliefHub } from '../Scenery/scenery-relief-hub';
 import { WorldContext, WorldState } from './world-context';
 import {
   WorldField,
@@ -255,8 +253,6 @@ export const World = ({
     [stable, boundary, globe],
   );
 
-  // The relief's: what it shares (the tiles it draws), and the sky and the stage that join it.
-  const [tiles] = useState(() => new SceneryReliefHub());
   // The tiles' stores and selections, shared by all in it (documents/tiles-redesign.md, "Tiles as
   // a service"): the data tiles' only, for now.
   const [tileRegistry] = useState(
@@ -266,8 +262,8 @@ export const World = ({
   useEffect(() => {
     tileRegistry.setBudget(tileBudget);
   }, [tileRegistry, tileBudget]);
-  // Its relief's heights where its tiles are in: from its relief store, else from the hub.
-  const [heights] = useState(() => new WorldReliefHeights(tileRegistry, tiles));
+  // Its relief's heights where its tiles are in: from its relief store.
+  const [heights] = useState(() => new WorldReliefHeights(tileRegistry));
 
   // The scene it is drawn in hears of it (`sceneWorld`), for what lies outside it there. None
   // outside a canvas.
@@ -299,39 +295,28 @@ export const World = ({
     setStage(handed);
     return () => setStage(current => (current === handed ? null : current));
   }, []);
-  const [loader, setLoader] = useState<ReliefTileLoader | null>(null);
-  const provideLoader = useCallback((handed: ReliefTileLoader) => {
-    setLoader(handed);
-    return () => setLoader(current => (current === handed ? null : current));
-  }, []);
   const relief = useMemo<WorldReliefState>(
     () => ({
-      tiles,
       heights,
       present: reliefs > 0,
       ground,
       scenery,
       stage,
-      loader,
       addRelief,
       provideGround,
       provideScenery,
       provideStage,
-      provideLoader,
     }),
     [
-      tiles,
       heights,
       reliefs,
       ground,
       scenery,
       stage,
-      loader,
       addRelief,
       provideGround,
       provideScenery,
       provideStage,
-      provideLoader,
     ],
   );
   useEffect(() => {
