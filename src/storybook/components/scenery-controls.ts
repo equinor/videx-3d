@@ -130,6 +130,7 @@ export type SceneryArgs = {
   cloudsQuality: SceneryCloudsQuality;
   cloudsShadows: boolean;
   sky: boolean;
+  hideNightSideFromSpace: boolean;
   /** a gradient behind the scene (`BackgroundGradient`): what shows while the sky compiles, and with it off */
   backgroundGradient: boolean;
   airHaze: number;
@@ -257,6 +258,7 @@ export const sceneryArgs: SceneryArgs = {
   sunShimmer: sceneryDefaults.sun.shimmer,
   sunTwilight: sceneryDefaults.sun.twilight,
   sky: true,
+  hideNightSideFromSpace: false,
   backgroundGradient: true,
   airHaze: sceneryDefaults.air.haze,
   airHazeHeight: sceneryDefaults.air.hazeHeight,
@@ -735,6 +737,7 @@ export const sceneryPropsFromArgs = (args: SceneryArgs, weather = false) =>
     stars: sceneryStarsFromArgs(args),
     discScale: args.discScale,
     sky: args.sky,
+    hideNightSideFromSpace: args.hideNightSideFromSpace,
     air: weather ? {} : { haze: args.airHaze, hazeHeight: args.airHazeHeight },
     colors: {
       zenith: args.skyZenith,
@@ -945,7 +948,11 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
   ),
   sky: toggle(
     SKY,
-    'Draw the sky (`sky`): the air, the sun\u2019s disc, the moon, the stars and the clouds. Off, none of them is drawn, nor the air\u2019s haze, and whatever is behind the scene shows instead; the scene is lit as for data, by the subsurface\u2019s light, from the sun\u2019s bearing, and the sea reflects the sky. Switched without recompiling.',
+    'Draw the sky (`sky`): the air, the sun\u2019s disc, the moon, the stars and the clouds. Off, none of them is drawn, nor the air\u2019s haze, and whatever is behind the scene shows instead; the scene is lit as for data by a steady sun, from the sun\u2019s bearing at the subsurface light\u2019s elevation, which the sea reflects and, from space, lights the Earth by. Switched without recompiling.',
+  ),
+  hideNightSideFromSpace: toggle(
+    SKY,
+    'From space, light the Earth all round, with no night side (`hideNightSideFromSpace`): from 100 km up, more of it the higher, the ground, the sea, the air, the clouds and the glow over the Earth\u2019s edge are lit, where the sun is low or down, by a sun raised toward overhead; the glint stays the sun\u2019s. With the sky on or off. Nothing changes below 100 km. Switched without recompiling.',
   ),
   backgroundGradient: toggle(
     SKY,
@@ -1281,26 +1288,22 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
     ...range(0, 90, 1, SUBSURFACE, 'Elevation of the fixed light, in degrees.'),
     if: { arg: 'subsurfaceFollowSun', truthy: false },
   },
-  subsurfaceLightLowest: {
-    ...range(
-      0,
-      90,
-      1,
-      SUBSURFACE,
-      'Lowest the light following the sun goes, in degrees.',
-    ),
-    if: { arg: 'subsurfaceFollowSun' },
-  },
-  subsurfaceLightHighest: {
-    ...range(
-      0,
-      90,
-      1,
-      SUBSURFACE,
-      'Highest the light following the sun goes, in degrees.',
-    ),
-    if: { arg: 'subsurfaceFollowSun' },
-  },
+  // Not behind `subsurfaceFollowSun`: with the sky off the steady sun is held within them too,
+  // and a hidden arg is left out of the story's.
+  subsurfaceLightLowest: range(
+    0,
+    90,
+    1,
+    SUBSURFACE,
+    'Lowest the light following the sun goes, in degrees; with the sky off, the steady sun too.',
+  ),
+  subsurfaceLightHighest: range(
+    0,
+    90,
+    1,
+    SUBSURFACE,
+    'Highest the light following the sun goes, in degrees; with the sky off, the steady sun too.',
+  ),
   subsurfaceLightColor: color(SUBSURFACE, 'Colour of the light below.'),
   subsurfaceLightIntensity: range(
     0,

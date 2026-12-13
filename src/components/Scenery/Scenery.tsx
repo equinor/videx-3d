@@ -123,6 +123,7 @@ import {
   SceneryStars,
   scenerySubsurfaceColors,
   scenerySubsurfaceLightPosition,
+  skyFromSpaceAt,
   ScenerySun,
   skySunColor,
   skyTwilight,
@@ -256,16 +257,27 @@ export type SceneryProps = {
    * Draw the sky: the air, the sun's disc, the moon, the stars, the planets and the clouds.
    * Off, none of them is drawn, nor the air's haze over the ground and the sea, and whatever is
    * behind the scene shows in their place: its `scene.background` (a `BackgroundGradient`,
-   * say) or the canvas' clear colour. The sea, the subsurface and a stage are drawn as ever, and
-   * the seas reflect the sky, their glint the sun's and the moon's. The scene is lit as for data,
-   * the same at any time of day: by the subsurface's environment and light probe
-   * (`ScenerySubsurface`'s `environment`) wherever the camera is, and by a directional light
-   * from the sun's bearing, its elevation held within the subsurface light's `elevationRange`,
-   * in that light's colour and intensity; below the seabed by the subsurface's own light, as
-   * with the sky. From high up too: the ground is not shaded by the sun where it lies, has no
-   * night side and is not hazed. Switched without recompiling. Default true
+   * say) or the canvas' clear colour. The sea, the subsurface and a stage are drawn as ever. The
+   * scene is lit as for data, the same at any time of day: by the subsurface's environment and
+   * light probe (`ScenerySubsurface`'s `environment`) wherever the camera is, and by a steady sun
+   * in the sun's place, from its bearing, its elevation held within the subsurface light's
+   * `elevationRange`, in that light's colour and intensity; below the seabed by the subsurface's
+   * own light, as with the sky. Everything else that reads the sun takes the steady one too: the
+   * seas reflect its sky and glint its light, `useScenery` tells it, and from high up the ground
+   * and the sea are lit by it where they lie, unhazed, with a night side opposite it (see
+   * `hideNightSideFromSpace`). Switched without recompiling. Default true
    */
   sky?: boolean;
+  /**
+   * From space, light the Earth all round, with no night side: between 100 and 1000 km over the
+   * air (more of it the higher), the ground, the sea, the air over them, the clouds and the glow
+   * over the Earth's edge are lit, where the sun is low or down, by a sun raised toward overhead
+   * there: at least some 18° up, overhead opposite the sun. The sun's glint off the sea stays the
+   * real sun's. With the sky on or off (then the steady sun's night side, see `sky`). Below 100 km
+   * nothing changes, nor anywhere the scene's lights and the sky the camera sees. Switched without
+   * recompiling. Default false
+   */
+  hideNightSideFromSpace?: boolean;
   /** bake the sky into `scene.environment`, which lights MeshStandard/MeshPhysical materials. Default true */
   environment?: boolean | SceneryEnvironmentOptions;
   /** bake the sky into a LightProbe, which lights every `lights: true` material. Default true */
@@ -405,6 +417,7 @@ export const Scenery = ({
   globe = sceneryDefaults.globe,
   background = true,
   sky = true,
+  hideNightSideFromSpace = false,
   environment = true,
   lightProbe = true,
   capture,
@@ -797,32 +810,42 @@ export const Scenery = ({
     };
   }, [voidRock, gl, progress]);
 
+  // The sun everything reads: the sky's, or with no sky a steady one in its place, the same at any
+  // time of day, from its bearing, its elevation held within the subsurface light's
+  // `elevationRange` (`sky`): the light above the seabed, the sky's uniforms (the seas'
+  // reflections and glint, the shading from space), `useScenery`.
+  const sunElevation = skyOn
+    ? elevation
+    : scenerySubsurfaceLightPosition(azimuth, elevation, {
+        ...voidOptions?.light,
+        followSun: true,
+      }).elevation;
   const state = useMemo<SceneryState>(() => {
     const frame = {
       up: [upX, upY, upZ] as Vec3,
       north: [northX, northY, northZ] as Vec3,
     };
     const sunDirection = new Vector3().fromArray(
-      directionFromCompass(azimuth, elevation, frame),
+      directionFromCompass(azimuth, sunElevation, frame),
     );
     const observed = ephemeris?.moon;
     return {
       sunDirection,
-      sunColor: skySunColor(elevation),
-      daylight: skyDaylight(elevation),
-      twilight: skyTwilight(elevation),
+      sunColor: skySunColor(sunElevation),
+      daylight: skyDaylight(sunElevation),
+      twilight: skyTwilight(sunElevation),
       moonDirection: observed
         ? new Vector3().fromArray(
             directionFromCompass(observed.azimuth, observed.elevation, frame),
           )
         : sunDirection.clone().negate(),
       moonlight:
-        skyMoonlight(elevation) * (observed ? skyMoonShine(observed) : 1),
+        skyMoonlight(sunElevation) * (observed ? skyMoonShine(observed) : 1),
       moonPhase: observed?.illumination ?? 1,
       // Opposite the sun without an observer.
-      moonElevation: observed ? observed.elevation : -elevation,
+      moonElevation: observed ? observed.elevation : -sunElevation,
     };
-  }, [azimuth, elevation, ephemeris, upX, upY, upZ, northX, northY, northZ]);
+  }, [azimuth, sunElevation, ephemeris, upX, upY, upZ, northX, northY, northZ]);
   const moonShine = ephemeris ? skyMoonShine(ephemeris.moon) : 1;
   // Its light through the air: dimmer as it nears the horizon, in its own colour (seen by
   // night eyes, as the sky's glow about it).
@@ -876,25 +899,8 @@ export const Scenery = ({
     subsurfaceLight?.transition ?? subsurfaceDefaults.transition,
     0,
   );
-  // With no sky, a steady light above the seabed in place of the sun's and the moon's: from the
-  // sun's bearing, its elevation held within the subsurface light's `elevationRange`, in that
-  // light's colour and intensity, as for data at any time of day.
-  const noSkyElevation = scenerySubsurfaceLightPosition(azimuth, elevation, {
-    ...subsurfaceLight,
-    followSun: true,
-  }).elevation;
-  const noSkyDirection = useMemo(
-    () =>
-      new Vector3().fromArray(
-        directionFromCompass(azimuth, noSkyElevation, {
-          up: [upX, upY, upZ],
-          north: [northX, northY, northZ],
-        }),
-      ),
-    [azimuth, noSkyElevation, upX, upY, upZ, northX, northY, northZ],
-  );
-  // The light above the seabed: the sky's, or with no sky the steady one.
-  const aboveDirection = skyOn ? lightDirection : noSkyDirection;
+  // The light above the seabed: the sky's, or with no sky the steady sun's (`sunElevation`), in the
+  // subsurface light's colour and intensity, as for data at any time of day.
   const aboveColor = skyOn ? lightColor : subsurfaceColor;
   const aboveIntensity = skyOn ? lightIntensity : subsurfaceIntensity;
   // The subsurface's lid is raked by a light level at the subsurface light's bearing, so a relief's
@@ -1759,12 +1765,17 @@ export const Scenery = ({
         );
     material.setSeenSun(seen, moonShine);
     const airHeight = height - airLevel;
+    // How far the night side is hidden from space (skySpaceSun): by how far the view is seen from
+    // space, as the shaders take it (skyFromSpace), so every pass reads the same.
+    material.nightHidden = hideNightSideFromSpace
+      ? skyFromSpaceAt(airHeight)
+      : 0;
     const earth = material.globe.radius;
     const dip =
       material.globeEnabled && airHeight > 0
         ? Math.acos(earth / (earth + airHeight))
         : 0;
-    material.setAirLight(seen ?? elevation, dip, moonShine);
+    material.setAirLight(seen ?? sunElevation, dip, moonShine);
     const zone = sceneryZone(height, {
       sea: material.sea,
       seaLevel: material.seaLevel,
@@ -1823,7 +1834,7 @@ export const Scenery = ({
     const toSubsurface = share * share * (3 - 2 * share);
     if (light.current) {
       const t = toSubsurface;
-      light.current.position.copy(aboveDirection).lerp(subsurfaceDirection, t);
+      light.current.position.copy(lightDirection).lerp(subsurfaceDirection, t);
       light.current.color.copy(aboveColor).lerp(subsurfaceColor, t);
       // The sky's light, as much as its clouds let through; the subsurface's is its own.
       light.current.intensity = MathUtils.lerp(

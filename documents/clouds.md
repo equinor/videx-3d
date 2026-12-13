@@ -783,7 +783,11 @@ shade (`CLOUD_SKY`): by day a cloud's shadows are blue-grey, as in a photograph.
 the sky lights them less (`CLOUD_SKY_LOW`), so sunset's colours carry. Calibrated under
 `toneMapping: 'none'`. Then the air's haze over the distance their light comes from on average,
 as the relief is hazed, its colours from the air's lookup (`SkyAirColors`, drawn for the march's
-and the bake's own camera; scenery.md, "The air"), and from space the air over them.
+and the bake's own camera; scenery.md, "The air"), and from space the air over them. With the
+night side hidden from space (the `Scenery`'s `hideNightSideFromSpace`), the sun a cloud is lit
+by, and the way its light comes from, is raised toward overhead where it is low or down there
+(`skySpaceSun`, in `cloudLightWay` and `cloudLightingAt`, the light and shadow maps too), so the
+clouds on the night side are lit as the ground under them is (scenery.md, "From space").
 
 **Light maps (an option: `lightMap`, off by default; `CloudFieldMap` `'Light'`,
 `scenery-cloud-field-map.ts`, 2026-11-10).** A

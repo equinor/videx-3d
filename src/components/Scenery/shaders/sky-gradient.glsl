@@ -4,7 +4,10 @@
 
 #include ../../../sdk/materials/shaderLib/globe.glsl
 
-uniform float uScenerySky; // 1 while the sky is drawn; 0 with none (Scenery's `sky`): no haze is drawn then, nor its own light on the ground (skyGroundFromSpace)
+uniform float uScenerySky; // 1 while the sky is drawn; 0 with none (Scenery's `sky`): no haze is drawn then (skyAirHaze, skySpaceHaze)
+// How far the night side is hidden from space, 0 to 1: Scenery's `hideNightSideFromSpace`, by how
+// far the view is seen from space (skyFromSpace), set each frame (skySpaceSun).
+uniform float uSkyNightHidden;
 uniform vec3 uSceneryUp; // normalised
 uniform vec3 uSkyZenithColor;
 uniform vec3 uSkyHorizonColor;
@@ -56,6 +59,9 @@ uniform vec4 uSceneryStageFlat; // the disc about the scene the sea stays flat o
 // heights over the air's ground the ground, the sea and the rim come to be lit by the sun
 // over their own horizon (skyDayAt). Below, the sky's light, the camera's sun's, holds.
 #define SKY_FROM_SPACE vec2(100000.0, 1000000.0)
+// The sine of the sun's elevation under which, with the night side hidden from space
+// (uSkyNightHidden), what lies there is lit by a sun raised toward overhead (skySpaceSun): 30°.
+#define SKY_SPACE_DAY_SINE 0.5
 // From space: the sea's colour, as a share of the blue overhead deepened once more, and the
 // share of the sky it reflects looking straight down (Fresnel's, toward 1 along the level);
 // the sun's glint off its waves: how tight (a power of the angle off the mirror, lower is
@@ -97,9 +103,26 @@ float skyFromSpace() {
   return smoothstep(SKY_FROM_SPACE.x, SKY_FROM_SPACE.y, skyCameraHeight());
 }
 
-// How sunlit the ground is under `up` (its up there): 0 by night, 1 by day.
+// How sunlit the ground is under `up` (its up there) by a sun along `sun`: 0 by night, 1 by day.
+float skySunlitBy(vec3 sun, vec3 up) {
+  return smoothstep(-0.1, 0.05, dot(sun, up));
+}
+
+// The same by the sun.
 float skySunlit(vec3 up) {
-  return smoothstep(-0.1, 0.05, dot(uSkySunDirection, up));
+  return skySunlitBy(uSkySunDirection, up);
+}
+
+// The sun as what lies under `up` is lit by from space: the sun, or with the night side hidden
+// (uSkyNightHidden) raised toward overhead where it stands lower than 30° there
+// (SKY_SPACE_DAY_SINE): as it is from 30° up, about 18° along the terminator, overhead opposite
+// it. So nowhere is night, and no light swirls about the point opposite the sun, as a sun held at
+// 30° along its bearing would. scenery-model.ts's skySpaceSun is its twin.
+vec3 skySpaceSun(vec3 up) {
+  float raise = uSkyNightHidden * (1.0 - smoothstep(-1.0, SKY_SPACE_DAY_SINE, dot(uSkySunDirection, up)));
+  vec3 sun = mix(uSkySunDirection, up, raise);
+  float len = length(sun);
+  return len > 1e-4 ? sun / len : up;
 }
 
 // How much of the sun's disc stands over the horizon where its elevation's sine is `sine`.
@@ -112,10 +135,11 @@ float skySunDiscUp(float sine) {
 // the one under `ref` (the field's up for the scene's lights; globeCameraLook for the sky
 // the camera sees): the day there as a share of the day under `ref`, down to the night's
 // level where the sun has set there. Never more than 1: a share of a near shading cannot
-// brighten it. 1 under `ref`, so over the field nothing changes.
+// brighten it. 1 under `ref`, so over the field nothing changes. With the night side hidden from
+// space (uSkyNightHidden), all of it as far as that goes.
 float skyDayFrom(vec3 ref, vec3 up) {
   float from = mix(SKY_NIGHT_LEVEL, 1.0, skySunlit(ref));
-  return min(mix(SKY_NIGHT_LEVEL, 1.0, skySunlit(up)) / from, 1.0);
+  return mix(min(mix(SKY_NIGHT_LEVEL, 1.0, skySunlit(up)) / from, 1.0), 1.0, uSkyNightHidden);
 }
 
 // How much of a light along `light` (unit), as it shines under `ref` (the field's up for the
@@ -166,14 +190,16 @@ float skyMoonPhaseLight(float lit) {
   return (sin(phase) + (PI - phase) * cos(phase)) / PI;
 }
 
-// How lit what lies at `p` is, seen from high up: by the sun over its own horizon there,
-// down to the night's level, so the night side of the Earth is dark; 1 from lower down
-// (SKY_FROM_SPACE). The same for every pixel but by `p`, from the camera's uniforms.
+// How lit what lies at `p` is, seen from high up: by the sun over its own horizon there
+// (skySpaceSun), down to the night's level, so the night side of the Earth is dark unless hidden;
+// 1 from lower down (SKY_FROM_SPACE). The same for every pixel but by `p`, from the camera's
+// uniforms.
 float skyDayAt(vec3 p) {
   float space = skyFromSpace();
   if(space <= 0.0)
     return 1.0;
-  return mix(1.0, mix(SKY_NIGHT_LEVEL, 1.0, skySunlit(globeUpAt(p))), space);
+  vec3 up = globeUpAt(p);
+  return mix(1.0, mix(SKY_NIGHT_LEVEL, 1.0, skySunlitBy(skySpaceSun(up), up)), space);
 }
 
 // How much of the air lies below the camera: 0 on its ground, toward 1 high above it.
@@ -334,65 +360,49 @@ vec3 skySpaceAir(float haze, float sine) {
 }
 
 // The open sea seen from space along `dir`, where its up is `up`: deep blue as the sun lights
-// it there, reflecting more of the sky the more it is seen edge on, and the sun's glint off
-// its waves, broad, in the sun's colour there, only while the sun is up there. Unhazed
+// it there (skySpaceSun), reflecting more of the sky the more it is seen edge on, and the sun's
+// glint off its waves, broad, in the sun's colour there, only while the sun is up there: the
+// real sun's, also with the night side hidden, which has no sun to mirror. Unhazed
 // (skyFromSpaceOver).
 vec3 skySpaceSea(vec3 dir, vec3 up) {
   float sine = dot(uSkySunDirection, up);
-  float sun = max(sine, 0.0);
+  vec3 lit = skySpaceSun(up);
+  float sun = max(dot(lit, up), 0.0);
   float edgeOn = pow(1.0 - clamp(-dot(dir, up), 0.0, 1.0), 5.0);
   float reflected = SKY_SPACE_SEA_REFLECT + (1.0 - SKY_SPACE_SEA_REFLECT) * edgeOn;
   vec3 deep = skyDeepZenith();
   deep *= deep / max(max(deep.r, max(deep.g, deep.b)), 1e-4);
   vec3 body = SKY_SPACE_SEA * deep * (0.2 + 0.8 * sun);
-  vec3 sky = uSkyZenithColor * skySunlit(up);
+  vec3 sky = uSkyZenithColor * skySunlitBy(lit, up);
   float glint = pow(max(dot(reflect(dir, up), uSkySunDirection), 0.0), SKY_SPACE_GLINT.x) * skySunDiscUp(sine);
   return mix(body, sky, reflected) + skySunColorAt(sine) * glint * SKY_SPACE_GLINT.y * (1.0 + 4.0 * edgeOn);
 }
 
 // Ground of colour `albedo` facing `normal` (world), at `p`, seen from space: lit by the
-// sun where it lies, in its colour there, and an even ambient; not by the scene's light,
-// which is the field's (skyFromSpaceOver takes the night side down).
+// sun where it lies (skySpaceSun), in its colour there, and an even ambient; not by the scene's
+// light, which is the field's (skyFromSpaceOver takes the night side down).
 vec3 skySpaceGround(vec3 albedo, vec3 normal, vec3 p) {
-  float sine = dot(uSkySunDirection, globeUpAt(p));
-  float direct = max(dot(normal, uSkySunDirection), 0.0) * SKY_SPACE_GROUND_SUN;
+  vec3 up = globeUpAt(p);
+  vec3 sun = skySpaceSun(up);
+  float sine = dot(sun, up);
+  float direct = max(dot(normal, sun), 0.0) * SKY_SPACE_GROUND_SUN;
   return albedo * RECIPROCAL_PI * (skySunColorAt(sine) * direct + SKY_SPACE_GROUND_AMBIENT);
 }
 
 // `near`, as the sky shades it in the air, toward what it is from space: `lit`, its colour
-// as lit where it lies at `p` (unhazed), dark where the sun is down there, under the air the
-// view crosses over it (skySpaceHaze), lit there (skySpaceAir).
+// as lit where it lies at `p` (unhazed), dark where the sun is down there unless the night side
+// is hidden (skySpaceSun), under the air the view crosses over it (skySpaceHaze), lit there
+// (skySpaceAir).
 vec3 skyFromSpaceOver(vec3 near, vec3 lit, vec3 p) {
   float space = skyFromSpace();
   if(space <= 0.0)
     return near;
   vec3 up = globeUpAt(p);
-  float day = mix(SKY_NIGHT_LEVEL, 1.0, skySunlit(up));
+  vec3 sun = skySpaceSun(up);
+  float day = mix(SKY_NIGHT_LEVEL, 1.0, skySunlitBy(sun, up));
   float haze = skySpaceHaze(p, up);
-  vec3 air = skySpaceAir(haze, dot(uSkySunDirection, up));
+  vec3 air = skySpaceAir(haze, dot(sun, up));
   return mix(near, mix(lit, air, haze) * day, space);
-}
-
-// The ground (the relief, the seabed) is shaded by the sky's own light only while the sky is
-// drawn (uScenerySky). With none, the scene's lights light it at every height, as they do over
-// the field: the steady light the Scenery puts in the sun's place, which has no night. So it is
-// never shaded as from space (skySpaceGround, skyFromSpaceOver) nor darkened where the sun has
-// set far round the Earth (skyDayFrom). The sea reflects the sky, drawn or not, and keeps its
-// look from space; only the air's haze over it goes (skySpaceHaze).
-
-// skyFromSpace for the ground: 0 with the sky not drawn.
-float skyGroundFromSpace() {
-  return uScenerySky < 0.5 ? 0.0 : skyFromSpace();
-}
-
-// skyFromSpaceOver for the ground: `near` with the sky not drawn.
-vec3 skyGroundFromSpaceOver(vec3 near, vec3 lit, vec3 p) {
-  return uScenerySky < 0.5 ? near : skyFromSpaceOver(near, lit, p);
-}
-
-// skyDayFrom for the ground: all of the light with the sky not drawn.
-float skyGroundDayFrom(vec3 ref, vec3 up) {
-  return uScenerySky < 0.5 ? 1.0 : skyDayFrom(ref, up);
 }
 
 // The sine `y` of an elevation, measured from the horizon as seen (`horizon`, its sine)
@@ -542,7 +552,8 @@ vec3 scenerySurface(vec3 dir, float blend) {
     // Low down, the horizon's colour, brighter toward the sun; from space, the air's over the
     // ground at the edge (skySpaceAir) in its light there, so the two sides of the edge meet
     // in one colour.
-    vec3 edge = mix(uSkyHorizonColor, skySpaceAir(1.0, dot(uSkySunDirection, globeUpAt(closest))), fromSpace);
+    vec3 closestUp = globeUpAt(closest);
+    vec3 edge = mix(uSkyHorizonColor, skySpaceAir(1.0, dot(skySpaceSun(closestUp), closestUp)), fromSpace);
     vec3 glow = mix(skyDeepZenith(), edge, exp(-above / max(0.35 * SCENERY_RIM_HEIGHT, 1.5 * edgeMetres)));
     float light = mix(seen.daylight * (0.55 + 0.45 * toward * toward), 1.0, fromSpace);
     color += glow * rim * light * skyDayAt(closest);

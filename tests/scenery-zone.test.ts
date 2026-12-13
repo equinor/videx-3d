@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { Color } from 'three';
+import { Color, MathUtils, Vector3 } from 'three';
 import {
   skyStarFrame,
   scenerySubsurfaceColors,
   scenerySubsurfaceLightPosition,
   skyMoonColor,
   skyMoonSize,
+  skySpaceSun,
   skySunColor,
   skyThroughAir,
   skyTwilight,
@@ -255,6 +256,49 @@ describe('scenerySubsurfaceLightPosition', () => {
         elevationRange: [50, 20],
       }).elevation,
     ).toBe(20);
+  });
+});
+
+describe('skySpaceSun', () => {
+  const up = new Vector3(0, 1, 0);
+  // The sun at `elevation` degrees over the level under `up`, toward +X.
+  const sunAt = (elevation: number) => {
+    const e = MathUtils.degToRad(elevation);
+    return new Vector3(Math.cos(e), Math.sin(e), 0);
+  };
+  const elevationOf = (v: Vector3) =>
+    MathUtils.radToDeg(Math.asin(MathUtils.clamp(v.dot(up), -1, 1)));
+
+  it('leaves the sun as it is while the night side is shown', () => {
+    let worst = 0;
+    for (let e = -90; e <= 90; e++) {
+      const sun = sunAt(e);
+      worst = Math.max(worst, skySpaceSun(sun, up, 0).distanceTo(sun));
+    }
+    expect(worst).toBeLessThan(1e-9);
+  });
+
+  it('hidden, raises it where it is low or down: never below some 17°, overhead opposite it', () => {
+    let lowest = { elevation: 90, at: NaN };
+    let moved = 0;
+    for (let e = -90; e <= 90; e += 0.5) {
+      const raised = skySpaceSun(sunAt(e), up, 1);
+      const elevation = elevationOf(raised);
+      if (elevation < lowest.elevation) lowest = { elevation, at: e };
+      // From 30° up, as it is.
+      if (e >= 30) moved = Math.max(moved, raised.distanceTo(sunAt(e)));
+    }
+    expect(
+      lowest.elevation,
+      `lowest at the sun's ${lowest.at}°`,
+    ).toBeGreaterThan(17);
+    expect(moved).toBeLessThan(1e-9);
+    expect(elevationOf(skySpaceSun(sunAt(-90), up, 1))).toBeCloseTo(90, 6);
+  });
+
+  it('is a unit vector halfway hidden opposite the sun, where the mix passes through nothing', () => {
+    const raised = skySpaceSun(sunAt(-90), up, 0.5);
+    expect(raised.length()).toBeCloseTo(1, 9);
   });
 });
 

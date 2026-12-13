@@ -80,11 +80,12 @@ import type {
   ScenerySkyReflection,
   ScenerySkyShadow,
 } from './scenery-registry';
-import type {
-  SceneryCloudLook,
-  SceneryCloudsDebug,
-  SceneryCloudsQuality,
-  SceneryCloudsTemporal,
+import {
+  skySpaceSun,
+  type SceneryCloudLook,
+  type SceneryCloudsDebug,
+  type SceneryCloudsQuality,
+  type SceneryCloudsTemporal,
 } from './scenery-model';
 import compositeShader from './shaders/cloud-composite.glsl';
 import marchShader from './shaders/cloud-march.glsl';
@@ -658,6 +659,8 @@ const shadowUp = new Vector3();
 const shadowNorth = new Vector3();
 const shadowEast = new Vector3();
 const shadowDrift = new Vector3();
+const shadowLight = new Vector3();
+const lightMapWay = new Vector3();
 const readAt = new Vector3();
 const lumpAt = new Vector3();
 const drift = new Matrix4();
@@ -2005,6 +2008,22 @@ void main() {
     return inputs.end();
   }
 
+  // Where the light comes from for what lies under `up`, into `target`: cloud-light.glsl's
+  // cloudLightWay, the sun as it lights what lies there from space (skySpaceSun), or the moon once
+  // that is down there.
+  private lightWayAt(up: Vector3, target: Vector3): Vector3 {
+    const u = this.marchMaterial.uniforms;
+    const sun = skySpaceSun(
+      u.uSkySunDirection.value as Vector3,
+      up,
+      u.uSkyNightHidden.value as number,
+      target,
+    );
+    return up.dot(sun) > -0.105
+      ? sun
+      : target.copy(u.uSkyMoonDirection.value as Vector3);
+  }
+
   // A local weather's light maps, with `lightMap`, drawn on a few rows a frame (CloudFieldMap):
   // over its disc and as far again as a ray toward the light runs out under its deepest level's
   // base, the texel the finest level's cover's, drawn anew as the settings, the light's way or
@@ -2018,12 +2037,8 @@ void main() {
     }
     const u = this.marchMaterial.uniforms;
     const levels = settings.levels.slice(0, CLOUDS_LEVELS);
-    // The light's way at the weather's middle (cloud-light.glsl, cloudLightWay).
-    const sun = u.uSkySunDirection.value as Vector3;
-    const way =
-      sun.dot(this.frameM) > -0.105
-        ? sun
-        : (u.uSkyMoonDirection.value as Vector3);
+    // The light's way at the weather's middle.
+    const way = this.lightWayAt(this.frameM, lightMapWay);
     const rising = Math.max(way.dot(this.frameM), 0.05);
     const shells = u.uCloudShells.value as Vector4[];
     const texel = VOLUME_TILE / CLOUD_COVER_VOLUME_SIZE;
@@ -2225,7 +2240,8 @@ void main() {
     const settings = this.settings;
     const up = this.scenery.up;
     let sine = up.dot(this.scenery.sunDirection);
-    // By night, the moon's (as cloudLightWay takes it).
+    // By night, the moon's, as cloudLightWay takes it, but for the real sun: the scene's light is
+    // the field's, never raised from space (skySpaceSun).
     if (sine < -0.105)
       sine = up.dot(
         this.marchMaterial.uniforms.uSkyMoonDirection.value as Vector3,
@@ -2362,12 +2378,8 @@ void main() {
       .addScaledVector(up, -globe.north.dot(up))
       .normalize();
     const eastward = shadowEast.crossVectors(north, up).normalize();
-    // The light, as cloudLightWay takes it at the middle.
-    const sun = this.scenery.sunDirection;
-    const light =
-      up.dot(sun) > -0.105
-        ? sun
-        : (this.marchMaterial.uniforms.uSkyMoonDirection.value as Vector3);
+    // The light at the middle.
+    const light = this.lightWayAt(up, shadowLight);
     // The lowest level's drift (world, m/s), and how much of a cloud has formed and faded since.
     const wind = this.levelWinds[0];
     shadowDrift

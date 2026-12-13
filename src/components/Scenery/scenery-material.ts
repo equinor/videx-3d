@@ -331,6 +331,8 @@ export class SceneryMaterial extends ShaderMaterial {
         uSceneryVoidRock: new Uniform(0),
         // 1 while the sky is drawn; 0 with none (sky).
         uScenerySky: new Uniform(1),
+        // How far the night side is hidden from space (nightHidden).
+        uSkyNightHidden: new Uniform(0),
         // Toward the subsurface's light raking the lid (setVoidLight).
         uSceneryVoidLight: new Uniform(new Vector3(0, 1, 0)),
         uSkyAir: new Uniform(new Vector3()),
@@ -874,9 +876,8 @@ export class SceneryMaterial extends ShaderMaterial {
   }
 
   /**
-   * The sky is drawn (the `Scenery`'s `sky`): off, its own layer, the air's haze over what is
-   * drawn (from space too) and its own light on the ground (from space, and its night side far
-   * round the Earth) are left out; everything that reads its surface (the seas' reflections,
+   * The sky is drawn (the `Scenery`'s `sky`): off, its own layer and the air's haze over what is
+   * drawn (from space too) are left out; everything that reads its surface (the seas' reflections,
    * Snell's window, the bakes) reads it as ever. A uniform: nothing recompiles.
    */
   get sky(): boolean {
@@ -884,6 +885,19 @@ export class SceneryMaterial extends ShaderMaterial {
   }
   set sky(value: boolean) {
     this.uniforms.uScenerySky.value = value ? 1 : 0;
+  }
+
+  /**
+   * How far the Earth's night side is hidden from space, 0 to 1: the `Scenery`'s
+   * `hideNightSideFromSpace` by how far the view is seen from space (`skyFromSpaceAt`), set each
+   * frame. What lies below is then lit by a sun raised toward overhead where it is low or down
+   * there (`skySpaceSun`), the clouds too. A uniform: nothing recompiles.
+   */
+  get nightHidden(): number {
+    return this.uniforms.uSkyNightHidden.value;
+  }
+  set nightHidden(value: number) {
+    this.uniforms.uSkyNightHidden.value = MathUtils.clamp(value, 0, 1);
   }
 
   /**

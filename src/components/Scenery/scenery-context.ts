@@ -27,8 +27,9 @@ export type SceneryState = {
 export const SceneryContext = createContext<SceneryState | null>(null);
 
 /**
- * The sun of the enclosing {@link Scenery}, or `null` when there is none. The sky is
- * optional: a consumer must fall back to its own settings without one.
+ * The sun of the enclosing {@link Scenery}, or `null` when there is none: with its `sky` off, the
+ * steady sun it lights the scene by. The sky is optional: a consumer must fall back to its own
+ * settings without one.
  */
 export function useScenery() {
   return useContext(SceneryContext);

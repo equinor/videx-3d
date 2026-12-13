@@ -36,9 +36,12 @@ uniform vec4 uCloudPhase;
 uniform vec3 uCloudScatter;
 
 // Where the light comes from for a point whose up is `up`: the sun while it is up there, the
-// moon once its light is gone (skyMoonlight's hand-over, so it shows nothing).
+// moon once its light is gone (skyMoonlight's hand-over, so it shows nothing). The sun as it
+// lights what lies there from space (skySpaceSun): with the night side hidden, never down.
+// scenery-clouds.ts's lightWayAt is its twin.
 vec3 cloudLightWay(vec3 up) {
-  return dot(up, uSkySunDirection) > -0.105 ? uSkySunDirection : uSkyMoonDirection;
+  vec3 sun = skySpaceSun(up);
+  return dot(up, sun) > -0.105 ? sun : uSkyMoonDirection;
 }
 
 // What lights the clouds seen along `dir` where their up is `up`, all but what depends on the
@@ -58,7 +61,9 @@ struct CloudLighting {
 };
 
 CloudLighting cloudLightingAt(vec3 dir, vec3 up) {
-  float sine = dot(up, uSkySunDirection);
+  vec3 sunWay = skySpaceSun(up);
+  float sine = dot(up, sunWay);
+  bool bySun = sine > -0.105;
   float elevation = degrees(asin(clamp(sine, -1.0, 1.0)));
   float daylight = smoothstep(-6.0, 10.0, elevation);
   float twilight = smoothstep(-12.0, -3.0, elevation) * (1.0 - smoothstep(1.0, 12.0, elevation));
@@ -71,17 +76,18 @@ CloudLighting cloudLightingAt(vec3 dir, vec3 up) {
   float moonLight = skyMoonPhaseLight(uSkyMoonPhase) * skyMoonDimmed(skyThroughAir(moonSine));
   vec3 moon = uSkyMoonColor * (1.0 - smoothstep(-12.0, -6.0, elevation)) * moonLight * moonUp * 0.25;
   CloudLighting l;
-  l.way = cloudLightWay(up);
-  l.direct = uCloudColor * CLOUD_SUN * (l.way == uSkySunDirection ? sun : moon);
+  // As cloudLightWay.
+  l.way = bySun ? sunWay : uSkyMoonDirection;
+  l.direct = uCloudColor * CLOUD_SUN * (bySun ? sun : moon);
   float cosine = dot(dir, l.way);
   l.phase = min(mix(cloudPhase(cosine, uCloudPhase.y), cloudPhase(cosine, uCloudPhase.x), uCloudPhase.z), uCloudPhase.w);
-  float dayLevel = mix(SKY_NIGHT_LEVEL, 1.0, skySunlit(up));
+  float dayLevel = mix(SKY_NIGHT_LEVEL, 1.0, skySunlitBy(sunWay, up));
   vec3 overhead = mix(uSkyHorizonColor, uSkyZenithColor, CLOUD_SKY.x) * dayLevel;
   vec3 under = mix(mix(uSkyGroundColor, uSkyHorizonColor, 0.5) * CLOUD_SKY.y * dayLevel, overhead, CLOUD_SKY.z);
   float sky = CLOUD_SKY.w * mix(CLOUD_SKY_LOW, 1.0, smoothstep(5.0, 30.0, elevation));
   l.base = uCloudColor * under * sky;
   l.top = uCloudColor * overhead * sky;
-  float facing = 0.5 + 0.5 * dot(dir, uSkySunDirection);
+  float facing = 0.5 + 0.5 * dot(dir, sunWay);
   l.glow = uCloudColor * SKY_TWILIGHT_ORANGE * dusk * 0.25 * facing * facing * sky;
   return l;
 }
@@ -136,6 +142,7 @@ vec3 cloudFromSpace(vec3 near, vec3 lit, vec3 p, float altitude) {
   vec3 up = globeUpAt(p);
   float over = uSkyAir.y > 0.0 ? exp(-max(altitude, 0.0) / uSkyAir.y) : 1.0;
   float haze = skySpaceHaze(p, up) * over;
-  vec3 air = skySpaceAir(haze, dot(uSkySunDirection, up)) * mix(SKY_NIGHT_LEVEL, 1.0, skySunlit(up));
+  vec3 sun = skySpaceSun(up);
+  vec3 air = skySpaceAir(haze, dot(sun, up)) * mix(SKY_NIGHT_LEVEL, 1.0, skySunlitBy(sun, up));
   return mix(near, mix(lit, air, haze), space);
 }

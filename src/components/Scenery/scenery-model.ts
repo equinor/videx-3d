@@ -1,4 +1,10 @@
-import { Color, ColorRepresentation, MathUtils, type Texture } from 'three';
+import {
+  Color,
+  ColorRepresentation,
+  MathUtils,
+  Vector3,
+  type Texture,
+} from 'three';
 import { EARTH_RADIUS } from '../../sdk/projection/globe';
 import type { Vec2, Vec3 } from '../../sdk/types/common';
 import {
@@ -947,6 +953,52 @@ export function skyThroughAir(elevation: number, target = new Color()) {
     Math.exp(-SKY_AIR_DEPTH[1] * through),
     Math.exp(-SKY_AIR_DEPTH[2] * through),
   );
+}
+
+/**
+ * Camera heights over the air's ground, metres, between which what lies below comes to be shaded
+ * as seen from space, by where it lies: `SKY_FROM_SPACE` in `sky-gradient.glsl`.
+ */
+export const SKY_FROM_SPACE: Vec2 = [100000, 1000000];
+
+/**
+ * How far the view from `height` metres over the air's ground is seen from space, 0 to 1: the
+ * twin of `skyFromSpace` in `sky-gradient.glsl`.
+ */
+export function skyFromSpaceAt(height: number) {
+  return MathUtils.smoothstep(height, SKY_FROM_SPACE[0], SKY_FROM_SPACE[1]);
+}
+
+/**
+ * The sine of the sun's elevation under which, with the night side hidden from space (the
+ * `Scenery`'s `hideNightSideFromSpace`), what lies there is lit by a sun raised toward overhead
+ * ({@link skySpaceSun}): 30°.
+ */
+export const SKY_SPACE_DAY_SINE = 0.5;
+
+/**
+ * The sun as what lies under `up` (unit) is lit by from space: `sun` (unit), or with the night
+ * side hidden by `hidden` (0 to 1, `SceneryMaterial.nightHidden`) raised toward overhead where it
+ * stands lower than 30° there ({@link SKY_SPACE_DAY_SINE}): as it is from 30° up, about 18°
+ * along the terminator, overhead opposite it. So nowhere is night, and no light swirls about the
+ * point opposite the sun, as a sun held at 30° along its bearing would. The twin of
+ * `skySpaceSun` in `sky-gradient.glsl`. Into `target`, which may be `sun` or `up`.
+ */
+export function skySpaceSun(
+  sun: Vector3,
+  up: Vector3,
+  hidden: number,
+  target = new Vector3(),
+) {
+  const raise =
+    hidden * (1 - MathUtils.smoothstep(sun.dot(up), -1, SKY_SPACE_DAY_SINE));
+  const x = sun.x + (up.x - sun.x) * raise;
+  const y = sun.y + (up.y - sun.y) * raise;
+  const z = sun.z + (up.z - sun.z) * raise;
+  const length = Math.hypot(x, y, z);
+  return length > 1e-4
+    ? target.set(x / length, y / length, z / length)
+    : target.copy(up);
 }
 
 /**

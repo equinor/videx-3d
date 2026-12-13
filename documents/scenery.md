@@ -341,13 +341,29 @@ the night side was lit as by day.
 The clouds from space are `SceneryClouds`' ([clouds.md](./clouds.md)). Below 100 km nothing
 changes. A physical atmosphere (scattering tables) is not done.
 
-With the sky off ([No sky](#no-sky-sky-and-backgroundgradient)) the ground is not shaded as
-from space at all: the relief, the sky's own dry seabed and the seabed under the water are lit
-by the scene's lights at every height, with no night side far round the Earth (the
-`skyGround…` helpers: `skyGroundFromSpace`, `skyGroundFromSpaceOver`, `skyGroundDayFrom`). The
-sea keeps its look from space, and nothing is hazed: `skySpaceHaze` is 0, as `skyAirHaze` is.
-Until 2026-12-12 both still applied with the sky off, so from the `Earth` story's 20 000 km
-the scene's lights changed nothing, and the haze paled the globe.
+**Hiding the night side** (`hideNightSideFromSpace`, default off; built 2026-12-13). The Earth is
+then lit all round from space: where the sun stands lower than 30° (`SKY_SPACE_DAY_SINE`), what
+lies there is lit by a sun raised toward overhead (`skySpaceSun`: mixed toward the place's up by
+how far below 30° it is there), about 18° up along the terminator and overhead opposite the sun.
+The ground, the sea's body and the sky it reflects, the air over them, the clouds
+(`cloudLightWay`, `cloudLightingAt`) and the rim take it; the sea's glint stays the real sun's,
+as there is no sun to mirror on the night side. Raised along its bearing to a fixed 30° instead,
+the light would swirl about the point opposite the sun. How far is one uniform,
+`uSkyNightHidden` (`SceneryMaterial.nightHidden`): the option times how far the view is seen from
+space, worked out on the CPU each frame (`skyFromSpaceAt`, the twin of `skyFromSpace`), so every
+pass reads the same, the clouds' light and shadow maps too, which are not drawn from the scene's
+camera; the clouds' CPU side takes the same sun (`skySpaceSun` in `scenery-model.ts`, the twin).
+The near shading's day far round the Earth (`skyDayFrom`) eases to all of it by the same amount.
+Below 100 km nothing changes, and the scene's lights, the bakes and the sky the camera sees never
+do.
+
+With the sky off ([No sky](#no-sky-sky-and-backgroundgradient)) the sun everything reads is the
+steady one the scene is lit by: from space the ground and the sea alike are lit by it where they
+lie, with a night side opposite it unless hidden, and far round the Earth the near ground and sea
+darken where it has set, as with the sky. Only the haze is the sky's: `skySpaceHaze` is 0 with the
+sky off, as `skyAirHaze` is. From 2026-12-12 to 2026-12-13 the ground skipped the night with the
+sky off (the `skyGround…` helpers) while the sea kept the real sun's, so from space the land was
+lit all round and the sea had a night side; until 2026-12-12 the haze paled the globe.
 
 ## The globe
 
@@ -525,21 +541,22 @@ again, and the scene stays lit, by the subsurface.
 `sky={false}` draws none of the sky: no air, sun disc, moon, stars, planets or clouds, nor the
 air's haze over the ground and the sea. What is behind the scene shows in its place: its
 `scene.background`, or the canvas' clear colour. The sea, the subsurface and a stage are drawn
-as ever, and the seas reflect the sky, the `Water`s and a `ZoneStack`'s too, their glint the
-sun's and the moon's. The scene is lit as for data, the same at any time of day: by the
-subsurface's environment and light probe
-(`ScenerySubsurface`'s `environment`) wherever the camera is, and by a directional light from
-the sun's bearing, its elevation held within the subsurface light's `elevationRange` (30° to
-60° by default), in that light's colour and intensity; below the seabed the subsurface's own
-light takes over, as with the sky. So from high up too: the ground is not shaded as from space
-by the sun where it lies, has no night side and is not hazed; the sea keeps its look from space,
-unhazed ([From space](#from-space-built-2026-10-26)). It is a uniform: switching it recompiles
-nothing. While it
+as ever. The scene is lit as for data, the same at any time of day: by the subsurface's
+environment and light probe (`ScenerySubsurface`'s `environment`) wherever the camera is, and by
+a steady sun in the sun's place, from the sun's bearing, its elevation held within the subsurface
+light's `elevationRange` (30° to 60° by default), in that light's colour and intensity; below the
+seabed the subsurface's own light takes over, as with the sky. Everything that reads the sun takes
+the steady one: the seas reflect its sky, the `Water`s and a `ZoneStack`'s too, and glint its
+light; `useScenery` tells it; and from high up the ground and the sea are lit by it where they lie,
+unhazed, with a night side opposite it unless `hideNightSideFromSpace` hides it
+([From space](#from-space-built-2026-10-26)). The props keep the real sun (a story's debug panel
+reads them). It is a uniform: switching it recompiles nothing. While it
 is off only the subsurface's and the air's bakes are kept up (the air's for the seas'
 reflections); the water's wait for the sky to come back. Until 2026-12-10 the void's gradient
 stood in for the sky's light with the sky off; from then to 2026-12-11 the scene was lit by the
 sky's bakes and the sun's and the moon's light, as with it; until 2026-12-12 the ground from
-high up was still shaded and hazed by the sky.
+high up was still shaded and hazed by the sky; until 2026-12-13 the seas reflected the real sun's
+sky and glinted its light.
 
 `<BackgroundGradient>` sets a gradient all round as the scene's background while it is
 mounted (`scene.background`, the one before it put back after): `top` overhead fading to the
