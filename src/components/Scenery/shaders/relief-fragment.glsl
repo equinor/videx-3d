@@ -444,7 +444,10 @@ void main() {
   gl_FragColor = vec4(color, 1.0);
   gl_FragColor.rgb = sceneryDebugTint(gl_FragColor.rgb, vec3(0.95, 0.6, 0.1));
   gl_FragColor.rgb *= uSceneryIntensity;
+  // The tiles' skirts (relief-tiles.glsl): the overview past them draws none.
+  #ifndef RELIEF_FAR
   gl_FragColor.rgb = reliefDataSkirt(gl_FragColor.rgb);
+  #endif
 
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
