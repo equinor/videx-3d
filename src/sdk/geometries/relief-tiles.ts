@@ -1765,7 +1765,7 @@ function tileHeightAt(
  * wholly is not read. Its nodes lie on a grid of longitude and latitude, column by column east
  * and row by row south from its north-west corner. Its normals' X and Z are east and south
  * where each node lies, and its error and cells are in metres: a tile is the same whatever
- * frame the scene is drawn in. See documents/tiles.md, "Relief tiles", and documents/world.md,
+ * frame the scene is drawn in. See documents/tiles.md, "A relief tile", and documents/world.md,
  * step 6.
  *
  * @param key the tile (see `geoTileKeyAt`)

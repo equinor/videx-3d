@@ -99,7 +99,7 @@ each `videx-progress-popup__card` in its `__stack`. The bar is decorative
   ground already loaded starts no run: each drawn tile's parent and its siblings are held, so a
   square still loading is drawn from a tile a level coarser. Tiles held under what is placed on
   the ground (pinned) are not waited for. Past the base level the data tiles' ground has no
-  holes: waiting only for tiles with nothing drawn in their place, as today's tiles did (until
+  holes: waiting only for tiles with nothing drawn in their place, as the relief's earlier tiles did (until
   2026-11-18 every tile counted and each move started a short run, which a popup's `delay`
   only partly hid), the first run ended with the view drawn from tiles 22.5° across. Nothing is
   reported while it is hidden. Under a `Scenery` it reports `shaders` too, its overview's

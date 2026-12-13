@@ -175,8 +175,7 @@ const shader: GeoTileLayerShader = {
 With `drape`, the layer lies on the relief the `World`'s `GeoRelief` draws — the seabed and
 the land — exactly as drawn, through its swaps between levels of detail too.
 
-**On the data tiles** (a `GeoRelief`, since 2026-12-10; documents/tiles-redesign.md): the
-layer draws the relief's own draws again (`GeoTileDataMirror`, a `BatchedMesh` over the relief
+The layer draws the relief's own draws again (`GeoTileDataMirror`, a `BatchedMesh` over the relief
 batch's geometry, nothing uploaded twice, its draw lists set by the layer). Each of the layer's
 tiles is split over the relief's squares drawn under it (`tilesUnder`), and each part is one
 draw: the relief draw's triangles, reading its row (`uDataDraws`) for where every vertex lies
@@ -188,35 +187,15 @@ so every pixel is drawn once. Skirts collapse onto their edges: the layer is not
 Where no relief draw is under it, flat at `height`, as below. The layer keeps its own tiles,
 chosen by its texels on screen, its material and its options.
 
-**On today's tiles** (`TodayRelief`, the debug stories' comparison): the relief
-tells what it draws each time it chooses (`WorldReliefState.tiles`, also handed on as
-`ScenerySeaState.reliefTiles`, a `SceneryReliefHub`: the heights' texture array, and per
-tile drawn its slot, the tile it blends from and how far, and its edge mask and parent's slot,
-toward the edges a coarser tile touches). The relief's tiles and the layer's share the geographic quadtree,
-so each tile of the layer is drawn as one square per relief tile under it
-(`tilesUnder`): the tile itself where a relief tile holds all of it, or each finer relief
-tile drawn under it. Each square is a patch of 32 cells — the relief's own, so its nodes
-include the relief's — whose heights are read on the relief tile's triangles as the relief
-draws them, each vertex as drawn: on a coarser neighbour's edge where one touches it, and mixed
-with the tile it blends from (tiles.md, Patches and stitching). The layer's
-data is read at the square's place in its own tile (`tileOffsetIn`), so no tile of the layer
-is loaded for the relief's sake. Where no relief tile is drawn, flat at `height`: the whole
-tile, or each part of it no relief tile is drawn under (`tilesUnder` with `fill`), so none
-of it is left out — past the far plane, where the relief draws its overview alone, a layer
-reaching for the horizon showed holes, tile-shaped, until 2026-11-03. The lift
-covers the rest: the globe's latitude across a deeper square is its own, not interpolated
-from the relief tile's, by less than a millimetre.
-
 **A floor** (`floor`, metres over the sea): the layer never lies lower — 0 lies on the land
 above the sea and on the sea's level over the sea, as `GeoGraticule` does with a sea that
-has water. Each tile whose ground lies wholly at or below it (the relief's `rangeAt`; the
-open sea) is drawn flat on it in a draw of its own: one 16-cell patch, not one 32-cell patch
-per relief tile under it, and no relief read per vertex. Only the coast and the land are
-draped: in the `Graticule` story from 30 km over the North Sea, 118k triangles instead of
-330k, about 1.8 ms instead of 4 (Iris Xe). Without a floor, nothing changes.
+has water. A tile whose ground lies wholly at or below it (the relief's `rangeAt`; the open
+sea) is drawn flat on it, a 16-cell square among the layer's flat ones, rather than over the
+relief's draws under it: only the coast and the land are draped. Without a floor, nothing
+changes.
 
 The choosing then bounds each tile by the ground under it: the lowest and highest of the
-finest relief tile in over it (`SceneryReliefDrawn.rangeAt`, `GeoTileBounds` with a range per
+finest relief tile in over it (`WorldReliefHeights.rangeAt`, `GeoTileBounds` with a range per
 tile), so no tile on a mountain is culled for lying at sea level. ⚠️ Not by the relief's
 lowest and highest ground in all: a box from the deepest trench to the highest peak puts the
 camera next to every tile, and the layer split down to its deepest level near it, its texels
@@ -337,16 +316,15 @@ from meshes of the polygons — a `GeoTileLayer`, `water` `'clear'` by default:
   whatever the view (a depth-`d` tile spans `180 / 2^d` degrees: 10 is about 19 km north to
   south).
 - **Soft swaps** (`transition`, default 300 ms; 0 at once): each tile blends from the look of
-  the one it replaces (`TileTransitions`, shared with the relief: see
-  [tiles.md §5](./tiles.md#5-drawing-the-relief)). The fragment shader samples the source
+  the one it replaces (`TileTransitions`, `sdk/tiles`). The fragment shader samples the source
   tile's distance field at the same place and mixes the two colours, premultiplied, so
   nothing is drawn twice and the see-through layer does not darken. A split blends from the
   parent drawn; on a merge the children stay drawn, blending back toward the parent, until
   they look the same. Where nothing was drawn — the first view, the layer shown again, a
   stand-in no longer fine enough — the layer fades in. Measured: a 2.5x zoom-in blends 97
   of 98 tiles, settled 300 ms later; a zoom-out holds the finer tiles, then swaps.
-- **Drawn** as one instanced patch (16 x 16 cells flat, 32 x 32 draped) per tile — per
-  square over the relief's tiles, draped — each node placed on the globe by its latitude
+- **Drawn** as one instanced patch (16 x 16 cells) per tile — draped, over the relief's own
+  draws instead (see [On the relief](#on-the-relief-drape)) — each node placed on the globe by its latitude
   and longitude (`globeGeodetic`, through `geo-tile.glsl`, which the relief's tiles share),
   `height` metres over the sea's level or on the relief, then moved toward the camera by
   `lift` + `liftPerDistance` x distance — a move, not a depth bias, so it holds with a
@@ -373,8 +351,8 @@ is out of its heights.
 | way | against |
 | --- | --- |
 | a mesh per polygon, draped on the ground | must meet a surface that changes with the view and the curve: it floats or fights; a 50 km polygon needs fine triangles only near the camera; depth offsets fail with a logarithmic depth |
-| the relief's tiles drawn again ([tiles.md §8](./tiles.md#8-overlays-shapes-on-the-relief-the-sea-and-the-seabed), the first design) | needs a relief; and over flat seabed the relief stops coarse (cells of 870 m from 3 km up over Volve), where a 64² distance field cannot hold a 2 km polygon |
-| **tiles of its own** | the surface is the overlay's own: flat at a height, so it needs no relief; on the ground (`drape`) it is drawn per relief tile under it, reading the relief's heights |
+| the relief's tiles drawn again ([the first design](https://github.com/equinor/videx-3d/blob/c1a74d29/documents/tiles.md#8-overlays-shapes-on-the-relief-the-sea-and-the-seabed), on the relief's tiles before the data tiles) | needs a relief; and over flat seabed the relief stops coarse (cells of 870 m from 3 km up over Volve), where a 64² distance field cannot hold a 2 km polygon |
+| **tiles of its own** | the surface is the overlay's own: flat at a height, so it needs no relief; on the ground (`drape`) it draws the relief's own draws again under it |
 
 ## Lines: `GeoTubes`
 
@@ -401,32 +379,19 @@ shared too), unlit so its colour reads the same from any side.
   (`packGeoTubeRoutes`), the globe as its conformal sphere (`Globe.conformalOrigin`,
   `conformalOffset`), the nodes come back transferred; one request out at a time. Measured
   on the demo's 84 pipelines: 12.5k segments from 300 m over Volve, 6.5k from 150 km.
-- **On the ground, on the GPU:** each node finds the relief tile drawn under it and reads its
-  height on that tile's triangles, through its swaps (`relief-tile-height.glsl`, shared with
-  the tile layer's drape), so the tube meets the seabed as drawn at any distance. Where no
-  relief tile is drawn, flat at `height`. The axis is lifted by the radius, so it rests on
-  the ground. The nodes are grouped by tile (`GeoTubeReliefGroups`): each holds where it lies
-  across its tile and its group, written when it is laid and again only once its tile is no
-  longer drawn (the hub's `keysVersion`); each frame only the groups' small texture is
-  rewritten (the tile's slot and blend, its edge mask and parent's slot, the tile it blends
-  from), and uploaded only when it
-  changed. Nodes over no tile drawn are kept by the tile where looking stopped, and looked
-  for again a tile at a time. Those lie on the ground of the relief's tiles in there instead
-  (`groundGeoTubeNodes`, `SceneryReliefDrawn.heightAt`), the overview's past the far plane,
-  coarser, so a pipeline on land stays on land: set when laid, and again as tiles come in or
-  the relief chooses again, no more often than every half second; only those nodes are
-  looked up. Without a relief, flat at `height`.
-- **On the data tiles** (the tiles redesign, [tiles-redesign.md](./tiles-redesign.md#drawn-answers-2026-12-08)):
-  where the `World` has the data tiles' main selection (`RELIEF_TILES_MAIN`), each node lies
-  on the triangle that selection draws under it instead, through its morph and swaps
-  (`DataTileDrawnPoints`, `data-tile-drawn.glsl`): the triangle is found on the CPU only where
-  what is drawn there changed, and the vertex shader places its vertices as the relief does
-  and meets them with the node's vertical. The free spans and the nodes over no square drawn
-  read the relief store's ground (`TileStore.heightAt`).
+- **On the ground, on the GPU:** each node lies on the triangle the relief draws under it,
+  through its morph and swaps (`DataTileDrawnPoints`, `data-tile-drawn.glsl`; tiles.md,
+  [Drawn points](./tiles.md#drawn-points)): the triangle is found on the CPU only where what is
+  drawn there changed, and the vertex shader places its vertices as the relief does and meets
+  them with the node's vertical, so the tube meets the ground as drawn at any distance. The axis
+  is lifted by the radius, so it rests on the ground. Nodes over no square drawn (past the far
+  plane, say) lie on the relief store's ground instead (`groundGeoTubeNodes`,
+  `TileStore.heightAt`), so a pipeline on land stays on land. Without a relief, flat at
+  `height`.
 - **Free spans:** a stiff pipe rests on the high points and bridges the hollows (`span`,
   `smoothing`): the nodes closer than the span are marked `near` where they are laid — farther
   off a span is under a pixel — and rested on the ground on the main thread, where the
-  relief's finest tiles in are (`liftGeoTubeNodes`: `SceneryReliefDrawn.heightAt`,
+  relief's finest tiles in are (`liftGeoTubeNodes`: `TileStore.heightAt`,
   `geoSpanLift`), again as finer tiles come in, without laying the nodes again; handed to the
   GPU per node, over the ground it reads.
 - **Through the sea:** `water` `'fog'` dims it as the seabed under it (`geo-water.glsl`); like
@@ -872,6 +837,3 @@ laid on another's tiles (`sdk/tiles/tile-cover.ts`: `tilesUnder`, `tileAncestors
   data close up, surfaces in their own CRS, glTF models on the relief: a draft plan,
   [geo-subsurface.md](./geo-subsurface.md).
 - Features across the 180th meridian.
-- **The relief's own choosing** costs 3.6 to 8.5 ms of the main thread a frame in the same
-  view, still or moving (`SceneryStageReliefTiles`, unchanged here): the same two steps — skip
-  it while nothing changed, keep what does not depend on the camera — would help it too.

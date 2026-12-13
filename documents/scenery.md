@@ -1307,8 +1307,8 @@ the shared preset out.
 | `scenery-baker.ts` | bakes the environment and light probe per zone (internal) |
 | `shaders/scenery-bake-fragment.glsl` | what the bakes film in each zone: the air, the water, the subsurface |
 | `scenery-stage.ts`, `SceneryStage.tsx` | the stage's geometry and materials |
-| `SceneryStageReliefTiles.tsx`, `scenery-relief-tiles.ts`, `SceneryStageReliefOverview.tsx`, `scenery-relief.ts`, `scenery-relief-atlas.ts` | the relief: its tiles, and its overview past the far plane, read from the same tiles through an index (see [tiles.md](./tiles.md)) |
-| `scenery-defs.ts`, `generators/scenery-relief-tile-generator.ts` | the `sceneryReliefTile` generator: the relief's tiles, for the stage, its overview and the `Minimap` |
+| `scenery-relief-tiles.ts`, `data-tiles-view.ts`, `data-tile-batch.ts`, `data-tile-ground.ts`, `scenery-relief-store.ts`, `SceneryStageReliefOverview.tsx`, `scenery-relief-overview.ts`, `scenery-relief.ts`, `scenery-relief-atlas.ts` | the relief (`GeoRelief`, in Layers): its materials, its data tiles drawn in one batch from the `World`'s store, the ground handed to occupants, and its overview past the far plane, read from the same tiles through an index (see [tiles.md](./tiles.md)) |
+| `scenery-defs.ts`, `generators/data-tile-generator.ts`, `generators/scenery-relief-tile-generator.ts` | the generators' keys: the relief's data tiles and their meshes (`dataTile`, `dataTileMeshes`), and a map's own relief tiles (`sceneryReliefTile`) |
 | `scenery-context.ts` | `useScenery`, `useScenerySea` |
 | `shaders/scenery.glsl` | the background's layers: `skyAir`, `sceneryVoidLayer`, `scenerySeaLayer`, `sceneryWaterLayer`, and the sky and subsurface they draw |
 | `shaders/sky-fragment.glsl`, `scenery-layer-fragment.glsl` | the sky's layer, and the others over it (one by its `SCENERY_LAYER_*` define) |

@@ -495,7 +495,7 @@ converted into the field's frame. The globe is a way of drawing, applied on top.
   (StageDebug, FieldColumn WithScenery, Baseline, ReliefTiles over Volve).
 - **Nothing moving:** at 40 and 215 km, orbiting a fixed target, the coast holds its place
   against the sea, where today it rises and sinks.
-- **Timings:** [tiles.md's poses](./tiles.md#timed-again-the-rest-of-the-relief-2026-10-25)
+- **Timings:** [tiles.md's poses](https://github.com/equinor/videx-3d/blob/c1a74d29/documents/tiles.md#timed-again-the-rest-of-the-relief-2026-10-25)
   again (the far ones placed with `globe.place`), within noise of today's: the sphere's
   root replaces today's quadratic.
 
@@ -772,14 +772,14 @@ night side dark, the sea lit where it lies), a physical atmosphere left for the 
   deepest ground's, not the sea's (`floor`, 2026-11-27): no water hides the seabed past the
   sea's horizon.
 - **Across a coast, the cells:** a tile across sea level is split for its cells whatever
-  `minSlope` says (tiles.md, `rough`): from 18 000 km 24 tiles of 78 km cells, not the two
+  `minSlope` says ([tiles.md as it was then](https://github.com/equinor/videx-3d/blob/c1a74d29/documents/tiles.md#choosing-what-to-draw-selectquadtreetiles), `rough`): from 18 000 km 24 tiles of 78 km cells, not the two
   roots.
 - **The overview, geographic:** the first layer resampled onto longitude and latitude
   (`resampleReliefGeographic`; the `sceneryRelief` generator, gone since 2026-10-29: the
   overview now reads the relief's own tiles), read where each view meets the
   globe's sea through `globeGeographic` (GLSL, the twin of `Globe.geographic`, from the
   globe's new `uGlobeLocation`): from anywhere with any far plane; made the first time
-  it is needed (tiles.md, [The overview](./tiles.md#the-overview)).
+  it is needed (tiles.md as it was then, [The overview](https://github.com/equinor/videx-3d/blob/c1a74d29/documents/tiles.md#the-overview)).
 - **From space** (scenery.md, [From space](./scenery.md#from-space-built-2026-10-26)): from 100 to
   1000 km up the sea and the relief are shaded by where they lie, so the night side is
   dark and the sea glints; the rim over the Earth's edge is dark over the night side; the

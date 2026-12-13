@@ -6,9 +6,9 @@ counterpart of the [generators](generators.md): a generator is called with argum
 answers once; a companion task keeps state between runs and is sent one input at a time, as
 often as there is something new.
 
-The relief's tiles were its first user ([tiles.md](tiles.md), "Per-frame cost"): orbiting
-fast, their choice, swaps and instances took 7–8 ms of every frame on the main thread, 1 ms
-with the companion.
+The relief's tiles were its first user: orbiting fast, their choice, swaps and instances took
+7–8 ms of every frame on the main thread, 1 ms with the companion. The relief's data tiles
+choose what to load there (`dataTileFrameTask`, [tiles.md](tiles.md#what-to-load-on-the-companion)).
 
 ## Setting it up
 

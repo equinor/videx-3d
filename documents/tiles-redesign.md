@@ -1,7 +1,8 @@
 # Tiles redesign: data tiles, meshes per tile
 
-> **Status (2026-12-10): migrating.** `GeoRelief` draws the data tiles; today's relief stays in
-> the debug stories (`TodayRelief`) until the data tiles do all it did ([the migration](#the-migration-2026-12-10)).
+> **Status (2026-12-13): migrated.** `GeoRelief` draws the data tiles, and today's relief is gone
+> with its code ([the migration](#the-migration-2026-12-10), step 6). [tiles.md](./tiles.md) is the
+> system as built; this document is its design and record.
 >
 > **Status (2026-12-08): prototype, steps P1–P3 done ([P1–P2](#the-prototype-p1p2-2026-12-07), [P3](#the-prototype-drawn-p3-2026-12-07), [skirts and parity](#skirts-swaps-and-parity-2026-12-07)), reviewed and drawn from the tiles in ([2026-12-08](#drawn-from-the-tiles-in-2026-12-08)); how the tiles are shared by all that reads them agreed, its core built ([tiles as a service](#tiles-as-a-service-design-2026-12-08)); the seams free and skirted per draw ([2026-12-08](#seams-free-borders-skirts-sized-per-draw-2026-12-08)), the fills cut and the borders still ([2026-12-09](#static-borders-and-skirts-that-stood-up-2026-12-09)).** A redesign of the relief's tiles after the
 > stabilisation work of 2026-11 and 2026-12 ([tiles.md](./tiles.md) is the system as built). The
@@ -1427,11 +1428,28 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
    Considered and left for later: drawing the data tiles' meshes themselves out to the horizon,
    squashed onto the far plane (the ordering of overlapping far ground at one depth, what draws
    behind far mountains, and the slots, untried).
-6. **Today's relief removed**: `SceneryStageReliefTiles`, the hub (`SceneryReliefHub`), what of
-   the tile machinery only it uses, `TodayRelief` and the story's `tiles` switch; relief.md,
-   tiles.md and layers.md rewritten for the data tiles. The overview stays
-   (`SceneryStageReliefOverview`, its material and shader path, `SceneryReliefAtlas`,
-   `scenery-relief-overview.ts`): the data tiles draw it.
+6. **Today's relief removed** (2026-12-13), in three steps:
+   - **6a:** `TodayRelief`, `SceneryStageReliefTiles`, today's choice, swaps and tiles drawn by
+     hand (`scenery-relief-frame`, `-choice`, `-display`, `-manual`, `tile-commits`) and their
+     tests; the story's `tiles` switch and today's controls (the data tiles' renamed: `cellPixels`,
+     `maxDepth`, `slots`, `draws`, `loads`, `transition`, `skirts`).
+   - **6b:** the hub (`SceneryReliefHub`) and the `World`'s tile loader: draped layers (the hub's
+     drape and its separate floor draw), tubes (`GeoTubeReliefGroups`), contour labels and the
+     `Scenery`'s ground maps read the data tiles alone; the relief grid mode (`loadGrid`,
+     `buildGeoReliefTileGrid`); the patch shaders (`relief-tiles-vertex.glsl`,
+     `relief-tile-vertex.glsl`, `relief-tile-triangles.glsl`, `tile-edges.glsl`) and
+     `RELIEF_DATA_TILES`, the data tiles' path folded into the relief's shaders (the draw row
+     unchanged, its texel 3 unused); `ReliefTile.patchErrors`, which only today's choice read.
+   - **6c:** tiles.md rewritten as the data tiles' reference (today's design and record left to
+     git: tiles.md at `c1a74d29`); relief.md, layers.md, the guides and the documents citing them
+     without today's tiles.
+
+   Kept: the overview (`SceneryStageReliefOverview`, its material and shader path,
+   `SceneryReliefAtlas`, `scenery-relief-overview.ts`), which the data tiles draw; the
+   `sceneryReliefTile` generator and `useReliefTileLoader`, a map's own tiles where no
+   `GeoRelief` in its `World` holds the same relief; the tile core (`selectQuadtreeTiles`,
+   `TileStreamer`, `fitTileBudget`, and `TileTransitions` for `GeoTileLayer`). Checked: lint and
+   types clean; the tests importing what changed, and the tiles' heavy tests, pass.
 
 ### The relief in the field model story (2026-12-11, fixed)
 

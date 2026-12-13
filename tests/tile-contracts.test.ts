@@ -1,4 +1,4 @@
-// The tile system's contracts (documents/tiles.md, "Contracts"), checked against the choice
+// The tile system's contracts (documents/tiles.md, "Contracts and checks"), checked against the choice
 // (`selectQuadtreeTiles`) and the budget (`fitTileBudget`) with explicit inputs: a flat quadtree
 // one root wide, tile information made up per depth, tiles coming in in a seeded random order.
 // No timers, no data, no browser. A contract known to be broken today is marked `it.fails`

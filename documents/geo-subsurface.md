@@ -127,13 +127,14 @@ loaded on its own, apart from the relief, only where it can be seen.
   `relief-values` by window, or `surfaceToRelief` from a store's surface. Its tiles built on
   the worker by `buildGeoReliefTile` (a horizon in another CRS laid out in WGS84 once, as a
   relief's layer is), heights negative below the sea.
-- **The relief's tile machinery, shared:** the choice (`selectQuadtreeTiles` over
-  `geoTileLayout`), the streamer, the soft swaps (`TileTransitions`), the instances and the
-  edges blended toward a coarser neighbour (`tileCoarserEdges`) are written into
-  `SceneryStageReliefTiles`' frame today. Moved out first, into a core both draw with; the
-  relief keeps what is its own (the overview, the ground handed to a column, pinned
-  tiles, see-through). That a second user works, the `GeoMap` shows: it draws the relief's
-  tiles apart from the stage, with a loader, a `TileStreamer` and an atlas of its own.
+- **The relief's tile machinery, shared:** the data tiles are built as a service already
+  ([tiles.md](./tiles.md#5-the-tile-core-and-the-store); tiles-redesign.md, "Tiles as a
+  service"): a horizon is a store of its own in the `World`'s tiles (`TileStore`: its source's
+  extent, holes and base level), with its own selection and drawing beside the relief's
+  (`DataTileSelection`, the companion's frame, `DataTilesView`'s batch); the relief keeps what
+  is its own (the overview, the ground handed to a column, pinned tiles, see-through). That a
+  second reader of a store works, the `GeoMap` shows: it draws from the relief's store
+  through a selection of its own (`TopDownTileSelection`).
 - **Its own layers, budget and worker:** a `relief-meta` per horizon, a byte budget of its
   own, and a `GeneratorsProvider` of its own around it, so its tiles do not queue behind the
   relief's.

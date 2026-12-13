@@ -255,7 +255,7 @@ objects ride (`SeaState.heightAtDepth`, through `createWaterSampler`).
   (`depthMapHeightAt` reads it on the CPU as `depth-map.glsl` does), else the scene's ground map
   under an endless sea, else the water's flat floor. The `Scenery`'s sea reads the ground map
   per pixel (already read for the water's colour); its floaters read the relief's tiles
-  (`SceneryReliefHub.heightAt`), finer than the map, so near a coast their damping can differ a
+  where they are in (`WorldReliefHeights.heightAt`), finer than the map, so near a coast their damping can differ a
   little from the drawn waves'.
 - **Cost**: deeper than `seaDeepDepth` (every layer past k·h = 6, the limit over 0.999), the
   factors are all 1 and nothing is worked out. On the sea bench (A1000, 1920 × 1080 at 1, three

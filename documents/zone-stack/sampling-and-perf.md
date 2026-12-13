@@ -57,7 +57,7 @@ type SurfaceSampler = {
   draws, and its own cap lies hidden `margin` above it. Given the relief's sampler
   (`reliefSampler`, from the stage's `relief.onSampler`), the stack's sampler answers
   its sea bed from the relief wherever the column holds it, and pins on it; without
-  one, from the cap less the margin. See [tiles.md §7](../tiles.md#7-sampling-the-relief).
+  one, from the cap less the margin. See [tiles.md, The sampler](../tiles.md#the-sampler).
 - Under the hood, `createTinSampler(positions, indices, { cellSize, maxCells })`
   buckets triangles into a uniform XZ grid (CSR, two typed-array passes,
   cell = √(area / triangles)) and answers with a barycentric test in XZ plus the

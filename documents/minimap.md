@@ -9,7 +9,7 @@ markers dropped on it fly the camera there.
 
 ```tsx
 <World frame={geoFrameFromCrs(crs)}>
-  <GeneratorsProvider registry={registry /* with the sceneryReliefTile generator */}>
+  <GeneratorsProvider registry={registry /* with the sceneryReliefTile generator (see below) */}>
     <Canvas>
       <Overlay>
         <Minimap
@@ -49,7 +49,9 @@ a 3D object: render it in an `Overlay` or a `CanvasHtml`, not directly in the `<
   where it was.
 
 Wherever it is, it is inside the `World` (its `frame`, its globe), and a `GeneratorsProvider`
-with the `sceneryReliefTile` generator, as a `GeoRelief` is.
+with the `sceneryReliefTile` generator, which builds its own tiles. In a `World` whose
+`GeoRelief` draws the same `layers` and `depth`, it draws that relief's tiles instead (built by
+the `dataTile` generators, see [geo-map.md](./geo-map.md)), and builds none of its own.
 
 ## What it shows
 

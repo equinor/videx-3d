@@ -133,7 +133,7 @@ blocks (`reliefWindow`). See [relief.md](./relief.md#data).
 ```
 <Canvas>                                 three.js / R3F
   <DataProvider store>                   your data: wells, relief-meta, relief-values …
-    <GeneratorsProvider registry>        incl. the sceneryReliefTile generator
+    <GeneratorsProvider registry>        incl. the relief's tile generators
       <World frame boundary>             ← where the scene lies on the Earth, once; owns the globe
         <Scenery observer={{ date }}>    ← sun from the frame's origin + date; draws on the globe
           <ScenerySea />
@@ -186,9 +186,11 @@ blocks (`reliefWindow`). See [relief.md](./relief.md#data).
   switch changes nothing on screen (the camera is carried), and goes to or from a field only
   when the sea over its disc would move by less than a pixel
   ([world.md, the target anchor](./world.md#the-target-anchor-and-the-datum-built-2026-11-03)).
-- **The relief is shared.** The `GeoRelief`, its far overview and the minimap draw the same
-  tiles from the same `relief-meta` / `relief-values`, built by the `sceneryReliefTile`
-  generator. Layers in the `World` lie on what the relief draws (`drape`).
+- **The relief is shared.** The `GeoRelief` and its far overview draw the `World`'s tiles, built
+  from your `relief-meta` / `relief-values` by the `dataTile` and `dataTileMeshes` generators;
+  the sea and the clouds read the ground from them, and a minimap of the same layers and depth
+  draws them too (of other layers, it builds its own with the `sceneryReliefTile` generator).
+  Layers in the `World` lie on what the relief draws (`drape`).
 - **Field data stays flat** in its `UtmArea`. Nothing about the sky or the globe changes it.
 
 ---
@@ -200,18 +202,26 @@ from GeoJSON and a minimap. Each step adds one idea; the full example is at the 
 
 ### 1. Providers and data
 
-The relief is read through the data store and built into tiles by a generator, so the scene sits
-inside a `DataProvider` and a `GeneratorsProvider` whose registry holds the
-`sceneryReliefTile` generator (on a worker of its own if you like; see
-[generators.md](./generators.md)).
+The relief is read through the data store and built into tiles by generators, so the scene sits
+inside a `DataProvider` and a `GeneratorsProvider` whose registry holds the `dataTile` and
+`dataTileMeshes` generators (on a worker of its own if you like; see
+[generators.md](./generators.md)), and `sceneryReliefTile` for a minimap drawing other layers
+than the relief's. Which tiles to load is chosen on a companion worker if you give one
+([companion.md](./companion.md)), else on the main thread.
 
 ```ts
-import { sceneryReliefTile } from '@equinor/videx-3d'
-import { generateSceneryReliefTile } from '@equinor/videx-3d/generators'
+import { dataTile, dataTileMeshes, sceneryReliefTile } from '@equinor/videx-3d'
+import {
+  generateDataTile,
+  generateDataTileMeshes,
+  generateSceneryReliefTile,
+} from '@equinor/videx-3d/generators'
 import { GeneratorRegistry } from '@equinor/videx-3d/sdk'
 
 export const registry = new GeneratorRegistry()
-registry.add(sceneryReliefTile, generateSceneryReliefTile)
+registry.add(dataTile, generateDataTile) // the GeoRelief's tiles
+registry.add(dataTileMeshes, generateDataTileMeshes) // and their meshes
+registry.add(sceneryReliefTile, generateSceneryReliefTile) // a minimap's own, of other layers
 ```
 
 Your store answers `relief-meta` and `relief-values` for each elevation grid. Held in memory,
@@ -523,8 +533,9 @@ The Storybook stories `Components/Misc/Scenery`, `Components/Html/Minimap` and
   give fields beyond in Universal Polar Stereographic (EPSG:32661 north, 32761 south), by its
   proj4 definition or a name registered with `proj4.defs`. The
   graticule's lines are coarse within a kilometre or two of a pole.
-- **No relief?** The stage and the minimap need the `sceneryReliefTile` generator in the
-  nearest `GeneratorsProvider`, and the store must answer `relief-meta` and `relief-values`.
+- **No relief?** The `GeoRelief` needs the `dataTile` and `dataTileMeshes` generators in the
+  nearest `GeneratorsProvider` (a minimap of other layers, `sceneryReliefTile`), and the store
+  must answer `relief-meta` and `relief-values`.
 - **The far plane** must reach what you want to see, or the overview takes over past it; use a
   logarithmic depth buffer with a far plane of hundreds of kilometres.
 

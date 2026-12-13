@@ -1,26 +1,5 @@
 # Relief: land and seabed from your own elevation data
 
-> **Moving to the data tiles (2026-12-10):** `GeoRelief` draws data tiles, each a mesh of its
-> own data, chosen on the companion (`dataTileFrameTask`) and built by the `dataTile` and
-> `dataTileMeshes` generators ([tiles-redesign.md](./tiles-redesign.md),
-> [generators.md](./generators.md)). Parts of this document still describe today's tiles.
-> `manualTiles` stays with today's tiles. See-through over the fields and the stage's
-> area, `opacity`, the occupants' outlines and cut, the ground handed to them (`onGround`), and
-> `onSampler` (and the pins of what is placed with it) are as before. A `GeoTileLayer`
-> with `drape` draws the relief's own draws again ([layers.md](./layers.md#on-the-relief-drape)). What reads its heights — `GeoSymbols` on the ground, labels lifted over land,
-> the sea's depth under what floats, `CameraNavigation` — reads them where its tiles are in
-> (`WorldReliefHeights`); contour labels are found on the tiles drawn. Gone:
-> `detail` and `settleTimeout`; by default `transition` is 150 ms and `cellPixels` 4; new:
-> `maxDepth`, `skirts`, `slots` (its texture slots in the renderer, 512 by default, no more than
-> the GPU's array textures hold: it draws from no more tiles than a `Scenery`'s maps leave of
-> them, nor than `draws`, coarser where a view would need more), `loads` (tiles loaded at a
-> time, 4 by default) and `baseDepth` (its base level, 3 by default: every tile down to it loaded
-> first and kept, the least detail drawn anywhere). What all of a `World`'s tiles may hold, their
-> base levels not counted, is its `tileBudget` (512 MB by default). `onProgress` reports the base
-> level, then the view where it is drawn two levels coarser or more than it asks for; with
-> `debug`, Alt+click a tile for its account. Today's tiles stay in the debug stories
-> (`TodayRelief`) for comparison until the data tiles do all they did.
-
 A `GeoRelief` puts land and seabed from your own elevation data on the Earth: merged from
 several data sets at once — global, regional, local — and drawn from tiles, as fine as the
 data where the camera is and no finer anywhere else. It is Earth data, as the geographic
@@ -110,26 +89,25 @@ Where several layers have data, the finest wins: the one whose grid's spacing (a
 is the smallest, whatever the order listed; of two as fine, the later in the list. Give a layer
 a `priority` (default 0) to rank it over every layer with a lower one, whatever their
 resolution — a coarser survey you trust more, say. A tile wholly covered by one layer reads
-none under it (see [tiles.md](./tiles.md#layer-precedence-2026-12-01)).
+none under it (see [tiles.md](./tiles.md#layer-precedence)).
 
-The `sceneryReliefTile` generator (`generateSceneryReliefTile`) builds each tile where the
-generators run: it reads the blocks it needs from every layer and merges them onto the tile's
-grid of longitude and latitude, so the relief needs a `GeneratorsProvider`. Nest a second provider
-around the `GeoRelief` (and the `Scenery`), on a worker of its own, and the tiles stream while
-a column builds on the other. Give it a pool of workers (`registry` as an array, see
+The `dataTile` and `dataTileMeshes` generators (`generateDataTile`, `generateDataTileMeshes`)
+build each tile where the generators run: they read the blocks it needs from every layer, merge
+them onto the tile's grid of longitude and latitude, and make its meshes, so the relief needs a
+`GeneratorsProvider` whose registry holds both. Nest a second provider around the `GeoRelief`
+(and the `Scenery`), on a worker of its own, and the tiles stream while a column builds on the
+other. Give it a pool of workers (`registry` as an array, see
 [generators.md](./generators.md#a-pool-of-workers)) and tiles build on several cores at once.
+What to load is chosen on the companion worker (`dataTileFrameTask`, among
+`LIBRARY_COMPANION_TASKS`), or on the main thread without one ([companion.md](./companion.md)).
 
-What samples the same ground elsewhere takes the relief's tiles from the `World`
-(`useWorldRelief().loader`, a `ReliefTileLoader`; `useReliefTileLoader` makes one for any
-layers): geographic tiles of any depth and cells, or with `heightsOnly` their heights alone,
-without the normals and the error that take most of a tile's work. `geoReliefTileGrid`
-stitches tiles of one depth into a grid of longitude and latitude. Asked for a grid of tiles
-(`loadGrid`, a `GeoReliefGridRequest` in place of a tile's key), the same generator builds
-their heights and stitches them where it runs (`buildGeoReliefTileGrid`) and hands the grid
-back whole, so a host registering the generator needs nothing more. The `Scenery`'s ground
-map takes its grids so: stitched on the main thread they took 28–113 ms each, every second or
-two while the camera moved fast (2026-11-19). The 3D clouds take their terrain from that map
-([clouds.md](./clouds.md), "Over the ground"); a `GeoMap` loads its own tiles one by one.
+The tiles are the `World`'s, and what else reads the ground reads them: the `Scenery`'s ground
+maps (the sea's depth, and the 3D clouds' terrain: [clouds.md](./clouds.md), "Over the ground"),
+a `Minimap` or `GeoMap` drawing the same relief, draped layers, tubes and contour labels (see
+[tiles.md](./tiles.md#9-what-reads-the-ground)). A `GeoMap` with no such `GeoRelief` in its
+`World` loads tiles of its own with the `sceneryReliefTile` generator
+(`generateSceneryReliefTile`), through a loader `useReliefTileLoader` makes for any layers:
+geographic relief tiles of any depth and cells, or with `heightsOnly` their heights alone.
 
 Where the scene lies on the map is the enclosing `World`'s `frame`, a `GeoFrame`: the
 projection it is drawn in and the map coordinates of its origin, as a `UtmArea` places a
@@ -170,24 +148,20 @@ stories add them over the demo reliefs as their own finest layers (`reliefLayers
   relief stays whole under an occupant's `cut` unless its `keepBed` is off; then it is cut
   with the occupant inside the outline (one occupant at most).
 - Each occupant's `onGround` hands out the ground as drawn over its outline's bounds (a
-  `HeightFieldClip`), and there the tiles' error shows no more than half a pixel (with the
-  data tiles, their meshes' error: their cells are chosen as anywhere). With the data
-  tiles, what is drawn there is held still (no blend toward a coarser mesh, no swap) and baked
-  as drawn (`DataTileGround`: each square's mesh at its grid's nodes). The
-  relief's `onSampler` hands out its sampler (`ReliefSampler`), which answers from the
-  finest tiles in, as their triangles draw them (with the data tiles: the finest tile in, on
-  its finest mesh, within half a metre of the data where the tile holds all there is); what is
-  placed with it pins the finest tiles under it, whatever the view, and the sampler is a new
-  one once they come in.
-- Each time it chooses, it tells the tiles it draws to its `World`
-  (`WorldReliefState.tiles`, `useWorldRelief`; a `Scenery` in the `World` hands on the same as
-  `ScenerySeaState.reliefTiles`): a `SceneryReliefHub` — the heights' texture array, per
-  tile drawn its slot, the tile it blends from and how far, and the ground's range over any
-  geographic tile — so a tiled layer in the `World` lies on it exactly (`drape`, see
-  [layers.md](./layers.md#on-the-relief-drape)).
-  One relief at a time. Its `keysVersion` changes only when the set of tiles drawn
-  does (its `index` and `ancestors` are kept meanwhile), so what was found over them is
-  looked for again only then (`GeoTubes`' nodes).
+  `HeightFieldClip`). There the tiles' meshes show no more than half a pixel off the data (their
+  cells are chosen as anywhere), and what is drawn is held still (no blend toward a coarser mesh,
+  no swap) and baked as drawn (`DataTileGround`: each square's mesh at its grid's nodes). The
+  relief's `onSampler` hands out its sampler (`ReliefSampler`), which answers from the finest tile
+  in at a point, on its finest mesh (within half a metre of the data where the tile holds all
+  there is); what is placed with it pins the finest tiles under it, whatever the view, and the
+  sampler is a new one once they come in.
+- Its tiles are the `World`'s: a store of them and the camera's selection of it (`RELIEF_TILES`,
+  `RELIEF_TILES_MAIN`; see [tiles.md](./tiles.md#the-worlds-tiles)). What reads the ground reads
+  those: its heights where its tiles are in (`WorldReliefHeights`: the sea's depth under what
+  floats, labels lifted over land, `GeoSymbols` on the ground, `CameraNavigation`), the triangles
+  drawn (`GeoTubes`), its draws themselves (a tiled layer with `drape`, see
+  [layers.md](./layers.md#on-the-relief-drape)) and the tiles drawn (the contour labels). One
+  relief at a time.
 - `color` and `contours`: see [Colour and contours](#colour-and-contours).
 - The tiles miss the curved sea by up to tens of metres where they are coarse, so the
   ground's height decides which shows: seabed stays behind the sea over it, and where the
@@ -207,10 +181,9 @@ stories add them over the demo reliefs as their own finest layers (`reliefLayers
   higher than the tiles' (0.5°, some 10 pixels, from 13 km up over 4 km of water; 2026-11-19).
   Left out wherever the tiles reach instead, it no longer covered the Earth while its tiles
   loaded, and from space the sky's glow at the Earth's edge showed across the whole of it.
-- Over a dry sea the tiles reach the seabed's horizon, not the sea's: their reach and the
-  horizon test (`geoTileInView`) measure it from the deepest ground in (the hub's `floor`, which
-  a draped `GeoTileLayer` takes too). Measured from the sea's, every tile past 3.6 km was left
-  out from 1 m up, and the sky's plain seabed showed as a wedge at the horizon (2026-11-27).
+- Over a dry sea the tiles reach the seabed's horizon, not the sea's: their reach is measured
+  from the deepest ground drawn. Measured from the sea's, every tile past 3.6 km was left out from
+  1 m up, and the sky's plain seabed showed as a wedge at the horizon (2026-11-27).
 - Under a relief the sky's own seabed shows only where no tile is drawn yet, or past their
   edge, and it is drawn last, behind them by depth, so it costs nothing where they are. It is
   drawn plain: in the relief's own look (`SceneryMaterial.seaReliefLooks`) by the ground
@@ -244,7 +217,7 @@ stories add them over the demo reliefs as their own finest layers (`reliefLayers
   [layers.md](./layers.md#when-a-layer-is-drawn)).
 - From in the water, land is seen through the water as the seabed is.
 - `visible={false}` hides it, its tiles kept in; `debug` shows its tiles by depth
-  (`'tiles'`, outlined in red where a tile's data says it is a leaf) or which layer gave each
+  (`'tiles'`, outlined in red where a tile holds all the data there is) or which layer gave each
   node (`'layers'`). With `debug`, Alt+click a tile for its account in the browser's console
   (found where the pointer's ray meets the ground as drawn, `dataTileAccount`): what is drawn
   over its square (its own tile or a fill from an ancestor, the mesh, its morph, a swap under
@@ -252,10 +225,8 @@ stories add them over the demo reliefs as their own finest layers (`reliefLayers
   triangles), each layer under it (its spacing, its cells per tile cell, and whether it lets
   the tile split for finer data or for a coast), its parent's and children's state, and why the
   view's choice splits it or not: its finest mesh's error and its cells on screen against their
-  limits, at the step taken and over the ground handed out (`DataTileDrawing.judge`). Today's
-  tiles (`TodayRelief`) also take `manualTiles`, the tiles drawn by hand: those drawn when it is
-  set stay, whatever the view; Ctrl+click a tile for its four children, Ctrl+right-click for its
-  parent. `onStats` reports what is drawn and held, and the tile last clicked (`picked`). The
+  limits, at the step taken and over the ground handed out (`DataTileDrawing.judge`).
+  `onStats` reports what is drawn and held, and the tile last clicked (`picked`). The
   `Debug/Scenery/Relief tiles` story (development Storybook) has them all.
 - Its tiles loading reports through its own `onProgress` (`ProgressStore.source`), not the
   `Scenery`'s: a run while its base level loads (nothing is drawn before), then while the view
@@ -496,39 +467,35 @@ the first time. `Surface.colorRamp` takes a name or a `ColorRamp` too.
 
 ## Level of detail
 
-The tiles are a quadtree over the scene, 32 x 32 cells each, drawn in one instanced draw.
-Each tile holds its heights and slopes `detail` times finer along a side (default 2, also
-1 or 4): the triangles take every `detail`-th of them, and the coast, the contour lines, the
-colour by height and the light are read per pixel from all of them. Each frame a tile is
-split while its error — the largest gap between its triangles and the merged data — spans
-more than `pixelError` pixels (default 2), or while its cells span more than `cellPixels`
-(default 8) where the ground is rough, across a coast, or where a finer layer ends, as the
-relief is shaded from them — unless its own heights already hold all the data under it. A
-tile with no finer data under it is never split for its cells, but still for its error (its
-triangles may miss steep data between them); a layer smaller than a tile's cells still
-splits it, so a small local layer draws at its own detail from every height. What is shown changes a region at a time,
-once every tile chosen there is in and none is still wanted: the levels the choice passes
-through as tiles load are never shown, and a region's tiles blend together over
-`transition` (default 300 ms) from those they replace. `settleTimeout` (default 0, off)
-lets a region that has waited that long show what is in so far (see
-[tiles.md, Settled swaps](./tiles.md#settled-swaps-2026-12-01)).
+The tiles are a geographic quadtree of the merged data, each 128 cells a side, drawn with meshes
+made from its own data (Delatin), a few of them at errors from coarse down to half a cell. Each
+square of the ground is drawn from the finest tile in over it, with the coarsest of its meshes
+that lies within `pixelError` (default 2) pixels of the data at its distance. A tile is split
+while its finest mesh would show more than `pixelError` pixels, or while its cells span more than
+`cellPixels` (default 4) — the relief is shaded per pixel from them: the coast, the contour lines,
+the colour by height and the light — unless it holds all the data there is (no finer data under
+it, and its grid follows the globe's curve). So a layer smaller than a tile's cells still splits
+it, and draws at its own detail from every height, while a flat seabed stays coarse. `maxDepth`
+(default 20) is the deepest tile.
 
-- **`detail`** is a quality setting. Shaded from heights `cellPixels / detail` pixels apart,
-  a swap to a finer tile moves the coast and the contour lines by at most about half of
-  that (at 2, about 2 pixels; at 4, about 1), and land or water a few of them wide — an
-  isthmus, a strait — stays drawn at every level, where at 1 it could come and go from one
-  level to the next. Each tile takes about `detail²` the memory; at 2 a tile builds as fast
-  as at 1, and a view draws fewer tiles; at 4 a tile takes about three times as long, and
-  434 are held instead of 1024. See [tiles.md](./tiles.md#detail-finer-heights-than-triangles-2026-12-01).
-  Where the heights lie closer than a layer's own values, they are lit by the layer's own
-  slope, as a tile no finer than the data is, so coarse data is not shaded in facets a data
-  cell wide. A split tile is drawn until
-its four children are in, so ground is never missing. No tile is drawn more than a level
-coarser than one touching it (edges and corners), and toward an edge or corner a coarser
-tile touches, a tile's shading eases into its parent's over 4 cells and its vertices on
-that edge lie on the coarser tile's edge: contour lines and shading run on across the seams,
-and no crack opens (see [tiles.md, Patches and stitching](./tiles.md#patches-and-stitching-2026-12-03)). Tiles load a few at a time, the most wanted first, and the
-least recently drawn go first under a budget. `onStats` reports what is drawn and held.
+- **The base level** (`baseDepth`, default 3) is loaded first and kept: nothing is drawn before
+  all of it is in, and from then on the ground is never missing. A square whose own tile is not in
+  yet is drawn from the deepest tile in over it, cut to the square; each drawn tile's parent and
+  its siblings are loaded ahead, so a zoom-out or a turn draws from a level coarser at most.
+- **A finer tile is swapped in as soon as it is in:** its vertices move from the ground drawn there
+  before to their own over `transition` (default 150 ms; 0 swaps at once), and its shading — the
+  coast with it — is its own at once. The vertices a finer mesh adds blend toward the coarser
+  mesh with distance, so the switch between a tile's meshes does not jump. A tile's border is
+  drawn as it is, always: neighbours drawn with the same mesh meet exactly.
+- **Skirts** hang below the tiles' edges, as deep as the crack to what is drawn beside them can
+  be, closing the cracks between neighbours drawn at different depths or meshes (`skirts`, a
+  debugging aid: off shows the cracks).
+- **The coast moves only as finer data comes in:** each tile reads the data at its own depth, the
+  heights between its values bilinear. Where its heights lie closer than a layer's own values,
+  they are lit by the layer's own slope, so coarse data is not shaded in facets a data cell wide.
+- Tiles load a few at a time (`loads`), the most wanted first, and the least recently used go
+  first under the `World`'s `tileBudget`. The rules are in [tiles.md](./tiles.md#6-choosing);
+  `onStats` reports what is drawn and held.
 
 ## The far plane
 
@@ -536,9 +503,9 @@ The tiles, and the stage's sea and seabed, reach the camera's far plane, measure
 the curved sea; past that the sky's own sea takes over. Any shorter, and the scene between
 would show through the sky's sea, which is drawn on the far plane. Where the far plane
 falls short of the sea's horizon, an overview draws the relief on past the tiles, on a
-fullscreen layer at the far plane, from the same tiles, chosen for it as fine as the pixels
-there (see [tiles.md](./tiles.md#the-overview)): what it holds above the sea, shaded and
-faded through the air, but flat on the curved sea.
+fullscreen layer at the far plane, from the same tiles, chosen with the tiles' meshes by their own
+rules out to the horizon (see [tiles.md](./tiles.md#8-past-a-short-far-plane-the-overview)): what
+it holds above the sea, shaded and faded through the air, but flat on the curved sea.
 
 The two hand over where the tiles' ground passes their reach. The overview lies on the sea's
 level, the ground below it by its depth, so the overview starts where the view meets the
@@ -555,38 +522,21 @@ nearer than a share of the reach along the sea (`RELIEF_OVERVIEW_HANDOVER_MIN`, 
 camera, and the overview would choose every tile out to it at its own detail. 0.8 under
 water, which hides what lies between; over a dry sea 0.25, as views that pass over ground
 deeper than the share allows meet it past the tiles' reach, and a gap showed between the
-two (0.70 wanted from 13 km over 5.8 km of water, 2026-11-19). Toward their
-reach today's tiles take the overview's detail (its 2 pixel cells, and every tile split by
-them where it is coloured by height), eased in from half the reach, and where a pixel is
-finer than a cell the overview takes the tiles' contours and normals, so the two meet
-without a step. Left: flat on the sea, the overview's ground stands short of the tiles' by
+two (0.70 wanted from 13 km over 5.8 km of water, 2026-11-19). Across the far plane both draw
+from the same tiles, and where a pixel is finer than a cell the overview takes the tiles'
+contours and normals, so the two meet without a step. Left: flat on the sea, the overview's ground stands short of the tiles' by
 its depth over the slant (about 1.3 km, 2–3 pixels, from 380 km up over the Norwegian Sea).
 The overview is the sky's: without a `Scenery` the relief ends at the far plane.
 
-The data tiles' overview (2026-12-12) is drawn from the same choice as their meshes, not one of
-its own: under a `Scenery`, while ground in view lies past the far plane, that choice reaches
-the horizon, the far plane left out of its culling (`frustumPastFar`), by the tiles' own rules
-(`pixelError`, and `cellPixels`: 4 pixel cells by default, not the 2 of today's overview). A
-square whose nearest point lies past the far plane is not drawn as a mesh; those reaching past
-where the overview starts are indexed for it (`DataTileDrawing.overview`; each from its tile, or
-that tile's ancestor where the region is too wide for the index to hold it,
-`RELIEF_OVERVIEW_MAX_ENTRIES`). Squares across the far plane are both. So the two meet without
-easing: across the far plane both draw from the same tiles, wherever the index holds them that
-fine. Its tiles take slots
-as the meshes' do, and count against `draws`; they are loaded as the meshes' are, by the
-companion with the far plane left out too. The handover is today's.
-
-For mountains on the horizon, set the far plane past it from the highest the camera goes:
-about 360 km from 10 km up, 760 km from 45 km and 1130 km from 100 km (the sky stories
-use 3000 km, so the overview is drawn only from far out in space; it is compiled all the same,
-after the sky's own programs). With a logarithmic depth buffer that costs almost
-nothing (about 1 m of depth resolution at 1000 km); with a standard one, a far plane that
-far from a near plane of centimetres has no resolution left, so use a logarithmic depth
-buffer, or a reversed one drawn into a float depth texture (a reversed fixed-point one, as
-the canvas's own, gains nothing: [architecture.md, Depth buffers](./architecture.md#depth-buffers)).
-Either way the GPU clips by the ordinary clip depth, which that far
-from a near plane of centimetres rounds past the far plane and drops vertices at random:
-the tiles, and the stage's sea and seabed, keep their vertices just inside it.
+The overview is drawn from the same choice as the meshes: under a `Scenery`, while ground in
+view lies past the far plane, that choice reaches the horizon, the far plane left out of its
+culling (`frustumPastFar`), by the tiles' own rules (`pixelError`, `cellPixels`). A square whose
+nearest point lies past the far plane is not drawn as a mesh; those reaching past where the
+overview starts are indexed for it (`DataTileDrawing.overview`; each from its tile, or that tile's
+ancestor where the region is too wide for the index to hold it, `RELIEF_OVERVIEW_MAX_ENTRIES`).
+Squares across the far plane are both, so the two meet without easing. Its tiles take slots as
+the meshes' do, and count against `draws`; they are loaded as the meshes' are, by the companion
+with the far plane left out too.
 
 ## Limits
 
