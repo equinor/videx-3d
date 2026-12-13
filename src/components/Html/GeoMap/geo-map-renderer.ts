@@ -142,9 +142,8 @@ export type GeoMapAppearance = {
 
 /**
  * Where a map's relief tiles come from: the relief's layers merged onto geographic tiles
- * (`buildGeoReliefTile`, through the `sceneryReliefTile` generator), as the stage's are; or the
- * `World`'s data tiles of the same relief (`store`, the tiles redesign's prototype), their relief
- * alone loaded for it, beside the main view's.
+ * (`buildGeoReliefTile`, through the `sceneryReliefTile` generator); or the `World`'s data tiles
+ * of the same relief (`store`), their relief alone loaded for it, beside the main view's.
  */
 export type GeoMapTileSource = {
   /** the tile, or null where there is none: its own tiles, without a `store` */

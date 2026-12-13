@@ -225,9 +225,8 @@ const defaultColor: ReliefColor = {
 
 const NO_LAYERS: ReliefLayer[] = [];
 
-// The relief's tiles: the `World`'s data tiles where they hold the same relief (the tiles
-// redesign's prototype), else from the `sceneryReliefTile` generator; null without layers or a
-// generator.
+// The relief's tiles: the `World`'s data tiles where they hold the same relief, else from the
+// `sceneryReliefTile` generator; null without layers or a generator.
 function useGeoMapTileSource(
   layers: readonly ReliefLayer[],
   base: number,

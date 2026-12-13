@@ -1,4 +1,4 @@
-// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md): not exported yet.
+// The skirts a data tile's draw hangs below its sides (documents/tiles.md, "Skirts"). Internal.
 
 import { DATA_TILE_EDGE_LEVELS, type DataTile } from '../geometries/data-tile';
 import { tileAncestors } from './tile-cover';

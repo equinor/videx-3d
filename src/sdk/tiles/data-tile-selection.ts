@@ -1,5 +1,4 @@
-// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md, "Tiles as a service"): not
-// exported yet.
+// The camera's selection of the relief's data tiles (documents/tiles.md, "Choosing"). Internal.
 
 import { Vector2, Vector3 } from 'three';
 import {

@@ -14,7 +14,7 @@ import {
   type ReliefLayersSource,
 } from '../sdk/geometries/relief-tiles';
 
-// The relief's data tiles (documents/tiles-redesign.md): register `generateDataTile` under
+// The relief's data tiles (documents/tiles.md, "A data tile"): register `generateDataTile` under
 // `dataTile` and `generateDataTileMeshes` under `dataTileMeshes` (scenery-defs) for a `GeoRelief`.
 
 // One reader per store, as `generateSceneryReliefTile`'s: it keeps the blocks between tiles.

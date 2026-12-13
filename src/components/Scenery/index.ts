@@ -57,6 +57,8 @@ export type {
   ReliefSeabedRamp,
 } from './scenery-relief-look';
 export type { ReliefSampler } from './scenery-relief-sampler';
+export type { DataTilesStats } from './data-tiles-view';
+export type { DataTilePick } from './data-tile-account';
 export * from './scenery-relief-source';
 export type { ReliefContourLabels } from './scenery-relief-look';
 export type { ReliefProgressLabels } from './scenery-progress';

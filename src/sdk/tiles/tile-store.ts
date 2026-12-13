@@ -1,5 +1,4 @@
-// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md, "Tiles as a service"): not
-// exported yet.
+// One source's tiles, whoever reads them (documents/tiles.md, "The store"). Internal.
 
 import { GEO_TILE_ROOTS, geoTileKeyAt, geoTileRegion } from './geo-tile-keys';
 import { tileChildren, tileDepth } from './tile-keys';

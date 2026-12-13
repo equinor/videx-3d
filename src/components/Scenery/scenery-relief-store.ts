@@ -1,5 +1,5 @@
-// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md, "Tiles as a service"): the
-// data tiles' relief store as what draws or reads it in a renderer takes it. Not exported yet.
+// The relief store's tiles as what draws or reads them in a renderer takes them (documents/tiles.md,
+// "The store"). Internal.
 
 import {
   DATA_TILE_CELLS,

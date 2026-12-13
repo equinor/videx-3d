@@ -9,7 +9,8 @@ import {
 import { geoTileRegion } from '../tiles/geo-tile-keys';
 import { tileDepth } from '../tiles/tile-keys';
 
-// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md): not exported yet.
+// The relief's data tiles: one tile's relief and meshes (documents/tiles.md, "A data tile").
+// Internal; its types are exported, for the generators' answers (`generateDataTile`).
 
 /** Cells along a data tile's side its heights are read at, densely: its meshes' grid. */
 export const DATA_TILE_CELLS = 128;
@@ -44,6 +45,8 @@ export const DATA_TILE_PARTS = DATA_TILE_RELIEF | DATA_TILE_MESHES;
  * (Delatin only adds points), so the vertices are the tile's, shared; its triangles are its own
  * (not nested in the coarser one's, which would keep Delatin from flipping and leave half of
  * them slivers).
+ *
+ * @group Geometries
  */
 export type DataTileMesh = {
   error: number;
@@ -52,14 +55,16 @@ export type DataTileMesh = {
 };
 
 /**
- * A geographic tile of a relief's data, made into meshes ({@link buildDataTile}); or its relief
- * alone, for what needs no meshes (a map), its mesh fields empty ({@link buildDataTileRelief}),
- * meshes built onto it as they are wanted ({@link buildDataTileMeshes}).
+ * A geographic tile of a relief's data, made into meshes (`buildDataTile`); or its relief
+ * alone, for what needs no meshes (a map), its mesh fields empty (`buildDataTileRelief`),
+ * meshes built onto it as they are wanted (`buildDataTileMeshes`).
+ *
+ * @group Geometries
  */
 export type DataTile = {
   key: number;
   depth: number;
-  /** what it holds: {@link DATA_TILE_RELIEF}, and {@link DATA_TILE_MESHES} once meshed */
+  /** what it holds: `DATA_TILE_RELIEF` (1), and `DATA_TILE_MESHES` (2) once meshed */
   parts: number;
   /** it holds all the data there is, and its grid follows the globe's curve: never split */
   final: boolean;
@@ -318,7 +323,11 @@ export function dataTileEdgeDetail(
     out[offset + k - 1] = most;
   }
 }
-/** A {@link DataTile}'s meshes and what goes with them: what {@link buildDataTileMeshes} adds to its relief. */
+/**
+ * A {@link DataTile}'s meshes and what goes with them: what `buildDataTileMeshes` adds to its relief.
+ *
+ * @group Geometries
+ */
 export type DataTileMeshPart = Pick<
   DataTile,
   | 'error'

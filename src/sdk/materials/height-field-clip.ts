@@ -21,8 +21,8 @@ export type HeightFieldClipUniforms = {
    */
   heightClipParams: IUniform<Vector4>;
   /**
-   * Where the tiles' squares are, from the consumer's X/Z (see {@link heightFieldWarp}):
-   * the identity for tiles that are squares in X/Z ({@link HEIGHT_FIELD_NO_WARP})
+   * Where the tiles' squares are, from the consumer's X/Z (see `heightFieldWarp`):
+   * the identity for tiles that are squares in X/Z (`HEIGHT_FIELD_NO_WARP`)
    */
   heightClipWarp: IUniform<Matrix4>;
 };

@@ -1,4 +1,4 @@
-// The relief drawn from data tiles (`GeoRelief`, documents/tiles-redesign.md). Internal.
+// The relief drawn from data tiles (`GeoRelief`, documents/tiles.md, "Drawing the relief"). Internal.
 
 import {
   Group,

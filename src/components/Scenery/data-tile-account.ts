@@ -1,4 +1,5 @@
-// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md): not exported yet.
+// A data tile's account (documents/tiles.md, "Debug"). Internal; its summary's type is exported
+// (`DataTilePick`, in `GeoReliefStats`).
 // ⚠️ Free of React: a debugging aid, what `GeoRelief` logs for an Alt+click with `debug`.
 
 import { Vector3 } from 'three';
@@ -21,7 +22,7 @@ import type { TileStore } from '../../sdk/tiles/tile-store';
 import { rayGroundDistance } from '../../sdk/utils/ray-ground';
 
 /**
- * A data tile's account in short ({@link dataTileAccount}): what a debug display shows of the
+ * A data tile's account in short (`dataTileAccount`): what a debug display shows of the
  * tile last clicked (`GeoReliefStats.picked`).
  */
 export type DataTilePick = {

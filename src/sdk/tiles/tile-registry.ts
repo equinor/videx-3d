@@ -1,5 +1,5 @@
-// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md, "Tiles as a service"): not
-// exported yet.
+// A `World`'s tiles: its stores and selections, run in phases (documents/tiles.md, "The World's
+// tiles"). Internal: how a host would add a source of its own is open (tiles-redesign.md, "Open").
 
 import { TILE_BUDGET, type TileStoreLike } from './tile-store';
 

@@ -7,7 +7,7 @@ This document provides a formal taxonomy and visual reference for pathological g
 ## Interactive Visual Catalog
 
 For an interactive, filtered visual sheet with side-by-side SVG diagrams for every artifact, open the standalone reference:
-- [documents/polyline-artifacts.html](documents/polyline-artifacts.html)
+- [documents/polyline-artifacts.html](./polyline-artifacts.html)
 
 ---
 

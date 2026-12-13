@@ -193,11 +193,23 @@ export * from './materials/background-gradient';
 // Types the public API exposes in props, hooks and callbacks, from modules that are
 // otherwise internal.
 export type {
+  DataTile,
+  DataTileMesh,
+  DataTileMeshPart,
+} from './geometries/data-tile';
+export type {
   LevelledBaseLevel,
   LevelledBaseMetrics,
 } from './geometries/levelled-base';
 export type { PackedBounds } from './geometries/packing';
-export type { ReliefLayer, ReliefSource } from './geometries/relief-tiles';
+export type {
+  ReliefLayer,
+  ReliefLayersSource,
+  ReliefSource,
+  ReliefTile,
+  ReliefTileRead,
+  ReliefTileSource,
+} from './geometries/relief-tiles';
 export type { SealMode } from './geometries/surface-seal';
 export type { StackSyntheticLayer } from './geometries/surface-stack';
 export type { SurfaceZoneMetrics } from './geometries/surface-zone';
@@ -208,7 +220,10 @@ export type {
   LayerReveal,
   LayerVisibility,
 } from './layers/layer-visibility';
-export type { HeightFieldClip } from './materials/height-field-clip';
+export type {
+  HeightFieldClip,
+  HeightFieldClipUniforms,
+} from './materials/height-field-clip';
 export type {
   SurfaceDetail,
   SurfaceDetailPreset,

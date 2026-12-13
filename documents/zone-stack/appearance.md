@@ -56,9 +56,9 @@ cap still switches hidden-cap culling off; a transparent unit under an opaque ca
 only opens that unit.
 
 `drawCap: false` keeps a layer's cap in the build — its walls, cuts and hidden-cap
-culling are unchanged — but does not draw it, because something else does: typically a
-`SceneryStage` whose relief is the ground over the column (see
-[scenery.md](../scenery.md#skyboxstage)), which the stack's sea bed is built on
+culling are unchanged — but does not draw it, because something else does: typically the
+`World`'s `GeoRelief`, the ground over the column under a `SceneryStage` (see
+[relief.md](../relief.md#how-it-fits-the-stage)), which the stack's sea bed is built on
 (`ZoneStack.relief`). ⚠️ Culling still counts the cap as covering what is under it, so
 whatever draws it must draw it opaque, and whole or cut exactly as the stack cuts it: the
 stack hands its cut out through `onCut` for that, and a relief kept whole over the column

@@ -25,6 +25,7 @@ export class WorldReliefHeights {
   private generation = 0;
   private highestOf = { version: -1, value: 0 };
 
+  /** @internal Made by the `World`. */
   constructor(tiles: WorldReliefHeightsTiles | null) {
     this.tiles = tiles;
   }

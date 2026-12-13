@@ -1,4 +1,5 @@
-// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md): not exported yet.
+// What the data tiles draw, chosen on the main thread from the tiles in (documents/tiles.md,
+// "Choosing"). Internal.
 
 import { Frustum, Matrix4, Vector3, WebGLCoordinateSystem } from 'three';
 import { Globe } from '../projection/globe';

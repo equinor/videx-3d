@@ -140,7 +140,7 @@ export type ReliefSource = ReliefTileSource & {
  * border of one node around it, row by row from the tile's min Z. Drawn with a patch of
  * `cells / detail` cells, a node every `detail` of its own: what is shaded per pixel (its
  * height, slope, coast and contours) reads all of them, what meets it as drawn its
- * triangles (see {@link reliefTileDrawnCells}).
+ * triangles (see `reliefTileDrawnCells`).
  *
  * @group Geometries
  */

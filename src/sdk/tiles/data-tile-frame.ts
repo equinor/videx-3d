@@ -1,5 +1,5 @@
 // ⚠️ Free of React and the DOM: it runs on the companion worker (documents/companion.md).
-// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md): not exported yet.
+// What the data tiles load, chosen on the companion (documents/tiles.md, "Choosing"). Internal.
 
 import { Frustum, Matrix4, Vector3, WebGLCoordinateSystem } from 'three';
 import type { CompanionTask } from '../companion/companion-task';

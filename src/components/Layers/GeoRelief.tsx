@@ -271,7 +271,7 @@ export type GeoReliefProps = {
  * The ground — land and seabed — from the store, drawn from tiles: Earth data, as the
  * geographic layers are, placed on the enclosing `World`'s globe by latitude and longitude.
  * Its layers are merged — global, regional, local — onto data tiles of one geographic quadtree,
- * each drawn as a mesh of its own data (documents/tiles-redesign.md): as fine as the data where
+ * each drawn as a mesh of its own data (documents/tiles.md): as fine as the data where
  * the camera is and no finer anywhere else, covering everything out to the horizon; where none
  * has data the seabed lies flat at `depth`. The globe's coarse tiles are loaded first and kept
  * (the base level): nothing is drawn before they are in, and each square of the ground is then
@@ -294,13 +294,12 @@ export type GeoReliefProps = {
  * by the scene's lights, out to the far plane, nothing of it from under the ground. Its tiles
  * stay in as the `Scenery` comes and goes.
  *
- * Drawn by the data tiles (documents/tiles-redesign.md). Contour labels are found on the tiles
- * drawn; a `GeoTileLayer` with `drape` draws its draws again; `GeoSymbols`, labels lifted over
- * land, the sea's depth and the camera's navigation read its heights (`WorldReliefHeights`);
- * `onSampler` hands out a sampler of its tiles, which what is placed with it pins; a
- * `SceneryStage`'s occupants are handed the ground as drawn (`DataTileGround`, held still there).
- * See-through over the fields and the stage's area, and the occupants' outlines and cut, are as
- * before.
+ * Contour labels are found on the tiles drawn; a `GeoTileLayer` with `drape` draws its draws
+ * again; `GeoSymbols`, labels lifted over land, the sea's depth and the camera's navigation read
+ * its heights (`WorldReliefHeights`); `onSampler` hands out a sampler of its tiles, which what is
+ * placed with it pins; a `SceneryStage`'s occupants are handed the ground as drawn, held still
+ * there, and keep the cutaway off it inside their outlines (one may cut it with its own cut). Over
+ * the fields and the stage's area it is see-through at `fieldOpacity`.
  *
  * One `GeoRelief` to a `World`.
  *

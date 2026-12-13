@@ -5,7 +5,7 @@ happens where a surface has no data inside it.
 
 - [Cut sources](#cut-sources)
 - [Per-zone overrides](#per-zone-overrides)
-- [Wellbore-derived boundaries](#wellbore-derived-outlines)
+- [Wellbore-derived boundaries](#wellbore-derived-boundaries)
 - [Accumulation modes](#accumulation-modes)
 - [The envelope](#the-envelope)
 - [Bounded fill](#bounded-fill)

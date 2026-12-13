@@ -1,5 +1,4 @@
-// ⚠️ A prototype of the tiles redesign (documents/tiles-redesign.md, "Tiles as a service"): not
-// exported yet.
+// A map's top-down selection of a store's tiles (documents/tiles.md, "Maps"). Internal.
 
 import {
   selectGeoMapTiles,
