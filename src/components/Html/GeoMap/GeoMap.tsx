@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  useContext,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -12,11 +13,19 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
+import { GeneratorsContext } from '../../../contexts/GeneratorsContext';
+import { useGenerator } from '../../../hooks/useGenerator';
 import {
-  RELIEF_TILE_CELLS,
+  DATA_TILE_RELIEF,
+  dataTileBytes,
+  type DataTile,
+} from '../../../sdk/geometries/data-tile';
+import {
+  plainReliefLayer,
+  reliefSourceKey,
   type ReliefLayer,
+  type ReliefLayersSource,
 } from '../../../sdk/geometries/relief-tiles';
-import type { DataTile } from '../../../sdk/geometries/data-tile';
 import {
   geoFrameLonLat,
   geoFrameUtmZone,
@@ -25,11 +34,8 @@ import {
   type GeoFrame,
 } from '../../../sdk/projection/geo-frame';
 import type { MapProjection } from '../../../sdk/projection/map-projections';
-import type { TileStore } from '../../../sdk/tiles/tile-store';
-import {
-  reliefSourceKey,
-  useReliefTileLoader,
-} from '../../Layers/relief-tile-loader';
+import { TileStore } from '../../../sdk/tiles/tile-store';
+import { dataTile } from '../../Scenery/scenery-defs';
 import type {
   ReliefColor,
   ReliefLookProps,
@@ -59,9 +65,9 @@ import { GeoMapZoneOutline } from './layers/GeoMapZoneOutline';
 export type ReliefSourceProps = {
   /**
    * The reliefs in the store (`relief-meta` and `relief-values`): where several have data
-   * the finest wins, unless a layer's `priority` ranks it higher. Merged onto the relief's tiles by the `sceneryReliefTile`
-   * generator, so it needs a `GeneratorsProvider`. Any number, of any size: only the tiles in
-   * view are read
+   * the finest wins, unless a layer's `priority` ranks it higher. Merged onto the relief's
+   * data tiles by the `dataTile` generator, so it needs a `GeneratorsProvider`. Any number, of
+   * any size: only the tiles in view are read
    */
   layers?: ReliefLayer[];
   /** the flat seabed where no layer has data, metres below the sea */
@@ -75,7 +81,7 @@ export type ReliefSourceProps = {
 export type GeoMapProps = ReliefSourceProps &
   ReliefLookProps & {
     /**
-     * how detailed the relief is: the most device pixels a cell of its tiles spans (32 cells
+     * how detailed the relief is: the most device pixels a cell of its tiles spans (128 cells
      * to a tile). Lower is sharper, for more tiles: about four times as many at half.
      * Default 2
      */
@@ -225,41 +231,82 @@ const defaultColor: ReliefColor = {
 
 const NO_LAYERS: ReliefLayer[] = [];
 
-// The relief's tiles: the `World`'s data tiles where they hold the same relief, else from the
-// `sceneryReliefTile` generator; null without layers or a generator.
+// Loads at a time from a map's own store: the stage's tiles come from the same generators, and
+// come first.
+const OWN_LOADS = 2;
+
+// A store of the map's own for a relief no `World`'s `GeoRelief` holds (`key`, its
+// `reliefSourceKey`; '' for none): its tiles' relief alone, built by the `dataTile` generator,
+// and no base level, so it fills in from the roots as the map asks. Made in an effect, so a
+// remount (React's StrictMode) makes another rather than reusing one disposed. Null without a
+// `GeneratorsProvider`, and until made.
+function useOwnReliefStore(
+  key: string,
+  layers: readonly ReliefLayer[],
+  base: number,
+): TileStore<DataTile> | null {
+  const provided = useContext(GeneratorsContext) !== null;
+  const generate = useGenerator<DataTile>(dataTile);
+  const layerKey = JSON.stringify(layers.map(plainReliefLayer));
+  const [store, setStore] = useState<TileStore<DataTile> | null>(null);
+  useEffect(() => {
+    if (!key || !provided) return;
+    const source: ReliefLayersSource = {
+      layers: JSON.parse(layerKey) as ReliefLayer[],
+      base,
+    };
+    const made = new TileStore<DataTile>(
+      {
+        key,
+        load: tileKey =>
+          generate(
+            source,
+            tileKey,
+            DATA_TILE_RELIEF,
+          ) as Promise<DataTile | null>,
+        bytes: dataTileBytes,
+      },
+      { concurrency: OWN_LOADS },
+    );
+    setStore(made);
+    return () => {
+      setStore(was => (was === made ? null : was));
+      made.dispose();
+    };
+  }, [key, provided, generate, layerKey, base]);
+  return store && store.key === key ? store : null;
+}
+
+// The relief's tiles: the `World`'s data tiles where they hold the same relief, else a store of
+// the map's own; null without layers or a generator.
 function useGeoMapTileSource(
   layers: readonly ReliefLayer[],
   base: number,
 ): GeoMapTileSource | null {
-  const loader = useReliefTileLoader(layers, base);
-  const store = useTileStore<TileStore<DataTile>>(RELIEF_TILES);
-  const sameRelief =
-    !!store && layers.length > 0 && store.key === reliefSourceKey(layers, base);
+  const world = useTileStore<TileStore<DataTile>>(RELIEF_TILES);
+  const key = layers.length > 0 ? reliefSourceKey(layers, base) : '';
+  const shared = !!world && !!key && world.key === key;
+  const own = useOwnReliefStore(shared ? '' : key, layers, base);
+  const store = shared ? world : own;
   return useMemo<GeoMapTileSource | null>(
-    () =>
-      sameRelief && store
-        ? { base, store }
-        : loader && {
-            base: loader.base,
-            load: key => loader.load(key, RELIEF_TILE_CELLS),
-          },
-    [loader, store, sameRelief, base],
+    () => (store ? { store, own: !shared, base } : null),
+    [store, shared, base],
   );
 }
 
 /**
- * A map of the Earth: the relief, drawn top-down from the same tiles as a `GeoRelief` (its
- * layers merged in longitude and latitude, loaded only where and as finely as the map shows
- * them), in the scene's own map or a projection of the whole world, with layers over it —
- * drawn on a canvas as it moves, without a React render. Panned by dragging (one finger),
- * zoomed by the wheel, a pinch, a double click, its buttons or the keys, smoothly about the
- * pointer; north up, or turned.
+ * A map of the Earth: the relief, drawn top-down from the same data tiles as a `GeoRelief`
+ * (its layers merged in longitude and latitude, loaded only where and as finely as the map
+ * shows them; the `World`'s own where its `GeoRelief` holds the same relief), in the scene's
+ * own map or a projection of the whole world, with layers over it — drawn on a canvas as it
+ * moves, without a React render. Panned by dragging (one finger), zoomed by the wheel, a pinch,
+ * a double click, its buttons or the keys, smoothly about the pointer; north up, or turned.
  *
  * It fills its container — a page, a `Panel`, an `Overlay` item — and draws on a canvas and a
  * WebGL context of its own, only when its view changes or tiles come in. It needs no 3D view:
  * outside one, give it a `frame` (in a `World`, it takes the World's) and a
- * `GeneratorsProvider` with the `sceneryReliefTile` generator. A `GeoMapCamera` in it shows,
- * follows and moves the 3D view's camera; a `Minimap` is one in a panel.
+ * `GeneratorsProvider` with the `dataTile` generator. A `GeoMapCamera` in it shows, follows and
+ * moves the 3D view's camera; a `Minimap` is one in a panel.
  *
  * @see `documents/geo-map.md`
  *

@@ -81,7 +81,7 @@ const ReliefStory = ({
  * seabed lies flat at the sea's depth.
  *
  * The reliefs are read from the store (`relief-meta`, `relief-values`; see
- * [Data](/videx-3d/docs/documents/data.html)) and merged by the `sceneryReliefTile` generator
+ * [Data](/videx-3d/docs/documents/data.html)) and merged by the `dataTile` generator
  * (see [Generators](/videx-3d/docs/documents/generators.html)).
  */
 const meta = {

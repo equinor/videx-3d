@@ -12,7 +12,7 @@ A `Minimap` ([minimap.md](./minimap.md)) is a `GeoMap` in a resizable, closable 
 
 ```tsx
 // A map of its own, filling the page.
-<GeneratorsProvider registry={registry /* with the sceneryReliefTile generator */}>
+<GeneratorsProvider registry={registry /* with the dataTile generator */}>
   <div style={{ position: 'fixed', inset: 0 }}>
     <GeoMap frame={frame} layers={reliefLayers} defaultView={{ center: [2, 58.4], extent: 400000 }}>
       <GeoMapGraticule latLon labels />
@@ -47,24 +47,31 @@ its own with no 3D view; `Components/Html/Overlay`, a full-view map over the 3D 
 
 - **The relief**, as a `GeoRelief` takes it: `layers` (ids coarse to fine, `feather` as the
   stage's) and `depth` (the flat seabed where no layer has data, default 100 m), merged onto the
-  relief's geographic tiles by the `sceneryReliefTile` generator (`buildGeoReliefTile`) exactly
-  as the scene's are; coloured by `color`, `contours` and `layerLooks` (default the terrain ramp
-  over the bathymetry ramp). The two take the same props (`ReliefSourceProps`,
+  relief's data tiles by the `dataTile` generator exactly as the scene's are, their relief alone
+  (`buildDataTileRelief`: no meshes); coloured by `color`, `contours` and `layerLooks` (default
+  the terrain ramp over the bathymetry ramp). The two take the same props (`ReliefSourceProps`,
   `ReliefLookProps`): give one object to both and the map shows the scene's ground as the scene
   colours it. Both draw from `useReliefLooks`, which writes the looks texture by value. Without
-  `layers`, or without a `GeneratorsProvider`, no relief is drawn: the `background` shows. In a
-  `World` whose `GeoRelief` holds the same relief — the same layers and depth — it draws from
-  its data tiles' store instead, beside the 3D view
+  `layers`, or without a `GeneratorsProvider`, no relief is drawn: the `background` shows.
+- **Where its tiles come from**: always a store of the data tiles (`TileStore`, see
+  [tiles.md](./tiles.md#the-store)). In a `World` whose `GeoRelief` holds the same relief — the
+  same layers and depth (`reliefSourceKey`) — the World's, beside the 3D view, its wants in a
+  lane of their own, one load at a time
   ([tiles-redesign.md](./tiles-redesign.md#the-minimaps-selection-and-parts-on-demand-2026-12-08)).
-- **The tiles it reads** (`selectGeoMapTiles`): over what it shows, down to the depth whose
-  cells span at most `cellPixels` device pixels (default 2; `geoTileDepthFor`) — no finer than
-  half its slots hold — or one level past a tile with no finer data under it (`pastLeaf`). A
-  tile is gone into only once it is in, so the map fills in from the roots, coarse to fine, and
-  where a tile is not in yet its nearest ancestor that is stands in. The tiles' heights, normals
-  and layers are kept in texture arrays of the map's own (`SceneryReliefTileTextures`), and the
-  fragment shader (`geo-map-fragment.glsl`) reads the ground per pixel through an index of the
-  tiles drawn (`relief-atlas.glsl`, `SceneryReliefAtlas`, about the view's middle so it keeps
-  its precision at metre-sized cells), bilinear between their nodes.
+  Elsewhere — other layers, or outside a `World` — a store of the map's own: no base level, two
+  loads at a time, as many tiles kept as most of its slots hold, flushed by the map as it
+  chooses (no `World` runs it), made anew for another relief and let go with the map.
+- **The tiles it reads** (`TopDownTileSelection`, `selectGeoMapTiles`): over what it shows,
+  down to the depth whose cells (128 to a tile) span at most `cellPixels` device pixels
+  (default 2; `geoTileDepthFor`) — no finer than half its slots hold — or one level past a tile
+  with no finer data under it (`pastLeaf`). A tile is gone into only once it is in, so the map
+  fills in from the roots, coarse to fine (in the World's store from its base level, in at
+  once), and where a tile is not in yet its nearest ancestor that is stands in. The tiles'
+  heights, normals and layers are the store's slots in the map's own context
+  (`reliefStoreSlots`), and the fragment shader (`geo-map-fragment.glsl`) reads the ground per
+  pixel through an index of the tiles drawn (`relief-atlas.glsl`, `SceneryReliefAtlas`, about
+  the view's middle so it keeps its precision at metre-sized cells), bilinear between their
+  nodes.
 - **`mode="shaded"`** (default): colour by height, lit from the upper left of the screen by the
   slope, from the tiles' normals filtered between their nodes as the stage shades them
   (`shading.exaggeration` 2, `shading.strength` 0.8). **`"outline"`**: the coast (where the
@@ -290,13 +297,12 @@ outline, and change the page only when their text does.
 - **On demand.** It draws on an animation frame of its own, only when something changed — a
   move, a tile in, a layer — and not at all while it is off the page (`IntersectionObserver`).
   A camera following it draws it in the 3D view's frame instead.
-- **A WebGL context of its own**, holding its own tiles on the GPU: 512 slots of about 11 KB
-  (under 6 MB) for a small map, growing with its size to two and a half times the tiles a view
-  across it shows, at most 2048 (about 22 MB) and what the GPU allows (`geoMapTileSlots`):
-  grown, its texture arrays are made again and the tiles in put back. Browsers limit contexts,
-  so it is given back (`forceContextLoss`) on unmount; a context the browser takes back is made
-  again, its tiles loaded again. Drawn from the data tiles' store, its slots are the store's in
-  its context, 64 to 512 of about 154 KB (some 10 MB for a minimap), given back with it.
+- **A WebGL context of its own**, holding the store's tiles on the GPU in slots of its own
+  there: 64 of about 154 KB (some 10 MB) for a small map, growing with its size to two and a
+  half times the tiles a view across it shows, at most 512 (some 79 MB) and what the GPU allows
+  (`geoMapTileSlots`): grown, they are let go and taken again as drawn. Browsers limit
+  contexts, so it is given back (`forceContextLoss`) on unmount, the slots with it; a context
+  the browser takes back is made again, its tiles put in again.
 - **A pixel budget**: the relief is drawn with at most `maxPixels` device pixels (default 4
   million), a larger map at a lower pixel ratio — a full-screen map at 1920 × 1080 on a display
   of ratio 2 at about 1.4 — so it costs what a mid-range laptop can give. The canvases' layers
@@ -304,8 +310,9 @@ outline, and change the page only when their text does.
 - **The shader** reads the ground once a pixel, shaded, and its normal; five times in outline
   mode, for the coast between neighbours. Its grid is drawn from one index buffer, the cells
   kept written to its front.
-- Its tiles come from the same generator as the scene's, at most two at a time, so the scene's
-  come first; on the same worker they share its block cache.
+- Its tiles come from the same generator as the scene's, at most two at a time from its own
+  store and one from the World's, so the scene's come first; on the same worker they share its
+  block cache.
 - The colour ramps and the looks are drawn from textures of the map's own that share their
   data: three keeps every renderer a texture was uploaded to alive through a listener on it, so
   sharing the scene's own would keep each disposed map's renderer alive.

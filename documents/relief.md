@@ -105,9 +105,8 @@ The tiles are the `World`'s, and what else reads the ground reads them: the `Sce
 maps (the sea's depth, and the 3D clouds' terrain: [clouds.md](./clouds.md), "Over the ground"),
 a `Minimap` or `GeoMap` drawing the same relief, draped layers, tubes and contour labels (see
 [tiles.md](./tiles.md#9-what-reads-the-ground)). A `GeoMap` with no such `GeoRelief` in its
-`World` loads tiles of its own with the `sceneryReliefTile` generator
-(`generateSceneryReliefTile`), through a loader `useReliefTileLoader` makes for any layers:
-geographic relief tiles of any depth and cells, or with `heightsOnly` their heights alone.
+`World` (or outside one) draws from a store of its own: the same data tiles, built by the same
+`dataTile` generator, their relief alone.
 
 Where the scene lies on the map is the enclosing `World`'s `frame`, a `GeoFrame`: the
 projection it is drawn in and the map coordinates of its origin, as a `UtmArea` places a

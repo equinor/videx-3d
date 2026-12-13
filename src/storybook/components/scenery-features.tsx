@@ -121,7 +121,7 @@ export const SceneryGlobalRelief = ({
  * over the demo reliefs ticked in `reliefLayers` (all by default), in the story's `frame`,
  * its heights over the sea at `level` (the sea's Y; default 0). Directly in the `Canvas`, in
  * an `Overlay` of its own, bottom right; inside a `GeneratorsProvider` with the
- * `sceneryReliefTile` generator.
+ * `dataTile` generator.
  */
 export const SceneryArgsMinimap = ({
   frame,

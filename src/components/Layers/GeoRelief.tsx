@@ -25,6 +25,7 @@ import {
 import {
   geoReliefTileHeightAt,
   plainReliefLayer,
+  reliefSourceKey,
   type ReliefLayer,
 } from '../../sdk/geometries/relief-tiles';
 import { DATA_TILE_TRANSITION } from '../../sdk/tiles/data-tile-draws';
@@ -102,7 +103,6 @@ import {
   GeoReliefContourLabels,
   type ReliefContourLabelLook,
 } from './GeoReliefContourLabels';
-import { reliefSourceKey } from './relief-tile-loader';
 
 // No layers: the flat seabed alone. One array, so the default compares the same each render.
 const NO_LAYERS: ReliefLayer[] = [];

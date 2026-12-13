@@ -234,7 +234,7 @@ const MinimapStory = ({
  * closable panel, centred on the camera or what it looks at, zoomed by the camera's height or
  * by level, north-up or heading-up, with layers of your own. Drop its camera or target marker
  * on the map to fly the camera there. It is HTML, not a 3D object: render it in an `Overlay` or
- * a `CanvasHtml`, inside a `World` and a `GeneratorsProvider` with the `sceneryReliefTile`
+ * a `CanvasHtml`, inside a `World` and a `GeneratorsProvider` with the `dataTile`
  * generator.
  *
  * The stories put it bottom right over the demo reliefs about the demo field, with an

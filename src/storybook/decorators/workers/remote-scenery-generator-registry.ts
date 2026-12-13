@@ -3,7 +3,6 @@ import { expose } from 'comlink';
 import {
   dataTile,
   dataTileMeshes,
-  sceneryReliefTile,
 } from '../../../components/Scenery/scenery-defs';
 import {
   geoTubeNodes,
@@ -14,7 +13,6 @@ import {
   generateDataTileMeshes,
   generateGeoTubeNodes,
   generateOverlayTile,
-  generateSceneryReliefTile,
 } from '../../../generators';
 import { GeneratorRegistry } from '../../../sdk';
 
@@ -24,10 +22,9 @@ import { GeneratorRegistry } from '../../../sdk';
 
 const registry = new GeneratorRegistry({ concurrentStoreCalls: 50 });
 
-registry.add(sceneryReliefTile, generateSceneryReliefTile);
 registry.add(overlayTile, generateOverlayTile);
 registry.add(geoTubeNodes, generateGeoTubeNodes);
-// The relief's data tiles (a `GeoRelief`'s).
+// The relief's data tiles (a `GeoRelief`'s, a map's own).
 registry.add(dataTile, generateDataTile);
 registry.add(dataTileMeshes, generateDataTileMeshes);
 

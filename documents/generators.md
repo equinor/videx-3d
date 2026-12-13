@@ -25,9 +25,8 @@ The generator functions can be imported from `@equinor/videx-3d/generators` (def
 | **Perimeter** | perimeterGeometry | generatePerimeterGeometry | - position-logs |
 | **FormationMarkers** | formationSymbols | generateFormationMarkers | - position-logs<br/>- formations |
 | **Shoes** | shoeSymbols | generateShoes | - position-logs<br/>- casings |
-| **GeoRelief** _(its data tiles: a `Scenery`'s sea and clouds and a `Minimap` in the same `World` read the same)_ | dataTile | generateDataTile | - relief-meta<br/>- relief-values |
+| **GeoRelief** _(its data tiles: a `Scenery`'s sea and clouds and a `Minimap` in the same `World` read the same)_; **Minimap** / **GeoMap** _(where no `GeoRelief` in its `World` holds the same relief: a store of its own, their relief alone)_ | dataTile | generateDataTile | - relief-meta<br/>- relief-values |
 | **GeoRelief** _(a data tile's meshes, built onto its heights already in: a tile a map loaded first)_ | dataTileMeshes | generateDataTileMeshes | - relief-meta<br/>- relief-values |
-| **Minimap** / **GeoMap** _(its relief, where no `GeoRelief` in its `World` holds the same: tiles of its own)_ | sceneryReliefTile | generateSceneryReliefTile | - relief-meta<br/>- relief-values |
 | **Surface** | surfaceGeometry | generateSurfaceGeometry | - surface-meta<br/>- surface-values |
 | **Surface** | surfaceTextures | generateSurfaceTextureData | - surface-meta<br/>- surface-values |
 | **Trajectory** | trajectory | generateTrajectory | - position-logs |

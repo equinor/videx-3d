@@ -150,9 +150,9 @@ const GeoMapStory = ({
 
 /**
  * `GeoMap` is a 2D map of the Earth that needs no 3D view: the relief drawn top-down from the
- * same tiles a `GeoRelief` uses, in the scene's own map or a projection of the whole world,
+ * same data tiles a `GeoRelief` uses, in the scene's own map or a projection of the whole world,
  * with layers of its own over it (points, lines, polygons, symbols, labels, a graticule).
- * Outside a `World`, give it a `frame` and a `GeneratorsProvider` with the `sceneryReliefTile`
+ * Outside a `World`, give it a `frame` and a `GeneratorsProvider` with the `dataTile`
  * generator.
  *
  * The stories fill the page with one over the demo reliefs, the discoveries on the Norwegian

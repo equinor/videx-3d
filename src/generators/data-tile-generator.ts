@@ -17,7 +17,7 @@ import {
 // The relief's data tiles (documents/tiles.md, "A data tile"): register `generateDataTile` under
 // `dataTile` and `generateDataTileMeshes` under `dataTileMeshes` (scenery-defs) for a `GeoRelief`.
 
-// One reader per store, as `generateSceneryReliefTile`'s: it keeps the blocks between tiles.
+// One reader per store: it keeps the relief records and blocks between tiles.
 const readers = new WeakMap<ReadonlyStore, ReliefReader>();
 const READER_BUDGET = 64 * 1024 * 1024;
 

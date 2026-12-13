@@ -208,14 +208,15 @@ describe('offsetLonLat and lonLatDelta', () => {
 });
 
 describe('geoMapTileSlots', () => {
-  it('is 512 for a small map, more for a large one, within the GPU’s limit', () => {
-    expect(geoMapTileSlots(220, 220, 2, 2)).toBe(512);
+  it('is 64 for a small map, more for a large one, at most 512 and within the GPU’s limit', () => {
+    expect(geoMapTileSlots(220, 220, 2, 2)).toBe(64);
     const large = geoMapTileSlots(1920, 1080, 1, 2);
-    expect(large).toBeGreaterThan(512);
-    expect(large).toBeLessThanOrEqual(2048);
-    expect(geoMapTileSlots(1920, 1080, 2, 2, 1024)).toBe(1024);
+    expect(large).toBeGreaterThan(64);
+    expect(large).toBeLessThan(512);
+    expect(geoMapTileSlots(1920, 1080, 2, 2, 256)).toBe(256);
+    expect(geoMapTileSlots(3840, 2160, 2, 0.5)).toBe(512);
     // Coarser cells, fewer tiles.
-    expect(geoMapTileSlots(1920, 1080, 1, 8)).toBe(512);
+    expect(geoMapTileSlots(1920, 1080, 1, 8)).toBe(64);
   });
 });
 

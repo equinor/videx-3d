@@ -20,5 +20,3 @@ export type {
 export { geoTubeNodes, overlayTile } from './layer-defs';
 export { layerShownAt, useLayerGlobe } from './layer-globe';
 export type { LayerLies } from './layer-globe';
-export { useReliefTileLoader } from './relief-tile-loader';
-export type { ReliefTileLoader } from './relief-tile-loader';

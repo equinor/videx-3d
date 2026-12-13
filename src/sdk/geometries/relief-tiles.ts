@@ -94,6 +94,17 @@ export function plainReliefLayer({
 }
 
 /**
+ * What a relief's tiles are merged from, as a key: its layers (`plainReliefLayer`) and its base.
+ * Stores of the same key hold the same ground (the `World`'s data tiles, a map's own).
+ */
+export function reliefSourceKey(
+  layers: readonly ReliefLayer[],
+  base: number,
+): string {
+  return `${JSON.stringify(layers.map(plainReliefLayer))}:${base}`;
+}
+
+/**
  * What a relief is merged from: plain data.
  *
  * @group Geometries

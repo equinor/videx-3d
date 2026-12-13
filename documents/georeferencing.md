@@ -189,7 +189,7 @@ blocks (`reliefWindow`). See [relief.md](./relief.md#data).
 - **The relief is shared.** The `GeoRelief` and its far overview draw the `World`'s tiles, built
   from your `relief-meta` / `relief-values` by the `dataTile` and `dataTileMeshes` generators;
   the sea and the clouds read the ground from them, and a minimap of the same layers and depth
-  draws them too (of other layers, it builds its own with the `sceneryReliefTile` generator).
+  draws them too (of other layers, it keeps a store of its own, from the `dataTile` generator).
   Layers in the `World` lie on what the relief draws (`drape`).
 - **Field data stays flat** in its `UtmArea`. Nothing about the sky or the globe changes it.
 
@@ -205,23 +205,21 @@ from GeoJSON and a minimap. Each step adds one idea; the full example is at the 
 The relief is read through the data store and built into tiles by generators, so the scene sits
 inside a `DataProvider` and a `GeneratorsProvider` whose registry holds the `dataTile` and
 `dataTileMeshes` generators (on a worker of its own if you like; see
-[generators.md](./generators.md)), and `sceneryReliefTile` for a minimap drawing other layers
-than the relief's. Which tiles to load is chosen on a companion worker if you give one
+[generators.md](./generators.md)); a minimap drawing other layers than the relief's builds its
+own with `dataTile` too. Which tiles to load is chosen on a companion worker if you give one
 ([companion.md](./companion.md)), else on the main thread.
 
 ```ts
-import { dataTile, dataTileMeshes, sceneryReliefTile } from '@equinor/videx-3d'
+import { dataTile, dataTileMeshes } from '@equinor/videx-3d'
 import {
   generateDataTile,
   generateDataTileMeshes,
-  generateSceneryReliefTile,
 } from '@equinor/videx-3d/generators'
 import { GeneratorRegistry } from '@equinor/videx-3d/sdk'
 
 export const registry = new GeneratorRegistry()
-registry.add(dataTile, generateDataTile) // the GeoRelief's tiles
+registry.add(dataTile, generateDataTile) // the GeoRelief's tiles, and a minimap's own
 registry.add(dataTileMeshes, generateDataTileMeshes) // and their meshes
-registry.add(sceneryReliefTile, generateSceneryReliefTile) // a minimap's own, of other layers
 ```
 
 Your store answers `relief-meta` and `relief-values` for each elevation grid. Held in memory,
@@ -534,8 +532,8 @@ The Storybook stories `Components/Misc/Scenery`, `Components/Html/Minimap` and
   proj4 definition or a name registered with `proj4.defs`. The
   graticule's lines are coarse within a kilometre or two of a pole.
 - **No relief?** The `GeoRelief` needs the `dataTile` and `dataTileMeshes` generators in the
-  nearest `GeneratorsProvider` (a minimap of other layers, `sceneryReliefTile`), and the store
-  must answer `relief-meta` and `relief-values`.
+  nearest `GeneratorsProvider` (a minimap, `dataTile`), and the store must answer `relief-meta`
+  and `relief-values`.
 - **The far plane** must reach what you want to see, or the overview takes over past it; use a
   logarithmic depth buffer with a far plane of hundreds of kilometres.
 

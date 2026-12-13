@@ -467,7 +467,8 @@ A `TileStore` (`tile-store.ts`) is one source's tiles, whoever reads them:
   its `extent` and `covers`, `baseDepth`, `maxDepth`, and `heightAt` for elevation. The
   relief's key is its layers and base (`reliefSourceKey`); it loads through the `dataTile` and
   `dataTileMeshes` generators. `GeoRelief` makes a new store for another key, base level or
-  slot count.
+  slot count; a map of another relief, one of its own (no base level, the relief part alone,
+  flushed by the map: [Maps](#maps)).
 - **Its streamer** (`TileStreamer`): wanted tiles load in order of priority, at most `loads` at a
   time (`setConcurrency`); a queued tile no longer wanted is dropped. A want may name a lane, each
   loading on its own (`TILE_MAP_LANE`, one at a time: the maps'), and the parts it needs
@@ -486,7 +487,8 @@ A `TileStore` (`tile-store.ts`) is one source's tiles, whoever reads them:
   heights, normals and layers, some 154 KB a slot; `RELIEF_STORE_SLOTS` (512, `GeoRelief`'s
   `slots`, no more than the GPU's array textures hold), of which a `Scenery`'s ground maps may
   take `RELIEF_GROUND_MAP_SLOTS` (192) in the frame they are drawn, the relief drawing from the
-  rest (`reliefDrawSlots`). A map draws in a context of its own, with slots of its own there.
+  rest (`reliefDrawSlots`). A map draws in a context of its own, with slots of its own there
+  (64 to 512, by its size).
 - **Its answers:** `heightAt` (the finest tile in over a point) and `baseHeightAt` (the base
   level's), null outside the extent, in a hole or before a tile is in: never a default.
 
@@ -969,15 +971,21 @@ a map is drawn (and without a relief store), its readers take the sea's `depth`.
 
 ### Maps
 
-A `GeoMap` (and a `Minimap`) in a `World` whose `GeoRelief` holds the same relief
-(`reliefSourceKey`: the layers and the base) draws from the relief's store
-(`TopDownTileSelection`, `top-down-tile-selection.ts`): its bounds and depth chosen top-down
-(`selectGeoMapTiles`), from the tiles in whoever loaded them, the base level standing in until
-finer ones come; what it lacks wanted with its relief alone in a lane of its own, one at a time,
-so the main view never waits behind it for more than a load; its slots the store's in the map's
-own context (64 to 512, by its size). Elsewhere it loads tiles of its own (`useReliefTileLoader`,
-the `sceneryReliefTile` generator: `buildGeoReliefTile`'s relief tiles), as a map outside a
-`World` does. See [geo-map.md](./geo-map.md).
+A `GeoMap` (and a `Minimap`) always draws from a store of the data tiles, with a selection of its
+own (`TopDownTileSelection`, `top-down-tile-selection.ts`): its bounds and depth chosen top-down
+(`selectGeoMapTiles`), from the tiles in whoever loaded them; what it lacks wanted with its
+relief alone; its slots the store's in the map's own context (64 to 512, by its size).
+
+- **In a `World` whose `GeoRelief` holds the same relief** (`reliefSourceKey`: the layers and the
+  base), the World's store: its base level stands in until finer tiles come, and the map's wants
+  go in a lane of their own, one at a time, so the main view never waits behind it for more than
+  a load.
+- **Elsewhere** (other layers, or outside a `World`), a store of the map's own, made by the map
+  from the same `dataTile` generator: no base level, so it fills in from the roots; its wants in
+  the first lane, two at a time; as many tiles kept as most of its slots hold. No `World` runs
+  it: the map flushes it after each choice.
+
+See [geo-map.md](./geo-map.md).
 
 ---
 

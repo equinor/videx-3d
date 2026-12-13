@@ -215,7 +215,7 @@ const RESIZE_LIMITS: PanelResizeLimits = { minWidth: 120, minHeight: 120 };
  * HTML that follows the 3D view's camera, so it needs the `Canvas`'s contexts: render it in
  * an `Overlay` (at `anchor`), or in a layout of your own in a `CanvasHtml` — over the view or
  * in an element of the page beside it — at a corner of its container (`origin`) or in its
- * flow (`inline`). Inside a `World` and a `GeneratorsProvider` with the `sceneryReliefTile`
+ * flow (`inline`). Inside a `World` and a `GeneratorsProvider` with the `dataTile`
  * generator. Not directly in the `<Canvas>`: it is not a 3D object.
  *
  * @see `documents/minimap.md`

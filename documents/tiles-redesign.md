@@ -718,7 +718,7 @@ under the seabed lies at other distances from the camera, with other spacing, th
 | `DataTileFrame`, on the companion | the main selection's wants, the store's room with each run |
 | `DataTilesView` | the main selection driven (`select`) and drawn (`read`), its slots the store's |
 | `SceneryReliefHub` | a selection's published drawing (data tiles only) |
-| `useReliefTileLoader`, the ground maps' grids, `GeoMap`'s loader | readers of the relief's store (the ground maps: done, [below](#ground-maps-from-the-tiles-2026-12-08); `GeoMap`: done, with a selection of its own, [below](#the-minimaps-selection-and-parts-on-demand-2026-12-08)) |
+| `useReliefTileLoader`, the ground maps' grids, `GeoMap`'s loader | readers of the relief's store (the ground maps: done, [below](#ground-maps-from-the-tiles-2026-12-08); `GeoMap`: done, with a selection of its own, [below](#the-minimaps-selection-and-parts-on-demand-2026-12-08); of another relief, a store of its own, the loader gone: [the migration](#the-migration-2026-12-10), step 7) |
 | `GeoTileLayer` | a field source and its selection; its drape a reader of the relief's |
 
 ### Order
@@ -1450,6 +1450,19 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
    `GeoRelief` in its `World` holds the same relief; the tile core (`selectQuadtreeTiles`,
    `TileStreamer`, `fitTileBudget`, and `TileTransitions` for `GeoTileLayer`). Checked: lint and
    types clean; the tests importing what changed, and the tiles' heavy tests, pass.
+7. **The maps on a store** (2026-12-13), the first step of the tile core's unification: a
+   `GeoMap` (a `Minimap`) always draws from a store of the data tiles through its
+   `TopDownTileSelection`, its slots the store's in its own context. In a `World` whose
+   `GeoRelief` holds the same relief, the World's, as before; elsewhere (other layers, outside a
+   `World`) a store of the map's own, made by the map from the same `dataTile` generator, the
+   tiles' relief alone: no base level (it fills in from the roots), its wants in the first lane
+   two at a time, as many tiles kept as 90 % of its slots hold, flushed by the map after each
+   choice since no `World` runs it, made in an effect so a remount makes another. Removed: the
+   map's own tiles and streamer (32-cell relief tiles, up to 2048 slots of 11 KB), the
+   `sceneryReliefTile` generator (`generateSceneryReliefTile`, `SceneryReliefTileResponse`) and
+   `useReliefTileLoader` (`ReliefTileLoader`); `reliefSourceKey` is in `relief-tiles.ts`. A
+   map's slots are now 64 to 512 of 154 KB: a full page at 1920 × 1080 and a ratio of 2 takes
+   400 slots (some 62 MB on the GPU) where it took 2048 (22 MB).
 
 ### The relief in the field model story (2026-12-11, fixed)
 

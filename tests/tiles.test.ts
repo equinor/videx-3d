@@ -1715,6 +1715,44 @@ describe('TopDownTileSelection', () => {
     expect(heard).toHaveBeenCalledTimes(1);
     selection.dispose();
   });
+
+  it('fills a map’s own store, with no base level and flushed after each choice, from the roots down', async () => {
+    const asked: number[] = [];
+    const store = new TileStore<object>(
+      {
+        key: 'own',
+        load: async key => {
+          asked.push(key);
+          return {};
+        },
+        bytes: () => 1,
+      },
+      { room: 1000, concurrency: 2 },
+    );
+    expect(store.baseReady).toBe(true);
+    const selection = new TopDownTileSelection(store, {
+      info: () => ({ leaf: false }),
+      lane: 0,
+    });
+    // Across the prime meridian, under both roots, to depth 2.
+    const choice = { bounds: [-1, 55, 1, 56] as TileExtent, depth: 2 };
+    const at = (depth: number) => [
+      geoTileKeyAt(depth, -0.5, 55.5),
+      geoTileKeyAt(depth, 0.5, 55.5),
+    ];
+    for (let depth = 0; depth <= 2; depth++) {
+      const drawn = new Set(selection.choose(choice));
+      expect(drawn).toEqual(new Set(depth > 0 ? at(depth - 1) : []));
+      store.flush();
+      // Both at once, in the first lane: no base level to wait behind.
+      expect(store.streamer.stats.loading).toBe(2);
+      await settle();
+    }
+    expect(new Set(selection.choose(choice))).toEqual(new Set(at(2)));
+    expect(asked.map(key => tileAddress(key)[0])).toEqual([0, 0, 1, 1, 2, 2]);
+    expect(new Set(asked)).toEqual(new Set([...at(0), ...at(1), ...at(2)]));
+    selection.dispose();
+  });
 });
 
 describe('geoTileCoverIndex', () => {
