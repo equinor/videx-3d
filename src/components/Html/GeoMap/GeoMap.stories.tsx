@@ -192,6 +192,10 @@ const meta = {
         'Latitude and longitude following the zoom (`GeoMapGraticule`), named along the edges.',
       table: { category: 'Data' },
     },
+    latLng: {
+      description: 'The latitude and longitude lines, named along the edges.',
+      table: { category: 'Data' },
+    },
     utm: {
       description: 'The UTM zones, named in their cells.',
       table: { category: 'Data' },
