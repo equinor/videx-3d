@@ -74,7 +74,7 @@ export type GeoTubesProps<P = Record<string, unknown>> = LayerVisibility & {
   style?: GeoTubeStyle | ((feature: GeoFeature<P>) => GeoTubeStyle);
   /** how many times wider than built each is drawn. Default 1 */
   exaggeration?: number;
-  /** the least width drawn, in pixels, however far: the tube reads as a line from afar. 0 for none: drawn as built, thinning out of sight with distance as any geometry does. Default 2 */
+  /** the least width drawn, in pixels, however far: the tube reads as a line from afar. Widened across, along the ground only: its height stays as built, so from the side or near the horizon it is as thin as it is. 0 for none: drawn as built, thinning out of sight with distance as any geometry does. Default 2 */
   minPixels?: number;
   /** metres between a tube's nodes near the camera. Default 20 */
   spacing?: number;
@@ -112,6 +112,11 @@ const LAYERS_TUBES = createLayers(LAYERS.NOT_EMITTER);
 const DEFAULT_STYLE: GeoTubeStyle = {};
 const color = new Color();
 const foot = { longitude: 0, latitude: 0 };
+// Ms a frame the next nodes are made ready in (their points found, their ground read), and the
+// drawn nodes' ground read again: a whole network at once took 25–30 ms, a stutter (2026-12-14).
+const STAGE_MS = 3;
+// Nodes whose ground is read between looks at the time.
+const GROUND_SLICE = 512;
 
 /**
  * Lines in longitude and latitude — pipelines, cables — as 3D tubes lying on the ground: on
@@ -126,7 +131,8 @@ const foot = { longitude: 0, latitude: 0 };
  * camera and farther apart farther off (`spacingPerDistance`), and laid again as the camera
  * moves: by the `geoTubeNodes` generator where one is registered (`generateGeoTubeNodes`),
  * else on the main thread. The free spans near the camera are laid on the main thread, where
- * the relief's heights are.
+ * the relief's heights are; the rest of a new lay is made ready aside a few ms a frame (its
+ * nodes found on the triangles drawn, their ground read) and drawn in place of the last at once.
  *
  * See `documents/layers.md`.
  *
@@ -170,12 +176,24 @@ export const GeoTubes = <P,>({
   const scenery = water === 'fog' && scenerySea ? scenerySea.material : null;
   // The World's data tiles drawn, where it has them: the nodes on their triangles as drawn.
   const dataTiles = useTileSelection<DataTileSelection>(RELIEF_TILES_MAIN);
-  const drawn = useMemo(
-    () => (dataTiles ? new DataTileDrawnPoints(dataTiles) : null),
+  // Two of each: the nodes and points drawn, and the nodes laid next made ready aside (their
+  // points found, their ground read) a few ms a frame, then drawn in their place at once.
+  const pointSets = useMemo(
+    () =>
+      dataTiles
+        ? [
+            new DataTileDrawnPoints(dataTiles),
+            new DataTileDrawnPoints(dataTiles),
+          ]
+        : null,
     [dataTiles],
   );
-  useEffect(() => () => drawn?.dispose(), [drawn]);
+  useEffect(
+    () => () => pointSets?.forEach(points => points.dispose()),
+    [pointSets],
+  );
   const size = useThree(state => state.size);
+  const renderer = useThree(state => state.gl);
   const features = useGeoFeatures(data);
 
   const routes = useMemo<GeoTubeRoute[]>(
@@ -223,12 +241,23 @@ export const GeoTubes = <P,>({
   const split = anyTranslucent && anyOpaque && opacity >= 1;
   const translucent = !split && (anyTranslucent || opacity < 1);
 
-  const nodes = useMemo(() => new GeoTubeNodes(maxNodes), [maxNodes]);
-  const geometry = useMemo(
-    () => createGeoTubeGeometry(radialSegments, nodes),
-    [radialSegments, nodes],
+  const sets = useMemo(
+    () =>
+      [0, 1].map(() => {
+        const nodes = new GeoTubeNodes(maxNodes);
+        return {
+          nodes,
+          geometry: createGeoTubeGeometry(radialSegments, nodes),
+        };
+      }),
+    [maxNodes, radialSegments],
   );
-  useEffect(() => () => geometry.dispose(), [geometry]);
+  useEffect(() => () => sets.forEach(set => set.geometry.dispose()), [sets]);
+  // Which of the two is drawn, and the other's making ready: its points found first, then its
+  // ground read from node `ground` on.
+  const live = useRef(0);
+  const stage = useRef<{ set: number; ground: number } | null>(null);
+  const drawn = pointSets?.[0] ?? null;
 
   const definesKey = scenery ? scenerySea?.definesKey : '';
   const material = useMemo(
@@ -303,10 +332,12 @@ export const GeoTubes = <P,>({
     altitude: 0,
     resident: -1,
     time: 0,
-    // What the ground under the nodes no drawn tile holds was last taken from.
+    // What the ground under the nodes no drawn tile holds was last taken from, and the next
+    // node its pass reads (-1: none under way).
     ground: '',
     groundTime: 0,
-    // The drawn points the nodes were last placed on (with the data tiles).
+    groundFrom: -1,
+    // The drawn points the nodes drawn were last placed on (with the data tiles).
     placed: null as DataTileDrawnPoints | null,
   });
   // One request out at a time; the worker given up on once it fails.
@@ -318,6 +349,12 @@ export const GeoTubes = <P,>({
       current.alive = false;
     };
   }, []);
+  // New sets or points: what was being made ready dropped, laid again.
+  useEffect(() => {
+    stage.current = null;
+    built.current.key = '';
+    built.current.placed = null;
+  }, [sets, pointSets]);
   const visibility = useRef<LayerVisibility>({});
   visibility.current = { visible, minHeight, maxHeight, fade };
   const revealRef = useRef(reveal);
@@ -325,47 +362,69 @@ export const GeoTubes = <P,>({
   const mesh = useRef<Mesh>(null);
   const seeThroughMesh = useRef<Mesh>(null);
 
-  // The nodes near the camera on the ground the relief has in, free spans over the hollows.
-  const lift = () => {
-    const store = drawn?.selection.store;
+  // The relief's heights: the data tiles', where it has them.
+  const heightAt = (longitude: number, latitude: number) =>
+    pointSets?.[0].selection.store.heightAt(longitude, latitude) ?? null;
+  // Set `s`'s nodes near the camera on the ground the relief has in, free spans over the hollows.
+  const lift = (s: number) => {
+    const { nodes } = sets[s];
     const written = liftGeoTubeNodes(
       nodes.arrays,
       nodes.count,
       { span, smoothing },
-      store
-        ? (longitude, latitude) => store.heightAt(longitude, latitude)
-        : () => null,
+      heightAt,
       height,
     );
     if (written) nodes.upload(written[0], written[1]);
   };
-  // The nodes no relief tile drawn holds — past the far plane, say — on the ground of the
-  // relief's tiles in there (the overview's, coarser), as GeoSymbols stand: else a pipeline
-  // on land would lie at `height`, and be taken to lie under the sea.
-  const ground = () => {
-    const points = drawnRef.current;
-    if (points) {
-      const store = points.selection.store;
+  // Set `s`'s nodes on the ground of the relief's tiles in (the overview's, coarser, past the
+  // far plane), as GeoSymbols stand: what a node no relief tile drawn holds lies on — else a
+  // pipeline on land would lie at `height`, and be taken to lie under the sea — those drawn
+  // too, so one whose square goes lies near the ground drawn until it is found again. From node
+  // `from` until `deadline`; returns the next node to read, the count when done.
+  const ground = (s: number, from: number, deadline: number) => {
+    const { nodes } = sets[s];
+    if (!pointSets) return nodes.count;
+    let at = from;
+    while (at < nodes.count) {
       const written = groundGeoTubeNodes(
         nodes.arrays,
         nodes.count,
-        i => points.located(i),
-        (longitude, latitude) => store.heightAt(longitude, latitude),
+        () => false,
+        heightAt,
         height,
         span > 0,
+        at,
+        at + GROUND_SLICE,
       );
       if (written) nodes.upload(written[0], written[1]);
+      at += GROUND_SLICE;
+      if (performance.now() > deadline) break;
     }
+    return Math.min(at, nodes.count);
+  };
+  // Set `s` drawn in place of the other, at once.
+  const swap = (s: number) => {
+    live.current = s;
+    stage.current = null;
+    const { geometry } = sets[s];
+    if (mesh.current) mesh.current.geometry = geometry;
+    if (seeThroughMesh.current) seeThroughMesh.current.geometry = geometry;
+    const state = built.current;
+    state.placed = pointSets?.[s] ?? null;
+    // Read in full as it was made ready: the next pass only as the relief changes again.
+    state.groundTime = performance.now();
+    state.groundFrom = -1;
   };
   // Read when a request comes back, frames later.
-  const nodesRef = useRef(nodes);
-  nodesRef.current = nodes;
-  const drawnRef = useRef(drawn);
-  drawnRef.current = drawn;
+  const setsRef = useRef(sets);
+  setsRef.current = sets;
+  const pointSetsRef = useRef(pointSets);
+  pointSetsRef.current = pointSets;
   const liftRef = useRef(lift);
   liftRef.current = lift;
-  const groundRef = useRef(ground);
-  groundRef.current = ground;
+  const swapRef = useRef(swap);
+  swapRef.current = swap;
 
   useFrame(({ camera }) => {
     if (!mesh.current || !material) return;
@@ -393,6 +452,7 @@ export const GeoTubes = <P,>({
     const revealed = scenery ? layerRevealAt(altitude, revealRef.current) : 0;
     drawOverSea(mesh.current, revealed > 0, 0);
     if (second) drawOverSea(second, revealed > 0, 0);
+    const points = pointSets?.[live.current] ?? null;
     for (const m of [material, seeThrough]) {
       if (!m) continue;
       (m.uniforms.uGeoReveal.value as Vector2).set(
@@ -412,8 +472,11 @@ export const GeoTubes = <P,>({
     const moved =
       geoDistance(here, state.at) > 0.2 * above ||
       Math.abs(altitude - state.altitude) > 0.2 * above;
+    // Laid again only once the last laid is drawn: a lay a few frames old differs only in how
+    // densely its nodes lie, never in where.
     if (
       !job.current.pending &&
+      !stage.current &&
       (key !== state.key || packed !== state.routes || moved)
     ) {
       state.key = key;
@@ -437,7 +500,7 @@ export const GeoTubes = <P,>({
           laying,
           origin,
           height,
-          nodes.capacity,
+          sets[0].nodes.capacity,
         );
       const take = (laid: GeoTubeNodesLaid) => {
         // Laid for what no longer is: laid again next frame.
@@ -445,23 +508,22 @@ export const GeoTubes = <P,>({
           !job.current.alive ||
           state.key !== key ||
           state.routes !== packed ||
-          nodesRef.current !== nodes
+          setsRef.current !== sets
         ) {
           state.key = '';
           return;
         }
-        nodes.set(laid);
-        const points = drawnRef.current;
-        state.resident = points ? points.selection.store.version : -1;
+        // Into the set not drawn, made ready there.
+        const s = 1 - live.current;
+        sets[s].nodes.set(laid);
+        const made = pointSetsRef.current;
+        state.resident = made ? made[0].selection.store.version : -1;
         state.time = performance.now();
-        liftRef.current();
-        // Placed on what is drawn now, before the ground is read where nothing is.
-        if (points) {
-          points.place(nodes.lonLat, nodes.count);
-          points.update(globe);
-          state.placed = points;
-        }
-        groundRef.current();
+        liftRef.current(s);
+        if (made) {
+          made[s].place(sets[s].nodes.lonLat, sets[s].nodes.count);
+          stage.current = { set: s, ground: -1 };
+        } else swapRef.current(s);
       };
       if (job.current.worker) {
         job.current.pending = true;
@@ -472,7 +534,7 @@ export const GeoTubes = <P,>({
           laying,
           origin,
           height,
-          nodes.capacity,
+          sets[0].nodes.capacity,
         )
           .catch(() => null)
           .then(laid => {
@@ -486,9 +548,11 @@ export const GeoTubes = <P,>({
         take(local());
       }
     }
+    const s = live.current;
+    const { nodes } = sets[s];
     // The ground on the CPU (for the spans) sharpens as finer relief tiles come in: the
     // nodes near the camera rest on it again, no more often than every half second.
-    const store = drawn?.selection.store ?? null;
+    const store = points?.selection.store ?? null;
     const resident = store ? store.version : null;
     if (
       span > 0 &&
@@ -498,20 +562,35 @@ export const GeoTubes = <P,>({
     ) {
       state.resident = resident;
       state.time = now;
-      lift();
+      lift(s);
     }
     // Again as tiles come in or the relief chooses again, no more often than every half
     // second; after the spans, which ground the near nodes over the whole of their parts.
-    if (drawn) {
+    if (points) {
       // Drawn points anew (another selection): the nodes laid placed on them.
-      if (state.placed !== drawn) {
-        drawn.place(nodes.lonLat, nodes.count);
-        state.placed = drawn;
+      if (state.placed !== points) {
+        points.place(nodes.lonLat, nodes.count);
+        state.placed = points;
         state.ground = '';
       }
-      drawn.update(globe);
+      points.update(globe, renderer);
     }
-    const keys = drawn?.selection.keysVersion;
+    const deadline = performance.now() + STAGE_MS;
+    // The set made ready: its points found, then its ground read, until the deadline; drawn
+    // once both are done.
+    const staged = stage.current;
+    if (staged && pointSets) {
+      const next = pointSets[staged.set];
+      if (next.update(globe, renderer, deadline)) {
+        staged.ground = ground(
+          staged.set,
+          Math.max(staged.ground, 0),
+          deadline,
+        );
+        if (staged.ground >= sets[staged.set].nodes.count) swap(staged.set);
+      }
+    }
+    const keys = points?.selection.keysVersion;
     const groundKey = resident !== null ? `${resident}|${keys}` : '';
     if (
       resident !== null &&
@@ -520,17 +599,35 @@ export const GeoTubes = <P,>({
     ) {
       state.ground = groundKey;
       state.groundTime = now;
-      ground();
+      state.groundFrom = 0;
     }
-    geometry.instanceCount = Math.max(nodes.count - 1, 0);
-    show(nodes.count > 1);
+    // The drawn nodes' ground read again, a slice at a time.
+    if (state.groundFrom >= 0 && live.current === s) {
+      state.groundFrom = ground(s, state.groundFrom, deadline);
+      if (state.groundFrom >= nodes.count) state.groundFrom = -1;
+    }
+    // The set drawn, as it is after a swap this frame: its nodes and its points together, never
+    // one set's nodes on the other's points (each node on another's ground: a frame of tubes at
+    // random heights, every swap).
+    const drawnSet = sets[live.current];
+    const drawnPoints = pointSets?.[live.current];
+    if (drawnPoints)
+      for (const m of [material, seeThrough]) {
+        if (!m) continue;
+        m.uniforms.uDataTilePoints.value =
+          drawnPoints.uniforms.uDataTilePoints.value;
+        m.uniforms.uDataTilePointDraws.value =
+          drawnPoints.uniforms.uDataTilePointDraws.value;
+      }
+    drawnSet.geometry.instanceCount = Math.max(drawnSet.nodes.count - 1, 0);
+    show(drawnSet.nodes.count > 1);
   });
   if (!material) return null;
   return (
     <>
       <mesh
         ref={mesh}
-        geometry={geometry}
+        geometry={sets[live.current].geometry}
         material={material}
         frustumCulled={false}
         layers={LAYERS_TUBES}
@@ -540,7 +637,7 @@ export const GeoTubes = <P,>({
       {seeThrough && (
         <mesh
           ref={seeThroughMesh}
-          geometry={geometry}
+          geometry={sets[live.current].geometry}
           material={seeThrough}
           frustumCulled={false}
           layers={LAYERS_TUBES}

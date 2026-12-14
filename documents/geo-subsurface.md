@@ -49,7 +49,7 @@ ellipsoid, 40–50 m from mean sea level on the shelf; a ground and a sea of the
 | `WellboreHeader` | `easting`, `northing`, a position log of deltas east and north, TVD MSL | no CRS, no latitude and longitude |
 | `SurfaceMeta` | the grid (`header`: origin, increments, rotation), a `projection` string | its origin is the grid's corner (`surface-generator.ts`) |
 | `Wgs84Position`, `UtmPosition` (with a `projection`) in a `World` | any content upright at a point on the globe (`EarthPlacement`, `placeGeoPoint`, `placeMapPoint`) | standing on the relief, a heading, visibility by height, detail by size |
-| `GeoTubes`, `Trajectory` | the tube pieces they share (`createTubeSegmentGeometry`, `tube-segment.glsl`, `tube-rim.glsl`), a radius never under `minPixels` | — |
+| `GeoTubes`, `Trajectory` | the tube pieces they share (`createTubeSegmentGeometry`, `tube-segment.glsl`, `tube-rim.glsl`), never thinner across than `minPixels` (`GeoTubes` widened along the ground only) | — |
 | The relief's contract and tiles (`relief-meta`, `relief-values`, `buildGeoReliefTile`, `TileStreamer`, the geographic tile keys) | any grid in any CRS (laid out in WGS84 once), merged per tile on a worker, drawn on the globe per vertex; `surfaceToRelief` from a store's surface | a look of its own (a colour ramp by depth, contours) |
 | `GeoSymbols` | the relief's ground at a point (`SceneryReliefDrawn.heightAt`), settled again as finer tiles come in | — |
 

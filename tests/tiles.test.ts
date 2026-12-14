@@ -1560,6 +1560,57 @@ describe('TileStore', () => {
     expect(store.heldBytes).toBe(0);
   });
 
+  it('answers from the finest tile in at every point, however the tiles in are spread', async () => {
+    const store = regional();
+    // Deep tiles with no ancestors in between, one under another, and one beside them.
+    const deep = [
+      geoTileKeyAt(4, 5, 55),
+      geoTileKeyAt(6, 7.3, 57.2),
+      geoTileKeyAt(9, 7.31, 57.21),
+      geoTileKeyAt(3, 3, 52),
+    ];
+    store.use(
+      view,
+      [],
+      deep.map(key => ({ key, priority: 1 })),
+    );
+    for (let i = 0; i < 4; i++) {
+      store.flush();
+      await settle();
+    }
+    expect(deep.every(key => store.get(key))).toBe(true);
+    // The whole walk: every depth looked at.
+    const finest = (lon: number, lat: number) => {
+      for (let d = 20; d >= 0; d--) {
+        const tile = store.get(geoTileKeyAt(d, lon, lat));
+        if (tile) return lon < 2 ? null : tile.depth * 100;
+      }
+      return null;
+    };
+    // Points in a scattered order, each answer starting where the last ended.
+    const points: [number, number][] = [
+      [5, 55],
+      [7.31, 57.21],
+      [7.3, 57.2],
+    ];
+    for (let lon = 0.1; lon < 10; lon += 0.37)
+      for (let lat = 50.1; lat < 60; lat += 0.41) points.push([lon, lat]);
+    let seed = 7;
+    points.sort(() => ((seed = (seed * 16807) % 2147483647) % 3) - 1);
+    const wrong = () =>
+      points.filter(
+        ([lon, lat]) => store.heightAt(lon, lat) !== finest(lon, lat),
+      );
+    expect(wrong()).toEqual([]);
+    expect(store.heightAt(7.31, 57.21)).toBe(900);
+    // The deep ones let go: answered from the base level again.
+    store.use(view, [], []);
+    store.setRoom(0);
+    store.flush();
+    expect(deep.some(key => store.get(key))).toBe(false);
+    expect(wrong()).toEqual([]);
+  });
+
   it('merges what its users hold and want at each flush', async () => {
     const store = regional();
     const [a, b] = [geoTileKeyAt(6, 5, 55), geoTileKeyAt(6, 8, 52)];

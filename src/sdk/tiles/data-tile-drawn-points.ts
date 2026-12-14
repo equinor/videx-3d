@@ -1,5 +1,13 @@
-import { DataTexture, FloatType, RGBAFormat, Uniform, Vector2 } from 'three';
+import {
+  DataTexture,
+  FloatType,
+  RGBAFormat,
+  Uniform,
+  Vector2,
+  type WebGLRenderer,
+} from 'three';
 import type { Globe } from '../projection/globe';
+import { uploadTextureSpans } from '../utils/texture-spans';
 import type { DataTileDraw } from './data-tile-draws';
 import {
   dataTileVertexOffset,
@@ -70,6 +78,8 @@ export class DataTileDrawnPoints {
   private free: number[] = [];
   // Points over no square drawn, by the tile where looking stopped (-1: never looked for).
   private homeless = new Map<number, number[]>();
+  // Points to find, not yet looked for (an update's deadline came first).
+  private queue: number[] = [];
   private seenKeys = -1;
   private seenGlobe = -1;
   // Per row of points, the first and last written since the last upload.
@@ -98,8 +108,15 @@ export class DataTileDrawnPoints {
     return this.groupOf[i] >= 0;
   }
 
-  /** What the selection draws now: the points found again where it changed, and each group's draw. */
-  update(globe: Globe) {
+  /**
+   * What the selection draws now: the points found again where it changed, and each group's
+   * draw. With `renderer` (the one drawing them), the points written are uploaded at once in
+   * spans (`uploadTextureSpans`), with nothing read back from the GPU; without, at the next draw.
+   * With a `deadline` (`performance.now()`), the points to find are found until then, the rest
+   * at the next calls (not {@link located} until found): for points made ready aside, while
+   * others are drawn. Returns whether every point is found (or known to lie over nothing).
+   */
+  update(globe: Globe, renderer?: WebGLRenderer, deadline = Infinity): boolean {
     const selection = this.selection;
     // The vertices' places are the globe's: all found again on another.
     if (globe.version !== this.seenGlobe) {
@@ -108,7 +125,7 @@ export class DataTileDrawnPoints {
     }
     if (selection.keysVersion !== this.seenKeys) {
       this.seenKeys = selection.keysVersion;
-      const moved: number[] = [];
+      const moved = this.queue;
       for (let g = 0; g < this.groups.length; g++) {
         const group = this.groups[g];
         if (!group) continue;
@@ -127,10 +144,12 @@ export class DataTileDrawnPoints {
         if (!found || found.drawn) for (const i of list) moved.push(i);
         else this.strand(found.key, list);
       }
-      if (moved.length > 0) this.relocate(moved, globe);
     }
+    if (this.queue.length > 0)
+      this.queue = this.relocate(this.queue, globe, deadline);
     this.drawGroups();
-    this.upload();
+    this.upload(renderer);
+    return this.queue.length === 0;
   }
 
   dispose() {
@@ -144,6 +163,7 @@ export class DataTileDrawnPoints {
     this.bySquare.clear();
     this.free = [];
     this.homeless.clear();
+    this.queue = [];
     this.seenKeys = -1;
     const data = this.points.image.data as Float32Array;
     for (let i = 0; i < this.count; i++) {
@@ -164,8 +184,8 @@ export class DataTileDrawnPoints {
   }
 
   // Each point in `list` on the square drawn over it, if any: where the last was found (or
-  // looking stopped for it) tried first.
-  private relocate(list: number[], globe: Globe) {
+  // looking stopped for it) tried first. Until `deadline`: returns those not looked for.
+  private relocate(list: number[], globe: Globe, deadline: number): number[] {
     list.sort((a, b) => a - b);
     const selection = this.selection;
     const data = this.points.image.data as Float32Array;
@@ -174,7 +194,14 @@ export class DataTileDrawnPoints {
     let west = 0;
     let north = 0;
     let extent = -1;
-    for (const i of list) {
+    for (let k = 0; k < list.length; k++) {
+      if (
+        deadline < Infinity &&
+        (k & 255) === 255 &&
+        performance.now() > deadline
+      )
+        return list.slice(k);
+      const i = list[k];
       const longitude = this.lonLat[2 * i];
       const latitude = this.lonLat[2 * i + 1];
       let east = longitude - west;
@@ -205,6 +232,7 @@ export class DataTileDrawnPoints {
       this.groups[g]!.members.push(i);
       this.write(i, point, globe);
     }
+    return [];
   }
 
   // Point `i`'s triangle, found at `point`, into its texels: its start heights its group's swap's
@@ -290,11 +318,14 @@ export class DataTileDrawnPoints {
     if (changed) this.draws.needsUpdate = true;
   }
 
-  private upload() {
+  private upload(renderer?: WebGLRenderer) {
     if (this.dirty.size === 0) return;
+    const spans: [number, number][] = [];
     for (const [, [first, last]] of this.dirty)
-      this.points.addUpdateRange(FLOATS * first, FLOATS * (last - first + 1));
+      spans.push([TEXELS * first, TEXELS * last + TEXELS - 1]);
     this.dirty.clear();
+    if (renderer && uploadTextureSpans(renderer, this.points, spans)) return;
+    // Not on the GPU yet, or no renderer: whole, at the next draw.
     this.points.needsUpdate = true;
   }
 

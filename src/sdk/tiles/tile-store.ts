@@ -1,7 +1,7 @@
 // One source's tiles, whoever reads them (documents/tiles.md, "The store"). Internal.
 
 import { GEO_TILE_ROOTS, geoTileKeyAt, geoTileRegion } from './geo-tile-keys';
-import { tileChildren, tileDepth } from './tile-keys';
+import { tileChildren, tileDepth, tileParent } from './tile-keys';
 import { TileStreamer, type TileWant } from './tile-streamer';
 
 /**
@@ -209,6 +209,11 @@ export class TileStore<T> implements TileStoreLike {
   >();
   private readonly focusAt = { latitude: 0, longitude: 0 };
   private readonly maxDepth: number;
+  // Per tile, how many tiles in lie under it: where an answer stops looking finer.
+  private readonly under = new Map<number, number>();
+  // The depth the last answer came from: where the next starts, as points asked for in a row
+  // (along a pipeline, over a grid) mostly lie under the same tiles.
+  private answerDepth = 0;
   private disposed = false;
 
   constructor(
@@ -260,10 +265,12 @@ export class TileStore<T> implements TileStoreLike {
           if (this.baseSet.has(key))
             this.baseBytes +=
               source.bytes(tile) - (previous ? source.bytes(previous) : 0);
+          if (!previous) this.countUnder(key, 1);
           this.version++;
           for (const listener of this.listeners) listener(key, tile);
         },
         onEvict: key => {
+          this.countUnder(key, -1);
           for (const kinds of this.slotSets.values())
             for (const slots of kinds.values()) slots.release(key);
           this.version++;
@@ -457,7 +464,9 @@ export class TileStore<T> implements TileStoreLike {
     this.listeners.clear();
   }
 
-  // The finest tile in at a point down from `depth`: its height there.
+  // The finest tile in at a point down from `depth`: its height there. Looked for from the last
+  // answer's depth: finer while tiles in lie under the one there, else coarser — exact however
+  // the tiles in are spread, a lookup or two for a point near the last.
   private answer(
     longitude: number,
     latitude: number,
@@ -470,10 +479,36 @@ export class TileStore<T> implements TileStoreLike {
       if (longitude < w || longitude > e || latitude < s || latitude > n)
         return null;
     }
-    for (let d = depth; d >= 0; d--) {
-      const tile = this.streamer.get(geoTileKeyAt(d, longitude, latitude));
-      if (tile) return heightAt(tile, longitude, latitude);
+    const { streamer, under } = this;
+    const start = Math.min(this.answerDepth, depth);
+    let found: T | undefined;
+    let foundAt = -1;
+    for (let d = start; ; d++) {
+      const key = geoTileKeyAt(d, longitude, latitude);
+      const tile = streamer.get(key);
+      if (tile) {
+        found = tile;
+        foundAt = d;
+      }
+      if (d >= depth || !under.has(key)) break;
     }
-    return null;
+    // None there nor under it: the finest above it.
+    for (let d = start - 1; !found && d >= 0; d--) {
+      found = streamer.get(geoTileKeyAt(d, longitude, latitude));
+      foundAt = d;
+    }
+    if (!found) return null;
+    this.answerDepth = foundAt;
+    return heightAt(found, longitude, latitude);
+  }
+
+  // A tile come in (1) or let go (-1): counted under each of its ancestors.
+  private countUnder(key: number, by: 1 | -1) {
+    for (let at = key; tileDepth(at) > 0; ) {
+      at = tileParent(at);
+      const count = (this.under.get(at) ?? 0) + by;
+      if (count > 0) this.under.set(at, count);
+      else this.under.delete(at);
+    }
   }
 }

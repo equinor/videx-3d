@@ -397,8 +397,8 @@ export function liftGeoTubeNodes(
  * The ground under the nodes laid by {@link layGeoTubeNodes} that no relief tile drawn holds
  * (`placed` false), where the GPU lays them on what the node holds: from `groundAt` — the
  * relief's tiles in, coarser past the far plane — else `fallback`. With `skipNear`, the near
- * ones are left to {@link liftGeoTubeNodes}. Returns the first and last node changed, or
- * null for none.
+ * ones are left to {@link liftGeoTubeNodes}. Nodes `from` to `to` (exclusive) only, all by
+ * default: a pass spread over frames. Returns the first and last node changed, or null for none.
  *
  * @group Layers
  */
@@ -409,12 +409,14 @@ export function groundGeoTubeNodes(
   groundAt: (longitude: number, latitude: number) => number | null,
   fallback: number,
   skipNear = false,
+  from = 0,
+  to = count,
 ): [number, number] | null {
   const { nodes, lonLat, near } = out;
   const S = GEO_TUBE_NODE_STRIDE;
   let first = -1;
   let last = -1;
-  for (let i = 0; i < count; i++) {
+  for (let i = Math.max(from, 0); i < Math.min(to, count); i++) {
     if (placed(i) || (skipNear && near[i])) continue;
     const found = groundAt(lonLat[2 * i], lonLat[2 * i + 1]);
     const ground = Math.fround(

@@ -1667,9 +1667,11 @@ start. Measured is marked so; the rest is a suspicion until checked.
   ground `groundGeoTubeNodes` found (or the `height` fallback) between its runs; the vertex
   shader's flattening under the surface where the least width's radius passes the water's depth
   (c07c2760).
-- **Dashes and bright colour at the horizon** with pipelines on (the relief tiles story,
-  `Default` and `Earth`): far tubes broken into dashes, and drawn bright red, undimmed, right at
-  the horizon while the near ones are dimmed by the water. The same at 57b84b26. Not looked into.
+- **Dashes and bright colour at the horizon**, fixed 2026-12-14: `minPixels` widened the tubes
+  every way, 100–200 m across at the horizon. Over land past the horizon they stood up as bars;
+  at sea they were flattened just under the surface, where they broke into dashes against the
+  sea's coarse triangles (not its waves: the same with no wind) and the water barely dimmed
+  them. Now widened across, along the ground only, their height as built (layers.md, "Width").
 
 ### Other
 

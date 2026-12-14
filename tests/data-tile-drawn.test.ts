@@ -389,5 +389,32 @@ describe.skipIf(!HAS_RELIEF_DATA)(
       expect(compared).toBeGreaterThan(10_000);
       expect(worst, where).toBeLessThan(TOLERANCE);
     }, 120_000);
+
+    it('found over several updates against a deadline, as at once', async () => {
+      await h.settle(V2);
+      const list = around(V1.look!, 0.03, 0.06, 30);
+      const lonLat = list.flatMap(([lat, lon]) => [lon, lat]);
+      const [aside, once] = [0, 1].map(() => {
+        const points = new DataTileDrawnPoints(selection);
+        points.place(lonLat, list.length);
+        return points;
+      });
+      // A deadline already past: a first slice found, the rest at the next updates.
+      expect(aside.update(globe, undefined, 0)).toBe(false);
+      expect(aside.located(list.length - 1)).toBe(false);
+      let updates = 1;
+      while (!aside.update(globe, undefined, 0)) updates++;
+      expect(updates).toBeGreaterThan(1);
+      expect(once.update(globe)).toBe(true);
+      const texels = (points: DataTileDrawnPoints) =>
+        Array.from(
+          (
+            points.uniforms.uDataTilePoints.value.image.data as Float32Array
+          ).subarray(0, 16 * list.length),
+        );
+      expect(texels(aside)).toEqual(texels(once));
+      aside.dispose();
+      once.dispose();
+    }, 120_000);
   },
 );

@@ -4,9 +4,10 @@
 // triangles as drawn with GEO_TUBE_DATA (data-tile-drawn.glsl, a point a node: A the
 // instance's, B the next), else the ground found when the nodes were made — lifted off it by
 // its free span and then by
-// its own radius, so it rests on the ground. Its radius is its diameter as built, exaggerated,
-// never under `uTubeMinPixels` across on screen. Rings at a shared node are built from the same
-// node's data in both segments, so the tube runs on without a seam.
+// its own radius, so it rests on the ground. Its height is its diameter as built, exaggerated;
+// its width that, never under `uTubeMinPixels` across on screen (widened along the ground only).
+// Rings at a shared node are built from the same node's data in both segments, so the tube runs
+// on without a seam.
 // ⚠️ Assumes the default `up` (+Y).
 
 #include <common>
@@ -102,26 +103,22 @@ void main() {
   vec3 normal = normalize(cross(side, tangent));
   vec3 k = tubeRingDirection(normal, tangent, tubeRingAngle(vertex.x));
 
-  // As built, exaggerated; never under the least pixels across. Resting on the ground: its
-  // axis a radius over it.
+  // As built, exaggerated: its height, resting on the ground (its axis that over it). Across, never
+  // under the least pixels: a map's line from afar, widened along the ground only, so from the
+  // side or near the horizon it is as thin as it is — never a bar standing up off the land, nor
+  // a ring flattened against the sea's surface (both what widening every way did, 2026-12-14).
   float radius = 0.5 * diameter * uTubeExaggeration;
   float least = tubeMinWorldRadius(viewMatrix * vec4(axis, 1.0), 0.5 * uTubeMinPixels, resolution);
-  radius = max(radius, least);
+  float across = max(radius, least);
   axis += up * radius;
   vTubeWorld = axis;
   vTubeHeight = height;
 
-  vec3 world = axis + k * radius;
-  // Widened, never out of the water: on ground under the sea's level, what of its ring would
-  // rise over the surface is flattened under it (from 1400 km a 2 pixel tube is 3 km across,
-  // and stood up out of a 100 m sea to the horizon), by more than the depth buffer resolves
-  // there; in shallows, onto the ground. As wide on screen from above; from the side, under
-  // the sea anyway.
-  if(height < 0.0) {
-    float under = max(height, -1e-5 * length(world - cameraPosition));
-    float over = height + radius + dot(world - axis, up);
-    world -= up * max(over - under, 0.0);
-  }
+  // The ring as an ellipse, `across` wide and `radius` high; its normal the ellipse's.
+  float ks = dot(k, side);
+  float kn = dot(k, normal);
+  vec3 world = axis + side * (ks * across) + normal * (kn * radius);
+  k = normalize(side * (ks / across) + normal * (kn / max(radius, 1e-6)));
   vec4 mvPosition = viewMatrix * vec4(world, 1.0);
   vViewPosition = -mvPosition.xyz;
   vNormal = normalize(mat3(viewMatrix) * k);

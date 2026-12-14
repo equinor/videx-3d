@@ -148,8 +148,12 @@ export function createGeoTubeMaterial({
   };
   if (drawn) {
     defines.GEO_TUBE_DATA = '';
-    // The tubes' own uniform objects, which follow the textures as they grow.
-    Object.assign(own, drawn.uniforms);
+    // Uniforms of its own: set from the points drawn each frame, which are one of two (the
+    // other made ready aside), and whose textures grow.
+    own.uDataTilePoints = new Uniform(drawn.uniforms.uDataTilePoints.value);
+    own.uDataTilePointDraws = new Uniform(
+      drawn.uniforms.uDataTilePointDraws.value,
+    );
     // On the ground as drawn now: 0 (1 where the swaps end, 2 where they start).
     own.uTubeDrawn = new Uniform(0);
   }
