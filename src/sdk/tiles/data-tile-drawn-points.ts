@@ -10,13 +10,17 @@ import type { Globe } from '../projection/globe';
 import { uploadTextureSpans } from '../utils/texture-spans';
 import type { DataTileDraw } from './data-tile-draws';
 import {
+  dataTileLocateIn,
   dataTileVertexOffset,
   type DataTileDrawnPoint,
+  type DataTilePlace,
   type DataTileSelection,
 } from './data-tile-selection';
-import { DATA_TILE_CELLS } from '../geometries/data-tile';
+import { DATA_TILE_CELLS, type DataTile } from '../geometries/data-tile';
 import { geoTileKeyAt, geoTileRegion } from './geo-tile-keys';
 import { tileAddress, tileParent } from './tile-keys';
+
+type DataTileTriangles = ReturnType<DataTileSelection['triangleAt']>;
 
 /** Texels along a row of {@link DataTileDrawnPoints}' points: four a point, 1024 a row (data-tile-drawn.glsl reads them by mask and shift). */
 export const DATA_TILE_POINTS_WIDTH = 4096;
@@ -184,7 +188,9 @@ export class DataTileDrawnPoints {
   }
 
   // Each point in `list` on the square drawn over it, if any: where the last was found (or
-  // looking stopped for it) tried first. Until `deadline`: returns those not looked for.
+  // looking stopped for it) tried first. What a square drawn looks up — its tile, the mesh's
+  // triangles, the tile's region and place, the square's group — once for the points in a row
+  // on it (sorted, they mostly are). Until `deadline`: returns those not looked for.
   private relocate(list: number[], globe: Globe, deadline: number): number[] {
     list.sort((a, b) => a - b);
     const selection = this.selection;
@@ -194,6 +200,14 @@ export class DataTileDrawnPoints {
     let west = 0;
     let north = 0;
     let extent = -1;
+    let tile: DataTile | undefined;
+    let triangles: DataTileTriangles | null = null;
+    let dataWest = 0;
+    let dataNorth = 0;
+    let dataSpan = 0;
+    let place: DataTilePlace | null = null;
+    // The square's group, made as a point is first found on it (-2: not yet).
+    let group = -2;
     for (let k = 0; k < list.length; k++) {
       if (
         deadline < Infinity &&
@@ -214,12 +228,33 @@ export class DataTileDrawnPoints {
       if (!inside) {
         hint = this.walkAt(longitude, latitude);
         [west, north, extent] = geoTileRegion(hint.key);
-        draw = hint.drawn ? selection.square(hint.key) : null;
+        const next = hint.drawn ? selection.square(hint.key) : null;
+        if (next !== draw) {
+          draw = next;
+          group = -2;
+          place = null;
+          tile = draw ? selection.store.get(draw.data) : undefined;
+          triangles = null;
+          if (draw && tile) {
+            triangles = selection.triangleAt(tile, draw.mesh);
+            [dataWest, dataNorth, dataSpan] = geoTileRegion(draw.data);
+          }
+        }
       }
-      const point = draw
-        ? selection.locateOn(draw, longitude, latitude, scratchPoint)
+      const point = triangles
+        ? dataTileLocateIn(
+            draw!,
+            triangles,
+            dataWest,
+            dataNorth,
+            dataSpan,
+            longitude,
+            latitude,
+            scratchPoint,
+          )
         : null;
-      const g = point ? this.groupFor(draw!) : -1;
+      if (point && group === -2) group = this.groupFor(draw!);
+      const g = point ? group : -1;
       this.groupOf[i] = g;
       this.touch(i);
       if (!point || g < 0) {
@@ -230,25 +265,29 @@ export class DataTileDrawnPoints {
         continue;
       }
       this.groups[g]!.members.push(i);
-      this.write(i, point, globe);
+      place ??= selection.placeOf(point.data, globe);
+      this.write(i, point, tile!, place);
     }
     return [];
   }
 
-  // Point `i`'s triangle, found at `point`, into its texels: its start heights its group's swap's
-  // where one is under way (else written as one starts, `drawGroups`). A vertex on the tile's
-  // border is drawn at its own height always (no morph, no swap): its coarser and start are it.
-  private write(i: number, point: DataTileDrawnPoint, globe: Globe) {
+  // Point `i`'s triangle, found at `point` on `tile` (placed at `place`), into its texels: its
+  // start heights its group's swap's where one is under way (else written as one starts,
+  // `drawGroups`). A vertex on the tile's border is drawn at its own height always (no morph, no
+  // swap): its coarser and start are it.
+  private write(
+    i: number,
+    point: DataTileDrawnPoint,
+    tile: DataTile,
+    place: DataTilePlace,
+  ) {
     const data = this.points.image.data as Float32Array;
-    const tile = this.selection.store.get(point.data)!;
     const { coords, heights, coarser, meshes, border } = tile;
     const added = point.mesh > 0 ? meshes[point.mesh - 1].count : Infinity;
-    const place = this.selection.placeOf(point.data, globe);
     const start = this.groups[this.groupOf[i]]!.start;
     const at = FLOATS * i;
-    const vertices = [point.a, point.b, point.c];
     for (let k = 0; k < 3; k++) {
-      const v = vertices[k];
+      const v = k === 0 ? point.a : k === 1 ? point.b : point.c;
       dataTileVertexOffset(
         place,
         coords[2 * v] / DATA_TILE_CELLS,

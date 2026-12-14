@@ -408,7 +408,8 @@ shared too), unlit so its colour reads the same from any side.
 - **Nodes** (`geoTubeNodesAround`, `layGeoTubeNodes`): every route vertex, and between them
   one every `spacing` metres (20) near the camera, `spacingPerDistance` (1 %) of the distance
   to the camera farther off, the camera's height counted, so nodes go where they are seen.
-  Laid again once the camera has moved a fifth of its height; spaced wider until they fit in
+  Laid again once the camera has moved half its height (a fifth until 2026-12-14: every ~8
+  frames on an orbit at 15 km, each lay made ready whole); spaced wider until they fit in
   `maxNodes`. Laid on a worker by the `geoTubeNodes` generator (`generateGeoTubeNodes`) where
   it is registered, else on the main thread: the routes go packed in typed arrays
   (`packGeoTubeRoutes`), the globe as its conformal sphere (`Globe.conformalOrigin`,

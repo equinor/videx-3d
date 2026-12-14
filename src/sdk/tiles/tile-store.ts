@@ -214,6 +214,17 @@ export class TileStore<T> implements TileStoreLike {
   // The depth the last answer came from: where the next starts, as points asked for in a row
   // (along a pipeline, over a grid) mostly lie under the same tiles.
   private answerDepth = 0;
+  // The last answer's tile, while the tiles in hold (`version`), for answers down to `depth`:
+  // where none lies under it (or it is that deep) — `final` — a point in it is answered from it
+  // again without looking (nodes along a pipeline, a grid, mostly ask the same tile in a row).
+  private readonly lastAnswer = {
+    version: -1,
+    depth: -1,
+    key: -1,
+    at: -1,
+    tile: undefined as T | undefined,
+    final: false,
+  };
   private disposed = false;
 
   constructor(
@@ -274,6 +285,8 @@ export class TileStore<T> implements TileStoreLike {
           for (const kinds of this.slotSets.values())
             for (const slots of kinds.values()) slots.release(key);
           this.version++;
+          this.lastAnswer.tile = undefined;
+          this.lastAnswer.final = false;
           for (const listener of this.listeners) listener(key, null);
         },
       },
@@ -480,25 +493,42 @@ export class TileStore<T> implements TileStoreLike {
         return null;
     }
     const { streamer, under } = this;
+    const last = this.lastAnswer;
+    if (
+      last.final &&
+      last.version === this.version &&
+      last.depth === depth &&
+      geoTileKeyAt(last.at, longitude, latitude) === last.key
+    )
+      return heightAt(last.tile!, longitude, latitude);
     const start = Math.min(this.answerDepth, depth);
     let found: T | undefined;
     let foundAt = -1;
+    let foundKey = -1;
     for (let d = start; ; d++) {
       const key = geoTileKeyAt(d, longitude, latitude);
       const tile = streamer.get(key);
       if (tile) {
         found = tile;
         foundAt = d;
+        foundKey = key;
       }
       if (d >= depth || !under.has(key)) break;
     }
     // None there nor under it: the finest above it.
     for (let d = start - 1; !found && d >= 0; d--) {
-      found = streamer.get(geoTileKeyAt(d, longitude, latitude));
+      foundKey = geoTileKeyAt(d, longitude, latitude);
+      found = streamer.get(foundKey);
       foundAt = d;
     }
     if (!found) return null;
     this.answerDepth = foundAt;
+    last.version = this.version;
+    last.depth = depth;
+    last.key = foundKey;
+    last.at = foundAt;
+    last.tile = found;
+    last.final = foundAt >= depth || !under.has(foundKey);
     return heightAt(found, longitude, latitude);
   }
 

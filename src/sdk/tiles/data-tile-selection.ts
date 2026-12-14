@@ -76,6 +76,40 @@ export type DataTilePlace = {
 };
 
 const scratchTriangle = {} as DataTileTriangleAt;
+
+/**
+ * {@link DataTileSelection.locateOn}'s point on square `draw`, from what it looks up: the mesh's
+ * triangles of the tile drawn there (`DataTileSelection.triangleAt`) and that tile's region
+ * (`geoTileRegion`: west, north, span) — looked up once for points in a row on one square.
+ */
+export function dataTileLocateIn(
+  draw: DataTileDraw,
+  triangles: ReturnType<typeof dataTileMeshTriangles>,
+  west: number,
+  north: number,
+  span: number,
+  longitude: number,
+  latitude: number,
+  target?: DataTileDrawnPoint,
+): DataTileDrawnPoint | null {
+  let east = longitude - west;
+  if (east < 0) east += 360;
+  const x = (east / span) * DATA_TILE_CELLS;
+  const y = ((north - latitude) / span) * DATA_TILE_CELLS;
+  const found = triangles(x, y, scratchTriangle);
+  if (!found) return null;
+  const out = target ?? ({} as DataTileDrawnPoint);
+  out.square = draw.key;
+  out.data = draw.data;
+  out.mesh = draw.mesh;
+  out.a = found.a;
+  out.b = found.b;
+  out.c = found.c;
+  out.wa = found.wa;
+  out.wb = found.wb;
+  out.wc = found.wc;
+  return out;
+}
 const scratchPoint = {} as DataTileDrawnPoint;
 const scratchAt = new Vector2();
 const scratchWorld = new Vector3();
@@ -446,23 +480,16 @@ export class DataTileSelection {
     const tile = this.store.get(draw.data);
     if (!tile) return null;
     const [west, north, span] = geoTileRegion(draw.data);
-    let east = longitude - west;
-    if (east < 0) east += 360;
-    const x = (east / span) * DATA_TILE_CELLS;
-    const y = ((north - latitude) / span) * DATA_TILE_CELLS;
-    const found = this.triangleAt(tile, draw.mesh)(x, y, scratchTriangle);
-    if (!found) return null;
-    const out = target ?? ({} as DataTileDrawnPoint);
-    out.square = draw.key;
-    out.data = draw.data;
-    out.mesh = draw.mesh;
-    out.a = found.a;
-    out.b = found.b;
-    out.c = found.c;
-    out.wa = found.wa;
-    out.wb = found.wb;
-    out.wc = found.wc;
-    return out;
+    return dataTileLocateIn(
+      draw,
+      this.triangleAt(tile, draw.mesh),
+      west,
+      north,
+      span,
+      longitude,
+      latitude,
+      target,
+    );
   }
 
   /**

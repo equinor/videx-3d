@@ -1609,6 +1609,16 @@ describe('TileStore', () => {
     store.flush();
     expect(deep.some(key => store.get(key))).toBe(false);
     expect(wrong()).toEqual([]);
+    // A tile in under the last answer's: answered from it, not from the one before.
+    expect(store.heightAt(7.31, 57.21)).toBe(200);
+    const under = geoTileKeyAt(5, 7.3, 57.2);
+    store.setRoom(1000);
+    store.use(view, [], [{ key: under, priority: 1 }]);
+    store.flush();
+    await settle();
+    expect(store.get(under)).toBeTruthy();
+    expect(store.heightAt(7.31, 57.21)).toBe(500);
+    expect(wrong()).toEqual([]);
   });
 
   it('merges what its users hold and want at each flush', async () => {

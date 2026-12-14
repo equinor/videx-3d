@@ -1704,6 +1704,17 @@ choice (tested, then visited) in a map of 53-bit keys, and the frustum test of i
   pass, and the nodes' points found on the drawn squares, ran whole in one frame as the nodes
   were laid again (25–30 ms; now a few ms a frame aside, the new nodes swapped in at once); and
   three's partial upload read the unpack state back from the GPU (`uploadTextureSpans` sets it).
+- **Laid again less, read cheaper** (2026-12-14): on the low orbit (warm, pipelines on, 11k nodes)
+  they were laid again every ~8 frames (each time the camera moved a fifth of its height), and
+  every lay's 11k points found and ground read whole aside: 903k points and 864k ground reads an
+  orbit. Now laid again at half its height (`LAY_AGAIN`), made ready 1.5 ms a frame (`STAGE_MS`,
+  was 3), the drawn nodes' ground read again only as tiles come or go (not as the squares drawn
+  change: such a pass wrote nothing), the store's answer from the last answer's tile where none
+  lies under it (`TileStore.answer`), and the points on a square found with its tile, triangles,
+  region, place and group looked up once (`DataTileDrawnPoints.relocate`). The last two exact:
+  the points' and groups' textures and the nodes' ground hashed the same over 843 frames of the
+  harness. 394k points and 349k reads an orbit; ms a frame (mean / p95 / p99 / max) 5.2 / 10.0 /
+  11.3 / 14.2 → 4.6 / 8.5 / 9.4 / 9.8 (3.4 / 7.4 / 8.0 / 8.9 without the pipelines).
 - **Stretches that switch between a seabed and a surface look** as the camera moves (`Earth`,
   `seaClarity` 1000). Cause unknown; reproduce while moving first. Ruled out: the water's colour
   taken at the tube's axis (patched to the flattened vertex in the browser: no change) and

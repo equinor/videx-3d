@@ -113,10 +113,16 @@ const DEFAULT_STYLE: GeoTubeStyle = {};
 const color = new Color();
 const foot = { longitude: 0, latitude: 0 };
 // Ms a frame the next nodes are made ready in (their points found, their ground read), and the
-// drawn nodes' ground read again: a whole network at once took 25–30 ms, a stutter (2026-12-14).
-const STAGE_MS = 3;
+// drawn nodes' ground read again: a whole network at once took 25–30 ms, a stutter; 3 ms a
+// frame still stood out on a busy frame's top (2026-12-14).
+const STAGE_MS = 1.5;
 // Nodes whose ground is read between looks at the time.
 const GROUND_SLICE = 512;
+// How far the camera moves, a share of its height (or of 20 nodes near it), before the nodes
+// are laid again: their spacing follows the distance (1 % of it), so a lay half the height old
+// spaces the nearest a few percent off. A fifth laid them again every ~8 frames on an orbit at
+// 15 km, each made ready whole (2026-12-14).
+const LAY_AGAIN = 0.5;
 
 /**
  * Lines in longitude and latitude — pipelines, cables — as 3D tubes lying on the ground: on
@@ -323,8 +329,9 @@ export const GeoTubes = <P,>({
   // Laid on a worker where the generator is registered; on this thread if not.
   const generate = useGenerator<GeoTubeNodesLaid>(geoTubeNodes);
 
-  // What the nodes were laid for: laid again once the camera has moved a fifth of its height
-  // (or of 20 nodes near it) from there, along or up, or anything they are laid from changed.
+  // What the nodes were laid for: laid again once the camera has moved half its height
+  // (LAY_AGAIN; or of 20 nodes near it) from there, along or up, or anything they are laid from
+  // changed.
   const built = useRef({
     key: '',
     routes: null as GeoTubeRoutes | null,
@@ -470,8 +477,8 @@ export const GeoTubes = <P,>({
     const now = performance.now();
     const above = Math.max(Math.abs(altitude), spacing * 20);
     const moved =
-      geoDistance(here, state.at) > 0.2 * above ||
-      Math.abs(altitude - state.altitude) > 0.2 * above;
+      geoDistance(here, state.at) > LAY_AGAIN * above ||
+      Math.abs(altitude - state.altitude) > LAY_AGAIN * above;
     // Laid again only once the last laid is drawn: a lay a few frames old differs only in how
     // densely its nodes lie, never in where.
     if (
@@ -564,8 +571,9 @@ export const GeoTubes = <P,>({
       state.time = now;
       lift(s);
     }
-    // Again as tiles come in or the relief chooses again, no more often than every half
-    // second; after the spans, which ground the near nodes over the whole of their parts.
+    // The drawn points follow what the relief draws (found again where it changed); the drawn
+    // nodes' ground is read again below, after the spans, which ground the near nodes over the
+    // whole of their parts.
     if (points) {
       // Drawn points anew (another selection): the nodes laid placed on them.
       if (state.placed !== points) {
@@ -590,8 +598,10 @@ export const GeoTubes = <P,>({
         if (staged.ground >= sets[staged.set].nodes.count) swap(staged.set);
       }
     }
-    const keys = points?.selection.keysVersion;
-    const groundKey = resident !== null ? `${resident}|${keys}` : '';
+    // The drawn nodes' ground again as tiles come or go — what it is read from: the squares drawn
+    // do not change it (a pass as they changed wrote nothing, every half second on the move) —
+    // no more often than every half second.
+    const groundKey = resident !== null ? `${resident}` : '';
     if (
       resident !== null &&
       groundKey !== state.ground &&
