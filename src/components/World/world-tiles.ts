@@ -31,6 +31,14 @@ export const RELIEF_TILES = 'relief';
  */
 export const RELIEF_TILES_MAIN = 'relief/main';
 
+/**
+ * The selection a `GeoTileLayer` with an `id` publishes, and the unit it runs as: what another
+ * layer follows (its `follow`).
+ */
+export function layerTilesName(id: string): string {
+  return `layer/${id}`;
+}
+
 /** The tiles of the enclosing `World` (documents/tiles-redesign.md, "Tiles as a service"). */
 export const WorldTilesContext = createContext<TileRegistry<RootState> | null>(
   null,

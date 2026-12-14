@@ -38,6 +38,41 @@ export type TileUnit<S> = {
 export type SharedTileStore = TileStoreLike & { dispose(): void };
 
 /**
+ * A selection published from what a user of a store draws, each square from its own tile (a
+ * `GeoTileLayer`'s, `layer/<id>`), for others to read: {@link update} with it each frame.
+ */
+export class PublishedTileSelection implements TileSelectionLike {
+  version = 0;
+  keysVersion = 0;
+  draws: readonly TileDrawnSquare[] = [];
+  private blends: number[] = [];
+
+  constructor(readonly store: TileStoreLike) {}
+
+  /** What it draws now, with each square's blend: a new list where the squares changed, and the versions counted on. */
+  update(drawn: readonly { key: number; blend: number }[]) {
+    const draws = this.draws;
+    let same = draws.length === drawn.length;
+    for (let i = 0; same && i < drawn.length; i++)
+      same = draws[i].key === drawn[i].key;
+    if (!same) {
+      this.draws = drawn.map(({ key }) => ({ key, data: key }));
+      this.blends = drawn.map(({ blend }) => blend);
+      this.keysVersion++;
+      this.version++;
+      return;
+    }
+    let changed = false;
+    for (let i = 0; i < drawn.length; i++) {
+      if (this.blends[i] === drawn[i].blend) continue;
+      this.blends[i] = drawn[i].blend;
+      changed = true;
+    }
+    if (changed) this.version++;
+  }
+}
+
+/**
  * The tiles of a `World` (documents/tiles-redesign.md, "Tiles as a service"): its stores and
  * selections by name (`relief`, `relief/main`; stores shared by what their tiles are made from,
  * `field:…`), the units that run on them each frame, and the budget all stores share.

@@ -37,8 +37,11 @@ import {
   dataTileSkirts,
   type DataTileSkirtDraw,
 } from '../src/sdk/tiles/data-tile-skirts';
-import { geoTileCoverIndex } from '../src/sdk/tiles/tile-cover';
-import { TileRegistry } from '../src/sdk/tiles/tile-registry';
+import { followedTiles, geoTileCoverIndex } from '../src/sdk/tiles/tile-cover';
+import {
+  PublishedTileSelection,
+  TileRegistry,
+} from '../src/sdk/tiles/tile-registry';
 import {
   TileStore,
   type TileExtent,
@@ -1782,6 +1785,45 @@ describe('geoTileCoverIndex', () => {
   });
 });
 
+describe('followedTiles', () => {
+  const sorted = (keys: number[]) => [...keys].sort((a, b) => a - b);
+  const a = tileKey(3, 2, 2);
+  const b = tileKey(3, 3, 2);
+
+  it('draws the squares themselves at 0 levels, those covered', () => {
+    expect(sorted(followedTiles([a, b], 0))).toEqual(sorted([a, b]));
+    expect(followedTiles([a, b], 0, { covers: key => key !== b })).toEqual([a]);
+  });
+
+  it('draws each square from its children a level deeper, none under a tile not covered', () => {
+    const [a0, a1] = tileChildren(a);
+    const covered = new Set([a, a0, a1]);
+    expect(sorted(followedTiles([a, b], 1))).toEqual(
+      sorted([...tileChildren(a), ...tileChildren(b)]),
+    );
+    expect(
+      sorted(followedTiles([a, b], 1, { covers: key => covered.has(key) })),
+    ).toEqual(sorted([a0, a1]));
+  });
+
+  it('draws coarser squares once, none inside another', () => {
+    // A square at depth 3 and one at depth 4 in its parent's other child: their parents, the
+    // depth-3 one inside the depth-2 one, which alone is kept.
+    const fine = tileChildren(b)[0];
+    const other = tileKey(4, 0, 0);
+    expect(sorted(followedTiles([a, fine, other], -1))).toEqual(
+      sorted([tileParent(a), tileParent(other)]),
+    );
+  });
+
+  it('keeps within minDepth and maxDepth', () => {
+    expect(sorted(followedTiles([a], 2, { maxDepth: 4 }))).toEqual(
+      sorted(tileChildren(a)),
+    );
+    expect(followedTiles([a], -3, { minDepth: 2 })).toEqual([tileParent(a)]);
+  });
+});
+
 describe('TileRegistry', () => {
   it('runs every unit, then flushes its stores in the room the others leave', () => {
     const order: string[] = [];
@@ -1895,6 +1937,42 @@ describe('TileRegistry', () => {
     // Asked for again: a new one.
     registry.shareStore('field:x', create);
     expect(made).toHaveLength(2);
+  });
+
+  it('publishes what a user draws: its squares anew only as they change, its version as the blends do', () => {
+    const store: TileStoreLike = {
+      key: 'field:x',
+      heldBytes: 0,
+      setRoom: () => {},
+      flush: () => {},
+    };
+    const published = new PublishedTileSelection(store);
+    published.update([
+      { key: 5, blend: 0.5 },
+      { key: 6, blend: 1 },
+    ]);
+    const draws = published.draws;
+    expect(draws).toEqual([
+      { key: 5, data: 5 },
+      { key: 6, data: 6 },
+    ]);
+    expect([published.keysVersion, published.version]).toEqual([1, 1]);
+    // The same squares, a blend on: the same list, the version on.
+    published.update([
+      { key: 5, blend: 1 },
+      { key: 6, blend: 1 },
+    ]);
+    expect(published.draws).toBe(draws);
+    expect([published.keysVersion, published.version]).toEqual([1, 2]);
+    // Unchanged: nothing counted.
+    published.update([
+      { key: 5, blend: 1 },
+      { key: 6, blend: 1 },
+    ]);
+    expect([published.keysVersion, published.version]).toEqual([1, 2]);
+    published.update([]);
+    expect(published.draws).toEqual([]);
+    expect([published.keysVersion, published.version]).toEqual([2, 3]);
   });
 });
 

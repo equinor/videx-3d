@@ -722,7 +722,7 @@ under the seabed lies at other distances from the camera, with other spacing, th
 | `DataTilesView` | the main selection driven and drawn in the relief's unit (`relief/main`: its choice, then its layout), its slots the store's |
 | `SceneryReliefHub` | a selection's published drawing (data tiles only) |
 | `useReliefTileLoader`, the ground maps' grids, `GeoMap`'s loader | readers of the relief's store (the ground maps: done, [below](#ground-maps-from-the-tiles-2026-12-08); `GeoMap`: done, with a selection of its own, [below](#the-minimaps-selection-and-parts-on-demand-2026-12-08); of another relief, a store of its own, the loader gone: [the migration](#the-migration-2026-12-10), step 7) |
-| `GeoTileLayer` | a field source and its selection; its drape a reader of the relief's (its store, shared by key: done, [the migration](#the-migration-2026-12-10), step 8) |
+| `GeoTileLayer` | a field source and its selection; its drape a reader of the relief's (its store, shared by key: done, [the migration](#the-migration-2026-12-10), step 8; a unit, following a selection or its texels, and published: done, step 10) |
 
 ### Order
 
@@ -1505,6 +1505,19 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
    needs (`TileSelectionLike`): its squares and the tiles drawn over them (`draws`), `keysVersion`,
    and the overview's squares. Next: layers as units, choosing their tiles by following another
    selection's squares (`follow`), and publishing their own.
+10. **Layers as units, following a selection** (2026-12-14): a `GeoTileLayer`'s frame is a unit
+    of the `World`'s tiles, `layer/<id>` or a name of its own, reading what it follows and,
+    draped, `relief/main`; its store is flushed in the same frame (it was the next). With
+    `follow` (off by default) it draws another selection's squares — `relief/main`, or
+    `layer/<id>` — from its tiles `followLevels` deeper (default 0), in view and covered
+    (`followedTiles`), wanted nearest first; past a short far plane, with `reach` `'horizon'`,
+    the overview's squares too. With an `id` it publishes what it draws
+    (`PublishedTileSelection`). Checked in the `GeoTileLayer` story (its squares, flat: 25 by
+    its texels, 15 following the relief, 49 a level deeper, 6 a level coarser; draped, the same
+    frame following at 0 as not) and against the commit before in `Discoveries`, the graticule
+    and the `GeoTileLayer` story, settled: the same frames. Following at 0, a drape draws one
+    draw a relief square where by its texels a square is drawn whole once per layer tile over it
+    and mostly discarded; not measured yet.
 
 ### The relief in the field model story (2026-12-11, fixed)
 

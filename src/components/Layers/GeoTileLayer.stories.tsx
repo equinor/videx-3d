@@ -95,6 +95,8 @@ type GeoTileLayerArgs = {
   height: number;
   water: 'fog' | 'clear';
   opacity: number;
+  follow: 'none' | 'relief/main';
+  followLevels: number;
   cellSize: number;
   radius: number;
   color: string;
@@ -105,6 +107,8 @@ const GeoTileLayerStory = ({
   height,
   water,
   opacity,
+  follow,
+  followLevels,
   cellSize,
   radius,
   color,
@@ -148,6 +152,8 @@ const GeoTileLayerStory = ({
             water={water}
             opacity={opacity}
             texelPixels={CELL_PIXELS}
+            follow={follow === 'none' ? undefined : follow}
+            followLevels={followLevels}
             transition={0}
           />
         </Scenery>
@@ -195,6 +201,8 @@ const meta = {
     height: 0,
     water: 'clear',
     opacity: 1,
+    follow: 'none',
+    followLevels: 0,
     cellSize: 1000,
     radius: 15,
     color: '#f28e2c',
@@ -223,6 +231,19 @@ const meta = {
     opacity: {
       control: { type: 'range', min: 0, max: 1, step: 0.05 },
       description: 'The whole layer\u2019s (`opacity`).',
+      table: { category: LAYER },
+    },
+    follow: {
+      options: ['none', 'relief/main'],
+      control: { type: 'inline-radio' },
+      description:
+        'NONE: its tiles chosen by their texels on screen. RELIEF/MAIN: drawn over the squares the relief draws (`follow`), from tiles `followLevels` deeper.',
+      table: { category: LAYER },
+    },
+    followLevels: {
+      control: { type: 'range', min: -2, max: 2, step: 1 },
+      description:
+        'Following, how many levels deeper than the relief\u2019s squares its tiles are (`followLevels`; negative: coarser).',
       table: { category: LAYER },
     },
     cellSize: {

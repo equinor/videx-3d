@@ -171,6 +171,20 @@ const shader: GeoTileLayerShader = {
   too — its plane left out of the culling — out to the globe's horizon, drawn at the far
   plane's depth there (as `GeoTubes` and `GeoSymbols` are). Default `'far'`. Draped over a dry
   sea, the horizon is the seabed's, as the relief's tiles take it (relief.md).
+- **Following another selection** (`follow`, in a `World`): rather than choosing its tiles by
+  their texels, the layer draws the squares another selection of the World's tiles draws —
+  `'relief/main'`, the relief's, or `'layer/<id>'`, a layer's — each from its tiles
+  `followLevels` deeper (default 0; negative, coarser), only those `covers` holds and in view,
+  wanted nearest first (`followedTiles`, `tile-cover.ts`). With `reach` `'horizon'`, past a short
+  far plane the relief's overview's squares too. Where the selection draws nothing, nor does the
+  layer. A name with no selection (yet, or outside a `World`): chosen by its texels, with a
+  warning after two seconds. Off by default. An `id` publishes what the layer draws as
+  `layer/<id>` (`PublishedTileSelection`), for others to follow; one drawn from its shader alone
+  has no store and publishes nothing.
+- **Its frame**, in a `World`, is a unit of the World's tiles ([tiles.md](./tiles.md#the-worlds-tiles)),
+  named `layer/<id>` (or a name of its own), reading what it follows and, draped, `relief/main`:
+  it runs after them, and its store is flushed in the same frame. Outside a `World`, a frame task
+  of its own, as before.
 - ⚠️ **Not for lines or points.** Tiles are split by their texels' size on screen the same
   every way, but at a grazing angle a texel is squeezed one way, by up to tens of times.
   Anything only a few texels wide — a line, a dot — is then thinner than a pixel that way,
@@ -195,7 +209,12 @@ it (`geoTileAcross`), its blend from the tile it replaces, and the part of the r
 grid it keeps, the rest discarded after the samples. Parts that meet keep the same edge values,
 so every pixel is drawn once. Skirts collapse onto their edges: the layer is not drawn down them.
 Where no relief draw is under it, flat at `height`, as below. The layer keeps its own tiles,
-chosen by its texels on screen, its material and its options.
+chosen by its texels on screen, its material and its options. A layer tile finer than the
+relief square under it draws that square's triangles whole and discards all but its part: a
+square drawn some 16 times (estimated, not measured: a 128-cell relief square at 4 pixels a
+cell, 64-texel layer tiles at 2 pixels a texel). Following the relief (`follow` `'relief/main'`,
+`followLevels` 0), each of its tiles is a relief square: one draw a square, none of it
+discarded.
 
 **A floor** (`floor`, metres over the sea): the layer never lies lower — 0 lies on the land
 above the sea and on the sea's level over the sea, as `GeoGraticule` does with a sea that

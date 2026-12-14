@@ -1,5 +1,5 @@
 import { geoTileKeyAt } from './geo-tile-keys';
-import { tileChildren, tileDepth, tileParent } from './tile-keys';
+import { tileChild, tileChildren, tileDepth, tileParent } from './tile-keys';
 
 // ⚠️ Free of three.js: shared with code that runs where the generators run.
 
@@ -46,6 +46,60 @@ export function tileAncestors(keys: Iterable<number>): Set<number> {
     }
   }
   return found;
+}
+
+/**
+ * The tiles to draw following the squares another selection of the same quadtree draws
+ * (`GeoTileLayer`'s `follow`): under each square, its descendants `levels` deeper, or with
+ * `levels` negative its ancestor that many levels up; no shallower than `minDepth` nor deeper
+ * than `maxDepth`; only where `covers` holds (nothing under a tile it does not hold for is
+ * looked at); and none inside another chosen, the coarser kept, so they cover the squares once.
+ *
+ * @group Tiles
+ */
+export function followedTiles(
+  squares: Iterable<number>,
+  levels: number,
+  {
+    covers,
+    minDepth = 0,
+    maxDepth = Infinity,
+  }: {
+    covers?: (key: number) => boolean;
+    minDepth?: number;
+    maxDepth?: number;
+  } = {},
+): number[] {
+  const chosen = new Set<number>();
+  const under = (key: number, depth: number, to: number) => {
+    if (covers && !covers(key)) return;
+    if (depth >= to) {
+      chosen.add(key);
+      return;
+    }
+    for (let c = 0; c < 4; c++) under(tileChild(key, c), depth + 1, to);
+  };
+  for (const square of squares) {
+    const depth = tileDepth(square);
+    const to = Math.max(Math.min(depth + levels, maxDepth), minDepth);
+    if (to >= depth) {
+      under(square, depth, to);
+      continue;
+    }
+    let key = square;
+    for (let d = depth; d > to; d--) key = tileParent(key);
+    if (!covers || covers(key)) chosen.add(key);
+  }
+  const out: number[] = [];
+  for (const key of chosen) {
+    let inside = false;
+    for (let at = key; !inside && tileDepth(at) > 0; ) {
+      at = tileParent(at);
+      inside = chosen.has(at);
+    }
+    if (!inside) out.push(key);
+  }
+  return out;
 }
 
 /**

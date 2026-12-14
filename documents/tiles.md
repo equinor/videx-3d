@@ -509,13 +509,23 @@ rather than left to the order things mount or their frame priorities — then fl
 with the room the others leave it. A name no unit has is passed over; units reading each other in
 a cycle run in the order added, with one warning. The order is found again only as units come or
 go. The relief's is `relief/main` (`GeoRelief`), reading nothing: it chooses what to load and
-draw, then lays it out to draw (`DataTilesView.select`, `read`). (Until 2026-12-14 two fixed
-phases did this coarsely: every selection's choice, then every reader.)
+draw, then lays it out to draw (`DataTilesView.select`, `read`). A `GeoTileLayer`'s is
+`layer/<id>` (or a name of its own), reading what it follows and, draped, `relief/main`, whose
+layout its drape draws on. (Until 2026-12-14 two fixed phases did this coarsely: every
+selection's choice, then every reader; layers ran after them, in a frame task at 0.)
 
 **What a selection publishes** (`TileSelectionLike`), for what reads it: its store; the squares
 it draws, each with the tile drawn over it (`draws`, `TileDrawnSquare`); `version` and
 `keysVersion`, counting the changes to what it draws and to its squares; and, past a short far
-plane, the squares it chose for the overview (`overview`, a new list as they change).
+plane, the squares it chose for the overview (`overview`, a new list as they change). A
+`GeoTileLayer` with an `id` publishes what it draws as `layer/<id>` (`PublishedTileSelection`:
+each square from its own tile).
+
+**Following a selection** (`GeoTileLayer`'s `follow`): a layer may draw the squares another
+selection draws rather than choose its own — the relief's, or another layer's — each from its
+tiles `followLevels` deeper (`followedTiles`): choices that agree, and a drape with one draw a
+relief square. Its unit reads the selection it follows, so it always follows this frame's
+squares.
 
 **Stores shared by what they are made from** (`shareStore`, `useSharedTileStore`): a name says
 what a store's tiles are made from, and every user of the name gets the same store, made by the

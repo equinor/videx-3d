@@ -1,5 +1,5 @@
-import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree, type RootState } from '@react-three/fiber';
+import { useEffect, useId, useMemo, useRef } from 'react';
 import {
   Frustum,
   InstancedBufferAttribute,
@@ -26,6 +26,7 @@ import {
 import { selectQuadtreeTiles } from '../../sdk/tiles/quadtree';
 import {
   composeTileOffsets,
+  followedTiles,
   tileAncestors,
   tilesUnder,
   type TileCover,
@@ -33,6 +34,10 @@ import {
 import type { DataTileDraw } from '../../sdk/tiles/data-tile-draws';
 import type { DataTileSelection } from '../../sdk/tiles/data-tile-selection';
 import { tileAddress } from '../../sdk/tiles/tile-keys';
+import {
+  PublishedTileSelection,
+  type TileDrawnSquare,
+} from '../../sdk/tiles/tile-registry';
 import {
   tileOffsetIn,
   TileTransitions,
@@ -47,9 +52,12 @@ import { useCameraSite } from '../../hooks/useCameraSite';
 import { dataTilesViewOf } from '../Scenery/data-tiles-view';
 import { useWorldRelief } from '../World/world-relief';
 import {
+  layerTilesName,
   RELIEF_TILES_MAIN,
   useSharedTileStore,
   useTileSelection,
+  useTilesUnit,
+  useWorldTiles,
 } from '../World/world-tiles';
 import {
   GEO_TILE_DATA_TEXELS,
@@ -201,6 +209,24 @@ export type GeoTileLayerOptions = LayerVisibility & {
    * and `GeoSymbols` are), over the background. Default 'far'
    */
   reach?: 'far' | 'horizon';
+  /**
+   * in a `World`, the name of a selection of its tiles whose squares it draws, rather than
+   * choosing its tiles by their texels: `'relief/main'`, the relief's (`GeoRelief`), or
+   * `'layer/<id>'`, another layer's (see `id`). Each square drawn from its tiles `followLevels`
+   * deeper, nearest loaded first; with `reach` 'horizon', past a short far plane the relief's
+   * overview's squares too. Nothing is drawn where the selection draws nothing. Until there is
+   * a selection of that name (or outside a `World`), chosen by its texels, with a warning after
+   * two seconds. Default none
+   */
+  follow?: string;
+  /** following, how many levels deeper than the squares followed its tiles are (negative: coarser). Default 0 */
+  followLevels?: number;
+  /**
+   * in a `World`, publishes what it draws as the selection `layer/<id>` of its tiles, for
+   * other layers to follow. One drawn from its shader alone, which has no store, publishes
+   * nothing
+   */
+  id?: string;
   /** where the scene lies on the Earth, without a `World` or `Scenery` to say */
   frame?: GeoFrame;
   /** the order among see-through objects drawn without an `OITRenderPass`. Default 0.5 with `water` 'fog' (after the relief, before the sea's surface), else 999 */
@@ -227,6 +253,12 @@ const MAX_SLOTS = 512;
 const NO_SOURCE = [0, 0, 1, -1];
 // No floor under a draped layer.
 const NO_FLOOR = -1e9;
+// Following nothing: no selection has this name.
+const NO_FOLLOW = '';
+// Drawing nothing, published.
+const NO_DRAWN: { key: number; blend: number }[] = [];
+// ms a followed selection may be missing before a warning.
+const FOLLOW_WARN_MS = 2000;
 
 // A number per source object, for the store of a source with no key: its own.
 const sourceIds = new WeakMap<object, number>();
@@ -290,12 +322,15 @@ function squaresDrawn({ geometry, count }: Squares, mesh: Mesh | null) {
  * of them breaks up there (draw lines as `GeoTubes`, points as `GeoSymbols`).
  *
  * Tiles are chosen only where `source.covers` says there is something, and split until a
- * texel spans no more than `texelPixels` pixels; loaded as wanted, nearest first, into a store
- * — in a `World`, shared by every layer of the same source `key`, within the World's tile
- * budget — and kept in while there is room; swapped softly between levels of detail. A view
- * held still costs nothing; nothing is drawn or loaded while the layer is out of its heights
- * (`minHeight`, `maxHeight`). A source with no `load` is drawn from the shader alone, every
- * tile at once (`GeoGraticule`'s lines, say).
+ * texel spans no more than `texelPixels` pixels — or, following another selection of the
+ * `World`'s tiles (`follow`: the relief's, another layer's), under the squares it draws; loaded
+ * as wanted, nearest first, into a store — in a `World`, shared by every layer of the same
+ * source `key`, within the World's tile budget — and kept in while there is room; swapped
+ * softly between levels of detail. A view held still costs nothing; nothing is drawn or loaded
+ * while the layer is out of its heights (`minHeight`, `maxHeight`). A source with no `load` is
+ * drawn from the shader alone, every tile at once (`GeoGraticule`'s lines, say). In a `World`
+ * its frame is a unit of the World's tiles, after what it reads, and with an `id` it publishes
+ * what it draws (`layer/<id>`).
  *
  * Placed on the globe by latitude and longitude: inside a `Scenery`, on its globe; inside a
  * `World` alone, flat on its frame; outside both, on `frame`. Flat at `height` over the
@@ -326,6 +361,9 @@ export const GeoTileLayer = ({
   transition = 300,
   maxDepth = 18,
   reach = 'far',
+  follow,
+  followLevels = 0,
+  id,
   frame,
   renderOrder,
   visible = true,
@@ -343,6 +381,9 @@ export const GeoTileLayer = ({
   // Draped on the World's data tiles, where it has them: their draws drawn again (a mirror).
   const dataTiles = useTileSelection<DataTileSelection>(RELIEF_TILES_MAIN);
   const onData = drape && !!dataTiles;
+  // The selection whose squares it draws, while there is one.
+  const followed = useTileSelection(follow ?? NO_FOLLOW);
+  const registry = useWorldTiles();
   // On the data tiles, the relief's heights where its tiles are in: how high each tile lies.
   const reliefHeights = onData
     ? (worldRelief?.heights ?? scenerySea?.reliefHeights ?? null)
@@ -542,8 +583,25 @@ export const GeoTileLayer = ({
       slotted: [] as number[],
       // The data tiles' drawing it was last laid on (their selection's version).
       dataVersion: -1,
+      // Following: the overview's squares last seen (a new list as they change), counted; and
+      // since when (ms) the selection to follow has been missing, -1 while it is there.
+      followed: {
+        overview: undefined as readonly TileDrawnSquare[] | undefined,
+        overviews: 0,
+        missingSince: -1,
+        warned: false,
+      },
     };
   }, [globe, source]);
+  // What it draws, published as `layer/<id>` in a World's tiles.
+  const published = useMemo(
+    () => (store ? new PublishedTileSelection(store) : null),
+    [store],
+  );
+  useEffect(() => {
+    if (!registry || id === undefined || !published) return;
+    return registry.addSelection(layerTilesName(id), published);
+  }, [registry, id, published]);
   const visibility = useRef<LayerVisibility>({});
   visibility.current = { visible, minHeight, maxHeight, fade };
   const revealRef = useRef(reveal);
@@ -675,7 +733,10 @@ export const GeoTileLayer = ({
     mirror?.end();
   };
 
-  useFrame(({ camera, size: canvas, viewport }) => {
+  // Each frame: in a World, a unit of its tiles, after what it reads (the selection it follows,
+  // the relief's drawing it is draped on), its store flushed after it in the same frame; outside
+  // one, its own frame task.
+  const frameLayer = ({ camera, size: canvas, viewport }: RootState) => {
     if (!mesh.current || !material) return;
     const transitions = view.transitions;
     const hide = () => {
@@ -688,6 +749,7 @@ export const GeoTileLayer = ({
       view.chosen.key = '';
       view.drawn = [];
       view.slotted = [];
+      published?.update(NO_DRAWN);
       // Keeping nothing in: the room is the other stores' while it is hidden.
       streaming?.store?.release(view);
       // Shown again, it fades in again.
@@ -743,7 +805,27 @@ export const GeoTileLayer = ({
     // still costs nothing, once the swaps' blends are done, but keeping its tiles' slots.
     const { store: tileStore, slotIn } = streaming;
     const e = view.matrix.elements;
-    const chosenKey = `${e.join(',')}|${canvas.width}x${canvas.height}x${viewport.dpr}|${tileStore?.version ?? 0}|${laid}|${heightsVersion ?? '-'}|${texelPixels}|${fallbackPixels}|${minDepth}|${maxDepth}|${reach}|${globe.version}`;
+    // Following: chosen again as the squares followed change.
+    const following = follow ? followed : null;
+    const known = view.followed;
+    if (following?.overview !== known.overview) {
+      known.overview = following?.overview;
+      known.overviews++;
+    }
+    if (follow && !following) {
+      const now = performance.now();
+      if (known.missingSince < 0) known.missingSince = now;
+      else if (!known.warned && now - known.missingSince > FOLLOW_WARN_MS) {
+        known.warned = true;
+        console.warn(
+          `GeoTileLayer: no selection '${follow}' to follow in the World's tiles; its tiles are chosen by their texels until there is.`,
+        );
+      }
+    } else known.missingSince = -1;
+    const followKey = following
+      ? `${follow}:${followLevels}:${following.keysVersion}:${known.overviews}`
+      : '-';
+    const chosenKey = `${e.join(',')}|${canvas.width}x${canvas.height}x${viewport.dpr}|${tileStore?.version ?? 0}|${laid}|${heightsVersion ?? '-'}|${texelPixels}|${fallbackPixels}|${minDepth}|${maxDepth}|${reach}|${globe.version}|${followKey}`;
     const choose = chosenKey !== view.chosen.key;
     // On the data tiles, laid on their draws again as these change.
     const relaid =
@@ -784,57 +866,85 @@ export const GeoTileLayer = ({
 
       view.bounds.prepare(globe, laid, laid, rangeAt, heightsVersion);
       const perUnit = pixelsPerUnit(camera, canvas.height * viewport.dpr);
-      const coarsest = fallbackPixels ?? 4 * texelPixels;
-      // Too coarse to draw: shallower than `minDepth`, or its texels wider on screen than
-      // `fallbackPixels`. Such a tile is never waited for: it is passed through as if in,
-      // so the choice goes straight to the detail the view needs.
-      const tooCoarse = (key: number) =>
-        tileAddress(key)[0] < minDepth ||
-        (geoTileWidth(globe, key) / size) *
-          perUnit(view.bounds.distance(key, camera.position)) >
-          coarsest;
-      const selection = selectQuadtreeTiles({
-        eye: [0, y, 0],
-        reach: layout.seen,
-        pixelsPerUnit: perUnit,
-        pixelError: 1,
-        cellPixels: { cells: size, pixels: texelPixels },
-        maxDepth,
-        info: key => {
-          const deepest = tileAddress(key)[0] >= maxDepth;
-          // Drawn from its shader alone: always in, split by its size on screen alone.
-          if (!tileStore) return { error: 0, minY: y, maxY: y, leaf: deepest };
-          const tile = tileStore.get(key);
-          if (!tile) {
-            return tooCoarse(key)
-              ? { error: 0, minY: y, maxY: y, leaf: deepest }
-              : undefined;
-          }
-          return {
-            error: 0,
-            minY: y,
-            maxY: y,
-            leaf: tile.leaf || tile.empty || deepest,
-          };
-        },
-        split: streaming.split,
-        layout: view.tiles,
-      });
-      streaming.split = selection.split;
-      // Chosen: every tile the view wants, in or not. Brought in to draw: what is in with
-      // something on it, and fine enough — standing in for finer tiles still loading, not
-      // when it would only blur them; a leaf is the same at any detail. What is drawn
-      // already stays until replaced (TileTransitions).
-      view.chosen.targets = selection.draw;
-      view.chosen.drawable = new Set(
-        selection.draw.filter(key => {
-          if (!tileStore) return true;
-          if (slotIn(key) < 0) return false;
-          return tileStore.get(key)!.leaf || !tooCoarse(key);
-        }),
-      );
-      view.chosen.used = [...selection.draw, ...selection.split];
-      view.chosen.want = selection.want;
+      if (following) {
+        // The squares followed, each drawn from its tiles `followLevels` deeper, those in view;
+        // drawn as they are in, wanted nearest first. Its own choice starts afresh after.
+        const squares: number[] = [];
+        for (const { key } of following.draws) squares.push(key);
+        for (const { key } of following.overview ?? []) squares.push(key);
+        const targets = followedTiles(squares, Math.round(followLevels), {
+          covers: source.covers,
+          minDepth,
+          maxDepth,
+        }).filter(key => view.tiles.shows(key));
+        streaming.split.clear();
+        view.chosen.targets = targets;
+        view.chosen.drawable = new Set(
+          tileStore ? targets.filter(key => slotIn(key) >= 0) : targets,
+        );
+        view.chosen.used = targets;
+        view.chosen.want = tileStore
+          ? targets
+              .filter(key => !tileStore.get(key))
+              .map(key => ({
+                key,
+                priority: perUnit(view.bounds.distance(key, camera.position)),
+              }))
+          : [];
+      } else {
+        const coarsest = fallbackPixels ?? 4 * texelPixels;
+        // Too coarse to draw: shallower than `minDepth`, or its texels wider on screen than
+        // `fallbackPixels`. Such a tile is never waited for: it is passed through as if in,
+        // so the choice goes straight to the detail the view needs.
+        const tooCoarse = (key: number) =>
+          tileAddress(key)[0] < minDepth ||
+          (geoTileWidth(globe, key) / size) *
+            perUnit(view.bounds.distance(key, camera.position)) >
+            coarsest;
+        const selection = selectQuadtreeTiles({
+          eye: [0, y, 0],
+          reach: layout.seen,
+          pixelsPerUnit: perUnit,
+          pixelError: 1,
+          cellPixels: { cells: size, pixels: texelPixels },
+          maxDepth,
+          info: key => {
+            const deepest = tileAddress(key)[0] >= maxDepth;
+            // Drawn from its shader alone: always in, split by its size on screen alone.
+            if (!tileStore)
+              return { error: 0, minY: y, maxY: y, leaf: deepest };
+            const tile = tileStore.get(key);
+            if (!tile) {
+              return tooCoarse(key)
+                ? { error: 0, minY: y, maxY: y, leaf: deepest }
+                : undefined;
+            }
+            return {
+              error: 0,
+              minY: y,
+              maxY: y,
+              leaf: tile.leaf || tile.empty || deepest,
+            };
+          },
+          split: streaming.split,
+          layout: view.tiles,
+        });
+        streaming.split = selection.split;
+        // Chosen: every tile the view wants, in or not. Brought in to draw: what is in with
+        // something on it, and fine enough — standing in for finer tiles still loading, not
+        // when it would only blur them; a leaf is the same at any detail. What is drawn
+        // already stays until replaced (TileTransitions).
+        view.chosen.targets = selection.draw;
+        view.chosen.drawable = new Set(
+          selection.draw.filter(key => {
+            if (!tileStore) return true;
+            if (slotIn(key) < 0) return false;
+            return tileStore.get(key)!.leaf || !tooCoarse(key);
+          }),
+        );
+        view.chosen.used = [...selection.draw, ...selection.split];
+        view.chosen.want = selection.want;
+      }
     }
 
     // Each tile blends from what it replaces (TileTransitions): its source kept in while it
@@ -845,7 +955,8 @@ export const GeoTileLayer = ({
       drawable: key => isIn(key) && view.chosen.drawable.has(key),
       isBlank: key => !source.covers(key) || !!tileStore?.get(key)?.empty,
     });
-    // What it keeps in and wants, told its store: in a World, flushed in the World's next
+    published?.update(view.drawn);
+    // What it keeps in and wants, told its store: in a World, flushed after its units in this
     // frame with every other user's; its own, now.
     if (tileStore) {
       tileStore.use(
@@ -864,6 +975,20 @@ export const GeoTileLayer = ({
       if (from !== null) slotted.push(from);
     }
     view.slotted = slotted;
+  };
+  // Its unit: `layer/<id>`, or a name of its own; reading what it follows, and the relief's
+  // drawing it is draped on (its batch, laid out in the relief's unit).
+  const ownName = useId();
+  const reads: string[] = [];
+  if (follow) reads.push(follow);
+  if (onData && follow !== RELIEF_TILES_MAIN) reads.push(RELIEF_TILES_MAIN);
+  useTilesUnit(
+    layerTilesName(id ?? ownName),
+    reads,
+    registry ? frameLayer : null,
+  );
+  useFrame(state => {
+    if (!registry) frameLayer(state);
   });
 
   if (!material) return null;
