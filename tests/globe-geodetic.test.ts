@@ -1,5 +1,5 @@
 import proj4 from 'proj4';
-import { Matrix4, Vector3 } from 'three';
+import { Matrix4, Vector2, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   conformalLatitude,
@@ -131,6 +131,31 @@ describe('Globe, on the Earth (setFrame)', () => {
     const east = g.geodetic(-30, across + 0.01 - 360, 0, new Vector3());
     expect(west.distanceTo(east)).toBeGreaterThan(1800);
     expect(west.distanceTo(east)).toBeLessThan(2000);
+  });
+
+  it('gives the way up at a place: the point at any height is along it (sphereAt upThere)', () => {
+    const g = earth();
+    const offset = new Vector2();
+    const at = new Vector3();
+    const up = new Vector3();
+    const other = new Vector3();
+    // Over the disc, beyond it, half a world away, and with the globe off.
+    for (const [lat, lon, enabled] of [
+      [58.44, 1.88, true],
+      [59.5, 3.0, true],
+      [-30, 170, true],
+      [59.5, 3.0, false],
+    ] as const) {
+      g.enabled = enabled;
+      g.sphereOffset(lat, lon, offset);
+      g.sphereAt(offset, 250, at, up);
+      expect(up.length()).toBeCloseTo(1, 12);
+      for (const h of [-2000, 0, 3000, 40000]) {
+        g.sphereAt(offset, h, other);
+        const along = at.clone().addScaledVector(up, h - 250);
+        expect(along.distanceTo(other)).toBeLessThan(1e-6);
+      }
+    }
   });
 
   it('meets the map over the field: to a few centimetres 4 km out', () => {

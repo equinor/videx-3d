@@ -411,9 +411,17 @@ export class Globe {
   /**
    * The point `height` over the ground at `offset` on the conformal sphere from the disc's
    * centre (as {@link sphereOffset} gives it): as {@link geodetic} places it, and as
-   * `globe.glsl`'s `globeGeodetic` does. Needs a {@link frame}.
+   * `globe.glsl`'s `globeGeodetic` does. With `upThere`, also the direction `height` is
+   * measured along there (unit): the scene's up over the disc and with the globe off, away
+   * from the sphere's centre beyond; the point at another height `h` is then
+   * `target + (h − height) · upThere`. Needs a {@link frame}.
    */
-  sphereAt(offset: Vector2, height: number, target: Vector3): Vector3 {
+  sphereAt(
+    offset: Vector2,
+    height: number,
+    target: Vector3,
+    upThere?: Vector3,
+  ): Vector3 {
     const sphere = this.sphere;
     if (!sphere || !this.toMap)
       throw new Error('Globe.sphereAt needs a frame (Globe.setFrame)');
@@ -431,6 +439,7 @@ export class Globe {
     const R = this.R;
     if (!this.on) {
       const flatten = (2 * R) / (1 + u);
+      upThere?.copy(up);
       return target
         .copy(this.c)
         .addScaledVector(this.trueEast, flatten * e)
@@ -441,14 +450,21 @@ export class Globe {
     // Over the disc: where the line from the centre meets the plane, `s / u` along it.
     const reach = s / u;
     const r = this.discR;
-    if (u > 0 && reach * reach * (e * e + n * n) <= r * r)
+    if (u > 0 && reach * reach * (e * e + n * n) <= r * r) {
+      upThere?.copy(up);
       return target
         .copy(this.c)
         .addScaledVector(this.trueEast, reach * e)
         .addScaledVector(this.trueNorth, reach * n)
         .addScaledVector(up, height);
+    }
     // The sphere: R (e, n, u − 1) + (R − s) up about the disc's centre, then up there.
     const lift = (r * r) / (R + s) - R * below;
+    upThere
+      ?.copy(this.trueEast)
+      .multiplyScalar(e)
+      .addScaledVector(this.trueNorth, n)
+      .addScaledVector(up, u);
     return target
       .copy(this.c)
       .addScaledVector(this.trueEast, (R + height) * e)

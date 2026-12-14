@@ -72,31 +72,50 @@ export function geoTileWidth(globe: Globe, key: number): number {
 }
 
 // What a tile's place on the globe gives that does not depend on the camera: its corners on
-// the conformal sphere, and its bounding box between two heights. Kept per globe while it
-// does not change (`Globe.version`), for at most TILE_CACHE_LIMIT tiles. With its point
-// nearest the eye (`geoTileNearest`), for the eye it was found for (`eyeStamp`): the choice
-// asks for it twice a tile, for its distance and for the horizon test.
+// the conformal sphere (and their latitudes' cosines and sines), its width (`geoTileWidth`)
+// and its bounding box between two heights. Kept per globe while it does not change
+// (`Globe.version`), for at most TILE_CACHE_LIMIT tiles. With its point nearest the eye
+// (`geoTileNearest`), for the eye it was found for (`eyeStamp`), placed in the world at the
+// sea with the way up there: the choice asks for it for the tile's distance, at whatever
+// heights, and for the horizon test, each a few times a tile.
 type TileGeometry = {
   chiNorth: number;
   lonWest: number;
   chiSouth: number;
   lonEast: number;
+  cosNorth: number;
+  sinNorth: number;
+  cosSouth: number;
+  sinSouth: number;
+  width: number;
   box: Box3 | null;
   low: number;
   high: number;
   nearestStamp: number;
   nearestChi: number;
   nearestLon: number;
+  // The nearest point at the sea (`Globe.sphereAt`, height 0), and up there.
+  nearX: number;
+  nearY: number;
+  nearZ: number;
+  upX: number;
+  upY: number;
+  upZ: number;
 };
 type GlobeTileCache = {
   version: number;
   tiles: Map<number, TileGeometry>;
+  // The tile last asked: the choice asks for the same one several times in a row.
+  lastKey: number;
+  last: TileGeometry | null;
   // The eye's offset on the sphere, for the latitude and longitude it was found at; one more
   // each time they change.
   eyeLatitude: number;
   eyeLongitude: number;
   chiEye: number;
   lonEye: number;
+  cosChiEye: number;
+  sinChiEye: number;
   eyeStamp: number;
 };
 const TILE_CACHE_LIMIT = 16384;
@@ -108,10 +127,14 @@ function tileCache(globe: Globe): GlobeTileCache {
     cache = {
       version: globe.version,
       tiles: new Map(),
+      lastKey: NaN,
+      last: null,
       eyeLatitude: NaN,
       eyeLongitude: NaN,
       chiEye: 0,
       lonEye: 0,
+      cosChiEye: 1,
+      sinChiEye: 0,
       eyeStamp: 0,
     };
     tileCaches.set(globe, cache);
@@ -124,31 +147,122 @@ function tileGeometry(
   key: number,
   cache = tileCache(globe),
 ): TileGeometry {
+  if (cache.lastKey === key) return cache.last!;
   let geometry = cache.tiles.get(key);
-  if (geometry) return geometry;
-  const [west, north, span] = geoTileRegion(key);
+  if (!geometry) {
+    const [west, north, span] = geoTileRegion(key);
+    const chi0 = globe.sphereLatitude;
+    globe.sphereOffset(north, west, offset);
+    const chiNorth = chi0 + offset.x;
+    const lonWest = offset.y;
+    globe.sphereOffset(north - span, west + span, offset);
+    const chiSouth = chi0 + offset.x;
+    let lonEast = offset.y;
+    if (lonEast <= lonWest) lonEast += 2 * Math.PI;
+    if (cache.tiles.size >= TILE_CACHE_LIMIT) cache.tiles.clear();
+    geometry = {
+      chiNorth,
+      lonWest,
+      chiSouth,
+      lonEast,
+      cosNorth: Math.cos(chiNorth),
+      sinNorth: Math.sin(chiNorth),
+      cosSouth: Math.cos(chiSouth),
+      sinSouth: Math.sin(chiSouth),
+      width: NaN,
+      box: null,
+      low: NaN,
+      high: NaN,
+      nearestStamp: -1,
+      nearestChi: 0,
+      nearestLon: 0,
+      nearX: 0,
+      nearY: 0,
+      nearZ: 0,
+      upX: 0,
+      upY: 0,
+      upZ: 0,
+    };
+    cache.tiles.set(key, geometry);
+  }
+  cache.lastKey = key;
+  cache.last = geometry;
+  return geometry;
+}
+
+// A tile's width (`geoTileWidth`), kept with it.
+function tileWidth(globe: Globe, key: number, cache: GlobeTileCache): number {
+  const geometry = tileGeometry(globe, key, cache);
+  if (Number.isNaN(geometry.width)) geometry.width = geoTileWidth(globe, key);
+  return geometry.width;
+}
+
+// A tile's point nearest the eye at `eyeAt` (`geoTileNearest`), found once per eye and kept
+// in its geometry with where it lies at the sea and up there.
+function nearestOf(
+  globe: Globe,
+  key: number,
+  eyeAt: { latitude: number; longitude: number },
+  cache: GlobeTileCache,
+): TileGeometry {
   const chi0 = globe.sphereLatitude;
-  globe.sphereOffset(north, west, offset);
-  const chiNorth = chi0 + offset.x;
-  const lonWest = offset.y;
-  globe.sphereOffset(north - span, west + span, offset);
-  const chiSouth = chi0 + offset.x;
-  let lonEast = offset.y;
-  if (lonEast <= lonWest) lonEast += 2 * Math.PI;
-  if (cache.tiles.size >= TILE_CACHE_LIMIT) cache.tiles.clear();
-  geometry = {
-    chiNorth,
-    lonWest,
-    chiSouth,
-    lonEast,
-    box: null,
-    low: NaN,
-    high: NaN,
-    nearestStamp: -1,
-    nearestChi: 0,
-    nearestLon: 0,
-  };
-  cache.tiles.set(key, geometry);
+  if (
+    cache.eyeLatitude !== eyeAt.latitude ||
+    cache.eyeLongitude !== eyeAt.longitude
+  ) {
+    globe.sphereOffset(eyeAt.latitude, eyeAt.longitude, offset);
+    cache.eyeLatitude = eyeAt.latitude;
+    cache.eyeLongitude = eyeAt.longitude;
+    cache.chiEye = chi0 + offset.x;
+    cache.lonEye = offset.y;
+    cache.cosChiEye = Math.cos(cache.chiEye);
+    cache.sinChiEye = Math.sin(cache.chiEye);
+    cache.eyeStamp++;
+  }
+  const geometry = tileGeometry(globe, key, cache);
+  if (geometry.nearestStamp === cache.eyeStamp) return geometry;
+  const lonEye = cache.lonEye;
+  const { chiNorth, lonWest, chiSouth, lonEast } = geometry;
+  // East of the west side, and how far the tile spans.
+  const along =
+    (((lonEye - lonWest) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  const width = lonEast - lonWest;
+  let lon = lonEye;
+  let apart = 0;
+  if (along > width) {
+    const pastEast = along - width;
+    const toWest = 2 * Math.PI - along;
+    lon = pastEast < toWest ? lonEast : lonWest;
+    apart = Math.min(pastEast, toWest);
+  }
+  // Along a meridian `apart` from the eye's, cos χ cos χe cos Δ + sin χ sin χe is greatest
+  // at one latitude; within the tile's, there or at a side (the first of them that is).
+  const a = cache.cosChiEye * (apart === 0 ? 1 : Math.cos(apart));
+  const b = cache.sinChiEye;
+  const within = Math.min(Math.max(Math.atan2(b, a), chiSouth), chiNorth);
+  let chi = within;
+  let most =
+    within === chiSouth
+      ? a * geometry.cosSouth + b * geometry.sinSouth
+      : within === chiNorth
+        ? a * geometry.cosNorth + b * geometry.sinNorth
+        : a * Math.cos(within) + b * Math.sin(within);
+  const south = a * geometry.cosSouth + b * geometry.sinSouth;
+  if (south > most) {
+    most = south;
+    chi = chiSouth;
+  }
+  if (a * geometry.cosNorth + b * geometry.sinNorth > most) chi = chiNorth;
+  geometry.nearestStamp = cache.eyeStamp;
+  geometry.nearestChi = chi;
+  geometry.nearestLon = lon;
+  globe.sphereAt(nearAt.set(chi - chi0, lon), 0, corner, upThere);
+  geometry.nearX = corner.x;
+  geometry.nearY = corner.y;
+  geometry.nearZ = corner.z;
+  geometry.upX = upThere.x;
+  geometry.upY = upThere.y;
+  geometry.upZ = upThere.z;
   return geometry;
 }
 
@@ -169,54 +283,11 @@ export function geoTileNearest(
   eyeAt: { latitude: number; longitude: number },
   target: Vector2,
 ): Vector2 {
-  const chi0 = globe.sphereLatitude;
-  const cache = tileCache(globe);
-  if (
-    cache.eyeLatitude !== eyeAt.latitude ||
-    cache.eyeLongitude !== eyeAt.longitude
-  ) {
-    globe.sphereOffset(eyeAt.latitude, eyeAt.longitude, offset);
-    cache.eyeLatitude = eyeAt.latitude;
-    cache.eyeLongitude = eyeAt.longitude;
-    cache.chiEye = chi0 + offset.x;
-    cache.lonEye = offset.y;
-    cache.eyeStamp++;
-  }
-  const geometry = tileGeometry(globe, key, cache);
-  if (geometry.nearestStamp === cache.eyeStamp)
-    return target.set(geometry.nearestChi - chi0, geometry.nearestLon);
-  const chiEye = cache.chiEye;
-  const lonEye = cache.lonEye;
-  const { chiNorth, lonWest, chiSouth, lonEast } = geometry;
-  // East of the west side, and how far the tile spans.
-  const along =
-    (((lonEye - lonWest) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
-  const width = lonEast - lonWest;
-  let lon = lonEye;
-  let apart = 0;
-  if (along > width) {
-    const pastEast = along - width;
-    const toWest = 2 * Math.PI - along;
-    lon = pastEast < toWest ? lonEast : lonWest;
-    apart = Math.min(pastEast, toWest);
-  }
-  // Along a meridian `apart` from the eye's, cos χ cos χe cos Δ + sin χ sin χe is greatest
-  // at one latitude; within the tile's, there or at a side (the first of them that is).
-  const a = Math.cos(chiEye) * Math.cos(apart);
-  const b = Math.sin(chiEye);
-  const within = Math.min(Math.max(Math.atan2(b, a), chiSouth), chiNorth);
-  let chi = within;
-  let most = a * Math.cos(within) + b * Math.sin(within);
-  const south = a * Math.cos(chiSouth) + b * Math.sin(chiSouth);
-  if (south > most) {
-    most = south;
-    chi = chiSouth;
-  }
-  if (a * Math.cos(chiNorth) + b * Math.sin(chiNorth) > most) chi = chiNorth;
-  geometry.nearestStamp = cache.eyeStamp;
-  geometry.nearestChi = chi;
-  geometry.nearestLon = lon;
-  return target.set(chi - chi0, lon);
+  const geometry = nearestOf(globe, key, eyeAt, tileCache(globe));
+  return target.set(
+    geometry.nearestChi - globe.sphereLatitude,
+    geometry.nearestLon,
+  );
 }
 
 /**
@@ -235,10 +306,35 @@ export function geoTileDistance(
   low: number,
   high: number,
 ): number {
+  return distanceOf(
+    globe,
+    key,
+    eye,
+    eyeAt,
+    eyeHeight,
+    low,
+    high,
+    tileCache(globe),
+  );
+}
+
+// geoTileDistance, with the globe's cache: the nearest point at the sea raised along up there.
+function distanceOf(
+  globe: Globe,
+  key: number,
+  eye: Vector3,
+  eyeAt: { latitude: number; longitude: number },
+  eyeHeight: number,
+  low: number,
+  high: number,
+  cache: GlobeTileCache,
+): number {
   const height = Math.min(Math.max(eyeHeight, low), high);
-  return globe
-    .sphereAt(geoTileNearest(globe, key, eyeAt, nearest), height, corner)
-    .distanceTo(eye);
+  const g = nearestOf(globe, key, eyeAt, cache);
+  const dx = g.nearX + g.upX * height - eye.x;
+  const dy = g.nearY + g.upY * height - eye.y;
+  const dz = g.nearZ + g.upZ * height - eye.z;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
 /**
@@ -261,16 +357,42 @@ export function geoTileInView(
   high: number,
   floor = 0,
 ): boolean {
+  return inViewOf(
+    globe,
+    key,
+    frustum,
+    eye,
+    eyeAt,
+    low,
+    high,
+    floor,
+    tileCache(globe),
+  );
+}
+
+// geoTileInView, with the globe's cache.
+function inViewOf(
+  globe: Globe,
+  key: number,
+  frustum: Frustum,
+  eye: Vector3,
+  eyeAt: { latitude: number; longitude: number },
+  low: number,
+  high: number,
+  floor: number,
+  cache: GlobeTileCache,
+): boolean {
   const centre = globe.centre;
   const base = globe.radius + floor;
   toEye.subVectors(eye, centre);
   const fromCentre = toEye.length();
+  let geometry: TileGeometry;
   if (globe.enabled && fromCentre > base) {
     // Ground `top` over the floor is seen past its horizon as far as the angle from the
     // eye's foot at which its own horizon meets the eye's: acos(B / d) + acos(B / (B + top)).
     const top = Math.max(high, floor);
-    globe.sphereAt(geoTileNearest(globe, key, eyeAt, nearest), 0, corner);
-    corner.sub(centre);
+    geometry = nearestOf(globe, key, eyeAt, cache);
+    corner.set(geometry.nearX, geometry.nearY, geometry.nearZ).sub(centre);
     const angle = corner.angleTo(toEye);
     if (
       angle >
@@ -279,9 +401,8 @@ export function geoTileInView(
         HORIZON_MARGIN
     )
       return false;
-  }
+  } else geometry = tileGeometry(globe, key, cache);
   // Its box between these heights, kept while they and the globe hold.
-  const geometry = tileGeometry(globe, key);
   if (geometry.box && geometry.low === low && geometry.high === high)
     return frustum.intersectsBox(geometry.box);
   const [west, north, span] = geoTileRegion(key);
@@ -318,7 +439,8 @@ const HORIZON_MARGIN = 1e-4;
 const box = new Box3();
 const toEye = new Vector3();
 const offset = new Vector2();
-const nearest = new Vector2();
+const nearAt = new Vector2();
+const upThere = new Vector3();
 
 /**
  * Where a geographic tile is drawn (the relief's `reliefTile` and `reliefTileChi`, an
@@ -404,60 +526,52 @@ export type GeoTileView = {
  * @group Tiles
  */
 export function geoTileLayout(view: GeoTileView): QuadtreeLayout {
-  // Each tile's distance, once per eye and heights: the choice asks for it to test a tile
-  // and again to visit it.
-  const known = new Map<number, { low: number; high: number; d: number }>();
-  const eyeKey = { x: NaN, y: NaN, z: NaN, version: NaN, altitude: NaN };
-  const distance = (key: number, minY: number, maxY: number) => {
-    const { eye, globe } = view;
-    if (
-      eyeKey.x !== eye.x ||
-      eyeKey.y !== eye.y ||
-      eyeKey.z !== eye.z ||
-      eyeKey.version !== globe.version ||
-      eyeKey.altitude !== view.altitude
-    ) {
-      known.clear();
-      eyeKey.x = eye.x;
-      eyeKey.y = eye.y;
-      eyeKey.z = eye.z;
-      eyeKey.version = globe.version;
-      eyeKey.altitude = view.altitude;
-    }
-    const low = minY - view.level;
-    const high = maxY - view.level;
-    const hit = known.get(key);
-    if (hit && hit.low === low && hit.high === high) return hit.d;
-    const d = geoTileDistance(
-      globe,
+  // Each tile's distance from its nearest point, kept per eye with the tile's geometry
+  // (`nearestOf`): a few multiplications a call, no map of distances to fill each choice.
+  const distance = (key: number, minY: number, maxY: number) =>
+    distanceOf(
+      view.globe,
       key,
-      eye,
+      view.eye,
       view.eyeAt,
       view.altitude,
-      low,
-      high,
+      minY - view.level,
+      maxY - view.level,
+      tileCache(view.globe),
     );
-    known.set(key, { low, high, d });
-    return d;
-  };
   return {
     roots: GEO_TILE_ROOTS,
     square: geoTileSquare,
     distance,
-    shows: (key, minY, maxY) =>
-      distance(key, minY, maxY) <= view.seen &&
-      geoTileInView(
-        view.globe,
-        key,
-        view.frustum,
-        view.eye,
-        view.eyeAt,
-        // A little lower, for the ground drawn a hair off the sphere.
-        minY - view.level - geoTileWidth(view.globe, key) * 0.01,
-        maxY - view.level,
-        view.floor,
-      ),
+    shows: (key, minY, maxY) => {
+      const globe = view.globe;
+      const cache = tileCache(globe);
+      return (
+        distanceOf(
+          globe,
+          key,
+          view.eye,
+          view.eyeAt,
+          view.altitude,
+          minY - view.level,
+          maxY - view.level,
+          cache,
+        ) <= view.seen &&
+        inViewOf(
+          globe,
+          key,
+          view.frustum,
+          view.eye,
+          view.eyeAt,
+          // A little lower, for the ground drawn a hair off the sphere.
+          minY - view.level - tileWidth(globe, key, cache) * 0.01,
+          maxY - view.level,
+          view.floor ?? 0,
+          cache,
+        )
+      );
+    },
     reaches: (key, minY, maxY) => distance(key, minY, maxY) <= view.seen,
-    width: key => geoTileWidth(view.globe, key),
+    width: key => tileWidth(view.globe, key, tileCache(view.globe)),
   };
 }

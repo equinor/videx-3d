@@ -1676,8 +1676,26 @@ What it took, each measured in turn:
   (`uploadTextureSpans`).
 
 What remains on a frame that chooses: the quadtree walk (`selectQuadtreeTiles`, `shows`,
-`geoTileInView`, `geoTileNearest`), some 5–7 ms on the orbit's choosing frames; and the
-pipelines' points found anew as squares change (`DataTileDrawnPoints.relocate`).
+`geoTileInView`, `geoTileNearest`), 1.2 ms a choice on the low orbit (p50; p90 2.0, at most
+3.1), one frame in three, timed per call (`DataTileDrawing.choose`) — not the 5–7 ms first read
+off the profile; and the pipelines' points found anew as squares change
+(`DataTileDrawnPoints.relocate`).
+
+The walk made cheaper (2026-12-14), nothing chosen differently — every frame's draws, meshes and
+swaps and every tile asked hashed the same over 1083 frames of the data tile harness (a settle,
+an orbit, a climb to space and down):
+
+- each tile's point nearest the eye placed in the world once per eye with the way up there
+  (`Globe.sphereAt`'s `upThere`): its distance at any height a few multiplications, the horizon
+  test the same point; no map of distances filled again each choice (`geoTileLayout`);
+- the cosines and sines of a tile's sides' latitudes, and its width, kept with it; the globe's
+  cache looked up once a test, the tile last asked kept aside;
+- a tile's quadtree info made once (`dataTileQuadtreeInfo`), not for every child looked at.
+
+0.50 → 0.34 ms a choice on the harness (Node, A/B interleaved, four rounds). In the story p90
+2.0 → 1.6 ms and the longest 3.1 → 2.1 ms; the median moves with the laptop's clock (1.3 ms over
+half the orbit as before, 0.85 over the rest). Left: each tile's geometry looked up twice a
+choice (tested, then visited) in a map of 53-bit keys, and the frustum test of its box.
 
 ### Pipelines (`GeoTubes`)
 

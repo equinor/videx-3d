@@ -155,6 +155,10 @@ export function dataTileChoiceRules(
   };
 }
 
+// Each tile info's, made once: the choice asks for it for every child it looks at, thousands of
+// times a choice. A DataTileInfo is not changed once made (a tile in again makes a new one).
+const quadtreeInfos = new WeakMap<DataTileInfo, QuadtreeTileInfo>();
+
 /**
  * A data tile as the quadtree's choice judges it: one holding all the data there is (`final`)
  * never splits, its error drawn by its meshes; another splits once its finest mesh would show
@@ -164,17 +168,21 @@ export function dataTileChoiceRules(
  * (`cell`, along a meridian: their longest side) span more than `cellPixels` there
  * ({@link dataTileCellPixels}). Kept apart: judged as an error, the cells split to a pixel
  * where the error's limit is half a pixel (the ground handed out), up to 16 times the tiles
- * there, more than the renderer's slots (2026-12-12).
+ * there, more than the renderer's slots (2026-12-12). Made once per tile info: not to be changed.
  */
 export function dataTileQuadtreeInfo(tile: DataTileInfo): QuadtreeTileInfo {
+  let info = quadtreeInfos.get(tile);
+  if (info) return info;
   const finest = tile.errors.length ? tile.errors[tile.errors.length - 1] : 0;
-  return {
+  info = {
     error: tile.final ? 0 : finest,
     minY: tile.min,
     maxY: tile.max,
     leaf: tile.final,
     cell: tile.cell,
   };
+  quadtreeInfos.set(tile, info);
+  return info;
 }
 
 /** The quadtree's `cellPixels` for the data tiles, `scale` times coarser (a budget's step). */
