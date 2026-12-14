@@ -89,6 +89,7 @@ type GeoMapArgs = Pick<
   contours: boolean;
   graticule: boolean;
   utm: boolean;
+  latLng: boolean;
   discoveries: boolean;
   labels: boolean;
   pipelines: boolean;
@@ -99,6 +100,7 @@ const GeoMapStory = ({
   contours,
   graticule,
   utm,
+  latLng,
   discoveries,
   labels,
   pipelines,
@@ -121,7 +123,7 @@ const GeoMapStory = ({
           background="#0b1622"
           onViewChange={next => console.info('GeoMap: view', next)}
         >
-          {graticule && <GeoMapGraticule latLon utm={utm} labels />}
+          {graticule && <GeoMapGraticule latLon={latLng} utm={utm} labels />}
           {discoveries && (
             <GeoMapPolygons data={discovered} style={discoveryStyle} />
           )}
@@ -249,6 +251,7 @@ const meta = {
     pipelines: true,
     graticule: true,
     utm: false,
+    latLng: true,
     mode: 'shaded',
     contours: false,
     projection: 'auto',
@@ -275,5 +278,5 @@ export const Default: Story = {};
  * pan to the other side of the Earth.
  */
 export const World: Story = {
-  args: { projection: 'equal-earth', utm: true },
+  args: { projection: 'equal-earth', utm: true, latLng: false },
 };
