@@ -497,12 +497,25 @@ A `TileStore` (`tile-store.ts`) is one source's tiles, whoever reads them:
 
 A `TileRegistry` (`tile-registry.ts`; in the `World`, `components/World/world-tiles.ts`) holds a
 `World`'s stores and selections by name — the relief's `RELIEF_TILES` and `RELIEF_TILES_MAIN`
-(`useTileStore`, `useTileSelection`, null while there is none) — and runs a frame in phases from
-one `useFrame` at priority −0.25, after the camera's controls (−1) and its site (−0.5), before
-every frame task at 0: every selection chooses (`select`), then every reader reads (`read`),
-then each store is flushed with the room the others leave it. Negative, so the host keeps its
-render loop. The budget is the `World`'s `tileBudget` (`TILE_BUDGET`, 512 MB), shared by all its
-stores, their base levels outside it.
+(`useTileStore`, `useTileSelection`, null while there is none) — and runs a frame from one
+`useFrame` at priority −0.25, after the camera's controls (−1) and its site (−0.5), before every
+frame task at 0. Negative, so the host keeps its render loop. The budget is the `World`'s
+`tileBudget` (`TILE_BUDGET`, 512 MB), shared by all its stores, their base levels outside it.
+
+**Units, ordered by what they read** (`addUnit`, `useTilesUnit`): what runs each frame is a unit,
+named for what it publishes or does, with the names it reads. The frame runs every unit after
+every unit of each name it reads, otherwise in the order added — who needs whose data, declared
+rather than left to the order things mount or their frame priorities — then flushes each store
+with the room the others leave it. A name no unit has is passed over; units reading each other in
+a cycle run in the order added, with one warning. The order is found again only as units come or
+go. The relief's is `relief/main` (`GeoRelief`), reading nothing: it chooses what to load and
+draw, then lays it out to draw (`DataTilesView.select`, `read`). (Until 2026-12-14 two fixed
+phases did this coarsely: every selection's choice, then every reader.)
+
+**What a selection publishes** (`TileSelectionLike`), for what reads it: its store; the squares
+it draws, each with the tile drawn over it (`draws`, `TileDrawnSquare`); `version` and
+`keysVersion`, counting the changes to what it draws and to its squares; and, past a short far
+plane, the squares it chose for the overview (`overview`, a new list as they change).
 
 **Stores shared by what they are made from** (`shareStore`, `useSharedTileStore`): a name says
 what a store's tiles are made from, and every user of the name gets the same store, made by the
@@ -599,8 +612,9 @@ highest ground's own, out to the far plane; past it under a `Scenery`, the overv
 
 ## 7. Drawing the relief
 
-`DataTilesView` (`components/Scenery/data-tiles-view.ts`) drives the selection in the `World`'s
-`select` phase and draws it in `read`, all in one batched draw.
+`DataTilesView` (`components/Scenery/data-tiles-view.ts`) drives the selection in the relief's
+unit of the `World`'s tiles (`relief/main`): it chooses (`select`), then lays out and draws what
+it chose (`read`), all in one batched draw.
 
 ### The batch
 

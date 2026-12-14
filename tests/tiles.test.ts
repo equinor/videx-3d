@@ -1783,7 +1783,7 @@ describe('geoTileCoverIndex', () => {
 });
 
 describe('TileRegistry', () => {
-  it('runs every select, then every read, then flushes its stores in the room the others leave', () => {
+  it('runs every unit, then flushes its stores in the room the others leave', () => {
     const order: string[] = [];
     const store = (key: string, held: number) => {
       const fake: TileStoreLike & { room: number } = {
@@ -1806,11 +1806,56 @@ describe('TileRegistry', () => {
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();
     expect(registry.store('a')).toBe(a);
-    registry.on('read', frame => order.push(`read ${frame}`));
-    registry.on('select', frame => order.push(`select ${frame}`));
+    registry.addUnit({ name: 'x', run: frame => order.push(`x ${frame}`) });
     registry.frame(7);
-    expect(order).toEqual(['select 7', 'read 7', 'flush a', 'flush b']);
+    expect(order).toEqual(['x 7', 'flush a', 'flush b']);
     expect([a.room, b.room]).toEqual([50, 70]);
+  });
+
+  it('runs each unit after every unit of the names it reads, whatever the order they came in', () => {
+    const order: string[] = [];
+    const registry = new TileRegistry();
+    const unit = (name: string, reads: string[], tag = name) =>
+      registry.addUnit({ name, reads, run: () => order.push(tag) });
+    // A layer on another layer on the relief, added backwards; a second unit of the relief's
+    // name; a reader of a name no unit has, which is passed over.
+    unit('layer/b', ['layer/a', 'relief/main']);
+    unit('layer/a', ['relief/main']);
+    unit('relief/main', [], 'relief 1');
+    unit('relief/main', [], 'relief 2');
+    unit('alone', ['nothing']);
+    registry.frame();
+    expect(order).toEqual([
+      'relief 1',
+      'relief 2',
+      'layer/a',
+      'layer/b',
+      'alone',
+    ]);
+    // One more, then gone: the order found again each time.
+    order.length = 0;
+    const late = unit('late', []);
+    registry.frame();
+    expect(order.at(-1)).toBe('late');
+    late();
+    order.length = 0;
+    registry.frame();
+    expect(order).not.toContain('late');
+  });
+
+  it('runs units that read each other in a cycle in the order added, and warns of it once', () => {
+    const order: string[] = [];
+    const registry = new TileRegistry();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    registry.addUnit({ name: 'a', reads: ['b'], run: () => order.push('a') });
+    registry.addUnit({ name: 'b', reads: ['a'], run: () => order.push('b') });
+    registry.addUnit({ name: 'c', run: () => order.push('c') });
+    registry.frame();
+    registry.addUnit({ name: 'd', reads: ['c'], run: () => order.push('d') });
+    registry.frame();
+    expect(order).toEqual(['c', 'a', 'b', 'c', 'd', 'a', 'b']);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 
   it('shares a store by name: made once, flushed with the others, disposed with its last user', () => {

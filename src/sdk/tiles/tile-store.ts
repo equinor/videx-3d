@@ -84,7 +84,7 @@ export type TileSlotTextures<P> = {
  * ({@link TileStore.slots}). Shared by every user in that renderer: one not drawing anew this
  * frame still touches what it draws, or another may take its slots. A slot used this frame or
  * the last is never taken: a user reading after the store's flush (at the default frame
- * priority, say) counts a frame on from one in the tiles' phases.
+ * priority, say) counts a frame on from one in the tiles' units.
  */
 export class TileSlots<
   T,

@@ -1,21 +1,37 @@
-// A `World`'s tiles: its stores and selections, run in phases (documents/tiles.md, "The World's
-// tiles"). Internal: how a host would add a source of its own is open (tiles-redesign.md, "Open").
+// A `World`'s tiles: its stores and selections, and the units that run on them each frame in the
+// order of what they read (documents/tiles.md, "The World's tiles"). Internal: how a host would
+// add a source of its own is open (tiles-redesign.md, "Open").
 
 import { TILE_BUDGET, type TileStoreLike } from './tile-store';
 
-/**
- * A frame's phases, in order: `select`, where selections choose what their views want and draw
- * and publish it; `read`, where what reads a store or a selection does (the relief's drawing, the
- * ground maps), after every selection. The stores flush last: what every user holds and wants,
- * merged.
- */
-export type TilePhase = 'select' | 'read';
+/** A square a selection draws, and the tile it is drawn from: its own, or an ancestor (a fill). */
+export type TileDrawnSquare = {
+  key: number;
+  data: number;
+};
 
-/** What the {@link TileRegistry} knows of a selection. */
+/** What the {@link TileRegistry} knows of a selection, and what another reads of it. */
 export type TileSelectionLike = {
   readonly store: TileStoreLike;
   /** counts the changes to what it draws */
   readonly version: number;
+  /** the squares it draws now */
+  readonly draws: readonly TileDrawnSquare[];
+  /** counts the changes to its squares, or to the tile drawn over one */
+  readonly keysVersion: number;
+  /** squares past the camera's far plane it chose for an overview, drawn flat; a new list as they change */
+  readonly overview?: readonly TileDrawnSquare[];
+};
+
+/**
+ * A unit of a `World`'s tiles' frame ({@link TileRegistry.addUnit}): what it publishes or does,
+ * by `name` (a selection's, say: `relief/main`), and the names of what it reads, which run before
+ * it. Several units may share a name: all of them run before a unit reading it.
+ */
+export type TileUnit<S> = {
+  name: string;
+  reads?: readonly string[];
+  run: (state: S) => void;
 };
 
 /** A store {@link TileRegistry.shareStore} hands out: let go of with its last user. */
@@ -24,9 +40,9 @@ export type SharedTileStore = TileStoreLike & { dispose(): void };
 /**
  * The tiles of a `World` (documents/tiles-redesign.md, "Tiles as a service"): its stores and
  * selections by name (`relief`, `relief/main`; stores shared by what their tiles are made from,
- * `field:…`), what runs in each phase of a frame, and the budget all stores share. {@link frame}
- * runs once a frame: every `select`, every `read`, then each store flushed with the room the
- * others leave it. `S` is what each phase is handed (the frame's state).
+ * `field:…`), the units that run on them each frame, and the budget all stores share.
+ * {@link frame} runs once a frame: every unit, each after the units it reads, then each store
+ * flushed with the room the others leave it. `S` is what each unit is handed (the frame's state).
  */
 export class TileRegistry<S = void> {
   /** counts the stores and selections added and gone */
@@ -34,10 +50,11 @@ export class TileRegistry<S = void> {
   private budget: number;
   private readonly stores = new Map<string, TileStoreLike>();
   private readonly selections = new Map<string, TileSelectionLike>();
-  private readonly phases: Record<TilePhase, Set<(state: S) => void>> = {
-    select: new Set(),
-    read: new Set(),
-  };
+  // The units in the order added; and in the order they run, found again as they come and go.
+  private readonly units = new Set<TileUnit<S>>();
+  private ordered: TileUnit<S>[] | null = [];
+  // The cycles warned of, by their units' names, once each.
+  private readonly warned = new Set<string>();
   private readonly listeners = new Set<() => void>();
   private readonly shared = new Map<
     string,
@@ -113,10 +130,17 @@ export class TileRegistry<S = void> {
     return (this.selections.get(name) as T | undefined) ?? null;
   }
 
-  /** Run `fn` in `phase` each frame, after those added before it. Returns the release. */
-  on(phase: TilePhase, fn: (state: S) => void): () => void {
-    this.phases[phase].add(fn);
-    return () => this.phases[phase].delete(fn);
+  /**
+   * Run `unit` each frame, after the units it reads (by their names; a name no unit has is passed
+   * over) and otherwise in the order added. Units that read each other in a cycle run in the order
+   * added, with a warning, once. Returns the release.
+   */
+  addUnit(unit: TileUnit<S>): () => void {
+    this.units.add(unit);
+    this.ordered = null;
+    return () => {
+      if (this.units.delete(unit)) this.ordered = null;
+    };
   }
 
   /** Told whenever a store or a selection is added or gone. Returns the release. */
@@ -125,10 +149,9 @@ export class TileRegistry<S = void> {
     return () => this.listeners.delete(listener);
   }
 
-  /** One frame: every `select`, every `read`, then the stores flushed. */
+  /** One frame: every unit, each after what it reads, then the stores flushed. */
   frame(state: S) {
-    for (const fn of this.phases.select) fn(state);
-    for (const fn of this.phases.read) fn(state);
+    for (const unit of this.order()) unit.run(state);
     this.flush();
   }
 
@@ -173,5 +196,43 @@ export class TileRegistry<S = void> {
   private changed() {
     this.version++;
     for (const listener of this.listeners) listener();
+  }
+
+  // The units in the order they run: again only as they come or go. Of the units ready to run
+  // (every unit of each name they read has run), the first added; what is left in a cycle, in
+  // the order added.
+  private order(): readonly TileUnit<S>[] {
+    if (this.ordered) return this.ordered;
+    const units = [...this.units];
+    const byName = new Map<string, number>();
+    for (const unit of units)
+      byName.set(unit.name, (byName.get(unit.name) ?? 0) + 1);
+    const pending = new Map(byName);
+    const done = new Set<TileUnit<S>>();
+    const ordered: TileUnit<S>[] = [];
+    const ready = (unit: TileUnit<S>) =>
+      (unit.reads ?? []).every(
+        name => name === unit.name || !pending.get(name),
+      );
+    while (ordered.length < units.length) {
+      const next = units.find(unit => !done.has(unit) && ready(unit));
+      if (!next) break;
+      done.add(next);
+      ordered.push(next);
+      pending.set(next.name, pending.get(next.name)! - 1);
+    }
+    if (ordered.length < units.length) {
+      const left = units.filter(unit => !done.has(unit));
+      const names = [...new Set(left.map(unit => unit.name))].sort().join(', ');
+      if (!this.warned.has(names)) {
+        this.warned.add(names);
+        console.warn(
+          `TileRegistry: units read each other in a cycle (${names}); they run in the order added.`,
+        );
+      }
+      ordered.push(...left);
+    }
+    this.ordered = ordered;
+    return ordered;
   }
 }

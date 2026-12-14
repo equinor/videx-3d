@@ -94,7 +94,7 @@ export type DataTilesStats = {
   overview: number;
   /** ms the last choice of what to draw took on the main thread (`DataTileSelection.choose`) */
   chooseMs: number;
-  /** ms the last frame's two phases took on the main thread (its draws not counted) */
+  /** ms the last frame's choice and layout (`select`, `read`) took on the main thread (its draws not counted) */
   updateMs: number;
   /** the tile last clicked (Alt+click with `GeoRelief`'s `debug`), in short */
   picked?: DataTilePick;
@@ -143,7 +143,8 @@ export function dataTilesViewOf(
 /**
  * The relief's data tiles drawn (`GeoRelief`), through the `World`'s tiles
  * (documents/tiles-redesign.md, "Tiles as a service"): the relief's store and its main
- * selection, driven here, and the drawing of what it selects. Two phases a frame:
+ * selection, driven here, and the drawing of what it selects. Two steps a frame, in the
+ * relief's unit of the World's tiles (`relief/main`, which what reads its drawing runs after):
  * {@link select} takes the companion's answer (what to load, chosen there for a view wider than
  * the camera's and again once the camera leaves it, `ReliefChoiceGate`) and chooses what to
  * draw from the tiles in whenever the camera, the tiles in or the rules change (each square from
@@ -381,7 +382,7 @@ export class DataTilesView {
   }
 
   /**
-   * The `select` phase: the frame's answer taken (what to load), it run again where the camera
+   * The choice, first in the relief's unit: the frame's answer taken (what to load), it run again where the camera
    * left the view it chose for, and what is drawn chosen again where anything it is chosen by
    * changed, else its swaps moved on. Under a sky (`sea`), while ground in view lies past
    * `reach` (the camera's far plane), chosen out to the horizon, the squares past it for the
@@ -485,7 +486,8 @@ export class DataTilesView {
   }
 
   /**
-   * The `read` phase: what the selection draws, drawn again where it changed, its tiles' slots
+   * The layout, after the choice in the relief's unit (also while it chooses nothing): what the
+   * selection draws, drawn again where it changed, its tiles' slots
    * kept; from below the ground (`under`) the undersides; the see-through regions placed where
    * they lie, nearest the camera at `eye` first, and the tiles over them drawn again.
    */

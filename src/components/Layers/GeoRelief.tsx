@@ -96,7 +96,7 @@ import { useWorldRelief, type WorldReliefGround } from '../World/world-relief';
 import {
   RELIEF_TILES,
   RELIEF_TILES_MAIN,
-  useTilesPhase,
+  useTilesUnit,
   useWorldTiles,
 } from '../World/world-tiles';
 import {
@@ -106,6 +106,8 @@ import {
 
 // No layers: the flat seabed alone. One array, so the default compares the same each render.
 const NO_LAYERS: ReliefLayer[] = [];
+// The relief's unit reads no other's.
+const NO_READS: readonly string[] = [];
 
 /** What a {@link GeoRelief} drew and holds (its `onStats`), for a debug display. */
 export type GeoReliefStats = DataTilesStats;
@@ -1021,28 +1023,25 @@ export const GeoRelief = ({
   }, [inspects, gl, camera, tiles, view, globe, layerIds]);
 
   const frames = useRef(0);
-  // In the World's tiles' frame: what to load and draw chosen in `select`, drawn in `read`.
-  useTilesPhase(
-    'select',
-    view && active
-      ? state => {
-          camera.updateMatrixWorld();
-          tiles?.selection.pin(pinnedSquares());
-          tiles?.selection.setGrounds(groundsOn());
-          view.select(
-            camera,
-            state.size.height * state.viewport.dpr,
-            camera.far,
-            instance,
-            scenery,
-          );
-        }
-      : null,
-  );
-  useTilesPhase(
-    'read',
+  // A unit of the World's tiles, `relief/main` (reading nothing): what to load and draw chosen,
+  // while drawn, then laid out to draw; what reads its drawing runs after it.
+  useTilesUnit(
+    RELIEF_TILES_MAIN,
+    NO_READS,
     view
-      ? () => {
+      ? state => {
+          if (active) {
+            camera.updateMatrixWorld();
+            tiles?.selection.pin(pinnedSquares());
+            tiles?.selection.setGrounds(groundsOn());
+            view.select(
+              camera,
+              state.size.height * state.viewport.dpr,
+              camera.far,
+              instance,
+              scenery,
+            );
+          }
           view.read(
             cameraSite.get(camera).underground,
             visible && shown,

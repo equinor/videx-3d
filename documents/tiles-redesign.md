@@ -646,13 +646,16 @@ stitching (`SceneryReliefHub`); the contour labels, its tiles.
 5. **A registry** in the `World`: the stores and selections by name (`relief`, `relief/main`,
    `relief/minimap`, `surface:<id>/main`). A reader asks for one by name and gets null while there
    is none, so it works with or without it, as the layers do with or without a relief today.
-6. **Frame phases**, run once a frame from the `World`, in order: the selections choose and
-   publish (`select`); then the readers (`read`), after every selection; then the stores,
-   flushed: what every user holds and wants, merged, each store's room what the budget leaves
-   after the others' tiles. From one `useFrame` at priority -0.25: after the camera's controls
-   (drei's, -1) and its site (`useCameraSite`, -0.5), before every frame task at the default 0,
-   which then reads this frame's tiles; negative, so the host keeps its render loop (R3F takes it
-   over only for a positive one). A reader of a constant answer registers for nothing.
+6. **Units, ordered by what they read** (2026-12-14; until then fixed **frame phases**: the
+   selections choose and publish, `select`, then the readers, `read`), run once a frame from the
+   `World`: each unit named for what it publishes or does, with the names of what it reads, run
+   after every unit of those names — who needs whose data, declared — the relief's `relief/main`
+   first, a layer on it after; then the stores, flushed: what every user holds and wants, merged,
+   each store's room what the budget leaves after the others' tiles. From one `useFrame` at
+   priority -0.25: after the camera's controls (drei's, -1) and its site (`useCameraSite`, -0.5),
+   before every frame task at the default 0, which then reads this frame's tiles; negative, so the
+   host keeps its render loop (R3F takes it over only for a positive one). A reader of a constant
+   answer registers for nothing.
 
 The GPU slots are per renderer: a map drawn in the 3D view's renderer shares them with it, and a
 seamless zoom from a 2D map into the 3D view is then one selection whose camera changes.
@@ -716,7 +719,7 @@ under the seabed lies at other distances from the camera, with other spacing, th
 | `GeoTileTextures`, `SceneryReliefTileTextures` | a store's slots per renderer and kind (`TileSlots`; the relief's built, a layer's too: `field`) |
 | `DataTileHost` | gone: the relief's store (`TileStore`) and its main selection (`DataTileSelection`) |
 | `DataTileFrame`, on the companion | the main selection's wants, the store's room with each run |
-| `DataTilesView` | the main selection driven (`select`) and drawn (`read`), its slots the store's |
+| `DataTilesView` | the main selection driven and drawn in the relief's unit (`relief/main`: its choice, then its layout), its slots the store's |
 | `SceneryReliefHub` | a selection's published drawing (data tiles only) |
 | `useReliefTileLoader`, the ground maps' grids, `GeoMap`'s loader | readers of the relief's store (the ground maps: done, [below](#ground-maps-from-the-tiles-2026-12-08); `GeoMap`: done, with a selection of its own, [below](#the-minimaps-selection-and-parts-on-demand-2026-12-08); of another relief, a store of its own, the loader gone: [the migration](#the-migration-2026-12-10), step 7) |
 | `GeoTileLayer` | a field source and its selection; its drape a reader of the relief's (its store, shared by key: done, [the migration](#the-migration-2026-12-10), step 8) |
@@ -1492,6 +1495,16 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
    a selection that may follow another's drawing). Checked in `Discoveries`: one store of the
    discoveries (154 of 512 slots at the story's pose, 194 over the shelf), `producingOnly`
    another, the first disposed; settled frames the same as before (over the shelf identical).
+9. **Units ordered by what they read** (2026-12-14): the `World`'s tiles' two fixed phases
+   (`select`, then `read`) replaced by units (`TileRegistry.addUnit`, `useTilesUnit`), each named
+   for what it publishes or does and run after the units of the names it reads; the stores
+   flushed after them all. Who needs whose data is declared, not left to mount order or frame
+   priorities: a layer draped on the relief runs after the relief's unit because it reads it.
+   The relief's choice and layout are one unit, `relief/main`, reading nothing: the phases' only
+   user, its layout depending on no other selection. A selection publishes what a reader of it
+   needs (`TileSelectionLike`): its squares and the tiles drawn over them (`draws`), `keysVersion`,
+   and the overview's squares. Next: layers as units, choosing their tiles by following another
+   selection's squares (`follow`), and publishing their own.
 
 ### The relief in the field model story (2026-12-11, fixed)
 

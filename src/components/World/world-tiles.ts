@@ -11,22 +11,24 @@ import {
 import {
   TileRegistry,
   type SharedTileStore,
-  type TilePhase,
   type TileSelectionLike,
 } from '../../sdk/tiles/tile-registry';
 import type { TileStoreLike } from '../../sdk/tiles/tile-store';
 
 /**
- * Where a `World` runs its tiles' frame (`TileRegistry.frame`): after the camera's controls
- * have moved it (drei's at -1) and its site is known (`useCameraSite`, -0.5), before every
- * frame task at the default 0, which then reads this frame's tiles. Negative, so the host keeps
- * its render loop.
+ * Where a `World` runs its tiles' frame (`TileRegistry.frame`: its units, then its stores
+ * flushed): after the camera's controls have moved it (drei's at -1) and its site is known
+ * (`useCameraSite`, -0.5), before every frame task at the default 0, which then reads this
+ * frame's tiles. Negative, so the host keeps its render loop.
  */
 export const TILES_FRAME_PRIORITY = -0.25;
 
 /** The relief's store in a `World`'s tiles: the data tiles' (`GeoRelief`). */
 export const RELIEF_TILES = 'relief';
-/** The relief's main selection: the camera's view of {@link RELIEF_TILES}. */
+/**
+ * The relief's main selection: the camera's view of {@link RELIEF_TILES}; and the unit that
+ * chooses what it loads and draws, and lays it out to draw, which what reads its drawing reads.
+ */
 export const RELIEF_TILES_MAIN = 'relief/main';
 
 /** The tiles of the enclosing `World` (documents/tiles-redesign.md, "Tiles as a service"). */
@@ -45,21 +47,30 @@ export function useWorldTilesFrame(registry: TileRegistry<RootState>) {
 }
 
 /**
- * Runs `fn` in `phase` of the enclosing `World`'s tiles' frame, as given at the last render;
- * nothing while it is null or outside a `World`.
+ * Runs `fn` each frame as a unit of the enclosing `World`'s tiles (`TileRegistry.addUnit`), named
+ * `name`, after the units named in `reads`: what it publishes and what it reads, the order
+ * following from them. `fn` as given at the last render; nothing while it is null or outside a
+ * `World`.
  */
-export function useTilesPhase(
-  phase: TilePhase,
+export function useTilesUnit(
+  name: string,
+  reads: readonly string[],
   fn: ((state: RootState) => void) | null,
 ) {
   const registry = useWorldTiles();
   const latest = useRef(fn);
   latest.current = fn;
   const active = fn !== null;
+  // By content: a list written inline is new each render.
+  const readsKey = JSON.stringify(reads);
   useEffect(() => {
     if (!registry || !active) return;
-    return registry.on(phase, state => latest.current?.(state));
-  }, [registry, phase, active]);
+    return registry.addUnit({
+      name,
+      reads: JSON.parse(readsKey) as string[],
+      run: state => latest.current?.(state),
+    });
+  }, [registry, name, readsKey, active]);
 }
 
 /** The store of the enclosing `World`'s tiles under `name`, or null: again as one comes or goes. */
