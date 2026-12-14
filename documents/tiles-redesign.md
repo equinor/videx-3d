@@ -768,6 +768,7 @@ replaced:
   minimap's on the main thread (built: 0.1 ms a choice at the median).
 - The registry's names, and how a host adds a source of its own; the budget a `World` prop (public
   once settled).
+- Everything else left: [Follow-ups](#follow-ups-2026-12-14).
 
 ### Built (2026-12-08)
 
@@ -1562,3 +1563,125 @@ none of them the cause: the store made anew as the column's baked seabed comes (
 rebuild of the column), the base level queued behind the column's build on the same generators,
 the companion's frame not run in this story. The slow base level was its own fault: tiles with
 no data were final from the root, 3 s each (fixed 2026-12-12, "The prototype, P1–P2").
+
+## Follow-ups (2026-12-14)
+
+Where it stands: the migration's steps 1–10 are done (the last, layers following a selection,
+c9cefc38). What is left, and what was found on the way, each with what is known and where to
+start. Measured is marked so; the rest is a suspicion until checked.
+
+### The tile service
+
+- **D: a base level that follows the data.** The relief's `baseDepth` (the story's
+  `reliefBaseDepth`) forces its base level down to that depth everywhere, even where the data is
+  no finer than a coarser tile's cells. Asked: should it split there at all? Proposed: the base
+  level stops at a tile that holds all the data there is (`sharp`, as `selectQuadtreeTiles`
+  already takes it), the depth a ceiling rather than a floor.
+- **Maps' own stores shared by key.** A `GeoMap` of a relief other than the `World`'s has a store
+  of its own (`useOwnReliefStore`, step 7): two maps of the same relief load it twice. Share it by
+  `reliefSourceKey` (`shareStore` in a `World`, a share by key outside one).
+- **Other readers as units.** `GeoTubes`, `GeoSymbols`, `GeoLabels` and the ground maps still run
+  in frame tasks at 0, after the tiles' frame. As units they would say what they read
+  (`relief/main`) and their stores would be flushed in the same frame, as `GeoTileLayer`'s are
+  (step 10).
+- **E: layers at the base level's height, with the envelope** (the highest ground over each base
+  cell): tiles.md, "Later", pipelines on the base level.
+- **The coast as data** (the waterline: Lysefjorden should show water wherever the pixels allow):
+  a water mask per tile, design point 6; tiles.md, "Later".
+- **The full-page map draws a level coarser than `cellPixels` asks** (cells of some 4.6 pixels),
+  before and after step 7 alike: not looked into.
+- Already written down: the overview drawn from the meshes (tiles.md, "Later"; parked
+  2026-12-12), the registry's names and a host's own sources ([Open](#open)).
+
+### Draped layers
+
+- **Checks left from step 10:** following past a short far plane (`reach` `'horizon'`, the
+  overview's squares followed; the script to shorten the far plane in the `GeoTileLayer` story
+  hung and was dropped), and a relief swap under a draped layer (no frame of lag expected: its
+  unit reads `relief/main`).
+- **Measure the mirror.** A draped layer draws the relief's draws again, a draw per part of a
+  layer tile over a relief square. A layer tile finer than the square under it draws the
+  square's triangles whole and discards all but its part, after its samples: estimated, not
+  measured, some 16 times over a square (128 cells at 4 pixels, 64-texel tiles at 2 pixels).
+  Following the relief at level 0, one draw a square. Time the draped layers' draws on the GPU
+  (`videx3d.profile` with groups) by their texels and following, in `Discoveries` and with the
+  graticule, before deciding on the overlays below.
+- **Overlays per relief tile** (the user's idea, 2026-12-14): an overlay texture per relief square
+  drawn, the draped layers rendered into it in their units' order, offscreen, before the relief
+  draws; the relief samples it.
+  - Gains: the relief's geometry drawn once; no lift, no depth fight, no order or OIT question
+    between layers (the order is the units'); a layer costs only as what it draws on a square
+    changes, a still view one more fetch in the relief's shader; the overlay moves with the
+    relief's morphs and swaps (it is in the tile's own UV space); the store's slots and budget
+    (`TileSlots`, a kind of the relief's); a parent's overlay at an offset while a new square's is
+    drawn (the finest there is, swapped in once ready); a `'fog'` layer dimmed and lit by the
+    relief's own shader, as the seabed is.
+  - Costs: memory, a texture per square drawn with something draped (256² RGBA8 is 256 KB,
+    512² — a texel a pixel at 4 pixels a cell — 1 MB; 80–320 MB over 320 squares, before mips);
+    the texels resampled twice (magnified close up at a grazing angle, minified to the horizon:
+    mips, and `generateMipmap` on a texture array rebuilds every layer of it); derivatives
+    (`fwidth`, in `GeoTileLayerShader`'s contract) in the overlay's texels rather than on screen,
+    so lines of a width in pixels (the graticule's), the checkerboard's box filter and edges
+    smoothed per pixel change — a change to a public contract; `'clear'` and revealed layers,
+    drawn over the sea's surface, stay draws of their own, as do squares past the far plane
+    without overlays; overlays drawn again every frame while a layer's swaps blend or its uniforms
+    change, and all of a new square's layers drawn as it comes (a budget a frame).
+  - Against the relief's shader sampling every layer's tiles itself (Cesium's imagery): each
+    layer here has GLSL of its own, which would all be compiled into the relief's, again as
+    layers come and go; the overlay keeps them apart.
+  - Order: measure the mirror first; then overlays for layers of texels (polygons, rasters, heat
+    maps), the per-pixel path kept for layers worked out per pixel (graticule, checkerboard) until
+    their derivatives have an answer.
+- **Lines across the draped checkerboard** (the `GeoTileLayer` story): faint straight lines
+  along tile edges, darker on the coloured cells. The same at 011459dd (pixel for pixel), so not
+  from steps 9–10. Not looked into. They look like pixels left out (the background showing) rather
+  than drawn twice (which would be more opaque). Suspects, unchecked: the parts of a layer tile
+  over relief squares meeting at the clip (`vGeoTileClip`: discarded below its start, at or past
+  its end) with `vGeoTileLocal` rounding differently in two draws; flat squares beside mirrored
+  ones. Start top-down (`polar` 2) at Volve, draped against `drape` off: if only draped, the
+  mirror's parts; `seamAudit.frame()` counts `lines`.
+
+### Pipelines (`GeoTubes`)
+
+- **Their cost while the camera moves.** Measured in the relief tiles story's `Earth`, 1600 × 1000
+  at 1, `seaClarity` 1000, a zoom from 200 km to 5 km over the field and back, turning 90°, 600
+  frames: pipelines on, a mean of 32 and 25 ms (p90 66 and 50); off, 18 and 19 (p90 17). Not a
+  regression: 30 and 24 against 20 and 20 at 57b84b26, before steps 7–10. With the camera still
+  they cost little: 16.7 ms at the median on or off at every height, their draws 0.1–0.3 ms on
+  the GPU. Where the moving time goes (CDP's sampling profiler, a 10 s tour):
+  - `groundGeoTubeNodes`, 2.6–3.9 s: called from `take` each time the nodes are laid again (the
+    camera moved a fifth of its height) and at most every 500 ms as the relief changes; for every
+    node on no drawn square — most of them, out of view — `TileStore.heightAt` walks from the
+    deepest depth up, a key and a lookup a depth. Ideas: walk down from the root with the last
+    node's tile as a hint (a store never lets a tile go while one under it is in, so the tiles in
+    are closed under their ancestors: one or two lookups a node); skip nodes out of view.
+  - `getParameter`, 0.7–1.9 s, only with pipelines on: three's partial texture upload
+    (`updateRanges`) reads the unpack state back three times an upload, a sync with the GPU
+    process; `DataTileDrawnPoints.upload` makes one nearly every frame while moving (`relocate`
+    on each new choice). Ideas: upload the dirty rows without `updateRanges`, or less often.
+  - `relocate`, 0.15–0.4 s.
+- **Stretches that switch between a seabed and a surface look** as the camera moves (`Earth`,
+  `seaClarity` 1000). Cause unknown; reproduce while moving first. Ruled out: the water's colour
+  taken at the tube's axis (patched to the flattened vertex in the browser: no change) and
+  `reveal` (off). Suspects, unchecked: nodes changing between lying on a drawn triangle and on the
+  ground `groundGeoTubeNodes` found (or the `height` fallback) between its runs; the vertex
+  shader's flattening under the surface where the least width's radius passes the water's depth
+  (c07c2760).
+- **Dashes and bright colour at the horizon** with pipelines on (the relief tiles story,
+  `Default` and `Earth`): far tubes broken into dashes, and drawn bright red, undimmed, right at
+  the horizon while the near ones are dimmed by the water. The same at 57b84b26. Not looked into.
+
+### Maps
+
+- **Panning a web-mercator map north or south zooms it.** Not looked into. A guess to check: the
+  extent held in metres while the projection's scale changes with the latitude (1 / cos φ).
+
+### Other
+
+- **Following the up at the camera's target** (`CameraNavigation`): after a key move that moves
+  the target, follow the globe's up there; guard targets far from the surface (the `Earth`
+  story's is the Earth's centre).
+- **A globe view** apart from `Scenery` (a rim outline, an optional land outline, data past the
+  curve masked as the host chooses): parked for a design pass of its own.
+- **34 unexported types** outside the tiles, noted 2026-12-13 as the data tiles' public types
+  were exported (dc38dba7): to be checked, and exported where they are public.

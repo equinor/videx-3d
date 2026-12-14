@@ -1203,10 +1203,10 @@ test covers: check those in the browser (the `Earth` story; the seam audit, `win
   ground over each cell (an envelope); until then they lie on the drawn ground.
 - **Each drawn point's heights once a frame** in a small pass, a texel a point, which the tubes
   read, rather than every ring vertex working out both nodes' heights: some 18 times less.
-- **`GeoTileLayer`'s choice onto the core** (its tiles are in a store shared by key since
-  2026-12-13; it still chooses them itself, by its texels on screen): a selection, published
-  and ordered, that may follow another's drawing — a draped layer the relief's
-  (tiles-redesign.md, the migration, step 8). And regional surfaces as stores of their own once
+- **Overlays per relief tile for draped layers:** each drawn square's overlay texture, the draped
+  layers rendered into it in their units' order before the relief draws, rather than each layer
+  drawing the relief's triangles again. Gains, costs and the order to try it in:
+  tiles-redesign.md, "Follow-ups (2026-12-14)". Regional surfaces as stores of their own once
   there is data for them.
 - **Overlays on the sea's surface:** polygons drawn over the sea are lifted; waves higher than the
   lift show through close up (layers.md, "Later").
