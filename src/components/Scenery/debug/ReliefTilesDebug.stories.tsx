@@ -28,9 +28,15 @@ import {
   SceneryDemoField,
 } from '../../../storybook/components/scenery-features';
 import {
+  demoFacilityStyle,
   demoPipelineStyle,
+  useDemoFacilities,
   useDemoPipelines,
 } from '../../../storybook/components/demo-pipelines';
+import {
+  useDemoDiscoveries,
+  useDemoDiscoveryStyle,
+} from '../../../storybook/components/demo-discoveries';
 import { SceneryStoryRendering } from '../../../storybook/components/scenery-story-rendering';
 import { demoFrame } from '../../../storybook/data/demo-crs';
 import { Canvas3dDecorator } from '../../../storybook/decorators/canvas-3d-decorator';
@@ -45,7 +51,9 @@ import { CameraNavigation } from '../../CameraNavigation/CameraNavigation';
 import { setHudText } from '../../Html/hud';
 import { DATA_TILE_TRANSITION } from '../../../sdk/tiles/data-tile-draws';
 import { TILE_BUDGET } from '../../../sdk/tiles/tile-store';
+import { GeoPolygons } from '../../Layers/GeoPolygons';
 import { GeoRelief, type GeoReliefStats } from '../../Layers/GeoRelief';
+import { GeoSymbols } from '../../Layers/GeoSymbols';
 import { GeoTubes } from '../../Layers/GeoTubes';
 import { World } from '../../World/World';
 import { Scenery } from '../Scenery';
@@ -153,6 +161,8 @@ type ReliefTilesArgs = {
   tileWireframe: boolean;
   tileStats: boolean;
   pipelines: boolean;
+  symbols: boolean;
+  polygons: boolean;
   field: boolean;
   minimap: boolean;
   hide: string[];
@@ -171,6 +181,32 @@ const StoryPipelines = () => {
       height={-DEPTH}
       span={60}
       exaggeration={20}
+    />
+  );
+};
+
+// The demo facilities standing on the relief, as the Pipelines story stands them.
+const StorySymbols = () => {
+  const facilities = useDemoFacilities();
+  return (
+    <GeoSymbols
+      data={facilities ?? null}
+      style={demoFacilityStyle}
+      height={-DEPTH}
+    />
+  );
+};
+
+// The demo discoveries draped on the relief, as the GeoLayers story fills them.
+const StoryPolygons = () => {
+  const discoveries = useDemoDiscoveries();
+  const style = useDemoDiscoveryStyle(0.35);
+  return (
+    <GeoPolygons
+      data={discoveries ?? null}
+      style={style}
+      height={-DEPTH}
+      drape
     />
   );
 };
@@ -226,6 +262,8 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           />
           <SceneryStage boundary={bounds} debug={{ hide: hide.stage }} />
           {args.pipelines && <StoryPipelines />}
+          {args.symbols && <StorySymbols />}
+          {args.polygons && <StoryPolygons />}
         </Scenery>
         <GeoRelief
           {...relief}
@@ -277,7 +315,9 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
  * texture slots and the tiles drawn from (`slots`, `draws`), the `World`'s memory budget
  * (`tileBudget`) and the loads at a time (`loads`). Set how a swap moves a tile's vertices
  * (`transition`), and fly from the field over the Norwegian Trench to the fjords with the debug
- * `panel`. Turn the `relief` off for the flat seabed alone. Under Camera, turn off the keys'
+ * `panel`. Turn the `relief` off for the flat seabed alone. Under Tile consumers, what else reads
+ * the relief's tiles: the demo pipelines, facilities and discoveries on it, and a minimap. Under
+ * Camera, turn off the keys'
  * navigation turning the camera's up to the globe's as it moves (`followUp`), or level the
  * horizon (`levelHorizon`). Documented in documents/tiles.md.
  */
@@ -331,6 +371,8 @@ const meta = {
         tileWireframe: false,
         tileStats: true,
         pipelines: false,
+        symbols: false,
+        polygons: false,
         field: true,
         minimap: false,
         hide: [],
@@ -457,6 +499,16 @@ const meta = {
         pipelines: {
           description:
             'The demo pipelines (`GeoTubes`, as the Pipelines story lays them: 20 times as wide, free spans of 60 m) lying on the relief, on the triangles as drawn, through the morph and the swaps (`DataTileDrawnPoints`).',
+          table: { category: 'Tile consumers' },
+        },
+        symbols: {
+          description:
+            'The demo facilities (`GeoSymbols`, as the Pipelines story stands them) on the relief (`onGround`): the ground under each read from its tiles in (`TileStore.heightAt`) as they change.',
+          table: { category: 'Tile consumers' },
+        },
+        polygons: {
+          description:
+            'The demo discoveries (`GeoPolygons`, as the GeoLayers story fills them) draped on the relief (`drape`): tiles of their own, drawn on the relief\u2019s draws drawn again (`GeoTileDataMirror`), through its swaps.',
           table: { category: 'Tile consumers' },
         },
         minimap: {

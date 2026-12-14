@@ -1,9 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useEffect, useMemo, useState } from 'react';
-import type {
-  GeoFeature,
-  GeoJsonFeatureCollection,
-} from '../../sdk/layers/geo-features';
+import { useMemo } from 'react';
+import type { GeoFeature } from '../../sdk/layers/geo-features';
+import {
+  useDemoDiscoveries,
+  useDemoDiscoveryStyle,
+  type DemoDiscovery,
+} from '../../storybook/components/demo-discoveries';
 import {
   reportReliefProgress,
   SCENERY_DEMO_RELIEF_LAYERS,
@@ -16,7 +18,6 @@ import { Canvas3dDecorator } from '../../storybook/decorators/canvas-3d-decorato
 import { DataProviderDecorator } from '../../storybook/decorators/data-provider-decorator';
 import { GeneratorsProviderDecorator } from '../../storybook/decorators/generators-provider-decorator';
 import { SceneryGenerators } from '../../storybook/decorators/scenery-generators';
-import { get } from '../../storybook/dependencies/api';
 import { GeoMapCameraMarker } from '../Html/GeoMap/GeoMapMarkers';
 import {
   GeoMapLabels,
@@ -30,7 +31,7 @@ import { ScenerySea } from '../Scenery/ScenerySea';
 import { SceneryStage } from '../Scenery/SceneryStage';
 import { World } from '../World/World';
 import { GeoLabels } from './GeoLabels';
-import { GeoPolygons, type GeoPolygonStyle } from './GeoPolygons';
+import { GeoPolygons } from './GeoPolygons';
 import { GeoRelief } from './GeoRelief';
 import { orderControls } from '../../storybook/components/order-controls';
 
@@ -44,37 +45,7 @@ const STAGE_BOUNDS: [number, number, number, number] = [
 ];
 
 // ⚠️ Not exported: Storybook makes every named export of a stories file a story.
-type Discovery = {
-  name: string;
-  status: string;
-  hcType: 'OIL' | 'GAS' | 'OIL/GAS' | 'GAS/CONDENSATE';
-  year: number;
-  field: string | null;
-  url: string;
-};
-
-const HC_COLORS: Record<Discovery['hcType'], string> = {
-  OIL: '#2fbf4a',
-  GAS: '#e5383b',
-  'OIL/GAS': '#f59f00',
-  'GAS/CONDENSATE': '#c44dff',
-};
-
-function useDiscoveries() {
-  const [data, setData] = useState<GeoJsonFeatureCollection<Discovery> | null>(
-    null,
-  );
-  useEffect(() => {
-    let live = true;
-    get('/data/overlays/discoveries.json').then(found => {
-      if (live) setData(found);
-    });
-    return () => {
-      live = false;
-    };
-  }, []);
-  return data;
-}
+type Discovery = DemoDiscovery;
 
 type DiscoveriesArgs = {
   scenery: boolean;
@@ -126,7 +97,7 @@ const DiscoveriesStory = ({
   labelsMaxHeight,
   minimap,
 }: DiscoveriesArgs) => {
-  const discoveries = useDiscoveries();
+  const discoveries = useDemoDiscoveries();
   const data = useMemo(
     () =>
       discoveries && producingOnly
@@ -139,14 +110,7 @@ const DiscoveriesStory = ({
         : discoveries,
     [discoveries, producingOnly],
   );
-  const style = useMemo(
-    () =>
-      (feature: GeoFeature<Discovery>): GeoPolygonStyle => ({
-        fill: HC_COLORS[feature.properties.hcType] ?? '#999999',
-        fillOpacity,
-      }),
-    [fillOpacity],
-  );
+  const style = useDemoDiscoveryStyle(fillOpacity);
   const layers = relief ? SCENERY_DEMO_RELIEF_LAYERS : [];
   // One object of props for the scene's layer and the map's: the same data, style and band.
   const polygons = {
