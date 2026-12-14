@@ -187,7 +187,9 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
   private readonly gate = new ReliefChoiceGate(CHOOSE_AHEAD);
   private readonly chosenView = new Matrix4();
   private readonly chosenEye = new Vector3();
-  private readonly cameraView = new Matrix4();
+  // What is drawn is chosen for (as DataTilesView: its own gate, a view wider than the camera's).
+  private readonly drawGate = new ReliefChoiceGate(1, 0);
+  private readonly drawView = new Matrix4();
   private changes = 0;
   now = 0;
   frames = 0;
@@ -390,27 +392,37 @@ export class DataTileHarness implements SessionDriver<DataFrameRecord> {
     }
 
     // What is drawn, from the tiles in, once the base level is: as DataTilesView selects and
-    // draws it.
+    // draws it — for a view wider than the camera's, chosen again once the camera has turned
+    // and moved through its margin (or the tiles in or how far can be seen changed), else its
+    // swaps moved on.
     const baseReady = store.baseReady;
     let chooseMs = 0;
     let blending = 0;
     if (baseReady) {
-      this.cameraView.multiplyMatrices(
-        camera.projectionMatrix,
-        camera.matrixWorldInverse,
-      );
+      const settings = `${Math.round(Math.log(Math.max(seen, 1)) / Math.log(1.05))}`;
       const chose = performance.now();
-      const draws = selection.choose({
-        now,
-        globe,
-        eye: camera.position,
-        view: this.cameraView,
-        reversedDepth: false,
-        perUnit,
-        seen,
-      });
+      if (this.drawGate.due(settings, [], camera, store.version, now)) {
+        this.drawGate.choose(
+          settings,
+          [],
+          camera,
+          Math.max(altitude - this.groundUnder(), 1),
+          store.version,
+          now,
+          this.drawView,
+        );
+        selection.choose({
+          now,
+          globe,
+          eye: camera.position,
+          view: this.drawView,
+          reversedDepth: false,
+          perUnit,
+          seen,
+        });
+      } else if (selection.active) selection.advance(now);
       chooseMs = performance.now() - chose;
-      for (const draw of draws)
+      for (const draw of selection.draws)
         if (draw.from !== null && draw.blend < 1) {
           blending++;
           selection.startHeights(draw);

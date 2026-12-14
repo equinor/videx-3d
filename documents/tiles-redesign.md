@@ -1641,25 +1641,51 @@ start. Measured is marked so; the rest is a suspicion until checked.
   ones. Start top-down (`polar` 2) at Volve, draped against `drape` off: if only draped, the
   mirror's parts; `seamAudit.frame()` counts `lines`.
 
+### Per-frame cost on the move (2026-12-14)
+
+Measured in the relief tiles story's `Earth`, 1860 × 1265 at 1, `seaClarity` 1000: an orbit of
+600 frames at 15 km about the field, 70° from straight down (low), and one about the Earth from
+space; the main thread's time in animation-frame callbacks a frame, after a warm-up orbit.
+
+| low orbit, ms a frame | mean | p95 | p99 | max | frames dropped (gap > 33 ms) |
+|--|--|--|--|--|--|
+| before, pipelines off | 11.8 | 15.9 | 18.4 | 20.4 | 16 |
+| before, pipelines on | 14.4 | 26.2 | 59.1 | 69.2 | 100 |
+| after, pipelines off | 3.4 | 7.4 | 8.0 | 8.9 | 0 |
+| after, pipelines on | 6.6 | 12.8 | 14.3 | 15.8 | 0 |
+
+The "after" rows are from a run of the low orbits alone, the space orbits that come first in the
+full set left out: to be confirmed with the full set.
+
+What it took, each measured in turn:
+
+- **What is drawn chosen behind a gate** (`DataTilesView`, a second `ReliefChoiceGate`): for a
+  view wider than the camera's, again once the camera has turned and moved through its margin, at
+  once as tiles come or go (C7: never a frame drawn coarser than the tiles in). Until then every
+  frame the camera moved chose (3.5 ms) and built every draw row, skirt and instance again (3 ms).
+- **A choice that draws the same counts for nothing** (`DataTileSelection.version` moves only
+  where what is drawn changed; `blendVersion` where only swaps' blends moved), and the swaps'
+  blends are written into their rows in place (`DataTileBatch.setBlend`) rather than every row
+  built again for each frame of a swap.
+- **Array textures allocated, not sent, at first**: the relief's slots, a draped layer's tiles
+  and the ground's maps (as they grow) were uploaded whole the first time (the slots some 79 MB of
+  zeros, 30–50 ms in one `texSubImage3D`); now only the layers written.
+- **The pipelines** (above): their ground read with a hint (`TileStore.heightAt` from the last
+  answer's depth), their nodes' points found and ground read aside a few ms a frame and swapped
+  in whole, and their textures uploaded in spans without reading the GPU's state back
+  (`uploadTextureSpans`).
+
+What remains on a frame that chooses: the quadtree walk (`selectQuadtreeTiles`, `shows`,
+`geoTileInView`, `geoTileNearest`), some 5–7 ms on the orbit's choosing frames; and the
+pipelines' points found anew as squares change (`DataTileDrawnPoints.relocate`).
+
 ### Pipelines (`GeoTubes`)
 
-- **Their cost while the camera moves.** Measured in the relief tiles story's `Earth`, 1600 × 1000
-  at 1, `seaClarity` 1000, a zoom from 200 km to 5 km over the field and back, turning 90°, 600
-  frames: pipelines on, a mean of 32 and 25 ms (p90 66 and 50); off, 18 and 19 (p90 17). Not a
-  regression: 30 and 24 against 20 and 20 at 57b84b26, before steps 7–10. With the camera still
-  they cost little: 16.7 ms at the median on or off at every height, their draws 0.1–0.3 ms on
-  the GPU. Where the moving time goes (CDP's sampling profiler, a 10 s tour):
-  - `groundGeoTubeNodes`, 2.6–3.9 s: called from `take` each time the nodes are laid again (the
-    camera moved a fifth of its height) and at most every 500 ms as the relief changes; for every
-    node on no drawn square — most of them, out of view — `TileStore.heightAt` walks from the
-    deepest depth up, a key and a lookup a depth. Ideas: walk down from the root with the last
-    node's tile as a hint (a store never lets a tile go while one under it is in, so the tiles in
-    are closed under their ancestors: one or two lookups a node); skip nodes out of view.
-  - `getParameter`, 0.7–1.9 s, only with pipelines on: three's partial texture upload
-    (`updateRanges`) reads the unpack state back three times an upload, a sync with the GPU
-    process; `DataTileDrawnPoints.upload` makes one nearly every frame while moving (`relocate`
-    on each new choice). Ideas: upload the dirty rows without `updateRanges`, or less often.
-  - `relocate`, 0.15–0.4 s.
+- **Their cost while the camera moves**, fixed 2026-12-14 (see "Per-frame cost on the move"):
+  `groundGeoTubeNodes` walked every depth for every node (now from the last answer's depth); its
+  pass, and the nodes' points found on the drawn squares, ran whole in one frame as the nodes
+  were laid again (25–30 ms; now a few ms a frame aside, the new nodes swapped in at once); and
+  three's partial upload read the unpack state back from the GPU (`uploadTextureSpans` sets it).
 - **Stretches that switch between a seabed and a surface look** as the camera moves (`Earth`,
   `seaClarity` 1000). Cause unknown; reproduce while moving first. Ruled out: the water's colour
   taken at the tube's axis (patched to the flattened vertex in the browser: no change) and

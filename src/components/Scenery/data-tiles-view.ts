@@ -122,10 +122,9 @@ export type DataTilesSlots = ReliefStoreSlots;
 const CHOOSE_AHEAD = 0.5;
 // No tile a draw's shading blends from (texel 3): the data tiles' is their own at once.
 const NO_SOURCE = [0, 0, 1, -1];
-// What a choice of what to draw was made for (see `update`): the camera's view (16), the
-// screen's height, how far it reaches, the tiles in, the rules, the globe, where ground is
-// handed out and where the overview past the far plane starts.
-const DRAWN_FOR = 23;
+// How far can be seen (the horizon's distance), in steps of 5 %: a step further chooses what
+// is drawn again.
+const SEEN_STEP = Math.log(1.05);
 const scratchLon = new Float32Array(2);
 const scratchChi = new Float32Array(3);
 const NO_OVERVIEW: readonly DataTileOverviewSquare[] = [];
@@ -147,8 +146,10 @@ export function dataTilesViewOf(
  * relief's unit of the World's tiles (`relief/main`, which what reads its drawing runs after):
  * {@link select} takes the companion's answer (what to load, chosen there for a view wider than
  * the camera's and again once the camera leaves it, `ReliefChoiceGate`) and chooses what to
- * draw from the tiles in whenever the camera, the tiles in or the rules change (each square from
- * the finest tile in over it, nothing before the base level is in), else moves its swaps on;
+ * draw from the tiles in the same way — for a view wider than the camera's, again once the
+ * camera has turned and moved through its margin, or the tiles in (at most every 100 ms) or the
+ * rules change (each square from the finest tile in over it, nothing before the base level is
+ * in) — else moves its swaps on;
  * {@link read} draws it, as one batched draw (`DataTileBatch`) with the relief's materials,
  * their vertex shader the data meshes' (data-tile-mesh-vertex.glsl), each tile's heights,
  * normals and layers in the store's texture slots for this renderer (`DataTilesSlots`), so it is
@@ -174,6 +175,12 @@ export class DataTilesView {
   };
   // What is loaded is chosen for: a view wider than the camera's, and the eye then.
   private readonly gate = new ReliefChoiceGate(CHOOSE_AHEAD);
+  // What is drawn is chosen for the same: a view wider than the camera's, chosen again once the
+  // camera has turned and moved through its margin (until 2026-12-14, every frame it moved:
+  // some 3.5 ms a frame orbiting, and the draws built again after each, 3 ms more); at once as
+  // tiles come or go, never a frame drawn coarser than the tiles in.
+  private readonly drawGate = new ReliefChoiceGate(1, 0);
+  private readonly drawView = new Matrix4();
   private readonly chosenView = new Matrix4();
   private readonly chosenEye = new Vector3();
   private chosenSeen = 0;
@@ -193,17 +200,20 @@ export class DataTilesView {
   private overviewLowest = 0;
   private readonly overviewSlots: number[] = [];
   private indexed = 0;
-  // What is drawn was last chosen for (DRAWN_FOR): chosen again once any of it changes.
-  private readonly drawnFor = new Float64Array(DRAWN_FOR).fill(NaN);
-  private readonly cameraView = new Matrix4();
   private rules = 0;
   private due = true;
   private highest = 0;
   private companionMs = 0;
   private chooseMs = 0;
   private selectMs = 0;
-  // The selection's version last drawn: drawn again once it changes.
+  // The selection's version last drawn: drawn again once it changes; and its swaps' blends
+  // last written, written in place once only they moved on.
   private readVersion = -1;
+  private readBlends = -1;
+  private readStore = -1;
+  // The squares last drawn swapping from where their swap started: their blends written as
+  // they move on, each to 1 as it ends.
+  private drewSwapping = new Set<number>();
   // What the last draws drew, for the stats; and the tiles they drew from.
   private drew = {
     drawn: 0,
@@ -324,7 +334,7 @@ export class DataTilesView {
     this.faces.mesh.material =
       this.under && materials.below ? materials.below : materials.above;
     // A new batch draws nothing until drawn again.
-    this.drawnFor.fill(NaN);
+    this.drawGate.reset();
     this.readVersion = -1;
     this.seeDue = true;
   }
@@ -460,21 +470,29 @@ export class DataTilesView {
       instance.due();
     }
 
-    // What is drawn: chosen again where the camera, the screen, the tiles in, the rules or the
-    // globe changed; else only its swaps move on. Nothing before the base level is in.
+    // What is drawn: chosen again where the camera left the view it was chosen for, or the
+    // screen, the tiles in, the rules, the globe, the ground handed out, the overview or how far
+    // can be seen changed; else only its swaps move on. Nothing before the base level is in.
     if (store.baseReady) {
-      this.cameraView.multiplyMatrices(
-        camera.projectionMatrix,
-        camera.matrixWorldInverse,
-      );
-      if (this.changed(heightPixels, seen, overview?.from ?? -1)) {
+      const reversed = isReversedDepth(camera);
+      const settings = `${heightPixels}|${this.rules}|${globe.version}|${selection.groundsVersion}|${reversed}|${overview ? 1 : 0}|${Math.round(Math.log(Math.max(seen, 1)) / SEEN_STEP)}`;
+      if (this.drawGate.due(settings, [], camera, store.version, now)) {
         const start = performance.now();
+        this.drawGate.choose(
+          settings,
+          [],
+          camera,
+          Math.max(Math.abs(altitude - ground), 1),
+          store.version,
+          now,
+          this.drawView,
+        );
         selection.choose({
           now,
           globe,
           eye: camera.position,
-          view: this.cameraView,
-          reversedDepth: isReversedDepth(camera),
+          view: this.drawView,
+          reversedDepth: reversed,
           perUnit,
           seen,
           overview,
@@ -504,10 +522,25 @@ export class DataTilesView {
         visible && ready && (!under || !!materials.below);
     }
     if (this.wire) this.wire.mesh.visible = visible && ready && !under;
-    if (ready && this.faces && selection.version !== this.readVersion) {
+    // Drawn again as the choice changes; and, while a tile found no slot, as tiles come and go
+    // (a choice again the same keeps what is drawn, and would never try it again).
+    const retry = this.drew.slotless > 0 && store.version !== this.readStore;
+    if (
+      ready &&
+      this.faces &&
+      (selection.version !== this.readVersion || retry)
+    ) {
       this.readVersion = selection.version;
+      this.readBlends = selection.blendVersion;
+      this.readStore = store.version;
       this.draw(selection.draws);
-    } else this.slots.touch(this.drewFrom);
+    } else {
+      this.slots.touch(this.drewFrom);
+      if (ready && this.faces && selection.blendVersion !== this.readBlends) {
+        this.readBlends = selection.blendVersion;
+        this.blend(selection.draws);
+      }
+    }
     this.indexOverview(ready && visible && this.overviewWanted);
     this.lowest = Math.min(this.drewLowest, this.overviewLowest, 0);
     this.told.lowest = this.lowest;
@@ -589,27 +622,6 @@ export class DataTilesView {
       this.indexed = indexed.length;
     } else if (tiles.length === 0) this.indexed = 0;
     told.beyond = wanted && this.indexed > 0;
-  }
-
-  // Whether what is drawn was chosen for anything else than now (DRAWN_FOR); noted if so.
-  private changed(heightPixels: number, seen: number, from: number): boolean {
-    const was = this.drawnFor;
-    const view = this.cameraView.elements;
-    let changed = false;
-    const note = (i: number, value: number) => {
-      if (was[i] === value) return;
-      was[i] = value;
-      changed = true;
-    };
-    for (let i = 0; i < 16; i++) note(i, view[i]);
-    note(16, heightPixels);
-    note(17, seen);
-    note(18, this.store.version);
-    note(19, this.rules);
-    note(20, this.globe.version);
-    note(21, this.selection.groundsVersion);
-    note(22, from);
-    return changed;
   }
 
   // The see-through regions where they lie now (a switch of the anchor moves them; a handful of
@@ -695,6 +707,7 @@ export class DataTilesView {
     let blending = 0;
     let slotless = 0;
     let lowest = 0;
+    const swapping = new Set<number>();
     for (const draw of draws) {
       const tile = store.get(draw.data);
       if (!tile) continue;
@@ -726,7 +739,10 @@ export class DataTilesView {
           : null;
       row[11] = start ? draw.blend : 1;
       row.set(NO_SOURCE, 12);
-      if (start) blending++;
+      if (start) {
+        blending++;
+        swapping.add(draw.key);
+      }
       // The most its triangles may lie off the data (texel 4): its mesh's error, the coarser
       // one's it morphs toward, and while it swaps, the surface it starts from.
       const { meshes } = tile;
@@ -761,6 +777,7 @@ export class DataTilesView {
       draw.row.set(skirts.subarray(4 * i, 4 * i + 4), 20),
     );
     this.drewFrom = drewFrom;
+    this.drewSwapping = swapping;
     this.drewKeys = batchDraws.map(draw => draw.key);
     this.drewLowest = lowest;
     this.seeDue = true;
@@ -775,6 +792,24 @@ export class DataTilesView {
       slotless,
       drawnFrom: new Set(drewFrom).size,
     };
+  }
+
+  // The swaps moved on, nothing else: each swapping square's blend written into its row in place
+  // (1 once its swap is done), as `draw` would write it — not every row, skirt and instance again
+  // for each frame of a swap (until 2026-12-14, some 3 ms a frame for ~150 ms after each tile in).
+  private blend(draws: readonly DataTileDraw[]) {
+    const swapping = this.drewSwapping;
+    if (swapping.size === 0) return;
+    let blending = 0;
+    for (const draw of draws) {
+      if (!swapping.has(draw.key)) continue;
+      const blend = draw.from !== null && draw.blend < 1 ? draw.blend : 1;
+      this.faces?.setBlend(draw.key, blend);
+      this.wire?.setBlend(draw.key, blend);
+      if (blend < 1) blending++;
+      else swapping.delete(draw.key);
+    }
+    this.drew = { ...this.drew, blending };
   }
 
   // A fill's square in the grid of the tile drawn there: its mesh drawn cut to it. Null for a

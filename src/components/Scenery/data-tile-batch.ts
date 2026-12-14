@@ -285,6 +285,19 @@ export class DataTileBatch {
   }
 
   /**
+   * A swap's blend moved on (`DataTileDraw.blend`, 1 once it is done): written into the row of
+   * the draw over square `key` in place, nothing else of it touched. False where it has none.
+   */
+  setBlend(key: number, blend: number): boolean {
+    const instance = this.instances.get(key);
+    if (!instance) return false;
+    const rows = this.draws.image.data as Float32Array;
+    rows[instance.id * DATA_DRAW_TEXELS * 4 + 11] = blend;
+    this.draws.needsUpdate = true;
+    return true;
+  }
+
+  /**
    * The draw over square `key` as last synced: its row (`draws`) and its triangles in the
    * batch's geometry (its first index, in elements, and how many); null where there is none.
    * For what draws the same triangles again (a draped layer, `GeoTileDataMirror`).

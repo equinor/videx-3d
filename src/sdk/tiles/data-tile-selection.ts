@@ -102,6 +102,33 @@ export function dataTileInfo(tile: DataTile): DataTileInfo {
   };
 }
 
+// Whether two lists of draws draw the same, in order: `true` exactly; `'drawn'` the same squares,
+// tiles, meshes, morphs and swaps, only the swaps' blends moved on; false otherwise.
+function sameDraws(
+  a: readonly DataTileDraw[],
+  b: readonly DataTileDraw[],
+): boolean | 'drawn' {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  let blends = true;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.key !== y.key ||
+      x.data !== y.data ||
+      x.mesh !== y.mesh ||
+      x.morph[0] !== y.morph[0] ||
+      x.morph[1] !== y.morph[1] ||
+      x.from !== y.from ||
+      x.fromMesh !== y.fromMesh
+    )
+      return false;
+    if (x.blend !== y.blend) blends = false;
+  }
+  return blends ? true : 'drawn';
+}
+
 /**
  * A view's selection over a store of data tiles (documents/tiles-redesign.md, "Tiles as a
  * service"): what the view wants loaded, as the frame on the companion answers it
@@ -109,14 +136,17 @@ export function dataTileInfo(tile: DataTile): DataTileInfo {
  * (`DataTileDrawing`, {@link choose} and {@link advance}), with where a swap's vertices start
  * ({@link startHeights}). What it holds — the answer's tiles, those drawn and those swaps start
  * from — and wants are told its store each time they change ({@link TileStore.use}). What it
- * draws is published as {@link draws}, {@link version} counting each change.
+ * draws is published as {@link draws}, {@link version} counting each choice and
+ * {@link blendVersion} each move of its swaps.
  */
 export class DataTileSelection {
   readonly drawing: DataTileDrawing;
   /** the last answer taken: what to keep in and load */
   loading: DataTileFrameOutput | null = null;
-  /** counts the changes to what it draws: a new choice, or swaps moved on */
+  /** counts the changes to what it draws: each new choice */
   version = 0;
+  /** counts the moves of its swaps' blends between choices (`advance`): only the draws' `blend` and `from` changed */
+  blendVersion = 0;
   /** counts the changes to the squares drawn, the tile or the mesh drawn over each: what lies on them is found again then */
   keysVersion = 0;
   // The squares drawn, by key, and every strict ancestor of them: where a point is looked for.
@@ -290,8 +320,11 @@ export class DataTileSelection {
   /**
    * What to draw for `view`, from the tiles in: each square chosen from the finest tile in over
    * it, its mesh by its distance, and the swaps begun or under way (`DataTileDrawing.choose`).
+   * Counted in {@link version} only where what is drawn changed: chosen again the same — most
+   * choices while the camera moves — at most its swaps' blends moved on ({@link blendVersion}).
    */
   choose(view: DataTileDrawView): readonly DataTileDraw[] {
+    const before = this.drawing.draws;
     const draws = this.drawing.choose(
       view,
       key => this.infos.get(key),
@@ -299,16 +332,18 @@ export class DataTileSelection {
     );
     this.drawn(draws);
     this.noteSquares(draws);
-    this.version++;
+    const same = sameDraws(before, draws);
+    if (same === 'drawn') this.blendVersion++;
+    else if (!same) this.version++;
     return draws;
   }
 
-  /** The swaps' blends at `now`, without choosing again: whether any moved. */
+  /** The swaps' blends at `now`, without choosing again: whether any moved. Counted in {@link blendVersion}, not {@link version}: what is drawn is the same, only its blends moved on. */
   advance(now: number): boolean {
     const moved = this.drawing.advance(now);
     if (moved) {
       this.drawn(this.drawing.draws);
-      this.version++;
+      this.blendVersion++;
     }
     return moved;
   }

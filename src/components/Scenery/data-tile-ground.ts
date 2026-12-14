@@ -262,21 +262,16 @@ export class DataTileGround implements HeightFieldClip {
     const kept = new Set<string>();
     let margin = 0;
     let lowest = Infinity;
-    // Grown on the way: the texture is new, and goes up whole.
-    let grew = false;
     const take = ({ key, tile, mesh }: GroundSquare): HeightFieldTile => {
       const name = `${idOf(tile)}|${mesh}|${key}`;
       kept.add(name);
       let slot = this.slots.get(name);
       if (slot === undefined) {
-        if (this.free.length === 0) {
-          this.grow();
-          grew = true;
-        }
+        if (this.free.length === 0) this.grow();
         slot = this.free.pop()!;
         this.slots.set(name, slot);
         bakeDataTileGround(tile, mesh, key, this.data, slot * AREA);
-        if (!grew) this.texture.addLayerUpdate(slot);
+        this.texture.addLayerUpdate(slot);
         this.texture.needsUpdate = true;
       }
       margin = Math.max(margin, tile.meshes[mesh].error);
@@ -329,7 +324,8 @@ export class DataTileGround implements HeightFieldClip {
     params.set(this.live ? 1 : 0, level, level + lowest, DATA_TILE_CELLS);
   }
 
-  // Twice the layers, those baked kept: a new texture, uploaded whole.
+  // Twice the layers, those baked kept: a new texture, with only the layers baked sent up (the
+  // new half is written as squares are baked into it).
   private grow() {
     const layers = this.data.length / AREA;
     const data = new Float32Array(AREA * layers * 2);
@@ -337,6 +333,7 @@ export class DataTileGround implements HeightFieldClip {
     this.data = data;
     this.texture.dispose();
     this.texture = this.createTexture(layers * 2);
+    for (let slot = 0; slot < layers; slot++) this.texture.addLayerUpdate(slot);
     this.uniforms.heightClipTiles.value = this.texture;
     for (let slot = layers * 2 - 1; slot >= layers; slot--)
       this.free.push(slot);

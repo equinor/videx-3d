@@ -11,10 +11,10 @@ export const RELIEF_CHOICE_MARGIN = 0.25;
 export const RELIEF_CHOICE_ARRIVALS_MS = 100;
 
 /**
- * When what the relief's tiles load is chosen again (`DataTilesView`, on the companion's frame):
- * what it was last chosen for — the settings (`key`), the objects it was chosen with (`deps`, by
- * identity), the camera's pose and the tiles in then — and the view it was chosen for, wider than
- * the camera's.
+ * When the relief's tiles are chosen again (`DataTilesView`: what to load, on the companion's
+ * frame, and what to draw, on the main thread): what it was last chosen for — the settings
+ * (`key`), the objects it was chosen with (`deps`, by identity), the camera's pose and the tiles
+ * in then — and the view it was chosen for, wider than the camera's.
  */
 export class ReliefChoiceGate {
   private key = '';
@@ -33,12 +33,22 @@ export class ReliefChoiceGate {
    * @param ahead the share of the margin the camera may turn and move through before it chooses
    * again: under 1, the choice is made before the camera leaves the view it was made for, so an
    * answer that comes a frame or more later still covers it. Default 1
+   * @param arrivalsMs how soon after the last choice tiles coming or going choose again. Default
+   * `RELIEF_CHOICE_ARRIVALS_MS`; 0 at once (what is drawn: never a frame coarser than the tiles in)
    */
-  constructor(private readonly ahead = 1) {}
+  constructor(
+    private readonly ahead = 1,
+    private readonly arrivalsMs = RELIEF_CHOICE_ARRIVALS_MS,
+  ) {}
 
   /** How far the camera may turn (radians, its moves over its height counted in) from where it last chose: what the view chosen for covers. 0 for a camera other than perspective. */
   get margin(): number {
     return this.turn;
+  }
+
+  /** Choose again at the next {@link due}, whatever changed. */
+  reset() {
+    this.key = '';
   }
 
   /** Whether to choose again: the settings or objects changed, the camera left the view chosen for, or tiles came in or went. */
@@ -57,7 +67,7 @@ export class ReliefChoiceGate {
       camera.quaternion.angleTo(this.quaternion) +
         camera.position.distanceTo(this.position) / this.height >
         this.turn * this.ahead ||
-      (changes !== this.changes && now - this.at >= RELIEF_CHOICE_ARRIVALS_MS)
+      (changes !== this.changes && now - this.at >= this.arrivalsMs)
     );
   }
 

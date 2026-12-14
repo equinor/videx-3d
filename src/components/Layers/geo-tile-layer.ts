@@ -190,6 +190,9 @@ export class GeoTileTextures {
     this.texture.minFilter = filtered;
     this.texture.generateMipmaps = false;
     this.texture.unpackAlignment = 1;
+    // Allocated whole at the first upload, only a layer of it sent: every slot is written as a
+    // tile is put in it.
+    this.texture.addLayerUpdate(0);
     this.texture.needsUpdate = true;
     for (let slot = slots - 1; slot >= 0; slot--) this.free.push(slot);
   }

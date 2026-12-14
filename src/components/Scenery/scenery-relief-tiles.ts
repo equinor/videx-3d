@@ -87,7 +87,6 @@ export class SceneryReliefTileTextures {
     this.heights.minFilter = NearestFilter;
     this.heights.magFilter = NearestFilter;
     this.heights.generateMipmaps = false;
-    this.heights.needsUpdate = true;
     this.normals = new DataArrayTexture(
       new Uint16Array(area * 2 * slots),
       this.nodes,
@@ -99,7 +98,6 @@ export class SceneryReliefTileTextures {
     this.normals.minFilter = LinearFilter;
     this.normals.magFilter = LinearFilter;
     this.normals.generateMipmaps = false;
-    this.normals.needsUpdate = true;
     this.layers = new DataArrayTexture(
       new Uint8Array(area * slots),
       this.nodes,
@@ -112,7 +110,12 @@ export class SceneryReliefTileTextures {
     this.layers.magFilter = NearestFilter;
     this.layers.generateMipmaps = false;
     this.layers.unpackAlignment = 1;
-    this.layers.needsUpdate = true;
+    // Allocated whole on the GPU at the first upload, but only a layer of it sent: every slot is
+    // written as a tile is put in it (a whole array of zeros was some 79 MB, 30 ms, 2026-12-14).
+    for (const texture of [this.heights, this.normals, this.layers]) {
+      texture.addLayerUpdate(0);
+      texture.needsUpdate = true;
+    }
     for (let slot = slots - 1; slot >= 0; slot--) this.free.push(slot);
   }
 

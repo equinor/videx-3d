@@ -390,6 +390,31 @@ describe.skipIf(!HAS_RELIEF_DATA)(
       expect(worst, where).toBeLessThan(TOLERANCE);
     }, 120_000);
 
+    it('counts a choice in its version only where what is drawn changed', async () => {
+      await h.settle(V2);
+      // Settled: no swap under way, so a choice for the same view draws the same.
+      const view = () => ({
+        now: h.now,
+        globe,
+        eye,
+        view: h.camera.projectionMatrix
+          .clone()
+          .multiply(h.camera.matrixWorldInverse),
+        reversedDepth: false,
+        perUnit: 1000,
+        seen: 1e6,
+      });
+      selection.choose(view());
+      const { version, blendVersion } = selection;
+      selection.choose(view());
+      expect(selection.version).toBe(version);
+      expect(selection.blendVersion).toBe(blendVersion);
+      // Another view: drawn otherwise, counted.
+      await h.settle(V1);
+      selection.choose(view());
+      expect(selection.version).toBeGreaterThan(version);
+    }, 120_000);
+
     it('found over several updates against a deadline, as at once', async () => {
       await h.settle(V2);
       const list = around(V1.look!, 0.03, 0.06, 30);
