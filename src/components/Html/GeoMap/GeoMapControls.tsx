@@ -108,11 +108,16 @@ const Compass = ({ title, onClick }: CompassProps) => {
   );
 };
 
-// The ground across the map's shorter side.
+// The ground across the map's shorter side, at its middle.
 const Extent = () => {
   const extent = useRef<HTMLDivElement>(null);
-  useGeoMapFrame(({ extent: across }) =>
-    setHudText(extent.current, formatHudDistance(across)),
+  useGeoMapFrame(({ view }) =>
+    setHudText(
+      extent.current,
+      formatHudDistance(
+        view.metresPerPixel * Math.max(Math.min(view.size[0], view.size[1]), 1),
+      ),
+    ),
   );
   return <div ref={extent} style={HUD_LABEL} />;
 };

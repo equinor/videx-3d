@@ -32,7 +32,12 @@ export type GeoMapProjection = GeoMapKind | 'auto';
 export type GeoMapView = {
   /** longitude and latitude at the middle, degrees */
   center: Vec2;
-  /** ground metres across the map's shorter side */
+  /**
+   * how far it is zoomed: ground metres across the map's shorter side at the latitude of the
+   * frame's origin. A pan keeps it: in the scene's map, Equal Earth and Lambert the middle
+   * shows that much ground anywhere, in Web Mercator it is scaled with the latitude as the
+   * projection scales the Earth (`geoMapScaleAt`), so the map pans without zooming
+   */
   extent: number;
   /**
    * radians clockwise from the map's north to its up: 0 north-up (the scene's grid north in
@@ -48,6 +53,11 @@ export const GEO_MAP_PROJECTION_FADE = 0.3;
 const GLOBAL_HYSTERESIS = 0.8;
 // Ground metres a degree of latitude spans, on a sphere of the Earth's mean radius.
 export const METRES_PER_DEGREE = (6371008.8 * Math.PI) / 180;
+/**
+ * The most degrees of latitude a map in `'lambert-conformal-conic'` spans across its longer
+ * side (some 6700 km): the projection of a region, a continent at most, it zooms out no further.
+ */
+export const LAMBERT_MAX_SPAN = 60;
 // A pixel's fraction the view may drift by before it is drawn again.
 const MOVE_PIXELS = 0.25;
 
@@ -55,8 +65,13 @@ const MOVE_PIXELS = 0.25;
 export type GeoMapViewInput = {
   /** longitude and latitude at the middle */
   lonLat: Vec2;
-  /** ground metres across the shorter side */
+  /** ground metres across the shorter side at `referenceLatitude` */
   extent: number;
+  /**
+   * the latitude `extent` is measured at (the frame's origin's, for a map that pans without
+   * zooming); omitted, the middle's
+   */
+  referenceLatitude?: number;
   /** pixels */
   size: Vec2;
   /** radians clockwise from north to up */
@@ -71,13 +86,28 @@ export type GeoMapViewInput = {
 };
 
 /**
+ * How much a map drawn in `kind` scales the Earth at `latitude`: plane metres per ground metre
+ * (Web Mercator's 1 / cos φ; Equal Earth's, by area, 1). 1 in the scene's map, and in a Lambert
+ * cone, which follows the view so is near true to scale about its middle wherever it pans.
+ * A map's zoom is held as the ground at one latitude, scaled by this to the others: the plane's
+ * metres per pixel stay the same as it pans.
+ */
+export function geoMapScaleAt(kind: GeoMapKind, latitude: number): number {
+  return kind === 'web-mercator' || kind === 'equal-earth'
+    ? mapProjectionScale(MAP_PROJECTIONS[kind], 0, latitude)
+    : 1;
+}
+
+/**
  * The view a map draws: about `lonLat`, in the scene's map (its X/Z) or in a projection's
  * plane about the meridian there, so the antimeridian lies at the map's edge; up its north
- * turned by `rotation`, or the scene's direction `upScene` carried into it.
+ * turned by `rotation`, or the scene's direction `upScene` carried into it. Its ground across
+ * is `extent` scaled from `referenceLatitude` to the middle's ({@link geoMapScaleAt}).
  */
 export function geoMapView({
   lonLat,
   extent,
+  referenceLatitude,
   size,
   rotation,
   upScene,
@@ -87,7 +117,12 @@ export function geoMapView({
   lambertParallels,
 }: GeoMapViewInput): MapView {
   const [longitude, latitude] = lonLat;
-  const metresPerPixel = mapViewMetresPerPixel(extent, size);
+  const ground =
+    referenceLatitude === undefined || referenceLatitude === latitude
+      ? extent
+      : (extent * geoMapScaleAt(kind, referenceLatitude)) /
+        geoMapScaleAt(kind, latitude);
+  const metresPerPixel = mapViewMetresPerPixel(ground, size);
   const center = toXZ(longitude, latitude);
   // North turned clockwise: X east, Z south.
   const turned: Vec2 = [Math.sin(rotation), -Math.cos(rotation)];
@@ -167,16 +202,27 @@ const KEEP_WORLD_HALVINGS = 32;
  * globe where the globe is taller than it, the globe inside the frame where it is not; the
  * middle moved toward the equator until it is. East–west the plane follows the middle's
  * meridian, so the globe turns under a pan and never leaves. `input` as is in the scene's map,
- * which holds about its frame only.
+ * which holds about its frame only. The extent returned is measured as `input`'s (at its
+ * `referenceLatitude`): a middle moved toward the equator keeps the zoom the map is drawn at.
+ * A Lambert cone, a region's projection, zooms out no further than {@link LAMBERT_MAX_SPAN}.
  */
 export function geoMapKeepWorld(input: GeoMapViewInput): {
   lonLat: Vec2;
   extent: number;
 } {
-  const { lonLat, extent: wanted } = input;
+  const { lonLat } = input;
+  let wanted = input.extent;
   const [width, height] = input.size;
   if (input.kind === 'scene' || !(width >= 1 && height >= 1))
     return { lonLat, extent: wanted };
+  // A Lambert cone is a region's: zoomed out no further than its span (its extent ground
+  // metres at the middle, the cone following the view about it).
+  if (input.kind === 'lambert-conformal-conic')
+    wanted = Math.min(
+      wanted,
+      (LAMBERT_MAX_SPAN * METRES_PER_DEGREE * Math.min(width, height)) /
+        Math.max(width, height),
+    );
   // At a latitude: the extent kept there, the latitude as the projection holds it, and whether
   // the frame keeps the globe there north–south.
   const at = (latitude: number) => {

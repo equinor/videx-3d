@@ -1,4 +1,8 @@
-import { mapProjectionScale, type MapPlane } from './map-projections';
+import {
+  mapProjectionScale,
+  splitAtMapEdge,
+  type MapPlane,
+} from './map-projections';
 import type { Vec2, Vec3 } from '../types/common';
 
 // ⚠️ Free of three.js, like the frames: this is plain 2D math.
@@ -184,6 +188,51 @@ export function mapViewPlaneToPixel(view: MapView, u: number, v: number): Vec2 {
   const right = -dx * view.up[1] + dz * view.up[0];
   const ahead = dx * view.up[0] + dz * view.up[1];
   return [view.size[0] / 2 + right / step, view.size[1] / 2 - ahead / step];
+}
+
+/**
+ * `view` with its points placed about `longitude` (`MapPlane.nearTo`): what lies about it —
+ * a field's data — is drawn together on one side of the map's edge, past the edge if it lies
+ * across it, rather than split between its sides. `view` itself in the scene's map, which has
+ * no edge, and for `undefined` in a projection.
+ *
+ * @group Utils
+ */
+export function mapViewNear(
+  view: MapView,
+  longitude: number | undefined,
+): MapView {
+  const projected = view.projected;
+  if (!projected || projected.plane.near === longitude) return view;
+  return {
+    ...view,
+    projected: { ...projected, plane: projected.plane.nearTo(longitude) },
+  };
+}
+
+/**
+ * A line of the Earth (longitude and latitude, each step taken the short way round) in pixels
+ * on `view`, in runs: in a projection cut at the map's edge (`splitAtMapEdge`), each run drawn
+ * to the edge on its own side, none across the map; in the scene's map (`toXZ`), one run. What
+ * lines spanning the world (a graticule, zones) are drawn as.
+ *
+ * @group Utils
+ */
+export function mapViewLonLatRuns(
+  view: MapView,
+  line: readonly Vec2[],
+  toXZ: (longitude: number, latitude: number) => Vec2,
+): Vec2[][] {
+  const projected = view.projected;
+  if (!projected)
+    return [line.map(([lon, lat]) => mapViewToPixel(view, ...toXZ(lon, lat)))];
+  const { projection, meridian } = projected.plane;
+  return splitAtMapEdge(line, meridian).map(run =>
+    run.map(([dLon, lat]) => {
+      const [u, n] = projection.forward(dLon, lat);
+      return mapViewPlaneToPixel(view, u, -n);
+    }),
+  );
 }
 
 /**

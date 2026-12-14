@@ -77,7 +77,8 @@ camera's markers, `GeoMapPoints`, `GeoMapPolyline`, the twins of the scene's lay
 
 ## Zoom
 
-`zooms` are the host's own extents in metres across the map's shorter side, ascending: any
+`zooms` are the host's own extents in metres across the map's shorter side (at the frame's
+latitude: `GeoMapView.extent`), ascending: any
 list, with the default (1, 5, 25, 100 and 1000 km) only when none is given. The map zooms
 between the least and the most of them.
 

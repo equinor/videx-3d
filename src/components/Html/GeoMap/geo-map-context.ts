@@ -41,9 +41,23 @@ export type GeoMapCameraState = {
  * @group Components
  */
 export type GeoMapState = {
-  /** the ground the map shows: its middle, which way is up, its scale, and its projection */
+  /**
+   * the ground the map shows: its middle, which way is up, its scale, and its projection; in a
+   * projection of the whole world, its points placed about the frame's longitude
+   * (`mapViewNear`), so the field's data — layers, markers — is drawn together on one side of
+   * the map's edge, past the edge where it lies across it, never split between its sides
+   */
   view: MapView;
-  /** ground metres across the shorter side of the map */
+  /**
+   * `view` with its points placed about the map's middle: for what spans the world (a
+   * graticule, zones), drawn in runs cut at the edge (`mapViewLonLatRuns`)
+   */
+  worldView: MapView;
+  /**
+   * how far the map is zoomed (`GeoMapView.extent`): ground metres across its shorter side at
+   * the frame's latitude, which a pan leaves as it is; what the layers' bands are measured
+   * against. The ground across the middle is the `view`'s (its `metresPerPixel`)
+   */
   extent: number;
   /** how far the map's north is from its up, in radians clockwise: what a compass turns by */
   northAngle: number;

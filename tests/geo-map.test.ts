@@ -4,9 +4,12 @@ import {
   geoMapKeepWorld,
   geoMapKindFor,
   geoMapNorthAngle,
+  geoMapScaleAt,
   geoMapView,
   geoMapViewMoved,
+  LAMBERT_MAX_SPAN,
   lonLatDelta,
+  METRES_PER_DEGREE,
   offsetLonLat,
   type GeoMapKind,
 } from '../src/components/Html/GeoMap/geo-map-view';
@@ -85,6 +88,36 @@ describe('geoMapView', () => {
     const view = geoMapView({ ...input('equal-earth'), upScene: [1, 0] });
     expect(view.up[0]).toBeGreaterThan(0.95);
   });
+
+  it('pans without zooming: its extent measured at the reference latitude', () => {
+    // The plane's metres per pixel, and the ground's, about a middle at `latitude`.
+    const at = (kind: GeoMapKind, latitude: number) => {
+      const view = geoMapView({
+        ...input(kind, [2, latitude]),
+        referenceLatitude: 58,
+      });
+      return {
+        plane: view.metresPerPixel * (view.projected?.scale ?? 1),
+        ground: view.metresPerPixel,
+      };
+    };
+    const mercator = [0, 58, 75].map(latitude => at('web-mercator', latitude));
+    for (const { plane } of mercator)
+      expect(plane / mercator[0].plane).toBeCloseTo(1, 9);
+    // The extent's ground at the reference, and 1 / cos 58° (1.89) times as much at the equator.
+    expect(mercator[1].ground).toBeCloseTo(1000, 9);
+    expect(mercator[0].ground / mercator[1].ground).toBeCloseTo(
+      1 / Math.cos((58 * Math.PI) / 180),
+      3,
+    );
+    // The other maps show the extent's ground at the middle wherever it is.
+    for (const kind of ['scene', 'lambert-conformal-conic'] as const)
+      expect(at(kind, 0).ground).toBe(1000);
+    expect(at('equal-earth', 0).ground).toBeCloseTo(1000, 1);
+    expect(
+      geoMapScaleAt('web-mercator', 60) / geoMapScaleAt('web-mercator', 0),
+    ).toBeCloseTo(2, 3);
+  });
 });
 
 describe('geoMapKindFor', () => {
@@ -151,11 +184,40 @@ describe('geoMapKeepWorld', () => {
     expect(geoMapKeepWorld(inside)).toEqual({ lonLat: [2, 58], extent: 2e6 });
   });
 
+  it('keeps the plane’s zoom as it moves the middle off the edge, the extent measured elsewhere', () => {
+    const asked = {
+      ...input('web-mercator', [2, 84], 2e6),
+      referenceLatitude: 58,
+    };
+    const step = (lonLat: Vec2, extent: number) => {
+      const view = geoMapView({ ...asked, lonLat, extent });
+      return view.metresPerPixel * view.projected!.scale;
+    };
+    const kept = geoMapKeepWorld(asked);
+    expect(kept.lonLat[1]).toBeLessThan(84);
+    expect(kept.extent).toBe(2e6);
+    expect(step(kept.lonLat, kept.extent) / step([2, 84], 2e6)).toBeCloseTo(
+      1,
+      9,
+    );
+  });
+
   it('leaves the scene’s map as it is', () => {
     expect(geoMapKeepWorld(input('scene', [2, 89], 1e9))).toEqual({
       lonLat: [2, 89],
       extent: 1e9,
     });
+  });
+
+  it('zooms a Lambert cone out no further than its span', () => {
+    const lambert = (extent: number) =>
+      geoMapKeepWorld(input('lambert-conformal-conic', [2, 58], extent));
+    // 400 × 200: 60° across the longer side, the extent across the shorter half of it.
+    expect(lambert(4e7).extent).toBeCloseTo(
+      (LAMBERT_MAX_SPAN * METRES_PER_DEGREE) / 2,
+      3,
+    );
+    expect(lambert(2e6)).toEqual({ lonLat: [2, 58], extent: 2e6 });
   });
 });
 

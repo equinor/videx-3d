@@ -6,6 +6,7 @@ import {
   lambertParallelsFor,
   mapPlane,
   mapProjectionScale,
+  splitAtMapEdge,
   webMercator,
   WEB_MERCATOR_MAX_LATITUDE,
 } from '../src/sdk/projection/map-projections';
@@ -141,6 +142,19 @@ describe('lambertConformalConic', () => {
   it('takes its parallels a sixth in from the edges', () => {
     expect(lambertParallelsFor(58, 30)).toEqual([48, 68]);
   });
+
+  it('keeps its parallels in the middle’s hemisphere, 10° to 80° from the equator', () => {
+    // Zoomed far out from the field: not across the equator, nor at the pole.
+    expect(lambertParallelsFor(58, 300)).toEqual([10, 80]);
+    // About the equator: a northern cone; south of it, a southern one.
+    expect(lambertParallelsFor(0, 30)).toEqual([10, 10]);
+    expect(lambertParallelsFor(-30, 60)).toEqual([-50, -10]);
+    // Never flat enough to be Mercator.
+    const [p1, p2] = lambertParallelsFor(2, 60);
+    expect(lambertConformalConic([p1, p2], 2).name).toBe(
+      'lambert-conformal-conic',
+    );
+  });
 });
 
 // A scene of 100 km a degree, about 0°, 0°: X east, Z south.
@@ -165,6 +179,81 @@ describe('mapPlane', () => {
     // 175°W is 15° east of 170°E.
     const [u] = plane.toPlane(-175e5, 0);
     expect(u).toBeCloseTo(webMercator.forward(15, 0)[0], 3);
+  });
+
+  it('keeps what lies about `near` together on its side of the edge', () => {
+    // Drawn about 180°: its edge on the Greenwich meridian, a field on it at 2°E.
+    const plane = mapPlane(webMercator, 180, toLonLat, toXZ);
+    const x = (p: typeof plane, longitude: number) =>
+      p.fromLonLat(longitude, 58)[0];
+    // Mercator's east at `d` degrees from the meridian.
+    const at = (d: number) => webMercator.forward(d, 0)[0];
+    // Wrapped about the meridian, a line from 2°W to 2°E is split across the map.
+    expect(x(plane, -2)).toBeCloseTo(at(178), 3);
+    expect(x(plane, 2)).toBeCloseTo(at(-178), 3);
+    // About the field: whole on the west side, past the edge where it lies across it.
+    const near = plane.nearTo(2);
+    expect(x(near, 2)).toBeCloseTo(at(-178), 3);
+    expect(x(near, -2)).toBeCloseTo(at(-182), 3);
+    // About 2°W instead: whole on the east side.
+    expect(x(plane.nearTo(-2), 2)).toBeCloseTo(at(182), 3);
+    // Points far from it are placed the short way round from it.
+    expect(x(near, 175)).toBeCloseTo(at(-5), 3);
+    // Without `near`: as about the meridian.
+    expect(x(plane.nearTo(undefined), -2)).toBe(x(plane, -2));
+  });
+});
+
+describe('splitAtMapEdge', () => {
+  it('cuts a line where it crosses the edge, each run ending on it', () => {
+    // About 180°: the edge on the Greenwich meridian, crossed between 2°W and 2°E.
+    const runs = splitAtMapEdge(
+      [
+        [-4, 60],
+        [-2, 60],
+        [2, 62],
+        [4, 62],
+      ],
+      180,
+    );
+    expect(runs).toEqual([
+      [
+        [176, 60],
+        [178, 60],
+        [180, 61],
+      ],
+      [
+        [-180, 61],
+        [-178, 62],
+        [-176, 62],
+      ],
+    ]);
+  });
+
+  it('keeps a parallel spanning the world whole, from edge to edge', () => {
+    const line: Vec2[] = [];
+    for (let k = 0; k <= 8; k++) line.push([-170 + k * 45, 30]);
+    const runs = splitAtMapEdge(line, 10);
+    expect(runs.length).toBe(1);
+    expect(runs[0][0][0]).toBe(-180);
+    expect(runs[0][runs[0].length - 1][0]).toBe(180);
+  });
+
+  it('leaves a line off the edge as it is, from the meridian', () => {
+    expect(
+      splitAtMapEdge(
+        [
+          [170, 0],
+          [-175, 5],
+        ],
+        170,
+      ),
+    ).toEqual([
+      [
+        [0, 0],
+        [15, 5],
+      ],
+    ]);
   });
 });
 

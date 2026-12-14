@@ -5,6 +5,7 @@ import {
   easeMapExtent,
   mapViewLonLatAt,
   mapViewLonLatToPixel,
+  mapViewNear,
   type MapView,
 } from '../../../sdk/projection/map-view';
 import type { Vec2 } from '../../../sdk/types/common';
@@ -159,9 +160,13 @@ export class GeoMapController {
   // The map's own view: where it is when it follows nothing.
   private center: Vec2 = [0, 0];
   private rotation = 0;
-  // The extent shown, easing toward the one asked for.
+  // The extent shown, easing toward the one asked for: the zoom, ground metres across at the
+  // frame's latitude (GeoMapView.extent), which a pan leaves as it is.
   private extent = NaN;
   private extentTarget = 50000;
+  // The frame's origin's longitude and latitude: where the extent is measured, and what the
+  // field's data is drawn about; undefined without a frame.
+  private frameLonLat: Vec2 | undefined = undefined;
   private follow: GeoMapFollow | null = null;
   // While following: how far the user panned it from what it follows, in degrees.
   private panOffset: Vec2 = [0, 0];
@@ -217,8 +222,15 @@ export class GeoMapController {
       Object.assign(this.canvases[tier].style, fill, { display: 'none' });
       host.appendChild(this.canvases[tier]);
     }
+    const initial: MapView = {
+      center: [0, 0],
+      up: [0, -1],
+      metresPerPixel: 1,
+      size: [1, 1],
+    };
     this.store = new GeoMapStore({
-      view: { center: [0, 0], up: [0, -1], metresPerPixel: 1, size: [1, 1] },
+      view: initial,
+      worldView: initial,
       extent: 1,
       northAngle: 0,
       kind: 'scene',
@@ -256,7 +268,7 @@ export class GeoMapController {
     return this.element;
   }
 
-  /** The extent shown now, metres across the shorter side; NaN before the first frame. */
+  /** The extent shown now, the zoom (`GeoMapView.extent`); NaN before the first frame. */
   get extentNow() {
     return this.extent;
   }
@@ -273,6 +285,7 @@ export class GeoMapController {
   setOptions(options: GeoMapOptions) {
     const before = this.options;
     this.options = options;
+    this.frameLonLat = options.toLonLat?.(0, 0);
     this.reliefSlot.style.opacity = String(options.opacity);
     this.extentTarget = this.clamp(this.extentTarget);
     if (
@@ -781,6 +794,7 @@ export class GeoMapController {
     return {
       lonLat,
       extent,
+      referenceLatitude: this.frameLonLat?.[1],
       size: this.size,
       rotation: this.rotation,
       upScene: this.follow?.upScene ?? null,
@@ -800,8 +814,9 @@ export class GeoMapController {
     let lonLat = this.centerNow();
     let view = this.buildView(lonLat, kind, o);
     // A zoom about a point: the middle moved so its ground stays under its pixel. Moving the
-    // middle changes a projection's scale there (Mercator's grows toward the poles): a few
-    // steps bring it in.
+    // middle may change the scale there (the scene's map far from its frame's meridian, a
+    // Lambert cone following the view; not Web Mercator, whose zoom is held in its plane): a
+    // few steps bring it in.
     const anchor = this.anchor;
     if (anchor && !this.follow) {
       for (let k = 0; k < 4; k++) {
@@ -873,13 +888,16 @@ export class GeoMapController {
     }
   }
 
-  // The state the layers are told, made once a frame.
+  // The state the layers are told, made once a frame: the view the field's data is drawn in
+  // placed about the frame's longitude, so it stays together on one side of the map's edge.
   private state(o: GeoMapOptions): GeoMapState {
     if (this.stateNow) return this.stateNow;
-    const view = this.drawn!;
+    const worldView = this.drawn!;
+    const view = mapViewNear(worldView, this.frameLonLat?.[0]);
     const camera = this.camera;
     this.stateNow = {
       view,
+      worldView,
       extent: this.extent,
       northAngle: geoMapNorthAngle(view),
       kind: this.kind ?? 'scene',

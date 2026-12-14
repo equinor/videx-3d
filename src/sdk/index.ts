@@ -105,8 +105,10 @@ export * from './projection/globe-views';
 export {
   mapViewFromPixel,
   mapViewLonLatAt,
+  mapViewLonLatRuns,
   mapViewLonLatToPixel,
   mapViewMetresPerPixel,
+  mapViewNear,
   mapViewToPixel,
   type MapOrientation,
   type MapSurface,

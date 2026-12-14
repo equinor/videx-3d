@@ -13,7 +13,10 @@ import {
   graticuleStep,
   type GraticuleStyle,
 } from '../../../../sdk/materials/graticule';
-import { mapViewLonLatToPixel } from '../../../../sdk/projection/map-view';
+import {
+  mapViewLonLatRuns,
+  mapViewLonLatToPixel,
+} from '../../../../sdk/projection/map-view';
 import type { Vec2 } from '../../../../sdk/types/common';
 import { graticuleLabelText } from '../../../Layers/graticule-labels';
 import {
@@ -58,10 +61,9 @@ function lonLatLine(a: Vec2, b: Vec2, n: number): Vec2[] {
   return points;
 }
 
-const pixelsOf = (state: GeoMapState, line: Vec2[]): Vec2[] =>
-  line.map(([lon, lat]) =>
-    mapViewLonLatToPixel(state.view, lon, lat, state.toXZ),
-  );
+// A line spanning the world in pixels: runs cut at the map's edge, none drawn across the map.
+const runsOf = (state: GeoMapState, line: Vec2[]): Vec2[][] =>
+  mapViewLonLatRuns(state.worldView, line, state.toXZ);
 
 type Box = [number, number, number, number];
 
@@ -69,14 +71,14 @@ type Box = [number, number, number, number];
 // toward the poles as the scene's graticule thins them; with where to name each.
 function latLonLines(state: GeoMapState, box: Box, step: number) {
   const [west, south, east, north] = box;
-  const lines: { pixels: Vec2[]; text: string; meridian: boolean }[] = [];
+  const lines: { runs: Vec2[][]; text: string; meridian: boolean }[] = [];
   const top = Math.min(north, 90);
   const bottom = Math.max(south, -90);
   for (let k = Math.ceil(bottom / step); k * step <= top + 1e-9; k++) {
     const lat = k * step;
     if (Math.abs(lat) >= 90) continue;
     lines.push({
-      pixels: pixelsOf(state, lonLatLine([west, lat], [east, lat], SEGMENTS)),
+      runs: runsOf(state, lonLatLine([west, lat], [east, lat], SEGMENTS)),
       text: graticuleLabelText(lat, step, 'lat'),
       meridian: false,
     });
@@ -91,7 +93,7 @@ function latLonLines(state: GeoMapState, box: Box, step: number) {
     const flush = () => {
       if (run.length > 1) {
         lines.push({
-          pixels: pixelsOf(state, run),
+          runs: runsOf(state, run),
           text: named ? '' : graticuleLabelText(wrap(lon), step, 'lon'),
           meridian: true,
         });
@@ -174,7 +176,8 @@ export const GeoMapGraticule = ({
         state.heightPerExtent,
       );
       if (shown <= 0) return;
-      const { view } = state;
+      // Lines spanning the world: drawn about the map's middle, cut at its edge.
+      const view = state.worldView;
       const [width, height] = view.size;
       const middle = view.lonLat ?? state.toLonLat(...view.center);
       const box: Box = mapViewLonLatBox(view, state.toLonLat) ?? [
@@ -184,6 +187,10 @@ export const GeoMapGraticule = ({
         85,
       ];
       const clip = mapClipRect(view);
+      const trace = (line: Vec2[]) => {
+        for (const run of runsOf(state, line))
+          traceMapPixels(ctx, run, false, clip);
+      };
       const spacer = state.labelSpacer;
       const stroke = (style: GraticuleStyle, alpha: number) =>
         paintMapPath(ctx, {
@@ -231,25 +238,11 @@ export const GeoMapGraticule = ({
             const key = `${lon}:${cell.south}`;
             if (seen.has(key)) continue;
             seen.add(key);
-            traceMapPixels(
-              ctx,
-              pixelsOf(
-                state,
-                lonLatLine([lon, cell.south], [lon, cell.north], 8),
-              ),
-              false,
-              clip,
-            );
+            trace(lonLatLine([lon, cell.south], [lon, cell.north], 8));
           }
           if (!meridiansOnly)
-            traceMapPixels(
-              ctx,
-              pixelsOf(
-                state,
-                lonLatLine([cell.west, cell.south], [cell.east, cell.south], 8),
-              ),
-              false,
-              clip,
+            trace(
+              lonLatLine([cell.west, cell.south], [cell.east, cell.south], 8),
             );
         }
         stroke(style, 1);
@@ -273,24 +266,27 @@ export const GeoMapGraticule = ({
 
       const latLonStyle = styles.latLon;
       if (latLonStyle) {
-        // The step by how far the map is zoomed: degrees of latitude a pixel spans.
+        // The step by how far the map is zoomed: degrees a pixel spans in its plane (Web
+        // Mercator's held as it pans), so the lines do not change step under a pan.
         const fixed = latLonStyle.interval ?? 0;
         const step =
           fixed > 0
             ? { step: fixed, finer: fixed, weight: 0 }
             : graticuleStep(
-                view.metresPerPixel / METRES_PER_DEGREE,
+                (view.metresPerPixel * (view.projected?.scale ?? 1)) /
+                  METRES_PER_DEGREE,
                 latLonStyle.minSpacing,
               );
         if (step.weight > 0 && step.finer !== step.step) {
           ctx.beginPath();
           for (const line of latLonLines(state, box, step.finer))
-            traceMapPixels(ctx, line.pixels, false, clip);
+            for (const run of line.runs) traceMapPixels(ctx, run, false, clip);
           stroke(latLonStyle, step.weight);
         }
         const lines = latLonLines(state, box, step.step);
         ctx.beginPath();
-        for (const line of lines) traceMapPixels(ctx, line.pixels, false, clip);
+        for (const line of lines)
+          for (const run of line.runs) traceMapPixels(ctx, run, false, clip);
         stroke(latLonStyle, 1);
         if (named.latLon) {
           const color = cssColor(latLonStyle.color, '#ffffff');
@@ -298,11 +294,12 @@ export const GeoMapGraticule = ({
           for (const line of lines) {
             if (!line.text) continue;
             let best: Vec2 | null = null;
-            for (const [x, y] of line.pixels) {
-              if (x < 0 || y < 0 || x > width || y > height) continue;
-              if (!best || (line.meridian ? y > best[1] : x < best[0]))
-                best = [x, y];
-            }
+            for (const run of line.runs)
+              for (const [x, y] of run) {
+                if (x < 0 || y < 0 || x > width || y > height) continue;
+                if (!best || (line.meridian ? y > best[1] : x < best[0]))
+                  best = [x, y];
+              }
             if (!best) continue;
             label(
               line.text,

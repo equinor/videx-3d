@@ -263,10 +263,16 @@ export function lambertConformalConic(
   };
 }
 
+// The latitudes a Lambert cone's parallels following a view are kept between, in the middle's
+// hemisphere: never across the equator (a cone flattening into Mercator), nor at a pole.
+const LAMBERT_PARALLELS = [10, 80] as const;
+
 /**
  * The standard parallels a {@link lambertConformalConic} takes for a map `extent` degrees
  * north–south about `latitude`: a sixth of it in from either edge, the usual rule, which
- * splits the scale's error evenly between the middle and the edges.
+ * splits the scale's error evenly between the middle and the edges; kept in the middle's
+ * hemisphere (the equator's counted north), 10° to 80° from the equator, so the cone stays a
+ * cone of a region however far the map is zoomed out or wherever it is.
  *
  * @group Utils
  */
@@ -275,7 +281,11 @@ export function lambertParallelsFor(
   extent: number,
 ): [number, number] {
   const third = Math.max(extent / 3, 1);
-  return [latitude - third, latitude + third];
+  const [least, most] = LAMBERT_PARALLELS;
+  const side = latitude < 0 ? -1 : 1;
+  const kept = (parallel: number) =>
+    side * Math.min(Math.max(side * parallel, least), most);
+  return [kept(latitude - third), kept(latitude + third)];
 }
 
 // Metres along the ground between two points on a sphere of the Earth's mean radius.
@@ -330,6 +340,12 @@ export type MapPlane = {
   projection: MapProjection;
   /** the plane's central meridian: the middle of the map, so the antimeridian is its edge */
   meridian: number;
+  /**
+   * the longitude points are placed about (`nearTo`): each within half a turn of it, past the
+   * map's edge where it lies near one, so what lies about it stays together on one side; none,
+   * each within half a turn of `meridian`
+   */
+  near?: number;
   /** scene X/Z to the plane */
   toPlane(x: number, z: number): Vec2;
   /** longitude and latitude, degrees, to the plane: anywhere on the Earth, without the scene's map */
@@ -340,11 +356,18 @@ export type MapPlane = {
   lonLatAt(u: number, v: number): Vec2;
   /** whether a point of the plane lies on the map */
   contains(u: number, v: number): boolean;
+  /** the same plane, its points placed about `longitude` (see `near`); undefined, about `meridian` */
+  nearTo(longitude: number | undefined): MapPlane;
 };
+
+// `degrees` within half a turn of 0: (-180, 180].
+const halfTurn = (degrees: number) =>
+  degrees - 360 * Math.ceil((degrees - 180) / 360);
 
 /**
  * The plane of `projection` about `meridian` (degrees east), for a scene whose X/Z
- * `toLonLat` and `toXZ` convert (`geoFrameLonLat`, `geoFrameXZ`).
+ * `toLonLat` and `toXZ` convert (`geoFrameLonLat`, `geoFrameXZ`); its points placed about
+ * `near` (see `MapPlane.near`).
  *
  * @group Utils
  */
@@ -353,14 +376,23 @@ export function mapPlane(
   meridian: number,
   toLonLat: (x: number, z: number) => Vec2,
   toXZ: (longitude: number, latitude: number) => Vec2,
+  near?: number,
 ): MapPlane {
-  const wrap = (longitude: number) => {
-    const d = longitude - meridian;
-    return d - 360 * Math.floor((d + 180) / 360);
-  };
+  const wrap =
+    near === undefined
+      ? (longitude: number) => {
+          const d = longitude - meridian;
+          return d - 360 * Math.floor((d + 180) / 360);
+        }
+      : (() => {
+          // Where `near` lies, then each point as far from it as the short way round.
+          const at = halfTurn(near - meridian);
+          return (longitude: number) => at + halfTurn(longitude - near);
+        })();
   return {
     projection,
     meridian,
+    near,
     toPlane(x, z) {
       const [longitude, latitude] = toLonLat(x, z);
       const [u, n] = projection.forward(wrap(longitude), latitude);
@@ -380,5 +412,65 @@ export function mapPlane(
     contains(u, v) {
       return projection.contains(u, -v);
     },
+    nearTo(longitude) {
+      return mapPlane(projection, meridian, toLonLat, toXZ, longitude);
+    },
   };
+}
+
+/**
+ * A line of the Earth (longitude and latitude, each step taken the short way round) cut where
+ * it crosses the edge of a map about `meridian` (its antimeridian): runs that each stay on one
+ * side, their longitudes FROM `meridian` (-180 to 180, an edge's ±180 as the side it lies on),
+ * the point where it crosses ending one run and starting the next. A run of fewer than two
+ * points is left out. What a line spanning the world is drawn as: each run straight to the
+ * edge, none across the map.
+ *
+ * @group Utils
+ */
+export function splitAtMapEdge(
+  line: readonly Vec2[],
+  meridian: number,
+): Vec2[][] {
+  const runs: Vec2[][] = [];
+  let run: Vec2[] = [];
+  // Which turn of the Earth the run lies in: its longitudes less 360 times it.
+  let turn = NaN;
+  const piece = (d0: number, l0: number, d1: number, l1: number) => {
+    const at = Math.round((d0 + d1) / 720);
+    if (at !== turn) {
+      if (run.length > 1) runs.push(run);
+      run = [[d0 - 360 * at, l0]];
+      turn = at;
+    }
+    run.push([d1 - 360 * at, l1]);
+  };
+  if (!line.length) return runs;
+  // Longitudes from the meridian, unwrapped along the line.
+  let d = halfTurn(line[0][0] - meridian);
+  let latitude = line[0][1];
+  for (let k = 1; k < line.length; k++) {
+    const next = d + halfTurn(line[k][0] - line[k - 1][0]);
+    const nextLatitude = line[k][1];
+    // The edges crossed on the way, odd multiples of 180, in the order met.
+    const step = next > d ? 1 : -1;
+    let from = d;
+    let fromLatitude = latitude;
+    let edge = 180 * (2 * Math.floor((d + 180) / 360) + (step > 0 ? 1 : -1));
+    while (step * (next - edge) > 0 && step * (edge - from) >= 0) {
+      if (edge !== from) {
+        const t = (edge - d) / (next - d);
+        const edgeLatitude = latitude + (nextLatitude - latitude) * t;
+        piece(from, fromLatitude, edge, edgeLatitude);
+        fromLatitude = edgeLatitude;
+      }
+      from = edge;
+      edge += 360 * step;
+    }
+    piece(from, fromLatitude, next, nextLatitude);
+    d = next;
+    latitude = nextLatitude;
+  }
+  if (run.length > 1) runs.push(run);
+  return runs;
 }

@@ -1671,11 +1671,6 @@ start. Measured is marked so; the rest is a suspicion until checked.
   `Default` and `Earth`): far tubes broken into dashes, and drawn bright red, undimmed, right at
   the horizon while the near ones are dimmed by the water. The same at 57b84b26. Not looked into.
 
-### Maps
-
-- **Panning a web-mercator map north or south zooms it.** Not looked into. A guess to check: the
-  extent held in metres while the projection's scale changes with the latitude (1 / cos φ).
-
 ### Other
 
 - **Following the up at the camera's target** (`CameraNavigation`): after a key move that moves

@@ -95,8 +95,9 @@ export type GeoMapProps = ReliefSourceProps &
      * - `'web-mercator'`: conformal, shapes and bearings true, areas growing toward the poles;
      * - `'equal-earth'`: equal-area, the whole world fairly;
      * - `'lambert-conformal-conic'`: conformal, and nearly true to scale between its two
-     *   standard parallels. Its parallels follow the view unless given as
-     *   `lambertParallels`;
+     *   standard parallels. Its parallels follow the view, in the middle's hemisphere, unless
+     *   given as `lambertParallels`; a region's projection, it zooms out no further than 60° of
+     *   latitude across the map;
      * - `'auto'`: the scene's map up to `globalFrom`, `globalProjection` past it.
      *
      * A projection is centred on the meridian under the map's middle, so the antimeridian is
@@ -105,7 +106,7 @@ export type GeoMapProps = ReliefSourceProps &
     projection?: GeoMapProjection;
     /** `'auto'`: the projection past `globalFrom`. Default `'web-mercator'` */
     globalProjection?: MapProjection['name'];
-    /** `'auto'`: the extent, metres across, from which `globalProjection` draws it. Default 2 000 000 */
+    /** `'auto'`: the extent (`GeoMapView.extent`) from which `globalProjection` draws it. Default 2 000 000 */
     globalFrom?: number;
     /** `'lambert-conformal-conic'`: its two standard parallels, degrees, fixed. Default following the view */
     lambertParallels?: [number, number];
@@ -138,15 +139,19 @@ export type GeoMapProps = ReliefSourceProps &
       fillOpacity?: number;
     };
 
-    /** the view, when the host controls it: changes to it are eased into */
+    /**
+     * the view, when the host controls it: changes to it are eased into. Its `extent` is the
+     * zoom, ground metres across at the frame's latitude: a pan keeps it, and in Web Mercator
+     * the ground across the middle grows and shrinks with the latitude as the map pans
+     */
     view?: GeoMapView;
     /** the view it starts at, when not controlled. Default 50 km across the frame's origin */
     defaultView?: GeoMapView;
     /** told the view once a pan or a zoom by the user has settled */
     onViewChange?: (view: Required<GeoMapView>) => void;
-    /** the least metres across it zooms in to. Default 100 */
+    /** the least extent (`GeoMapView.extent`) it zooms in to. Default 100 */
     minExtent?: number;
-    /** the most metres across it zooms out to. Default 40 000 000 */
+    /** the most extent (`GeoMapView.extent`) it zooms out to. Default 40 000 000 */
     maxExtent?: number;
     /** seconds a zoom takes to close all but 1/e of the way; 0 for none. Default 0.2 */
     smoothing?: number;
@@ -174,7 +179,7 @@ export type GeoMapProps = ReliefSourceProps &
     onCompassClick?: () => void;
     /** what the compass says on hover. Default `'North up'` */
     compassTitle?: string;
-    /** the ground across the map, bottom left. Default `true` */
+    /** the ground across the map's middle, bottom left. Default `true` */
     extentLabel?: boolean;
     /** a scale bar of a round length, bottom right. Default `true` */
     scaleBar?: boolean;

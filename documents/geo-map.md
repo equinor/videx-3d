@@ -81,12 +81,22 @@ its own with no 3D view; `Components/Html/Overlay`, a full-view map over the 3D 
 
 ## The view
 
-The view is a longitude and latitude at the middle, an extent (ground metres across the map's
-shorter side) and a rotation (radians clockwise from north to up): `GeoMapView`. The middle is
-geographic, not scene X/Z, so a map in a projection of the whole world pans anywhere on the
-Earth — to the other side of it, where the scene's own map does not reach — the globe kept
-within its frame.
+The view is a longitude and latitude at the middle, an extent and a rotation (radians clockwise
+from north to up): `GeoMapView`. The middle is geographic, not scene X/Z, so a map in a
+projection of the whole world pans anywhere on the Earth — to the other side of it, where the
+scene's own map does not reach — the globe kept within its frame.
 
+- **The extent is the zoom**: ground metres across the map's shorter side at the latitude of
+  the frame's origin. A pan leaves it as it is, so the map pans without zooming, as a slippy
+  map does. In the scene's map, Equal Earth and a Lambert cone (which follows the view) the
+  middle shows that much ground wherever it is; Web Mercator scales the Earth by 1 / cos φ, so
+  there the ground across the middle is the extent times the scale at the frame's latitude over
+  the scale at the middle's (`geoMapScaleAt`): less toward the poles, more toward the equator.
+  The layers' bands, `minExtent`, `maxExtent`, `globalFrom` and a minimap's `zooms` are all
+  measured in it, so none of them changes under a pan, nor does the graticule's step (taken
+  from the plane); the extent label and the scale bar measure the ground at the middle, and
+  do. With `'auto'`, the ground at the middle changes by that ratio as the projection changes:
+  noticeably only where the middle is far from the frame's latitude.
 - **Controlled or not**: `view` (changes to it are eased into), or `defaultView` (default 50 km
   across the frame's origin); `onViewChange` is told the view once a pan or a zoom by the user
   has settled — not on every frame of it. A ref (`GeoMapHandle`) reads and sets it:
@@ -107,8 +117,9 @@ within its frame.
 ## Interaction
 
 - **Drag** (the left button, or a finger) pans it: the ground under the pointer follows the
-  pointer (`mapViewLonLatAt`, in any projection). A map following something (a `GeoMapCamera`
-  with `follow`) is dragged off what it follows, and eases back when let go.
+  pointer (`mapViewLonLatAt`, in any projection), and the zoom holds (see the extent, above).
+  A map following something (a `GeoMapCamera` with `follow`) is dragged off what it follows,
+  and eases back when let go.
 - **The wheel** zooms `'smooth'`ly about the pointer — the ground under it stays under it while
   the zoom eases (`mapViewZoomAt`) — or by `'steps'` (`onStepZoom`, the host's levels, else half
   and double), or not at all (`wheel`). A trackpad's flicks add up to a step.
@@ -129,7 +140,7 @@ within its frame.
 | `'scene'` | the scene's own map: the `frame`'s projection, a transverse Mercator such as UTM. What the 3D view shows; true to scale for a few hundred kilometres about it, and ever more distorted past that. Past 500 km across it is drawn on a finer grid, and where the map stops holding — a point does not come back through it, or a cell spans its far meridian or a pole — it is left out, the background showing, rather than smeared. |
 | `'web-mercator'` | conformal: shapes and bearings hold, but areas grow toward the poles (twice as wide at 60°) and it ends at 85.05°. |
 | `'equal-earth'` | equal-area: the whole world, every region its true size against the others; shapes squeezed toward the poles, which are lines on its rounded outline. |
-| `'lambert-conformal-conic'` | conformal, and nearly true to scale between its two standard parallels: a region wider east–west than north–south at middle latitudes. Its parallels follow the view — a sixth of the map in from its top and bottom (`lambertParallelsFor`) — unless fixed with `lambertParallels`; its origin is the middle's parallel. |
+| `'lambert-conformal-conic'` | conformal, and nearly true to scale between its two standard parallels: a region wider east–west than north–south at middle latitudes. Its parallels follow the view — a sixth of the map in from its top and bottom (`lambertParallelsFor`), kept in the middle's hemisphere 10° to 80° from the equator, so it never flattens into Mercator nor fans out — unless fixed with `lambertParallels`; its origin is the middle's parallel. The projection of a region, it zooms out no further than 60° of latitude across the map's longer side (`LAMBERT_MAX_SPAN`, some 6700 km). |
 | `'auto'` (default) | the scene's map up to `globalFrom` (default 2000 km across), `globalProjection` (default `'web-mercator'`) past it, and back below 80 % of it. |
 
 - **About the middle.** A projection's plane (`mapPlane`) is centred on the meridian under the
@@ -139,6 +150,18 @@ within its frame.
 - **Layers need nothing.** Points in scene X/Z go through the frame and the projection
   (`mapViewToPixel`); points in longitude and latitude straight into the plane
   (`mapViewLonLatToPixel`, `mapViewGeoPixel`), so data far from the scene lands where it is.
+- **The field's data stays on one side of the edge.** Wrapped point by point about the
+  middle's meridian, data the edge runs through — a pipeline crossing it, the map about the
+  far side of the Earth — would be split between the map's two sides, joined by lines across
+  it. So the layers are told a view (`GeoMapState.view`) whose points are placed about the
+  frame's longitude (`mapViewNear`, `MapPlane.nearTo`): each the short way round from the
+  field, the field's data together on the side the frame lies on — past the edge, over the
+  background, where it lies across it — and moving to the other side all at once as the
+  frame's longitude does. Every layer, marker and SVG helper draws in it.
+- **What spans the world is cut at the edge.** The graticule and its zones draw in
+  `GeoMapState.worldView`, about the middle, each line in runs that end at the edge on its
+  own side (`mapViewLonLatRuns`, `splitAtMapEdge`): none across the map, none past its outline.
+  A layer of your own with data spanning the world should do the same.
 - **Drawn per pixel.** The grid's vertices carry their longitude and latitude, and their point
   of the plane, from which the fragment shader masks off what lies past the projection's
   outline. Past 100 m a device pixel they are worked out per pixel from the plane
@@ -157,6 +180,7 @@ within its frame.
 
 Children are drawn over the relief: on two 2D canvases, or in an SVG over them. Moving, the map
 draws them without a React render: they are told the map's state (`GeoMapState`: its view,
+and the same about the map's middle for what spans the world (`worldView`, see Projection),
 extent, compass angle, projection, the frame's conversions, the camera with a
 `GeoMapCamera`, and `labelSpacer`, which every layer's labels on a canvas take their room
 from — so no label covers another, the layers drawn first winning, nor the map's own compass,
@@ -284,7 +308,7 @@ point under the camera is its foot on the globe. Without a `World`, the plane Y 
 ## Its own items
 
 `compass`, `controls` (`'zoom-in'`, `'zoom-out'`; `buttons` of your own after them),
-`extentLabel` (the ground across the map) and `scaleBar` (a round length, 1, 2 or 5 times a
+`extentLabel` (the ground across the map's middle) and `scaleBar` (a round length, 1, 2 or 5 times a
 power of ten, about a quarter of the width and at least 72 pixels: `mapScaleBar`). `items` adds
 your own, placed with them. `layout` places each at an anchor — a corner or the middle of an
 edge — stacked by `order`, the lowest nearest the edge (`resolveAnchorLayout`, shared with the
