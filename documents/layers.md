@@ -217,7 +217,12 @@ draw: the relief draw's triangles, reading its row (`uDataDraws`) for where ever
 (`geo-tile-data-vertex.glsl`): the layer tile's slot and where the relief tile's grid lies across
 it (`geoTileAcross`), its blend from the tile it replaces, and the part of the relief tile's
 grid it keeps, the rest discarded after the samples. Parts that meet keep the same edge values,
-so every pixel is drawn once. Skirts collapse onto their edges: the layer is not drawn down them.
+so every pixel is drawn once. Skirts hang below their edges as the relief's do (its row's texel 5),
+shaded as their edges, so the cracks the relief closes between squares drawn at different detail
+are closed in the layer too; collapsed onto their edges, as until 2026-12-15, an opaque layer
+showed the ground through each as dotted lines along the squares' edges. A layer may keep to the
+seabed (`maxGround`): its fragments read the relief tile's height texels under the pixel, as the
+relief tells land from sea, so coasts and skerries are the relief's, not the layer data's.
 Only cuts inside a relief square discard: along the square's own edges the part is left open
 (its triangles end there anyway). With MSAA a pixel the edge passes through is shaded at its
 centre, off the triangle, its place across the square extrapolated just past it, so a cut there

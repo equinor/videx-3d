@@ -69,6 +69,7 @@ type HeatMapArgs = {
   sedimentsReverse: boolean;
   sedimentsInterpolate: boolean;
   sedimentsOpacity: number;
+  sedimentsSeabedOnly: boolean;
   heatFlow: boolean;
   heatFlowMode: 'mean' | 'density';
   heatFlowRadius: number;
@@ -166,6 +167,7 @@ const HeatMapStory = (args: HeatMapArgs) => {
             reverseRamp={args.sedimentsReverse}
             interpolate={args.sedimentsInterpolate}
             opacity={args.sedimentsOpacity}
+            maxGround={args.sedimentsSeabedOnly ? 0 : undefined}
             {...placed}
           />
         )}
@@ -250,6 +252,7 @@ const meta = {
         sedimentsReverse: false,
         sedimentsInterpolate: true,
         sedimentsOpacity: 0.85,
+        sedimentsSeabedOnly: true,
         heatFlow: false,
         heatFlowMode: 'mean',
         heatFlowRadius: 25,
@@ -320,6 +323,12 @@ const meta = {
         sedimentsOpacity: {
           control: { type: 'range', min: 0, max: 1, step: 0.05 },
           description: 'The layer\u2019s opacity (`opacity`).',
+          table: { category: 'Sediment thickness (grid)' },
+        },
+        sedimentsSeabedOnly: {
+          description:
+            'Only on the seabed (`maxGround` 0): cut where the relief\u2019s ground is above the sea, per pixel, so the coast and the skerries are the relief\u2019s, not GlobSed\u2019s 9 km cells. Draped only.',
+          if: { arg: 'drape' },
           table: { category: 'Sediment thickness (grid)' },
         },
         heatFlow: {

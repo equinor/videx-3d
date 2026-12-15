@@ -28,9 +28,9 @@ direction as uniforms (`colorRampVector`). So `colorRamp`, `rampMin`, `rampMax`,
   weight is 1 inside the data and falls toward holes and edges; the layer fades out under half
   (about half a cell). `interpolate: false` reads the nearest node and filters nearest: blocks.
 - **Points, `'mean'`**: each point weighs by a Gaussian `radius` metres wide (σ), 1 at the point,
-  taken down to 0 at 3σ (`GEO_POINTS_REACH`) — the Gaussian less its value there, rescaled. A
-  Gaussian merely cut at 3σ stepped from 1.1 % to 0, and the mean (a ratio) showed that step as
-  an arc where weights are small. It fades out under `minWeight` (default 0.5).
+  tapered by (1 − d²/R²)² to 0 at R = 3σ (`GEO_POINTS_REACH`), flat there too. A Gaussian merely
+  cut at 3σ stepped from 1.1 % to 0, and the mean (a ratio) showed that step as an arc where
+  weights are small. It fades out under `minWeight` (default 0.5).
 - **Points, `'density'`**: the weights summed (1 at a lone point) in the first part, 1 in the
   second. Its ramp runs from 0 to the densest point's density by default
   (`GeoValuePointIndex.densityMax`).
@@ -64,7 +64,9 @@ to 0–12°E, 54–64°N, and credits both sources in `NOTICE.md` there:
 
 - `globsed-north-sea.bin`/`.json`: GlobSed v3 total sediment thickness (NOAA NCEI, CC0), 145 ×
   121 nodes at 5 arc-minutes, float32, NaN on land; streamed from NCEI's ESRI ASCII grid and left
-  once past the crop. GlobSed's compilations meet in steps (2.5 to 4.5 km between neighbouring
+  once past the crop. Its cells (about 9 km) are far coarser than the coast: draped, the stories keep
+  it to the seabed (`maxGround` 0, a `GeoTileLayer` option), so coasts and skerries are the
+  relief's. GlobSed's compilations meet in steps (2.5 to 4.5 km between neighbouring
   nodes in the central North Sea): the layer draws them as they are.
 - `ghfdb-north-sea.json`: heat flow at 346 sites of the Global Heat Flow Database, Release 2024
   (GFZ Data Services, CC BY 4.0), 11–142 mW/m², read from the release's table inside its zip.

@@ -43,6 +43,26 @@ varying float vGeoTileGround;
 // neither square.
 varying vec2 vGeoTileLocal;
 flat varying vec4 vGeoTileClip;
+// The most the relief's ground may be for the layer to be drawn there (GeoTileLayer's
+// `maxGround`), judged as the relief tells land from sea: its tile's height texels under the
+// pixel, bilinear (relief-tiles.glsl's reliefTileHeightIn), not its triangles.
+uniform float uGeoTileMaxGround;
+uniform highp sampler2DArray uReliefTileHeights;
+uniform float uReliefTileNodes;
+varying vec2 vGeoTileReliefNode;
+flat varying float vGeoTileReliefSlot;
+
+float geoTileReliefGround() {
+  vec2 texel = clamp(vGeoTileReliefNode - 0.5, vec2(0.0), vec2(uReliefTileNodes - 1.001));
+  ivec2 base = ivec2(floor(texel));
+  vec2 f = texel - vec2(base);
+  int slot = int(vGeoTileReliefSlot + 0.5);
+  float h00 = texelFetch(uReliefTileHeights, ivec3(base, slot), 0).r;
+  float h10 = texelFetch(uReliefTileHeights, ivec3(base + ivec2(1, 0), slot), 0).r;
+  float h01 = texelFetch(uReliefTileHeights, ivec3(base + ivec2(0, 1), slot), 0).r;
+  float h11 = texelFetch(uReliefTileHeights, ivec3(base + ivec2(1, 1), slot), 0).r;
+  return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+}
 #endif
 
 // Where `uv` across a tile lies in its texels, its border counted: a texel's middle at
@@ -66,6 +86,12 @@ GEO_TILE_SAMPLE_CHUNK
 
 void main() {
   #include <logdepthbuf_fragment>
+  #ifdef GEO_TILE_DATA
+  // Where the ground is above `maxGround`: none of it, smoothed over a pixel. Taken before any
+  // branch, as its derivative needs.
+  float reliefGround = geoTileReliefGround();
+  float underMax = clamp((uGeoTileMaxGround - reliefGround) / max(fwidth(reliefGround), 1e-3) + 0.5, 0.0, 1.0);
+  #endif
   vec4 color = geoTileSample(vGeoTileSlot, vGeoTileUv, vGeoTileTexelMetres.x);
   if(vGeoTileBlend < 1.0) {
     // The look it replaces: its source's at this place, or nothing (a fade-in).
@@ -79,6 +105,9 @@ void main() {
     discard;
   #endif
   float alpha = color.a * uGeoTileOpacity;
+  #ifdef GEO_TILE_DATA
+  alpha *= underMax;
+  #endif
   if(alpha <= 0.0)
     discard;
   vec3 rgb = color.rgb / max(color.a, 1e-4);

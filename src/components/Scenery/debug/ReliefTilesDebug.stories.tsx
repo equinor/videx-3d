@@ -258,6 +258,7 @@ const StoryHeatMap = ({
       grid={sediments?.data ?? null}
       rampMax={10000}
       opacity={0.85}
+      maxGround={0}
       height={-DEPTH}
     />
   ) : (
@@ -607,7 +608,7 @@ const meta = {
           control: { type: 'select' },
           options: ['none', 'sediments', 'heatFlow', 'heatFlowDensity'],
           description:
-            'Demo heat map data draped on the relief (as the GeoHeatMap story draws it): GlobSed\u2019s sediment thickness (`GeoGridLayer`, a grid), or the heat flow at the Global Heat Flow Database\u2019s sites (`GeoPointHeatMap`, points made into tiles on a worker), averaged or as their density. Tiles of their own, chosen, stored and swapped as any texel layer\u2019s, holding the data (not colours).',
+            'Demo heat map data draped on the relief (as the GeoHeatMap story draws it): GlobSed\u2019s sediment thickness (`GeoGridLayer`, a grid, on the seabed only: `maxGround` 0), or the heat flow at the Global Heat Flow Database\u2019s sites (`GeoPointHeatMap`, points made into tiles on a worker), averaged or as their density. Tiles of their own, chosen, stored and swapped as any texel layer\u2019s, holding the data (not colours).',
           table: { category: 'Tile consumers' },
         },
         minimap: {

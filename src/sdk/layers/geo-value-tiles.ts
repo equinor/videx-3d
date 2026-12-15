@@ -283,18 +283,15 @@ export type GeoPointsKernel = {
 /** How far a point reaches, in kernel widths: its weight falls to 0 there (`geoPointsTile`). */
 export const GEO_POINTS_REACH = 3;
 
-// The Gaussian's value where it is cut (at GEO_POINTS_REACH σ): taken off, and the rest scaled
-// back to 1 at the point, so a point's weight falls to 0 there rather than stepping down to it —
-// a step a mean shows as a line where the weights are small.
-const KERNEL_CUT = Math.exp(-(GEO_POINTS_REACH * GEO_POINTS_REACH) / 2);
-const KERNEL_SCALE = 1 / (1 - KERNEL_CUT);
-
-// A point's weight at `d2` (squared metres), its kernel's `inverse` −1 / 2σ²: 1 at the point, 0
-// from GEO_POINTS_REACH σ.
+// A point's weight at `d2` (squared metres), its kernel's `inverse` −1 / 2σ²: the Gaussian,
+// tapered by (1 − d²/R²)² to 0 at R = GEO_POINTS_REACH σ, its slope 0 there too. Cut, it stepped
+// (1.1 % to 0); taken down to 0 but not flat there, the mean's slope kinked: either showed in a
+// mean as a line along each point's reach (2026-12-15).
 function kernelWeight(d2: number, inverse: number): number {
-  return Math.max((Math.exp(d2 * inverse) - KERNEL_CUT) * KERNEL_SCALE, 0);
+  // −1 / 2σ² · R² = −GEO_POINTS_REACH² / 2: d²/R² from d² · inverse.
+  const t = 1 - (d2 * inverse) / (-(GEO_POINTS_REACH * GEO_POINTS_REACH) / 2);
+  return t > 0 ? Math.exp(d2 * inverse) * t * t : 0;
 }
-
 // Where it reaches each way at latitude `latitude`, in degrees of latitude and of longitude.
 function reachDegrees(radius: number, latitude: number): [number, number] {
   const along = (GEO_POINTS_REACH * radius) / METRES_PER_DEGREE;

@@ -392,6 +392,8 @@ export function createGeoTileMaterial({
     uGeoTiles: new Uniform(textures.texture),
     uGeoTileSize: new Uniform(textures.size),
     uGeoTileOpacity: new Uniform(1),
+    // Draped, drawn only where the ground is at most this high over the sea (`maxGround`): all.
+    uGeoTileMaxGround: new Uniform(1e9),
     // Revealed as a map (geo-reveal.glsl): not, all of it shown.
     uGeoReveal: new Uniform(new Vector2(0, 1)),
   };
@@ -400,6 +402,9 @@ export function createGeoTileMaterial({
     own.uDataDraws = new Uniform(null);
     own.uGeoTileDraws = new Uniform(null);
     own.uReliefTileCells = new Uniform(DATA_TILE_CELLS);
+    // The relief's height texels, its batch's (`maxGround`): set as it draws.
+    own.uReliefTileHeights = new Uniform(null);
+    own.uReliefTileNodes = new Uniform(1);
   }
   if (scenery) defines.GEO_TILE_WATER = '';
   // The sky's own uniform objects, inherited rather than copied, as its other materials do.

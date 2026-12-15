@@ -9,6 +9,7 @@ import {
   Vector2,
   Vector3,
   type IUniform,
+  type ShaderMaterial,
 } from 'three';
 import { createLayers, LAYERS } from '../../layers/layers';
 import {
@@ -231,6 +232,12 @@ export type GeoTileLayerOptions = LayerVisibility & {
    */
   floor?: number;
   /**
+   * draped: drawn only where the relief's ground lies at most this many metres over the sea's
+   * level, cut per pixel (smoothed over one): 0 keeps it to the seabed, coasts and islands as the
+   * relief draws them — for marine data coarser than the coast. Flat, not used. Default none
+   */
+  maxGround?: number;
+  /**
    * inside a `Scenery` with a sea: `'fog'` is seen through the water as the seabed is,
    * dimmed with the depth and the water in front, and drawn under the sea's surface;
    * `'clear'` is drawn over everything see-through, as a map is. Outside a `Scenery`,
@@ -426,6 +433,7 @@ export const GeoTileLayer = ({
   water = 'fog',
   reveal,
   opacity = 1,
+  maxGround = Infinity,
   lift = 0.5,
   liftPerDistance = 0.001,
   texelPixels = 2,
@@ -964,6 +972,14 @@ export const GeoTileLayer = ({
     if (mirror && dataMaterial && batch) {
       dataMaterial.uniforms.uDataDraws.value = batch.draws;
       dataMaterial.uniforms.uGeoTileDraws.value = mirror.draws;
+      // Its height texels, for `maxGround`: the relief's, as its batch draws them.
+      const relief = (batch.mesh.material as ShaderMaterial).uniforms;
+      if (relief?.uReliefTileHeights) {
+        dataMaterial.uniforms.uReliefTileHeights.value =
+          relief.uReliefTileHeights.value;
+        dataMaterial.uniforms.uReliefTileNodes.value =
+          relief.uReliefTileNodes.value;
+      }
     }
     mirror?.end();
   };
@@ -1022,6 +1038,7 @@ export const GeoTileLayer = ({
         revealed > 0 ? revealed : 1,
       );
       m.uniforms.uGeoTileOpacity.value = shown * (revealed > 0 ? revealed : 1);
+      m.uniforms.uGeoTileMaxGround.value = Math.min(maxGround, 1e9);
     }
     transitions.duration = transition;
 
