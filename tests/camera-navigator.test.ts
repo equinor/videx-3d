@@ -264,6 +264,73 @@ describe('CameraNavigator', () => {
     expect(xyz(controls.target, 3)).toEqual(at(1000, 0, 0, 3));
   });
 
+  // An element in an 1860 × 1265 view, its pointer events at hand and its locks recorded:
+  // `raw` false refuses unadjusted movement, as a browser without it does.
+  function lockable(raw = true) {
+    const listeners = new Map<string, (event: unknown) => void>();
+    const view = {
+      innerWidth: 1860,
+      innerHeight: 1265,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    const document = {
+      defaultView: view,
+      pointerLockElement: null as unknown,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      hasFocus: () => true,
+      exitPointerLock: () => {},
+    };
+    const asked: unknown[] = [];
+    const element = {
+      ownerDocument: document,
+      addEventListener: (type: string, fn: (event: unknown) => void) =>
+        listeners.set(type, fn),
+      removeEventListener: () => {},
+      requestPointerLock: (options?: { unadjustedMovement?: boolean }) => {
+        asked.push(options);
+        if (options?.unadjustedMovement && !raw)
+          return Promise.reject(new Error('NotSupportedError'));
+        document.pointerLockElement = element;
+        return Promise.resolve();
+      },
+    };
+    const move = (movementX: number, movementY = 0) =>
+      listeners.get('pointermove')!({ movementX, movementY });
+    return { element: element as unknown as HTMLElement, asked, move };
+  }
+
+  it('asks for raw movement under the lock, and leaves out the cursor put back to the middle', () => {
+    const { controls, navigator } = setUp({
+      lookSpeed: 0.15,
+      lookSmoothing: 0,
+    });
+    const { element, asked, move } = lockable();
+    const release = navigator.attach(element);
+    navigator.setFlyMode(true);
+    expect(asked).toEqual([{ unadjustedMovement: true }]);
+    // The cursor put back to the middle of the 1860 px view (930 px, Chrome on Windows): left
+    // out; the mouse's own 600 px turn the view 90° to the right.
+    move(930);
+    move(0, -640);
+    move(600);
+    navigator.update(0.016);
+    expect(xyz(controls.target, 3)).toEqual(at(1000, 0, 0, 3));
+    release();
+  });
+
+  it('locks the pointer as it comes where raw movement is refused', async () => {
+    const { navigator } = setUp();
+    const { element, asked } = lockable(false);
+    const release = navigator.attach(element);
+    navigator.setFlyMode(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(asked).toEqual([{ unadjustedMovement: true }, undefined]);
+    release();
+  });
+
   it('moves the target itself in target mode, the camera staying put', () => {
     const { controls, navigator } = setUp({ speed: 200 });
     navigator.keyDown(press('KeyT', 't'));

@@ -126,6 +126,21 @@ const MIN_REACH = 1;
 // A flight whose view turns less than this (radians) turns its up as the flight goes instead.
 const MIN_SWEEP = (5 * Math.PI) / 180;
 
+/**
+ * Whether a locked pointer's movement (`dx`, `dy`, pixels) is the browser putting the hidden
+ * cursor back, not the mouse: Chrome on Windows reports the jump to the middle of the view as
+ * movement, about half its `width` or `height` (910–953 px in an 1860 px view, 2026-12-15). A
+ * third of the view in one event is past any hand: left out.
+ */
+export function pointerLockWarp(
+  dx: number,
+  dy: number,
+  width: number,
+  height: number,
+): boolean {
+  return Math.abs(dx) > width / 3 || Math.abs(dy) > height / 3;
+}
+
 const HELD_ACTIONS = [
   'forward',
   'backward',
@@ -306,7 +321,20 @@ export class CameraNavigator {
       }
     };
     const pointerMove = (event: PointerEvent) => {
-      if (this.flyOn) this.look(event.movementX, event.movementY);
+      if (!this.flyOn) return;
+      // Under a lock, the hidden cursor put back to the middle comes as movement (Chrome on
+      // Windows): left out, or the view snaps round (2026-12-15).
+      if (
+        document.pointerLockElement === element &&
+        pointerLockWarp(
+          event.movementX,
+          event.movementY,
+          view.innerWidth,
+          view.innerHeight,
+        )
+      )
+        return;
+      this.look(event.movementX, event.movementY);
     };
     // The pointer let go of while flying: by the browser, for Esc, as Esc; with the window's
     // focus gone (another window), only fly mode ends, so a target being placed is kept.
@@ -681,13 +709,30 @@ export class CameraNavigator {
       );
     }
     const element = this.element as
-      | (HTMLElement & { requestPointerLock?: () => unknown })
+      | (HTMLElement & {
+          requestPointerLock?: (options?: {
+            unadjustedMovement?: boolean;
+          }) => unknown;
+        })
       | null;
+    // Raw movement where the browser has it: no acceleration, and no cursor put back to the
+    // middle as movement. Refused (not supported), the lock as it comes; refused too, the mouse
+    // turns the view as it moves over the canvas instead.
+    const plain = () => {
+      try {
+        const request = element?.requestPointerLock?.();
+        if (request instanceof Promise) request.catch(() => {});
+      } catch {
+        // No lock at all.
+      }
+    };
     try {
-      const request = element?.requestPointerLock?.();
-      if (request instanceof Promise) request.catch(() => {});
+      const request = element?.requestPointerLock?.({
+        unadjustedMovement: true,
+      });
+      if (request instanceof Promise) request.catch(plain);
     } catch {
-      // Refused: the mouse turns the view as it moves over the canvas instead.
+      plain();
     }
     this.changed();
   }
