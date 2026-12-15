@@ -12,6 +12,7 @@ export * from './depth-markers-generator';
 export * from './formation-markers-generator';
 export * from './generator-stats';
 export * from './geo-tube-nodes-generator';
+export * from './geo-value-points-generator';
 export * from './perforations-generator';
 export * from './perimeter-generator';
 export * from './position-markers-generator';

@@ -70,6 +70,7 @@ export {
 
 export * from './layers/geo-features';
 export * from './layers/geo-lines';
+export * from './layers/geo-value-tiles';
 export * from './layers/tracks';
 export * from './layers/vector-cells';
 

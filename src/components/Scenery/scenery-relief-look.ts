@@ -6,12 +6,7 @@ import {
   NearestFilter,
   RGBAFormat,
 } from 'three';
-import {
-  ColorRampRef,
-  colorRampOf,
-  colorRampRow,
-  resolveColorRamp,
-} from '../../common/color-ramps';
+import { ColorRampRef, colorRampVector } from '../../common/color-ramps';
 import { ContourColorMode } from '../../common/types';
 import type { SurfaceDetail } from '../../sdk/materials/surface-detail';
 import type { Vec2 } from '../../sdk/types/common';
@@ -436,14 +431,12 @@ function rampRow(
   ramp: ReliefSeabedRamp,
   fallback: [number, number],
 ): [number, number, number, number] {
-  const index = resolveColorRamp(ramp.ramp);
-  const domain = colorRampOf(index)?.domain;
-  const [low, high] = domain ?? fallback;
-  const reverse = !!ramp.reverse !== !domain;
-  return [
-    colorRampRow(index),
-    ramp.min ?? low,
-    ramp.max ?? high,
-    reverse ? 1 : 0,
-  ];
+  return colorRampVector(
+    ramp.ramp,
+    ramp.min,
+    ramp.max,
+    ramp.reverse,
+    fallback,
+    [0, 0, 0, 0],
+  );
 }

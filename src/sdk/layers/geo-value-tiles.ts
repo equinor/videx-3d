@@ -1,0 +1,542 @@
+// Value layers' tiles (documents/heat-maps.md): a value field over the Earth — a grid's
+// (`GeoGridLayer`) or one made from scattered points (`GeoPointHeatMap`) — as geographic tiles
+// of two half floats a texel, so a shader interpolates the data rather than its colours and
+// maps it through a colour ramp whose ends move without any tile made again.
+
+import { geoTileRegionInto } from '../tiles/geo-tile-keys';
+import { toHalfFloatBits } from '../utils/half-float';
+
+// ⚠️ Free of three.js: the tiles are built where the generators run.
+
+/**
+ * Texels along a value tile's side, its border of one all round aside.
+ *
+ * @group Layers
+ */
+export const GEO_VALUE_TILE_SIZE = 64;
+
+/** Metres along a degree of a great circle (a sphere of 6371 km). */
+const METRES_PER_DEGREE = 111194.93;
+
+/**
+ * Values on a regular grid of longitude and latitude — a sediment thickness, a heat flow, a
+ * porosity map — its nodes `cell` degrees apart, the first at (`west`, `north`): `values` row
+ * by row from the northern row, each from the west, NaN where there is none. The grid's value
+ * between its nodes is bilinear; at its edges and next to a node with none, it fades.
+ *
+ * @group Layers
+ */
+export type GeoGrid = {
+  /** the first node's longitude and latitude, degrees: its north-western one */
+  west: number;
+  north: number;
+  /** degrees between nodes: one for both ways, or along longitude and along latitude */
+  cell: number | readonly [number, number];
+  /** nodes along a row (west to east) and along a column (north to south) */
+  nx: number;
+  ny: number;
+  /** `nx` × `ny` values, row-major from the north; NaN where there is none */
+  values: ArrayLike<number>;
+};
+
+/**
+ * A value tile, as a geographic tile layer takes it (`GeoTileContent`): `(size + 2)²` texels
+ * from the north-west, a border of one all round, two half floats each (`HalfFloatType` bits):
+ * the value — mapped to 0…1 over the data's range — times its weight, and the weight. Filtered,
+ * each part is interpolated alike, so their ratio is the weighted mean of the values about a
+ * pixel and the weight how much data there is there. With a density (`geoPointsTile`, mode
+ * `'density'`) the first is the density itself and the second 1.
+ *
+ * @group Layers
+ */
+export type GeoValueTile = {
+  key: number;
+  /** its texels; empty where nothing lies on it */
+  data: Uint16Array;
+  /** nothing finer to see */
+  leaf: boolean;
+  /** nothing lies on it: it holds no slot */
+  empty: boolean;
+};
+
+const region: [number, number, number] = [0, 0, 0];
+
+// A grid's spacing: along longitude, along latitude.
+function cellsOf(grid: GeoGrid): [number, number] {
+  return typeof grid.cell === 'number'
+    ? [grid.cell, grid.cell]
+    : [grid.cell[0], grid.cell[1]];
+}
+
+/**
+ * A grid's least and greatest value, NaN left out: the range a {@link geoGridTile} maps its
+ * values over, and a value layer's ramp spans by default. [0, 0] where it has none.
+ *
+ * @group Layers
+ */
+export function geoGridRange(grid: GeoGrid): [number, number] {
+  let min = Infinity;
+  let max = -Infinity;
+  const { values } = grid;
+  for (let i = 0; i < values.length; i++) {
+    const value = values[i];
+    if (value !== value) continue;
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  return min <= max ? [min, max] : [0, 0];
+}
+
+/**
+ * A key of what `numbers` hold, for a store of tiles made from them (`GeoTileLayerSource.key`):
+ * the same numbers in the same order, the same key.
+ *
+ * @group Layers
+ */
+export function geoValueKey(
+  ...numbers: (number | ArrayLike<number>)[]
+): string {
+  const value = new Float64Array(1);
+  const words = new Uint32Array(value.buffer);
+  let a = 0x811c9dc5;
+  let b = 0x9e3779b9;
+  let count = 0;
+  const add = (x: number) => {
+    value[0] = x;
+    for (let i = 0; i < 2; i++) {
+      a = Math.imul(a ^ words[i], 16777619);
+      b = Math.imul(b ^ words[i], 0x85ebca6b);
+      b ^= b >>> 13;
+    }
+    count++;
+  };
+  for (const part of numbers) {
+    if (typeof part === 'number') add(part);
+    else {
+      add(part.length);
+      for (let i = 0; i < part.length; i++) add(part[i]);
+    }
+  }
+  return `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}-${count}`;
+}
+
+// East of `west` to `longitude`, degrees, the short way round about the middle of a span
+// `width` wide from `west`.
+function eastOf(longitude: number, west: number, width: number): number {
+  const d = longitude - (west + width / 2);
+  return d - 360 * Math.round(d / 360) + width / 2;
+}
+
+/**
+ * Whether the geographic tile `key` touches the grid, a cell more all round (where its values
+ * fade out).
+ *
+ * @group Layers
+ */
+export function geoGridCovers(grid: GeoGrid, key: number): boolean {
+  const [cx, cy] = cellsOf(grid);
+  const [west, north, span] = geoTileRegionInto(key, region);
+  const width = (grid.nx - 1) * cx;
+  const height = (grid.ny - 1) * cy;
+  if (north - span > grid.north + cy || north < grid.north - height - cy)
+    return false;
+  if (span >= 360 - width - 2 * cx) return true;
+  // The tile's west side east of the grid's west, the short way round.
+  const x = eastOf(west, grid.west, width);
+  return x < width + cx && x + span > -cx;
+}
+
+/**
+ * Whether the tile `key`, `size` texels a side, is fine enough for a grid: its texels at most
+ * half a cell. Nothing finer to see past it.
+ *
+ * @group Layers
+ */
+export function geoGridLeaf(grid: GeoGrid, key: number, size: number): boolean {
+  const [cx, cy] = cellsOf(grid);
+  const [, , span] = geoTileRegionInto(key, region);
+  return span / size <= Math.min(cx, cy) / 2;
+}
+
+/**
+ * The grid over the tile `key`, `size` texels a side and a border all round: each texel's value
+ * between the nodes about it (bilinear; with `nearest`, the nearest node's), mapped to 0…1 over
+ * `range` (the data's, `geoGridRange`), times its weight — the nodes about it with a value, by
+ * their bilinear weights — and that weight. Empty where no texel has any.
+ *
+ * @group Layers
+ */
+export function geoGridTile(
+  grid: GeoGrid,
+  key: number,
+  size: number,
+  range: readonly [number, number],
+  nearest = false,
+): GeoValueTile {
+  const { nx, ny, values } = grid;
+  const [cx, cy] = cellsOf(grid);
+  const [west, north, span] = geoTileRegionInto(key, region);
+  const width = (nx - 1) * cx;
+  const low = range[0];
+  const scale = range[1] > range[0] ? 1 / (range[1] - range[0]) : 1;
+  const n = size + 2;
+  const data = new Uint16Array(n * n * 2);
+  let any = false;
+  // Each texel's middle: (i - 0.5) / size across the tile, the border at -0.5 and size + 0.5.
+  for (let j = 0; j < n; j++) {
+    const latitude = north - (span * (j - 0.5)) / size;
+    const y = (grid.north - latitude) / cy;
+    for (let i = 0; i < n; i++) {
+      const longitude = west + (span * (i - 0.5)) / size;
+      const x = eastOf(longitude, grid.west, width) / cx;
+      let sum = 0;
+      let weight = 0;
+      if (nearest) {
+        const a = Math.round(x);
+        const b = Math.round(y);
+        if (a >= 0 && a < nx && b >= 0 && b < ny) {
+          const value = values[b * nx + a];
+          if (value === value) {
+            sum = (value - low) * scale;
+            weight = 1;
+          }
+        }
+      } else {
+        const a = Math.floor(x);
+        const b = Math.floor(y);
+        const fx = x - a;
+        const fy = y - b;
+        for (let k = 0; k < 4; k++) {
+          const u = a + (k & 1);
+          const v = b + (k >> 1);
+          if (u < 0 || u >= nx || v < 0 || v >= ny) continue;
+          const value = values[v * nx + u];
+          if (value !== value) continue;
+          const w = (k & 1 ? fx : 1 - fx) * (k >> 1 ? fy : 1 - fy);
+          sum += w * (value - low) * scale;
+          weight += w;
+        }
+      }
+      if (weight > 0) any = true;
+      const at = 2 * (j * n + i);
+      data[at] = toHalfFloatBits(sum);
+      data[at + 1] = toHalfFloatBits(weight);
+    }
+  }
+  return {
+    key,
+    data: any ? data : new Uint16Array(0),
+    leaf: geoGridLeaf(grid, key, size),
+    empty: !any,
+  };
+}
+
+/**
+ * A value at a point on the Earth, for {@link GeoPointHeatMap}: a measurement where it was made.
+ *
+ * @group Layers
+ */
+export type GeoValuePoint = {
+  longitude: number;
+  latitude: number;
+  value: number;
+};
+
+/**
+ * Points as a value layer's tiles are made from them, three numbers each: longitude, latitude,
+ * value. Points with a value that is not finite are left out.
+ *
+ * @group Layers
+ */
+export function packGeoValuePoints(
+  points: readonly GeoValuePoint[],
+): Float64Array {
+  const packed = new Float64Array(3 * points.length);
+  let count = 0;
+  for (const { longitude, latitude, value } of points) {
+    if (
+      !Number.isFinite(longitude) ||
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(value)
+    )
+      continue;
+    packed[3 * count] = longitude;
+    packed[3 * count + 1] = latitude;
+    packed[3 * count + 2] = value;
+    count++;
+  }
+  return packed.slice(0, 3 * count);
+}
+
+/**
+ * How a value layer's tiles are made from points: in `'mean'`, the values averaged with a
+ * Gaussian `radius` metres wide (its σ) about each place, weighted by how near each point is;
+ * in `'density'`, how many points lie about it — the kernels summed, 1 at a lone point.
+ *
+ * @group Layers
+ */
+export type GeoPointsKernel = {
+  radius: number;
+  mode: 'mean' | 'density';
+};
+
+/** How far a point reaches, in kernel widths: its weight falls to 0 there (`geoPointsTile`). */
+export const GEO_POINTS_REACH = 3;
+
+// The Gaussian's value where it is cut (at GEO_POINTS_REACH σ): taken off, and the rest scaled
+// back to 1 at the point, so a point's weight falls to 0 there rather than stepping down to it —
+// a step a mean shows as a line where the weights are small.
+const KERNEL_CUT = Math.exp(-(GEO_POINTS_REACH * GEO_POINTS_REACH) / 2);
+const KERNEL_SCALE = 1 / (1 - KERNEL_CUT);
+
+// A point's weight at `d2` (squared metres), its kernel's `inverse` −1 / 2σ²: 1 at the point, 0
+// from GEO_POINTS_REACH σ.
+function kernelWeight(d2: number, inverse: number): number {
+  return Math.max((Math.exp(d2 * inverse) - KERNEL_CUT) * KERNEL_SCALE, 0);
+}
+
+// Where it reaches each way at latitude `latitude`, in degrees of latitude and of longitude.
+function reachDegrees(radius: number, latitude: number): [number, number] {
+  const along = (GEO_POINTS_REACH * radius) / METRES_PER_DEGREE;
+  const cos = Math.max(
+    Math.cos((Math.min(Math.abs(latitude), 89) * Math.PI) / 180),
+    1e-3,
+  );
+  return [along, Math.min(along / cos, 180)];
+}
+
+/**
+ * Points, for finding those near a geographic tile: in cells of a degree, each tile's points
+ * found once and kept (the last 4096).
+ *
+ * @group Layers
+ */
+export class GeoValuePointIndex {
+  /** the points: longitude, latitude and value each (`packGeoValuePoints`) */
+  readonly points: Float64Array;
+  /** how wide a point's kernel is, metres */
+  readonly radius: number;
+  private readonly cells = new Map<number, number[]>();
+  private readonly found = new Map<number, Float64Array>();
+  private density = -1;
+
+  constructor(points: Float64Array, radius: number) {
+    this.points = points;
+    this.radius = radius;
+    for (let p = 0; p < points.length / 3; p++) {
+      const cell = cellOf(points[3 * p], points[3 * p + 1]);
+      const list = this.cells.get(cell);
+      if (list) list.push(p);
+      else this.cells.set(cell, [p]);
+    }
+  }
+
+  get count(): number {
+    return this.points.length / 3;
+  }
+
+  /** The points within reach of the tile `key` (packed as {@link points}): kept, do not change it. */
+  near(key: number): Float64Array {
+    const kept = this.found.get(key);
+    if (kept) return kept;
+    const [west, north, span] = geoTileRegionInto(key, region);
+    const south = north - span;
+    const [dLat, dLon] = reachDegrees(
+      this.radius,
+      Math.max(Math.abs(north), Math.abs(south)),
+    );
+    const { points } = this;
+    const picked: number[] = [];
+    const take = (p: number) => {
+      const latitude = points[3 * p + 1];
+      if (latitude > north + dLat || latitude < south - dLat) return;
+      const x = eastOf(points[3 * p], west, span);
+      if (x < -dLon || x > span + dLon) return;
+      picked.push(p);
+    };
+    const row0 = Math.max(Math.floor(south - dLat) + 90, 0);
+    const row1 = Math.min(Math.floor(north + dLat) + 90, 180);
+    const column0 = Math.floor(west - dLon);
+    const columns = Math.min(Math.floor(west + span + dLon) - column0 + 1, 360);
+    if (columns * (row1 - row0 + 1) > this.count)
+      for (let p = 0; p < this.count; p++) take(p);
+    else
+      for (let row = row0; row <= row1; row++)
+        for (let c = 0; c < columns; c++) {
+          const list = this.cells.get(
+            row * 360 + ((((column0 + c) % 360) + 360) % 360),
+          );
+          if (list) for (const p of list) take(p);
+        }
+    picked.sort((a, b) => a - b);
+    const near = new Float64Array(3 * picked.length);
+    let count = 0;
+    for (let k = 0; k < picked.length; k++) {
+      near.set(points.subarray(3 * picked[k], 3 * picked[k] + 3), 3 * count++);
+    }
+    const result = near.subarray(0, 3 * count);
+    if (this.found.size >= 4096) this.found.clear();
+    this.found.set(key, result);
+    return result;
+  }
+
+  /** Whether any point reaches the tile `key`. */
+  covers(key: number): boolean {
+    return this.near(key).length > 0;
+  }
+
+  /**
+   * The greatest density (`geoPointsTile`'s `'density'`): the kernels summed at each point, the
+   * most of them. A density ramp's top, by default. Found once.
+   */
+  densityMax(): number {
+    if (this.density >= 0) return this.density;
+    const { points, radius } = this;
+    const reach2 = (GEO_POINTS_REACH * radius) ** 2;
+    const inverse = -1 / (2 * radius * radius);
+    let most = 0;
+    for (let p = 0; p < this.count; p++) {
+      const longitude = points[3 * p];
+      const latitude = points[3 * p + 1];
+      const [dLat, dLon] = reachDegrees(radius, latitude);
+      const metresEast =
+        METRES_PER_DEGREE * Math.cos((latitude * Math.PI) / 180);
+      // Each cell of a degree within reach once: rows clamped at the poles, columns round.
+      const row0 = Math.max(Math.floor(latitude - dLat) + 90, 0);
+      const row1 = Math.min(Math.floor(latitude + dLat) + 90, 180);
+      const column0 = Math.floor(longitude - dLon);
+      const columns = Math.min(Math.floor(longitude + dLon) - column0 + 1, 360);
+      let sum = 0;
+      for (let row = row0; row <= row1; row++)
+        for (let c = 0; c < columns; c++) {
+          const column = (((column0 + c) % 360) + 360) % 360;
+          const list = this.cells.get(row * 360 + column);
+          if (!list) continue;
+          for (const q of list) {
+            const dy = (points[3 * q + 1] - latitude) * METRES_PER_DEGREE;
+            const dx = eastOf(points[3 * q], longitude, 0) * metresEast;
+            const d2 = dx * dx + dy * dy;
+            if (d2 <= reach2) sum += kernelWeight(d2, inverse);
+          }
+        }
+      most = Math.max(most, sum);
+    }
+    this.density = most;
+    return most;
+  }
+}
+// The cell of a degree a point lies in.
+function cellOf(longitude: number, latitude: number): number {
+  const column = (((Math.floor(longitude) % 360) + 360) % 360) | 0;
+  const row = Math.min(Math.max(Math.floor(latitude) + 90, 0), 180);
+  return row * 360 + column;
+}
+
+/**
+ * The shallowest depth a point layer's tiles (`size` texels a side) are drawn at: their texels at
+ * most a fifth of the kernel's `radius`. Coarser, a texel's linear filtering strays from the
+ * Gaussian enough that a tile meeting a finer one shows a line (2 % of the values' range at
+ * 0.4 σ, measured on the demo heat flow; 0.3 % at 0.2 σ).
+ *
+ * @group Layers
+ */
+export function geoPointsMinDepth(size: number, radius: number): number {
+  const span = (size * radius) / 5 / METRES_PER_DEGREE;
+  return Math.max(Math.ceil(Math.log2(180 / span) - 1e-9), 0);
+}
+/**
+ * Whether the tile `key`, `size` texels a side, is fine enough for points with kernels `radius`
+ * metres wide: its texels at most a tenth of it. Nothing finer to see past it.
+ *
+ * @group Layers
+ */
+export function geoPointsLeaf(
+  key: number,
+  size: number,
+  radius: number,
+): boolean {
+  const [, , span] = geoTileRegionInto(key, region);
+  return (span * METRES_PER_DEGREE) / size <= radius / 10;
+}
+
+/**
+ * The points near the tile `key` (`GeoValuePointIndex.near`) as its texels, `size` a side and a
+ * border all round: in `'mean'` each place's points' values, mapped to 0…1 over `range`, times
+ * their Gaussian weights summed, and the weights summed; in `'density'` the weights summed, and
+ * 1. Distances along the sphere's surface, flattened about each texel (east by the cosine of its
+ * latitude).
+ *
+ * @group Layers
+ */
+export function geoPointsTile(
+  points: Float64Array,
+  key: number,
+  size: number,
+  kernel: GeoPointsKernel,
+  range: readonly [number, number],
+): GeoValueTile {
+  const [west, north, span] = geoTileRegionInto(key, region);
+  const { radius, mode } = kernel;
+  const density = mode === 'density';
+  const low = range[0];
+  const scale = range[1] > range[0] ? 1 / (range[1] - range[0]) : 1;
+  const count = points.length / 3;
+  const reach = GEO_POINTS_REACH * radius;
+  const reach2 = reach * reach;
+  const inverse = -1 / (2 * radius * radius);
+  // Each point's offset east of the tile's west and its normalised value, found once.
+  const east = new Float64Array(count);
+  const value = new Float64Array(count);
+  for (let p = 0; p < count; p++) {
+    east[p] = eastOf(points[3 * p], west, span);
+    value[p] = (points[3 * p + 2] - low) * scale;
+  }
+  const n = size + 2;
+  const data = new Uint16Array(n * n * 2);
+  let any = false;
+  for (let j = 0; j < n; j++) {
+    const latitude = north - (span * (j - 0.5)) / size;
+    const metresEast = METRES_PER_DEGREE * Math.cos((latitude * Math.PI) / 180);
+    for (let i = 0; i < n; i++) {
+      const x = (span * (i - 0.5)) / size;
+      let sum = 0;
+      let weight = 0;
+      for (let p = 0; p < count; p++) {
+        const dy = (points[3 * p + 1] - latitude) * METRES_PER_DEGREE;
+        if (dy > reach || dy < -reach) continue;
+        const dx = (east[p] - x) * metresEast;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > reach2) continue;
+        const w = kernelWeight(d2, inverse);
+        weight += w;
+        sum += w * value[p];
+      }
+      if (weight > 1e-4) any = true;
+      const at = 2 * (j * n + i);
+      data[at] = toHalfFloatBits(density ? weight : sum);
+      data[at + 1] = toHalfFloatBits(density ? 1 : weight);
+    }
+  }
+  return {
+    key,
+    data: any ? data : new Uint16Array(0),
+    leaf: geoPointsLeaf(key, size, radius),
+    empty: !any,
+  };
+}
+
+/**
+ * The least and greatest value of packed points (`packGeoValuePoints`): the range a
+ * {@link geoPointsTile} maps their values over. [0, 0] where there are none.
+ *
+ * @group Layers
+ */
+export function geoPointsRange(points: Float64Array): [number, number] {
+  let min = Infinity;
+  let max = -Infinity;
+  for (let p = 2; p < points.length; p += 3) {
+    min = Math.min(min, points[p]);
+    max = Math.max(max, points[p]);
+  }
+  return min <= max ? [min, max] : [0, 0];
+}

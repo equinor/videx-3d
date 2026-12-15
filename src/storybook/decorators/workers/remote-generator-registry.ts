@@ -17,6 +17,7 @@ import {
 } from '../../../components/Scenery/scenery-defs';
 import {
   geoTubeNodes,
+  geoValuePoints,
   vectorCells,
 } from '../../../components/Layers/layer-defs';
 import { basicTrajectory } from '../../../components/Wellbores/BasicTrajectory/basic-trajectory-defs';
@@ -52,6 +53,7 @@ import {
   generatePositionMarkers,
   generateShoes,
   generateGeoTubeNodes,
+  generateGeoValuePoints,
   generateVectorCells,
   generateStackSea,
   generateSurfaceZone,
@@ -90,6 +92,7 @@ registry.add(surfaceTextures, generateSurfaceTexturesData);
 registry.add(dataTile, generateDataTile);
 registry.add(dataTileMeshes, generateDataTileMeshes);
 registry.add(vectorCells, generateVectorCells);
+registry.add(geoValuePoints, generateGeoValuePoints);
 registry.add(geoTubeNodes, generateGeoTubeNodes);
 registry.add(surfaceZone, generateSurfaceZone);
 registry.add(wellboreOutline, generateWellboreOutline);

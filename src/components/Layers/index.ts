@@ -2,6 +2,8 @@ export { GeoGraticule } from './GeoGraticule';
 export type { GeoGraticuleProps } from './GeoGraticule';
 export { GEO_LABEL_MAX_PIXELS, GeoLabels } from './GeoLabels';
 export type { GeoLabelPlace, GeoLabelsProps } from './GeoLabels';
+export * from './GeoGridLayer';
+export * from './GeoPointHeatMap';
 export * from './GeoPolygons';
 export * from './GeoRelief';
 export * from './GeoSymbols';
@@ -17,6 +19,6 @@ export type {
   GraticuleLines,
   GraticuleZoneLabels,
 } from './graticule-options';
-export { geoTubeNodes, vectorCells } from './layer-defs';
+export { geoTubeNodes, geoValuePoints, vectorCells } from './layer-defs';
 export { layerShownAt, useLayerGlobe } from './layer-globe';
 export type { LayerLies } from './layer-globe';

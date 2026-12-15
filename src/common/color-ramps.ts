@@ -659,6 +659,32 @@ export function colorRampRow(index: number): number {
 }
 
 /**
+ * A ramp as `colorRampAt` (color-ramp.glsl) takes it, into `out`: its row (`colorRampRow`), the
+ * values at its low and high ends — `min` and `max`, else its own `domain`'s, else `fallback`'s —
+ * and 1 to run it backwards. Read so a value ramp (no `domain`: `'plasma'`, `'rainbow'` …) gives
+ * its palette's first colour at `min`, as a ramp with a domain gives its first stop; `reverse`
+ * the other way.
+ *
+ * @group Utils
+ */
+export function colorRampVector<T extends { [index: number]: number }>(
+  ref: ColorRampRef,
+  min: number | undefined,
+  max: number | undefined,
+  reverse: boolean | undefined,
+  fallback: readonly [number, number],
+  out: T,
+): T {
+  const index = resolveColorRamp(ref);
+  const domain = colorRampOf(index)?.domain;
+  out[0] = colorRampRow(index);
+  out[1] = min ?? (domain ? domain[0] : fallback[0]);
+  out[2] = max ?? (domain ? domain[1] : fallback[1]);
+  out[3] = !!reverse !== !domain ? 1 : 0;
+  return out;
+}
+
+/**
  * One of the colour ramps (`colorRampTexture`'s rows) as its own 1-row texture — a palette
  * for `ZoneFenceOverlay.palette`, or anything else that maps a value to a colour. Kept in
  * step when its ramp is registered anew.

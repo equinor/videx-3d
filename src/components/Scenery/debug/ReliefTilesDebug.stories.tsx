@@ -1,6 +1,10 @@
 import { useThree } from '@react-three/fiber';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useCallback, useEffect, useRef } from 'react';
+import {
+  useDemoHeatFlow,
+  useDemoSediments,
+} from '../../../storybook/components/demo-heat';
 import { orderControls } from '../../../storybook/components/order-controls';
 import {
   sceneryArgs,
@@ -52,6 +56,8 @@ import { setHudText } from '../../Html/hud';
 import { DATA_TILE_TRANSITION } from '../../../sdk/tiles/data-tile-draws';
 import { TILE_BUDGET } from '../../../sdk/tiles/tile-store';
 import { GeoGraticule } from '../../Layers/GeoGraticule';
+import { GeoGridLayer } from '../../Layers/GeoGridLayer';
+import { GeoPointHeatMap } from '../../Layers/GeoPointHeatMap';
 import { GeoPolygons } from '../../Layers/GeoPolygons';
 import { GeoRelief, type GeoReliefStats } from '../../Layers/GeoRelief';
 import { GeoSymbols } from '../../Layers/GeoSymbols';
@@ -177,6 +183,7 @@ type ReliefTilesArgs = {
   polygonsFollow: number;
   polygonsBlend: boolean;
   graticule: boolean;
+  heatMap: 'none' | 'sediments' | 'heatFlow' | 'heatFlowDensity';
   field: boolean;
   minimap: boolean;
   hide: string[];
@@ -232,6 +239,37 @@ const StoryPolygons = ({
       blendOverlaps={blend}
       follow={follow >= 0 ? RELIEF_TILES_MAIN : undefined}
       followLevels={Math.max(follow, 0)}
+    />
+  );
+};
+
+// The demo heat map data on the relief (as the GeoHeatMap story draws it): GlobSed's sediment
+// thickness (`GeoGridLayer`), or the heat flow at the Global Heat Flow Database's sites
+// (`GeoPointHeatMap`), averaged or as their density.
+const StoryHeatMap = ({
+  show,
+}: {
+  show: Exclude<ReliefTilesArgs['heatMap'], 'none'>;
+}) => {
+  const sediments = useDemoSediments(show === 'sediments');
+  const heatFlow = useDemoHeatFlow(show !== 'sediments');
+  return show === 'sediments' ? (
+    <GeoGridLayer
+      grid={sediments?.data ?? null}
+      rampMax={10000}
+      opacity={0.85}
+      height={-DEPTH}
+    />
+  ) : (
+    <GeoPointHeatMap
+      points={heatFlow?.data ?? null}
+      mode={show === 'heatFlow' ? 'mean' : 'density'}
+      radius={25000}
+      colorRamp="rainbow"
+      rampMin={show === 'heatFlow' ? 30 : undefined}
+      rampMax={show === 'heatFlow' ? 110 : undefined}
+      opacity={0.85}
+      height={-DEPTH}
     />
   );
 };
@@ -295,6 +333,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
             />
           )}
           {args.graticule && <GeoGraticule />}
+          {args.heatMap !== 'none' && <StoryHeatMap show={args.heatMap} />}
         </Scenery>
         <GeoRelief
           {...relief}
@@ -407,6 +446,7 @@ const meta = {
         polygonsFollow: -1,
         polygonsBlend: true,
         graticule: false,
+        heatMap: 'none',
         field: true,
         minimap: false,
         hide: [],
@@ -561,6 +601,13 @@ const meta = {
         graticule: {
           description:
             'Latitude and longitude (`GeoGraticule`, its defaults) draped on the relief: drawn from its shader alone, on the relief\u2019s own squares, a draw each (as following `relief/main` at 0), with no tiles or swaps of its own.',
+          table: { category: 'Tile consumers' },
+        },
+        heatMap: {
+          control: { type: 'select' },
+          options: ['none', 'sediments', 'heatFlow', 'heatFlowDensity'],
+          description:
+            'Demo heat map data draped on the relief (as the GeoHeatMap story draws it): GlobSed\u2019s sediment thickness (`GeoGridLayer`, a grid), or the heat flow at the Global Heat Flow Database\u2019s sites (`GeoPointHeatMap`, points made into tiles on a worker), averaged or as their density. Tiles of their own, chosen, stored and swapped as any texel layer\u2019s, holding the data (not colours).',
           table: { category: 'Tile consumers' },
         },
         minimap: {

@@ -1,0 +1,12 @@
+{
+ "name": "Total sediment thickness (GlobSed v3)",
+ "units": "m",
+ "west": 0,
+ "north": 64,
+ "cell": 0.08333333333333333,
+ "nx": 145,
+ "ny": 121,
+ "min": 0,
+ "max": 13900,
+ "attribution": "GlobSed v3 total sediment thickness: Straume, E. O., et al. (2019), GlobSed: Updated total sediment thickness in the world’s oceans, Geochemistry, Geophysics, Geosystems, 20, https://doi.org/10.1029/2018GC008115. Data: NOAA National Centers for Environmental Information, https://doi.org/10.25921/xs0z-z845. CC0 1.0."
+}

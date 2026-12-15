@@ -71,6 +71,7 @@ export {
   colorRampInterpolators,
   colorRamps,
   colorRampTexture,
+  colorRampVector,
   createColorRamps,
   registerColorRamp,
   type ColorRamp,

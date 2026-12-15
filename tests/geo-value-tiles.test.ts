@@ -1,0 +1,336 @@
+import { readFileSync } from 'node:fs';
+import { DataUtils } from 'three';
+import { describe, expect, it } from 'vitest';
+import {
+  GEO_POINTS_REACH,
+  GeoValuePointIndex,
+  geoGridCovers,
+  geoGridLeaf,
+  geoGridRange,
+  geoGridTile,
+  geoPointsLeaf,
+  geoPointsMinDepth,
+  geoPointsTile,
+  geoValueKey,
+  packGeoValuePoints,
+  type GeoGrid,
+} from '../src/sdk/layers/geo-value-tiles';
+import { geoTileKeyAt, geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
+import { tileKey } from '../src/sdk/tiles/tile-keys';
+import { generateGeoValuePoints } from '../src/generators/geo-value-points-generator';
+import type { ReadonlyStore } from '../src/sdk';
+
+const SIZE = 16;
+const N = SIZE + 2;
+
+// Texel (i, j)'s two parts, as the shader reads them.
+const texel = (data: Uint16Array, i: number, j: number) => [
+  DataUtils.fromHalfFloat(data[2 * (j * N + i)]),
+  DataUtils.fromHalfFloat(data[2 * (j * N + i) + 1]),
+];
+// Where texel (i, j)'s middle lies.
+const texelAt = (key: number, i: number, j: number) => {
+  const [west, north, span] = geoTileRegion(key);
+  return [west + (span * (i - 0.5)) / SIZE, north - (span * (j - 0.5)) / SIZE];
+};
+
+// A grid over 0–12°E, 54–64°N, nodes every half degree, a plane in longitude and latitude
+// (bilinear interpolation is exact on it).
+const plane = (lon: number, lat: number) => 100 + 20 * lon - 7 * lat;
+function planeGrid(): GeoGrid {
+  const nx = 25;
+  const ny = 21;
+  const values = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++)
+      values[j * nx + i] = plane(0.5 * i, 64 - 0.5 * j);
+  return { west: 0, north: 64, cell: 0.5, nx, ny, values };
+}
+
+describe('geoGridTile', () => {
+  const grid = planeGrid();
+  const range = geoGridRange(grid);
+  const key = geoTileKeyAt(6, 5, 60);
+
+  it('holds the grid bilinear between its nodes, mapped over its range', () => {
+    const { data, empty } = geoGridTile(grid, key, SIZE, range);
+    expect(empty).toBe(false);
+    let worst = 0;
+    for (let j = 0; j < N; j++)
+      for (let i = 0; i < N; i++) {
+        const [sum, weight] = texel(data, i, j);
+        const [lon, lat] = texelAt(key, i, j);
+        const value = range[0] + (range[1] - range[0]) * (sum / weight);
+        worst = Math.max(
+          worst,
+          Math.abs(value - plane(lon, lat)),
+          Math.abs(weight - 1),
+        );
+      }
+    // Half floats: about 1/2048 of the range.
+    expect(worst).toBeLessThan((range[1] - range[0]) / 1000);
+  });
+
+  it("leaves a node with none out: the weight falls there, the value is the others'", () => {
+    const values = new Float32Array(25 * 21).fill(42);
+    values[10 * 25 + 10] = NaN;
+    const holed: GeoGrid = { ...grid, values };
+    // The tile about that node (5°E, 59°N): its texels near it lose weight, never value.
+    const at = geoTileKeyAt(7, 5, 59);
+    const { data } = geoGridTile(holed, at, SIZE, [0, 100]);
+    let least = Infinity;
+    let worst = 0;
+    for (let j = 0; j < N; j++)
+      for (let i = 0; i < N; i++) {
+        const [sum, weight] = texel(data, i, j);
+        least = Math.min(least, weight);
+        if (weight > 0)
+          worst = Math.max(worst, Math.abs((100 * sum) / weight - 42));
+      }
+    expect(least).toBeLessThan(0.2);
+    expect(worst).toBeLessThan(0.05);
+  });
+
+  it('meets its neighbour on the same texels across their side', () => {
+    const [, , span] = geoTileRegion(key);
+    const [west, north] = geoTileRegion(key);
+    const east = geoTileKeyAt(6, west + 1.5 * span, north - span / 2);
+    const a = geoGridTile(grid, key, SIZE, range).data;
+    const b = geoGridTile(grid, east, SIZE, range).data;
+    for (let j = 0; j < N; j++) {
+      expect(texel(a, N - 1, j)).toEqual(texel(b, 1, j));
+      expect(texel(a, N - 2, j)).toEqual(texel(b, 0, j));
+    }
+  });
+
+  it('is empty, and not covered, away from the grid', () => {
+    const away = geoTileKeyAt(6, -60, 10);
+    expect(geoGridCovers(grid, away)).toBe(false);
+    expect(geoGridTile(grid, away, SIZE, range).empty).toBe(true);
+    expect(geoGridCovers(grid, key)).toBe(true);
+    // A root covers it, whichever.
+    expect(geoGridCovers(grid, tileKey(0, 1, 0))).toBe(true);
+  });
+
+  it('is a leaf once its texels are at most half a cell', () => {
+    // At depth d a tile spans 180 / 2^d degrees: 16 texels of at most 0.25° from depth 6.
+    expect(geoGridLeaf(grid, geoTileKeyAt(5, 5, 60), SIZE)).toBe(false);
+    expect(geoGridLeaf(grid, geoTileKeyAt(6, 5, 60), SIZE)).toBe(true);
+  });
+
+  it('reads the nearest node with `nearest`', () => {
+    const { data } = geoGridTile(grid, key, SIZE, range, true);
+    const [sum, weight] = texel(data, 5, 7);
+    const [lon, lat] = texelAt(key, 5, 7);
+    const node = plane(Math.round(lon * 2) / 2, Math.round(lat * 2) / 2);
+    expect(weight).toBe(1);
+    expect(range[0] + (range[1] - range[0]) * sum).toBeCloseTo(node, 0);
+  });
+});
+
+describe('geoPointsTile', () => {
+  const radius = 20000;
+  // The tile about 5°E, 60°N, and a point on one of its texels' middles.
+  const key = geoTileKeyAt(7, 5, 60);
+  const [lon, lat] = texelAt(key, 9, 9);
+
+  it("in 'mean', a lone point's value, its weight 1 where it lies", () => {
+    const points = packGeoValuePoints([
+      { longitude: lon, latitude: lat, value: 70 },
+    ]);
+    const { data } = geoPointsTile(
+      points,
+      key,
+      SIZE,
+      { radius, mode: 'mean' },
+      [10, 150],
+    );
+    const [sum, weight] = texel(data, 9, 9);
+    expect(weight).toBeCloseTo(1, 3);
+    expect(10 + 140 * (sum / weight)).toBeCloseTo(70, 0);
+  });
+
+  it("in 'mean', the nearer point's value counts the more", () => {
+    const points = packGeoValuePoints([
+      { longitude: lon, latitude: lat, value: 100 },
+      { longitude: lon + 0.3, latitude: lat, value: 0 },
+    ]);
+    const { data } = geoPointsTile(
+      points,
+      key,
+      SIZE,
+      { radius, mode: 'mean' },
+      [0, 100],
+    );
+    const [sum, weight] = texel(data, 9, 9);
+    expect((100 * sum) / weight).toBeGreaterThan(50);
+  });
+
+  it("in 'density', the kernels summed: 1 at a lone point, 2 at two", () => {
+    const one = packGeoValuePoints([
+      { longitude: lon, latitude: lat, value: 1 },
+    ]);
+    const two = packGeoValuePoints([
+      { longitude: lon, latitude: lat, value: 1 },
+      { longitude: lon, latitude: lat, value: 5 },
+    ]);
+    const kernel = { radius, mode: 'density' } as const;
+    expect(
+      texel(geoPointsTile(one, key, SIZE, kernel, [0, 1]).data, 9, 9),
+    ).toEqual([expect.closeTo(1, 3), 1]);
+    expect(
+      texel(geoPointsTile(two, key, SIZE, kernel, [0, 1]).data, 9, 9)[0],
+    ).toBeCloseTo(2, 2);
+  });
+
+  it('fades a point to nothing at its reach: no step a mean would show as a line', () => {
+    // A point 2.95 σ east of texel (9, 9), along its parallel.
+    const east =
+      (2.95 * radius) / (111194.93 * Math.cos((lat * Math.PI) / 180));
+    const points = packGeoValuePoints([
+      { longitude: lon + east, latitude: lat, value: 1 },
+    ]);
+    const kernel = { radius, mode: 'density' } as const;
+    const [weight] = texel(
+      geoPointsTile(points, key, SIZE, kernel, [0, 1]).data,
+      9,
+      9,
+    );
+    expect(weight).toBeGreaterThan(0);
+    // A Gaussian cut there would still weigh 1.3 %.
+    expect(weight).toBeLessThan(0.003);
+  });
+
+  it('is drawn from texels of at most a fifth of the kernel, split down to a tenth', () => {
+    // 16 texels a tile: a tile of 180 / 2^d degrees has texels of 1251 km / 2^d: 4.9 km at
+    // depth 8, 2.4 at 9, 1.2 at 10.
+    expect(geoPointsMinDepth(SIZE, radius)).toBe(9);
+    expect(geoPointsLeaf(geoTileKeyAt(9, 5, 60), SIZE, radius)).toBe(false);
+    expect(geoPointsLeaf(geoTileKeyAt(10, 5, 60), SIZE, radius)).toBe(true);
+  });
+  it('is made alike on a worker (`generateGeoValuePoints`) and here', async () => {
+    const points = packGeoValuePoints([
+      { longitude: lon, latitude: lat, value: 70 },
+      { longitude: lon + 0.2, latitude: lat - 0.1, value: 20 },
+    ]);
+    const here = geoPointsTile(
+      points,
+      key,
+      SIZE,
+      { radius, mode: 'mean' },
+      [10, 150],
+    );
+    const there = await generateGeoValuePoints.call(
+      {} as ReadonlyStore,
+      points,
+      key,
+      SIZE,
+      radius,
+      'mean',
+      10,
+      150,
+    );
+    expect(there).toEqual(here);
+  });
+});
+
+describe('GeoValuePointIndex', () => {
+  // Points scattered over the North Sea, and round the antimeridian.
+  const scattered = Array.from({ length: 400 }, (_, i) => ({
+    longitude: ((i * 37) % 160) / 10 - 2 + (i % 2 ? 0 : 180 - 8),
+    latitude: 50 + ((i * 53) % 200) / 10,
+    value: i,
+  }));
+  const points = packGeoValuePoints(scattered);
+  const radius = 30000;
+  const index = new GeoValuePointIndex(points, radius);
+
+  it('finds every point within reach of a tile, as a scan of them all does', () => {
+    const reach = (GEO_POINTS_REACH * radius) / 111194.93;
+    for (const key of [
+      geoTileKeyAt(6, 5, 60),
+      geoTileKeyAt(8, 2.5, 58),
+      geoTileKeyAt(5, 178, 60),
+      geoTileKeyAt(5, -178, 60),
+      tileKey(0, 1, 0),
+    ]) {
+      const [west, north, span] = geoTileRegion(key);
+      const cos = Math.cos(
+        (Math.min(Math.max(Math.abs(north), Math.abs(north - span)), 89) *
+          Math.PI) /
+          180,
+      );
+      const expected = scattered
+        .filter(({ longitude, latitude }) => {
+          let x = longitude - (west + span / 2);
+          x -= 360 * Math.round(x / 360);
+          return (
+            latitude <= north + reach &&
+            latitude >= north - span - reach &&
+            Math.abs(x) <= span / 2 + Math.min(reach / cos, 180)
+          );
+        })
+        .map(({ value }) => value);
+      const near = index.near(key);
+      const found: number[] = [];
+      for (let p = 2; p < near.length; p += 3) found.push(near[p]);
+      expect(found.sort((a, b) => a - b)).toEqual(
+        expected.sort((a, b) => a - b),
+      );
+    }
+  });
+
+  it('gives the most points about any one as its density', () => {
+    const lone = new GeoValuePointIndex(
+      packGeoValuePoints([
+        { longitude: 3, latitude: 60, value: 1 },
+        { longitude: 3, latitude: 60, value: 2 },
+        { longitude: 9, latitude: 56, value: 3 },
+      ]),
+      radius,
+    );
+    expect(lone.densityMax()).toBeCloseTo(2, 6);
+  });
+});
+
+describe('geoValueKey', () => {
+  it('tells data apart by its numbers alone', () => {
+    const a = geoValueKey(1, new Float32Array([1, 2, NaN]));
+    expect(geoValueKey(1, new Float32Array([1, 2, NaN]))).toBe(a);
+    expect(geoValueKey(1, new Float32Array([1, 2, 3]))).not.toBe(a);
+  });
+});
+
+describe('the demo heat data', () => {
+  it('draws the sediments over the North Sea, none on Norway', () => {
+    const meta = JSON.parse(
+      readFileSync('public/data/heat/globsed-north-sea.json', 'utf8'),
+    );
+    const bytes = readFileSync('public/data/heat/globsed-north-sea.bin');
+    const grid: GeoGrid = {
+      ...meta,
+      values: new Float32Array(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.length / 4,
+      ),
+    };
+    const range = geoGridRange(grid);
+    expect(range[1]).toBeGreaterThan(10000);
+    // The texel over 2°E, 60°N.
+    const key = geoTileKeyAt(6, 2, 60);
+    const [west, north, span] = geoTileRegion(key);
+    const i = Math.round(((2 - west) / span) * SIZE + 0.5);
+    const j = Math.round(((north - 60) / span) * SIZE + 0.5);
+    const sea = geoGridTile(grid, key, SIZE, range);
+    const [sum, weight] = texel(sea.data, i, j);
+    // The Viking Graben: some 8 km of sediments.
+    expect(range[0] + (range[1] - range[0]) * (sum / weight)).toBeGreaterThan(
+      5000,
+    );
+    // Inland Norway, far from the coast: none.
+    expect(geoGridTile(grid, geoTileKeyAt(8, 10, 62), SIZE, range).empty).toBe(
+      true,
+    );
+  });
+});
