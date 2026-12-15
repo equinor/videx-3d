@@ -71,7 +71,7 @@ export type GeoTileFormat = {
  */
 export type GeoTileContent = {
   key: number;
-  /** the texels, of the layer's format; empty when nothing is drawn on it */
+  /** the texels, of the layer's format; empty when nothing is drawn on it. May stop short of a whole tile: what is left out is never read */
   data: Uint8Array | Uint16Array | Float32Array;
   /** nothing finer to see: it is never split */
   leaf: boolean;
@@ -197,13 +197,16 @@ export class GeoTileTextures {
     for (let slot = slots - 1; slot >= 0; slot--) this.free.push(slot);
   }
 
-  /** Put a tile in a free slot, and return it: -1 when none is free. */
+  /**
+   * Put a tile in a free slot, and return it: -1 when none is free. Its data may hold fewer
+   * texels than a slot (from the first, as vector cells do): the rest is never read.
+   */
   put(tile: GeoTileContent): number {
     const n = this.size + 2;
     const layer = n * n * this.channels;
-    if (tile.data.length !== layer) {
+    if (tile.data.length > layer || tile.data.length % this.channels) {
       throw new Error(
-        `A geographic tile of ${tile.data.length} values, not ${layer} (${n}² × ${this.channels})`,
+        `A geographic tile of ${tile.data.length} values, not at most ${layer} (${n}² × ${this.channels})`,
       );
     }
     const slot = this.free.pop();

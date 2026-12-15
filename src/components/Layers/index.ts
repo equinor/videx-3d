@@ -17,6 +17,6 @@ export type {
   GraticuleLines,
   GraticuleZoneLabels,
 } from './graticule-options';
-export { geoTubeNodes, overlayTile } from './layer-defs';
+export { geoTubeNodes, vectorCells } from './layer-defs';
 export { layerShownAt, useLayerGlobe } from './layer-globe';
 export type { LayerLies } from './layer-globe';

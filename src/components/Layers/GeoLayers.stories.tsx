@@ -55,7 +55,7 @@ type DiscoveriesArgs = {
   strokeWidth: number;
   opacity: number;
   texelPixels: number;
-  transition: number;
+  blendOverlaps: boolean;
   fallbackPixels: number;
   minDepth: number;
   minHeight: number;
@@ -82,7 +82,7 @@ const DiscoveriesStory = ({
   strokeWidth,
   opacity,
   texelPixels,
-  transition,
+  blendOverlaps,
   fallbackPixels,
   minDepth,
   minHeight,
@@ -149,7 +149,7 @@ const DiscoveriesStory = ({
           {...polygons}
           height={height}
           texelPixels={texelPixels}
-          transition={transition}
+          blendOverlaps={blendOverlaps}
           fallbackPixels={fallbackPixels > 0 ? fallbackPixels : undefined}
           minDepth={minDepth}
         />
@@ -223,8 +223,8 @@ const meta = {
         fillOpacity: 0.35,
         strokeWidth: 1.5,
         opacity: 1,
-        texelPixels: 2,
-        transition: 300,
+        texelPixels: 8,
+        blendOverlaps: true,
         fallbackPixels: 0,
         minDepth: 0,
         minHeight: 0,
@@ -272,10 +272,15 @@ const meta = {
           control: { type: 'range', min: 0, max: 1, step: 0.05 },
           table: { category: 'Style' },
         },
-        texelPixels: {
-          control: { type: 'range', min: 0.5, max: 6, step: 0.25 },
+        blendOverlaps: {
           description:
-            'A tile is split while its texels span more pixels than this: lower is sharper and loads more.',
+            'Where discoveries overlap, their fills blended in the data\u2019s order (lendOverlaps); off, the later\u2019s fill alone. Every outline shows. The minimap always blends.',
+          table: { category: 'Style' },
+        },
+        texelPixels: {
+          control: { type: 'range', min: 2, max: 16, step: 1 },
+          description:
+            'A tile is split while its 64 texels span more than 64 times this many pixels (8: about 512, as its edges are simplified for): lower splits sooner and builds more. Used flat; draped, the layer lies on the relief\u2019s own squares.',
           table: { category: 'Layer' },
         },
         fallbackPixels: {
@@ -288,12 +293,6 @@ const meta = {
           control: { type: 'range', min: 0, max: 12, step: 1 },
           description:
             'The shallowest tile ever loaded or drawn: a floor on the detail (a depth-d tile spans 180 / 2^d degrees).',
-          table: { category: 'Layer' },
-        },
-        transition: {
-          control: { type: 'range', min: 0, max: 2000, step: 50 },
-          description:
-            'Milliseconds a swap between levels of detail takes: each tile blends from the look of the one it replaces (0: at once).',
           table: { category: 'Layer' },
         },
         minHeight: {

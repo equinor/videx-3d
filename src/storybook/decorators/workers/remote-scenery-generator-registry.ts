@@ -6,13 +6,13 @@ import {
 } from '../../../components/Scenery/scenery-defs';
 import {
   geoTubeNodes,
-  overlayTile,
+  vectorCells,
 } from '../../../components/Layers/layer-defs';
 import {
   generateDataTile,
   generateDataTileMeshes,
   generateGeoTubeNodes,
-  generateOverlayTile,
+  generateVectorCells,
 } from '../../../generators';
 import { GeneratorRegistry } from '../../../sdk';
 
@@ -22,7 +22,7 @@ import { GeneratorRegistry } from '../../../sdk';
 
 const registry = new GeneratorRegistry({ concurrentStoreCalls: 50 });
 
-registry.add(overlayTile, generateOverlayTile);
+registry.add(vectorCells, generateVectorCells);
 registry.add(geoTubeNodes, generateGeoTubeNodes);
 // The relief's data tiles (a `GeoRelief`'s, a map's own).
 registry.add(dataTile, generateDataTile);

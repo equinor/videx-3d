@@ -71,6 +71,7 @@ export {
 export * from './layers/geo-features';
 export * from './layers/geo-lines';
 export * from './layers/tracks';
+export * from './layers/vector-cells';
 
 export {
   CameraManager,

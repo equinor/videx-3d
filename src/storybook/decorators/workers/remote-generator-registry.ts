@@ -17,7 +17,7 @@ import {
 } from '../../../components/Scenery/scenery-defs';
 import {
   geoTubeNodes,
-  overlayTile,
+  vectorCells,
 } from '../../../components/Layers/layer-defs';
 import { basicTrajectory } from '../../../components/Wellbores/BasicTrajectory/basic-trajectory-defs';
 import { casingAnnotations } from '../../../components/Wellbores/Casings/CasingAnnotations/casing-annotations-defs';
@@ -52,7 +52,7 @@ import {
   generatePositionMarkers,
   generateShoes,
   generateGeoTubeNodes,
-  generateOverlayTile,
+  generateVectorCells,
   generateStackSea,
   generateSurfaceZone,
   generateSurfaceGeometry,
@@ -89,7 +89,7 @@ registry.add(surfaceGeometry, generateSurfaceGeometry);
 registry.add(surfaceTextures, generateSurfaceTexturesData);
 registry.add(dataTile, generateDataTile);
 registry.add(dataTileMeshes, generateDataTileMeshes);
-registry.add(overlayTile, generateOverlayTile);
+registry.add(vectorCells, generateVectorCells);
 registry.add(geoTubeNodes, generateGeoTubeNodes);
 registry.add(surfaceZone, generateSurfaceZone);
 registry.add(wellboreOutline, generateWellboreOutline);

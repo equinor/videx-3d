@@ -10,20 +10,20 @@ import type {
   GeoJsonFeatureCollection,
 } from '../../sdk/layers/geo-features';
 import {
-  buildOverlayTile,
-  OVERLAY_TILE_BAND,
-  OVERLAY_TILE_SIZE,
-  overlayShapesKey,
-  packOverlayShapes,
-  type OverlayTile,
-} from '../../sdk/layers/overlay-tiles';
+  buildVectorCells,
+  geoShapesKey,
+  packGeoShapes,
+  VECTOR_CELLS_MARGIN,
+  VECTOR_CELLS_SIZE,
+  type VectorCells,
+} from '../../sdk/layers/vector-cells';
 import { GeoFeatureIndex, GeoTileStyles } from './geo-tile-layer';
 import {
   GeoTileLayer,
   type GeoTileLayerOptions,
   type GeoTileLayerSource,
 } from './GeoTileLayer';
-import { overlayTile } from './layer-defs';
+import { vectorCells } from './layer-defs';
 import { useGeoFeatures } from './layer-globe';
 import sample from './shaders/geo-polygons-sample.glsl';
 
@@ -55,10 +55,19 @@ export type GeoPolygonsProps<P = Record<string, unknown>> =
     style?: GeoPolygonStyle | ((feature: GeoFeature<P>) => GeoPolygonStyle);
     /** the outline's width in pixels, inside each polygon's edge. Default 1.5; at most about 4 */
     strokeWidth?: number;
+    /**
+     * where polygons overlap, their fills blended in the data's order, the later over the
+     * earlier; false, the later's fill alone. Every outline shows either way. Default true
+     */
+    blendOverlaps?: boolean;
   };
 
 const color = new Color();
 const DEFAULT_STYLE: GeoPolygonStyle = {};
+const FORMAT = { channels: 4, type: 'f32', filter: 'nearest' } as const;
+// Pixels across a flat tile at its finest (`texelPixels` per texel of its 62 + 2): about a relief
+// square's 512, as the cells are simplified for.
+const FLAT_TEXEL_PIXELS = 8;
 
 /**
  * Polygons in longitude and latitude — GeoJSON, say: licences, fields, discoveries,
@@ -66,15 +75,19 @@ const DEFAULT_STYLE: GeoPolygonStyle = {};
  * relief (`drape`), with fills and outlines of their own. A {@link GeoTileLayer}: placed on
  * the globe by their latitudes and longitudes, no relief needed.
  *
- * Each tile is a distance field of the polygons over it, chosen and loaded only where there
- * are polygons, finer where they are near: edges stay sharp at any zoom, outlines keep their
- * width in pixels. Tiles are built by the `overlayTile` generator where one is registered
- * (`generateOverlayTile`), else on the main thread.
+ * Worked out per pixel from their edges (documents/layers.md, "Polygons: `GeoPolygons`"): per
+ * geographic square, the edges over it in a grid of cells (`buildVectorCells`), built by the
+ * `vectorCells` generator where one is registered (`generateVectorCells`), else on the main
+ * thread. Edges stay sharp at any zoom and angle, outlines keep their width in pixels. Draped,
+ * on the relief's own squares, a draw each (`GeoTileLayerSource.perSquare`): the tile choice's
+ * options (`texelPixels`, `fallbackPixels`, `transition`) are not used; a square still building
+ * is drawn from its nearest ancestor built. Flat, on tiles of its own about 512 pixels across
+ * (`texelPixels` 8 by default: 8 pixels a texel of their 64).
  *
  * By default (`water` 'clear') drawn on top of the see-through objects, after them (on
  * `LAYERS.OVERLAY` with an `OITRenderPass`), tested against what is opaque: what stands in
- * front hides it. Where polygons overlap, the later one's fill is on top; every outline
- * shows.
+ * front hides it. Where polygons overlap their fills blend in the data's order
+ * (`blendOverlaps`); every outline shows.
  *
  * See `documents/layers.md`.
  *
@@ -93,14 +106,16 @@ export const GeoPolygons = <P,>({
   data,
   style = DEFAULT_STYLE,
   strokeWidth = 1.5,
+  blendOverlaps = true,
   water = 'clear',
+  texelPixels = FLAT_TEXEL_PIXELS,
   ...options
 }: GeoPolygonsProps<P>) => {
   const features = useGeoFeatures(data);
 
   // Each feature's id is its place among the features: its styles are found by it. What its
-  // tiles are made from, as a key: layers of the same polygons share them.
-  const { index, tilesKey } = useMemo(() => {
+  // cells are made from, as a key: layers of the same polygons share them flat.
+  const { index, cellsKey } = useMemo(() => {
     const shapes = features.flatMap((feature, id) =>
       feature.geometry instanceof PlanarPolygonGeometry
         ? [
@@ -116,12 +131,14 @@ export const GeoPolygons = <P,>({
         : [],
     );
     return {
+      // A square's features: those within its cells' margin (VECTOR_CELLS_MARGIN, 6 of its 512
+      // pixels at its finest: a band of 4 and 2 more of 512).
       index: new GeoFeatureIndex(
         shapes.map(({ shape, bounds }) => ({ value: shape, bounds })),
-        OVERLAY_TILE_BAND,
-        OVERLAY_TILE_SIZE,
+        VECTOR_CELLS_MARGIN * 512 - 2,
+        512,
       ),
-      tilesKey: `polygons:${OVERLAY_TILE_BAND}:${overlayShapesKey(shapes.map(({ shape }) => shape))}`,
+      cellsKey: `vector-cells:${geoShapesKey(shapes.map(({ shape }) => shape))}`,
     };
   }, [features]);
 
@@ -148,43 +165,53 @@ export const GeoPolygons = <P,>({
     () => ({
       uGeoTileStyles: new Uniform(styles.texture),
       uGeoTileStylesWidth: new Uniform(GeoTileStyles.WIDTH),
-      uGeoPolygonBand: new Uniform(OVERLAY_TILE_BAND),
       uGeoPolygonStrokeWidth: new Uniform(1.5),
+      uGeoPolygonBlend: new Uniform(1),
     }),
     [styles],
   );
   useEffect(() => {
     uniforms.uGeoTileStyles.value = styleTexture;
     uniforms.uGeoPolygonStrokeWidth.value = strokeWidth;
-  }, [uniforms, styleTexture, strokeWidth]);
+    uniforms.uGeoPolygonBlend.value = blendOverlaps ? 1 : 0;
+  }, [uniforms, styleTexture, strokeWidth, blendOverlaps]);
   const shader = useMemo(() => ({ sample, uniforms }), [uniforms]);
 
-  // Tiles from the generator where it is registered; on this thread if not.
-  const generate = useGenerator<OverlayTile>(overlayTile);
+  // Cells from the generator where it is registered; on this thread if not.
+  const generate = useGenerator<VectorCells>(vectorCells);
   const source = useMemo<GeoTileLayerSource | null>(() => {
     if (index.count === 0) return null;
     let worker = true;
     return {
-      key: tilesKey,
-      size: OVERLAY_TILE_SIZE,
+      key: cellsKey,
+      size: VECTOR_CELLS_SIZE,
+      format: FORMAT,
+      perSquare: true,
       covers: key => index.over(key).length > 0,
       load: async key => {
-        const shapes = packOverlayShapes(index.values(key));
+        const shapes = packGeoShapes(index.values(key));
         if (worker) {
           try {
-            const tile = await generate(shapes, key, OVERLAY_TILE_SIZE);
-            if (tile) return tile;
+            const cells = await generate(shapes, key);
+            if (cells) return cells;
           } catch {
             // Not registered: build them here from now on.
           }
           worker = false;
         }
-        return buildOverlayTile(shapes, key, OVERLAY_TILE_SIZE);
+        return buildVectorCells(shapes, key);
       },
     };
-  }, [index, tilesKey, generate]);
+  }, [index, cellsKey, generate]);
 
   return (
-    <GeoTileLayer source={source} shader={shader} water={water} {...options} />
+    <GeoTileLayer
+      source={source}
+      shader={shader}
+      water={water}
+      texelPixels={texelPixels}
+      {...options}
+      transition={0}
+    />
   );
 };

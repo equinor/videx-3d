@@ -14,16 +14,14 @@ import {
   layerRevealAt,
   layerVisibilityAt,
 } from '../src/sdk/layers/layer-visibility';
-import {
-  buildOverlayTile,
-  OVERLAY_TILE_BAND,
-  overlayShapesKey,
-  packOverlayShapes,
-} from '../src/sdk/layers/overlay-tiles';
 import { advanceTrack, courseToHeading, knots } from '../src/sdk/layers/tracks';
 import {
   buildVectorCells,
+  geoShapesKey,
+  packGeoShapes,
   VECTOR_CELLS_GRID,
+  VECTOR_CELLS_MAX_ENTRIES,
+  VECTOR_CELLS_MAX_TOLERANCE,
   VECTOR_CELLS_SIZE,
   VECTOR_CELLS_TOLERANCE,
   type VectorCells,
@@ -130,143 +128,6 @@ describe('geoFrameXZ', () => {
   });
 });
 
-describe('buildOverlayTile', () => {
-  const depth = 8;
-  const key = geoTileKeyAt(depth, 2.3, 58.3);
-  const [west, north, span] = geoTileRegion(key);
-  const size = 64;
-  const n = size + 2;
-  const cell = span / size;
-  const texelAt = (lon: number, lat: number) => {
-    const i = Math.floor((lon - west) / cell + 1);
-    const j = Math.floor((north - lat) / cell + 1);
-    return j * n + i;
-  };
-  const decode = (data: Uint8Array, at: number) => ({
-    d: ((data[4 * at] - 128) / 127) * OVERLAY_TILE_BAND,
-    id: (data[4 * at + 1] << 8) + data[4 * at + 2] - 1,
-  });
-  // A square over the middle of the tile, a hole in it, and a second square over its
-  // east side on top.
-  const mid = west + span / 2;
-  const midLat = north - span / 2;
-  const a: PlanarPolygonCoordinates = [
-    [
-      square(mid - span / 4, midLat - span / 4, span / 2),
-      square(mid - span / 16, midLat - span / 16, span / 8),
-    ],
-  ];
-  const b: PlanarPolygonCoordinates = [
-    [square(mid, midLat - span / 8, span / 4)],
-  ];
-  const tile = buildOverlayTile(
-    packOverlayShapes([
-      { id: 7, polygon: a },
-      { id: 300, polygon: b },
-    ]),
-    key,
-    size,
-  );
-
-  it('is signed: inside positive, outside and in a hole negative', () => {
-    expect(
-      decode(tile.data, texelAt(mid - span / 5, midLat)).d,
-    ).toBeGreaterThan(0);
-    expect(decode(tile.data, texelAt(west + span / 32, midLat)).d).toBeLessThan(
-      0,
-    );
-    expect(
-      decode(tile.data, texelAt(mid - span / 64, midLat - span / 64)).d,
-    ).toBeLessThan(0);
-    expect(tile.empty).toBe(false);
-    expect(tile.leaf).toBe(false);
-  });
-
-  it('names the last shape over a texel, ids past 255 too', () => {
-    expect(decode(tile.data, texelAt(mid - span / 5, midLat)).id).toBe(7);
-    expect(decode(tile.data, texelAt(mid + span / 6, midLat)).id).toBe(300);
-    expect(decode(tile.data, texelAt(west + span / 32, midLat)).id).toBe(-1);
-  });
-
-  it('keeps an edge inside the overlap, for its outline', () => {
-    // b's west edge runs through a's inside, at `mid`.
-    const at = texelAt(mid + cell / 2, midLat - span / 32);
-    const { d } = decode(tile.data, at);
-    expect(d).toBeGreaterThan(0);
-    expect(d).toBeLessThan(1.5);
-  });
-
-  it('measures in metres alike both ways: along a parallel a texel is cos(latitude) narrower', () => {
-    // A texel's middle a texel west of a's west edge lies cos(lat) of a meridian texel off it.
-    const edge = mid - span / 4;
-    const at = texelAt(edge - cell, midLat);
-    const i = at % n;
-    const u = i + 0.5 - ((edge - west) / cell + 1);
-    const expected = Math.abs(u) * Math.cos((midLat * Math.PI) / 180);
-    expect(Math.abs(decode(tile.data, at).d)).toBeCloseTo(expected, 1);
-  });
-
-  it('agrees with its neighbour across their edge', () => {
-    const east = geoTileKeyAt(depth, west + span * 1.5, midLat);
-    const across: PlanarPolygonCoordinates = [
-      [square(west + span - span / 8, midLat - span / 8, span / 4)],
-    ];
-    const shapes = packOverlayShapes([{ id: 0, polygon: across }]);
-    const left = buildOverlayTile(shapes, key, size);
-    const right = buildOverlayTile(shapes, east, size);
-    // The left tile's border column past its east edge is the right tile's first column.
-    for (let j = 1; j <= size; j++) {
-      expect(left.data[4 * (j * n + size + 1)]).toBe(
-        right.data[4 * (j * n + 1)],
-      );
-    }
-  });
-
-  it('shows a shape smaller than a texel as a dot', () => {
-    const tiny: PlanarPolygonCoordinates = [
-      [square(mid + cell * 0.1, midLat + cell * 0.1, cell * 0.2)],
-    ];
-    const dot = buildOverlayTile(
-      packOverlayShapes([{ id: 3, polygon: tiny }]),
-      key,
-      size,
-    );
-    expect(dot.empty).toBe(false);
-    const at = texelAt(mid + cell * 0.2, midLat + cell * 0.2);
-    expect(decode(dot.data, at)).toMatchObject({ id: 3 });
-    expect(decode(dot.data, at).d).toBeGreaterThan(0);
-  });
-
-  it('is a leaf when no edge comes near, and empty with no shape', () => {
-    const over: PlanarPolygonCoordinates = [
-      [square(west - 1, north - span - 1, span + 2)],
-    ];
-    const inside = buildOverlayTile(
-      packOverlayShapes([{ id: 0, polygon: over }]),
-      key,
-      size,
-    );
-    expect(inside.leaf).toBe(true);
-    expect(inside.empty).toBe(false);
-    const none = buildOverlayTile(packOverlayShapes([]), key, size);
-    expect(none.empty).toBe(true);
-  });
-
-  it('keys the same polygons alike, and others apart: a point moved, or another order', () => {
-    const shapes = [
-      { id: 7, polygon: a },
-      { id: 300, polygon: b },
-    ];
-    const copy = JSON.parse(JSON.stringify(shapes)) as typeof shapes;
-    expect(overlayShapesKey(copy)).toBe(overlayShapesKey(shapes));
-    copy[1].polygon[0][0][2] = [mid + span / 4, midLat + 1e-9];
-    expect(overlayShapesKey(copy)).not.toBe(overlayShapesKey(shapes));
-    expect(overlayShapesKey([shapes[1], shapes[0]])).not.toBe(
-      overlayShapesKey(shapes),
-    );
-  });
-});
-
 describe('buildVectorCells', () => {
   const key = geoTileKeyAt(8, 2.3, 58.3);
   const [west, north, span] = geoTileRegion(key);
@@ -347,7 +208,7 @@ describe('buildVectorCells', () => {
   };
 
   it('holds at every point what the polygons do: holes, overlaps and edges off the square', () => {
-    const cells = buildVectorCells(packOverlayShapes(shapes), key);
+    const cells = buildVectorCells(packGeoShapes(shapes), key);
     expect(cells.empty).toBe(false);
     expect(cells.overflow).toBe(false);
     const n = 97;
@@ -377,7 +238,7 @@ describe('buildVectorCells', () => {
       [square(west - 1, north - span - 1, span + 2)],
     ];
     const cells = buildVectorCells(
-      packOverlayShapes([{ id: 4, polygon: over }]),
+      packGeoShapes([{ id: 4, polygon: over }]),
       key,
     );
     for (let c = 1; c <= VECTOR_CELLS_GRID * VECTOR_CELLS_GRID; c++) {
@@ -389,12 +250,12 @@ describe('buildVectorCells', () => {
       );
       expect([id, middle, count]).toEqual([4, 1, 0]);
     }
-    expect(buildVectorCells(packOverlayShapes([]), key).empty).toBe(true);
+    expect(buildVectorCells(packGeoShapes([]), key).empty).toBe(true);
   });
 
   it('simplifies further until the edges fit', () => {
-    // A ring of 6000 teeth, each four times the tolerance deep: too many edges as given.
-    const teeth = 6000;
+    // A ring of 2500 teeth, each four times the tolerance deep: more edges than a slot holds.
+    const teeth = 2500;
     const ring: Vec2[] = [];
     for (let t = 0; t <= 2 * teeth; t++) {
       const angle = (Math.PI * t) / teeth;
@@ -402,7 +263,7 @@ describe('buildVectorCells', () => {
       ring.push([mid + r * Math.cos(angle), midLat + r * Math.sin(angle)]);
     }
     const cells = buildVectorCells(
-      packOverlayShapes([{ id: 0, polygon: [[ring]] }]),
+      packGeoShapes([{ id: 0, polygon: [[ring]] }]),
       key,
     );
     expect(cells.tolerance).toBeGreaterThan(VECTOR_CELLS_TOLERANCE);
@@ -410,6 +271,123 @@ describe('buildVectorCells', () => {
     expect(cells.used).toBeLessThanOrEqual((VECTOR_CELLS_SIZE + 2) ** 2);
     expect(holding(cells, 0.5, 0.5)).toEqual([0]);
     expect(holding(cells, 0.05, 0.5)).toEqual([]);
+  });
+
+  it('takes a grid twice as fine where a cell lists more features than the shader reads', () => {
+    // 20 small squares about the middle of each of two quarters of the north-west cell: 40
+    // over it at 8 a side, 20 over each of two cells at 16.
+    const small = (u: number, v: number): PlanarPolygonCoordinates => [
+      [
+        square(
+          west + (u - 0.005) * span,
+          north - (v + 0.005) * span,
+          0.01 * span,
+        ),
+      ],
+    ];
+    const crowd = Array.from({ length: 40 }, (_, id) => ({
+      id,
+      polygon: id < 20 ? small(0.03125, 0.03125) : small(0.09375, 0.09375),
+    }));
+    expect(crowd.length).toBeGreaterThan(VECTOR_CELLS_MAX_ENTRIES);
+    const cells = buildVectorCells(packGeoShapes(crowd), key);
+    expect(cells.data[0]).toBe(2 * VECTOR_CELLS_GRID);
+    expect(cells.overflow).toBe(false);
+    expect(holding(cells, 0.03125, 0.03125)).toHaveLength(20);
+    expect(holding(cells, 0.09375, 0.09375)).toEqual(
+      Array.from({ length: 20 }, (_, i) => 20 + i),
+    );
+    expect(holding(cells, 0.06, 0.03)).toEqual([]);
+  });
+
+  it('keeps a shape smaller than the tolerance as a dot, and holds no more texels than used', () => {
+    const tiny: PlanarPolygonCoordinates = [
+      [square(mid, midLat, (VECTOR_CELLS_TOLERANCE / 3) * span)],
+    ];
+    const cells = buildVectorCells(
+      packGeoShapes([{ id: 5, polygon: tiny }]),
+      key,
+    );
+    expect(cells.empty).toBe(false);
+    expect(holding(cells, 0.5, 0.5)).toEqual([5]);
+    expect(holding(cells, 0.5 + 8 * VECTOR_CELLS_TOLERANCE, 0.5)).toEqual([]);
+    expect(cells.data.length).toBe(4 * cells.used);
+    expect(cells.used).toBeLessThan((VECTOR_CELLS_SIZE + 2) ** 2);
+  });
+
+  it('far off, under hundreds of small shapes, draws them small: never a dot or fill past them', () => {
+    // 600 squares of a third of the tolerance, packed in a block in the square's north-west
+    // quarter: more than any cell reads, and more than a slot holds.
+    const tiny = (VECTOR_CELLS_TOLERANCE / 3) * span;
+    const crowd = Array.from({ length: 600 }, (_, id) => ({
+      id,
+      polygon: [
+        [
+          square(
+            west + (0.05 + 0.008 * (id % 25)) * span,
+            north - (0.05 + 0.008 * Math.floor(id / 25)) * span,
+            tiny,
+          ),
+        ],
+      ] as PlanarPolygonCoordinates,
+    }));
+    const cells = buildVectorCells(packGeoShapes(crowd), key);
+    expect(cells.tolerance).toBeLessThanOrEqual(VECTOR_CELLS_MAX_TOLERANCE);
+    expect(cells.used).toBeLessThanOrEqual((VECTOR_CELLS_SIZE + 2) ** 2);
+    const grid = cells.data[0];
+    let crowded = 0;
+    for (let c = 1; c <= grid * grid; c++)
+      crowded = Math.max(crowded, cells.data[4 * c + 1]);
+    expect(crowded).toBeLessThanOrEqual(VECTOR_CELLS_MAX_ENTRIES);
+    // Between the shapes and past the block, nothing holds a point.
+    let held = 0;
+    let where = '';
+    for (let j = 0; j < 60; j++)
+      for (let i = 0; i < 60; i++) {
+        const u = 0.054 + (i + 0.5) / 60 / 1.2;
+        const v = 0.054 + (j + 0.5) / 60 / 1.2;
+        const fu = ((u - 0.05) / 0.008) % 1;
+        const fv = ((v - 0.05) / 0.008) % 1;
+        const near = Math.min(fu, 1 - fu) < 0.3;
+        const nearV = Math.min(fv, 1 - fv) < 0.3;
+        if ((near && nearV) || holding(cells, u, v).length === 0) continue;
+        held++;
+        where ||= `(${u}, ${v})`;
+      }
+    expect(held, where).toBe(0);
+  });
+
+  it('keeps a crowded cell’s largest shapes, in order', () => {
+    // 40 nested squares about one point: one cell at any grid, and one of them large.
+    const nested = Array.from({ length: 40 }, (_, id) => ({
+      id,
+      polygon: [
+        [
+          square(
+            mid - (0.001 + 0.0001 * id) * span,
+            midLat - (0.001 + 0.0001 * id) * span,
+            2 * (0.001 + 0.0001 * id) * span,
+          ),
+        ],
+      ] as PlanarPolygonCoordinates,
+    }));
+    const cells = buildVectorCells(packGeoShapes(nested), key);
+    expect(cells.overflow).toBe(true);
+    const at = holding(cells, 0.5, 0.5);
+    expect(at).toHaveLength(VECTOR_CELLS_MAX_ENTRIES);
+    expect(at).toEqual(
+      Array.from({ length: VECTOR_CELLS_MAX_ENTRIES }, (_, i) => 8 + i),
+    );
+  });
+
+  it('keys the same polygons alike, and others apart: a point moved, or another order', () => {
+    const copy = JSON.parse(JSON.stringify(shapes)) as typeof shapes;
+    expect(geoShapesKey(copy)).toBe(geoShapesKey(shapes));
+    copy[1].polygon[0][0][2] = [mid + span / 4, midLat + 1e-9];
+    expect(geoShapesKey(copy)).not.toBe(geoShapesKey(shapes));
+    expect(geoShapesKey([shapes[1], shapes[0], shapes[2]])).not.toBe(
+      geoShapesKey(shapes),
+    );
   });
 });
 

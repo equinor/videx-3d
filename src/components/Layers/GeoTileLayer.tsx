@@ -33,6 +33,7 @@ import {
 import type { DataTileDraw } from '../../sdk/tiles/data-tile-draws';
 import type { DataTileSelection } from '../../sdk/tiles/data-tile-selection';
 import { tileAddress } from '../../sdk/tiles/tile-keys';
+import { SquareContents } from '../../sdk/tiles/square-contents';
 import {
   PublishedTileSelection,
   type TileDrawnSquare,
@@ -82,6 +83,11 @@ import {
   type GeoTileFormat,
 } from './geo-tile-layer';
 import {
+  geoSquareSlotsOf,
+  releaseGeoSquareSlots,
+  retainGeoSquareSlots,
+} from './geo-square-slots';
+import {
   drawOverSea,
   layerShownAt,
   OVER_SEA_ORDER,
@@ -92,6 +98,12 @@ export type { GeoTileContent, GeoTileFormat } from './geo-tile-layer';
 
 // The choice depends on no objects beyond its settings (ReliefChoiceGate's `deps`).
 const NO_DEPS: readonly unknown[] = [];
+// Nothing wanted of a store: built per square, its squares are asked of its contents instead.
+const NO_WANTS: { key: number; priority: number }[] = [];
+// Slots of contents made per square in a renderer, shared by every such layer of a size and
+// format: some 320 relief squares drawn and their stand-ins (at 62 texels a side in floats,
+// 64 KB each: 24 MB).
+const SQUARE_SLOTS = 384;
 const footAt = { latitude: 0, longitude: 0 };
 
 // `parts[at]` set to `value`: whether it was another (or not set yet).
@@ -101,19 +113,37 @@ function settingAt(parts: unknown[], at: number, value: unknown): boolean {
   return true;
 }
 
-// A tile drawn at once, nothing blended (`perSquare`).
-type AtOnceDraw = { key: number; from: number | null; blend: number };
+// A tile drawn at once, nothing blended (`perSquare`): the square `key`, drawn from tile `tile`'s
+// content — its own, or (built per square) its nearest ancestor built while it builds.
+type AtOnceDraw = {
+  key: number;
+  from: number | null;
+  blend: number;
+  tile: number;
+};
 
-// Each of `targets` drawn at once, into `drawn` from the draws kept in `pool`: no swap.
+// Each of `targets` drawn at once, into `drawn` from the draws kept in `pool`: no swap. Built per
+// square (`contents`), each from what `find` gives, and only once that is in a slot.
 function drawnAtOnce(
   targets: readonly number[],
   pool: AtOnceDraw[],
   drawn: AtOnceDraw[],
+  contents: SquareContents<GeoTileContent> | null,
+  slotIn: (key: number) => number,
 ): AtOnceDraw[] {
   drawn.length = 0;
   for (let i = 0; i < targets.length; i++) {
-    const draw = (pool[i] ??= { key: 0, from: null, blend: 1 });
-    draw.key = targets[i];
+    const key = targets[i];
+    const tile = contents ? contents.find(key) : key;
+    if (tile < 0 || (contents && slotIn(tile) < 0)) continue;
+    const draw = (pool[drawn.length] ??= {
+      key: 0,
+      from: null,
+      blend: 1,
+      tile: 0,
+    });
+    draw.key = key;
+    draw.tile = tile;
     drawn.push(draw);
   }
   return drawn;
@@ -148,6 +178,16 @@ export type GeoTileLayerSource = {
    * loaded and holding no texels
    */
   load?: (key: number) => Promise<GeoTileContent>;
+  /**
+   * with `load`: made per geographic square, for layers worked out per pixel from their content
+   * (`GeoPolygons`' vector cells). Draped on a relief and following nothing given, drawn on the
+   * relief's own squares, a draw each, `load` asked for each square as it is first drawn and its
+   * content kept per square (`SquareContents`), in texture slots shared with every such layer
+   * of the same size and format; a square still loading is drawn from its nearest ancestor in.
+   * No tiles of its own chosen, stored or swapped. Flat, its tiles are chosen as any layer's.
+   * Its shader takes the derivatives it needs before any branch: drawn with `transition` 0
+   */
+  perSquare?: boolean;
 };
 
 /**
@@ -360,7 +400,9 @@ function squaresDrawn({ geometry, count }: Squares, mesh: Mesh | null) {
  * while the layer is out of its heights (`minHeight`, `maxHeight`). A source with no `load` is
  * drawn from the shader alone, every tile at once (`GeoGraticule`'s lines, say); draped on the
  * relief and following nothing of its own, it draws on the relief's own squares, a draw each, as
- * following `relief/main` at 0 does, with no swaps (`transition` aside). In a `World`
+ * following `relief/main` at 0 does, with no swaps (`transition` aside). A source made per square
+ * (`perSquare`, `GeoPolygons`' vector cells) draws so too, its content per relief square. In a
+ * `World`
  * its frame is a unit of the World's tiles, after what it reads, and with an `id` it publishes
  * what it draws (`layer/<id>`).
  *
@@ -415,11 +457,14 @@ export const GeoTileLayer = ({
   const onData = drape && !!dataTiles;
   // Drawn from its shader alone: no texels, one placeholder slot for the sampler.
   const shaded = !!source && !source.load;
-  // Drawn from its shader alone and draped, following nothing of its own: on the relief's own
-  // squares, a draw each, as they are — no tiles of its own to choose by their texels (it has
-  // none), and nothing to swap (TileTransitions): each drawn at once. Its CPU on the move is the
-  // rows written again as the relief's squares change (2026-12-15).
-  const perSquare = shaded && onData && !followGiven;
+  // Made per square (`perSquare`): its content per relief square, not tiles of its own.
+  const builtPerSquare = !!source?.load && !!source.perSquare;
+  // Drawn from its shader alone, or made per square, and draped, following nothing of its own:
+  // on the relief's own squares, a draw each, as they are — no tiles of its own to choose by
+  // their texels, and nothing to swap (TileTransitions): each drawn at once. Its CPU on the
+  // move is the rows written again as the relief's squares change (2026-12-15).
+  const perSquare = (shaded || builtPerSquare) && onData && !followGiven;
+  const squareBuilt = perSquare && builtPerSquare;
   const follow = perSquare ? RELIEF_TILES_MAIN : followGiven;
   const followLevels = perSquare ? 0 : followLevelsGiven;
   // The selection whose squares it draws, while there is one.
@@ -450,11 +495,11 @@ export const GeoTileLayer = ({
   // many tiles as most of its slots hold. None drawn from its shader alone.
   const load = source?.load;
   const storeName =
-    source && load
+    source && load && !squareBuilt
       ? `field:${size}:${formatKey}:${source.key ?? `#${sourceId(source)}`}`
       : null;
   const createStore =
-    source && load
+    source && load && !squareBuilt
       ? () =>
           createGeoTileStore(
             storeName!,
@@ -488,7 +533,46 @@ export const GeoTileLayer = ({
     [shaded, formatKey],
   );
   useEffect(() => () => placeholder?.dispose(), [placeholder]);
-  const textures = placeholder ?? fieldSlots?.textures ?? null;
+  // Made per square: its contents per relief square, and their slots in this renderer, shared
+  // with every such layer of the same size and format (its own slots in them, by its contents).
+  const squareContents = useMemo(
+    () =>
+      squareBuilt && source?.load
+        ? new SquareContents<GeoTileContent>({
+            key: source.key ?? `#${sourceId(source)}`,
+            covers: source.covers,
+            build: source.load,
+            bytes: content => Math.max(content.data.byteLength, 64),
+          })
+        : null,
+    [squareBuilt, source],
+  );
+  useEffect(() => () => squareContents?.dispose(), [squareContents]);
+  const squareSlots = useMemo(
+    () =>
+      squareBuilt
+        ? geoSquareSlotsOf(
+            gl,
+            Math.min(SQUARE_SLOTS, slots),
+            size,
+            JSON.parse(formatKey) as GeoTileFormat,
+          )
+        : null,
+    [squareBuilt, gl, slots, size, formatKey],
+  );
+  useEffect(() => {
+    if (!squareSlots) return;
+    retainGeoSquareSlots(gl, squareSlots);
+    return () => releaseGeoSquareSlots(gl, squareSlots);
+  }, [gl, squareSlots]);
+  useEffect(
+    () => () => {
+      if (squareSlots && squareContents) squareSlots.release(squareContents);
+    },
+    [squareSlots, squareContents],
+  );
+  const textures =
+    placeholder ?? squareSlots?.textures ?? fieldSlots?.textures ?? null;
   // Flat: where no relief is drawn under it, and every square without `drape`.
   const geometry = useMemo(() => createGeoTilePatch(GEO_TILE_FLAT_CELLS), []);
   useEffect(() => () => geometry.dispose(), [geometry]);
@@ -560,6 +644,20 @@ export const GeoTileLayer = ({
   // in, in the placeholder slot), each tile's slot, and the tiles split last.
   const streaming = useMemo(() => {
     if (!source) return null;
+    if (squareBuilt) {
+      if (!squareContents || !squareSlots) return null;
+      return {
+        store: null,
+        own: false,
+        slotIn: (key: number) => {
+          const content = squareContents.get(key);
+          return content && !content.empty
+            ? squareSlots.slotOf(squareContents, key, content)
+            : -1;
+        },
+        split: new Set<number>(),
+      };
+    }
     if (!source.load)
       return {
         store: null,
@@ -574,7 +672,15 @@ export const GeoTileLayer = ({
       slotIn: (key: number) => geoTileSlotOf(store, fieldSlots, key),
       split: new Set<number>(),
     };
-  }, [source, store, shared, fieldSlots]);
+  }, [
+    source,
+    store,
+    shared,
+    fieldSlots,
+    squareBuilt,
+    squareContents,
+    squareSlots,
+  ]);
 
   const mesh = useRef<Mesh>(null);
   const view = useMemo(() => {
@@ -653,7 +759,12 @@ export const GeoTileLayer = ({
       },
       transitions: new TileTransitions(),
       // What was drawn last, to lay on the relief again as it changes.
-      drawn: [] as { key: number; from: number | null; blend: number }[],
+      drawn: [] as {
+        key: number;
+        from: number | null;
+        blend: number;
+        tile?: number;
+      }[],
       // Its tiles and the tiles they blend from: their slots kept every frame, as other layers
       // of the store in this renderer may take any not used.
       slotted: [] as number[],
@@ -758,8 +869,11 @@ export const GeoTileLayer = ({
     const squares = batch && dataTiles ? squaresOf(dataTiles) : null;
     mirror?.begin(batch);
     const { coverSquares, coverUnders, offsets } = view;
-    for (const { key, from, blend } of view.drawn) {
-      const slot = slotIn(key);
+    for (const drawn of view.drawn) {
+      const { key, from, blend } = drawn;
+      // What it is drawn from: itself, or (built per square) the stand-in it lies in.
+      const content = drawn.tile ?? key;
+      const slot = slotIn(content);
       if (slot < 0) continue;
       const fromSlot = from === null ? -1 : slotIn(from);
       if (fromSlot >= 0) tileOffsetInto(key, from!, offsets.from);
@@ -793,7 +907,7 @@ export const GeoTileLayer = ({
         const triangles = draw && batch ? batch.square(under) : null;
         if (draw && triangles) {
           const tile = draw.data;
-          const across = geoTileAcrossInto(tile, key, offsets.across);
+          const across = geoTileAcrossInto(tile, content, offsets.across);
           const fromAcross = offsets.fromAcross;
           if (fromSlot >= 0) geoTileAcrossInto(tile, from!, fromAcross);
           else {
@@ -831,9 +945,9 @@ export const GeoTileLayer = ({
         const i = flat.count++;
         const { tiles, chis, uvs, froms } = flat;
         const own =
-          square === key
+          square === content
             ? GEO_TILE_IDENTITY
-            : tileOffsetInto(square, key, offsets.own);
+            : tileOffsetInto(square, content, offsets.own);
         geoTileOffsets(globe, square, tiles, 4 * i, chis, 3 * i);
         tiles[4 * i + 2] = blend;
         tiles[4 * i + 3] = slot;
@@ -859,8 +973,11 @@ export const GeoTileLayer = ({
   // Each frame: in a World, a unit of its tiles, after what it reads (the selection it follows,
   // the relief's drawing it is draped on), its store flushed after it in the same frame; outside
   // one, its own frame task.
-  const frameLayer = ({ camera, size: canvas, viewport }: RootState) => {
+  const frameLayer = ({ camera, size: canvas, viewport, clock }: RootState) => {
     if (!mesh.current || !material) return;
+    // Made per square: the shared slots' frame, and the builds wanted started.
+    squareSlots?.advance(clock.elapsedTime);
+    squareContents?.update();
     const transitions = view.transitions;
     const hide = () => {
       geometry.instanceCount = 0;
@@ -977,13 +1094,17 @@ export const GeoTileLayer = ({
     }
     const settings = view.settings;
     const now = performance.now();
-    const changes = tileStore?.version ?? 0;
+    const changes = tileStore?.version ?? squareContents?.version ?? 0;
     const choose = view.gate.due(settings, NO_DEPS, camera, changes, now);
     // On the data tiles, laid on their draws again as these change.
     const relaid =
       !!dataTiles && onData && dataTiles.version !== view.dataVersion;
     if (!choose && !transitions.active && !relaid) {
       fieldSlots?.touch(view.slotted);
+      if (squareContents && squareSlots) {
+        squareSlots.touch(squareContents, view.slotted);
+        squareContents.touch(view.slotted);
+      }
       return;
     }
     if (dataTiles) view.dataVersion = dataTiles.version;
@@ -1054,14 +1175,25 @@ export const GeoTileLayer = ({
         for (const key of targets)
           if (!tileStore || slotIn(key) >= 0) drawable.add(key);
         view.chosen.used = targets;
-        view.chosen.want = tileStore
-          ? targets
-              .filter(key => !tileStore.get(key))
-              .map(key => ({
+        if (squareContents) {
+          // Made per square: each not built yet asked of its contents, nearest first.
+          squareContents.clearWants();
+          for (const key of targets)
+            if (!squareContents.known(key))
+              squareContents.want(
                 key,
-                priority: perUnit(view.bounds.distance(key, camera.position)),
-              }))
-          : [];
+                perUnit(view.bounds.distance(key, camera.position)),
+              );
+          view.chosen.want = NO_WANTS;
+        } else
+          view.chosen.want = tileStore
+            ? targets
+                .filter(key => !tileStore.get(key))
+                .map(key => ({
+                  key,
+                  priority: perUnit(view.bounds.distance(key, camera.position)),
+                }))
+            : NO_WANTS;
       } else {
         const coarsest = fallbackPixels ?? 4 * texelPixels;
         // Too coarse to draw: shallower than `minDepth`, or its texels wider on screen than
@@ -1129,7 +1261,13 @@ export const GeoTileLayer = ({
     // does, and what it replaces kept drawn until all of it is covered. On the relief's own
     // squares (`perSquare`), each drawn at once, as chosen.
     view.drawn = perSquare
-      ? drawnAtOnce(view.chosen.targets, view.atOnce, view.atOnceDrawn)
+      ? drawnAtOnce(
+          view.chosen.targets,
+          view.atOnce,
+          view.atOnceDrawn,
+          squareContents,
+          slotIn,
+        )
       : transitions.update(view.chosen.targets, now, view.transitionTiles);
     published?.update(view.drawn);
     // What it keeps in and wants, told its store: in a World, flushed after its units in this
@@ -1148,10 +1286,11 @@ export const GeoTileLayer = ({
     compose(slotIn);
     const slotted = view.slotted;
     slotted.length = 0;
-    for (const { key, from } of view.drawn) {
-      slotted.push(key);
+    for (const { key, from, tile } of view.drawn) {
+      slotted.push(tile ?? key);
       if (from !== null) slotted.push(from);
     }
+    if (squareContents) squareContents.touch(slotted);
   };
   // Its unit: `layer/<id>`, or a name of its own; reading what it follows, and the relief's
   // drawing it is draped on (its batch, laid out in the relief's unit).

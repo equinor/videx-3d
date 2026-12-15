@@ -53,7 +53,6 @@ import { DATA_TILE_TRANSITION } from '../../../sdk/tiles/data-tile-draws';
 import { TILE_BUDGET } from '../../../sdk/tiles/tile-store';
 import { GeoGraticule } from '../../Layers/GeoGraticule';
 import { GeoPolygons } from '../../Layers/GeoPolygons';
-import { GeoPolygonsPerPixel } from '../../Layers/GeoPolygonsPerPixel';
 import { GeoRelief, type GeoReliefStats } from '../../Layers/GeoRelief';
 import { GeoSymbols } from '../../Layers/GeoSymbols';
 import { GeoTubes } from '../../Layers/GeoTubes';
@@ -176,7 +175,7 @@ type ReliefTilesArgs = {
   symbols: boolean;
   polygons: boolean;
   polygonsFollow: number;
-  polygonsPerPixel: boolean;
+  polygonsBlend: boolean;
   graticule: boolean;
   field: boolean;
   minimap: boolean;
@@ -212,31 +211,25 @@ const StorySymbols = () => {
   );
 };
 
-// The demo discoveries draped on the relief, as the GeoLayers story fills them: chosen by their
-// texels, or following the relief's squares `follow` levels deeper (-1: not); or per pixel.
+// The demo discoveries draped on the relief, as the GeoLayers story fills them: on the relief's
+// own squares, or following them `follow` levels deeper (-1: not, the default); their overlaps
+// blended or not.
 const StoryPolygons = ({
   follow,
-  perPixel,
+  blend,
 }: {
   follow: number;
-  perPixel: boolean;
+  blend: boolean;
 }) => {
   const discoveries = useDemoDiscoveries();
   const style = useDemoDiscoveryStyle(0.35);
-  if (perPixel)
-    return (
-      <GeoPolygonsPerPixel
-        data={discoveries ?? null}
-        style={style}
-        height={-DEPTH}
-      />
-    );
   return (
     <GeoPolygons
       data={discoveries ?? null}
       style={style}
       height={-DEPTH}
       drape
+      blendOverlaps={blend}
       follow={follow >= 0 ? RELIEF_TILES_MAIN : undefined}
       followLevels={Math.max(follow, 0)}
     />
@@ -298,7 +291,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           {args.polygons && (
             <StoryPolygons
               follow={args.polygonsFollow}
-              perPixel={args.polygonsPerPixel}
+              blend={args.polygonsBlend}
             />
           )}
           {args.graticule && <GeoGraticule />}
@@ -412,7 +405,7 @@ const meta = {
         symbols: false,
         polygons: false,
         polygonsFollow: -1,
-        polygonsPerPixel: false,
+        polygonsBlend: true,
         graticule: false,
         field: true,
         minimap: false,
@@ -549,19 +542,19 @@ const meta = {
         },
         polygons: {
           description:
-            'The demo discoveries (`GeoPolygons`, as the GeoLayers story fills them) draped on the relief (`drape`): tiles of their own, drawn on the relief\u2019s draws drawn again (`GeoTileDataMirror`), through its swaps.',
+            'The demo discoveries (`GeoPolygons`, as the GeoLayers story fills them) draped on the relief (`drape`): worked out per pixel from each square\u2019s edges (`buildVectorCells`, on a worker), on the relief\u2019s own squares, a draw each; a square still building drawn from its nearest ancestor built.',
           table: { category: 'Tile consumers' },
         },
         polygonsFollow: {
           control: { type: 'range', min: -1, max: 3, step: 1 },
           description:
-            'How the draped discoveries choose their tiles: -1 by their texels (`texelPixels`, a quadtree of their own); 0\u20133 following the relief\u2019s squares (`follow` `relief/main`) that many levels deeper (`followLevels`): 2 is some 256 texels a square, about 2 pixels a texel at 4 pixels a cell.',
+            'How the draped discoveries are laid out: -1 on the relief\u2019s own squares, their cells per square (the default); 0\u20133 following the relief\u2019s squares (`follow` `relief/main`) that many levels deeper (`followLevels`), on tiles of their own, stored and swapped: to compare.',
           if: { arg: 'polygons' },
           table: { category: 'Tile consumers' },
         },
-        polygonsPerPixel: {
+        polygonsBlend: {
           description:
-            'The draped discoveries drawn per pixel instead (a spike, `GeoPolygonsPerPixel`): on the relief\u2019s own squares, each square\u2019s polygon edges in an 8 \u00d7 8 grid of cells (`buildVectorCells`), inside-ness and the distance to the edges worked out per pixel. `polygonsFollow` is ignored.',
+            'Where the discoveries overlap, their fills blended in the data\u2019s order (`blendOverlaps`); off, the later\u2019s fill alone. Every outline shows either way.',
           if: { arg: 'polygons' },
           table: { category: 'Tile consumers' },
         },

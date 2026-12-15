@@ -1853,7 +1853,7 @@ Random-access vector graphics (Nehab and Hoppe, 2008), per relief square:
   they are.
 
 What goes: the layer's own tiles, store, slots of texels and budget; its tile choice (quadtree or
-following); `TileTransitions`; the overlay tiles' distance fields (`buildOverlayTile`) and their
+following); `TileTransitions`; the overlay tiles' distance fields (`buildOverlayTile`, retired in step 3) and their
 resolution — edges exact at any zoom, corners sharp, nothing blurs over a coarse seabed square.
 On the CPU each frame: nothing, but the mirror's rows written again as the relief's squares
 change (a row a square, as now at follow 0, without the parts per layer tile). On the worker: a
@@ -1947,10 +1947,41 @@ coordinates.
      and the relief's as the clock check: `gpu-poly`, not run to the end); the
      projection-matrix cap on a pixel's size, not needed yet; the shader's caps (32 entries a
      cell, 256 edges an entry) not enforced by the build; rings smaller than the tolerance
-     dropped (the overlay tiles kept them as a dot).
+     dropped (the overlay tiles kept them as a dot). The last two done in step 3.
 3. The worker's build and the cache, slots in the relief store, the ancestor's cells while
    building; `GeoPolygons` drawn this way when draped (the overlay tiles kept for a flat layer
    off the relief, or retired after).
+   **Done (2026-12-15)**, with these choices (layers.md, "Polygons: `GeoPolygons`"):
+   - **Not the relief store's slots:** the relief store's slots are filled at once from the
+     relief's own tiles, the cells built later from the layer's data. A cache per square of its
+     own instead (`SquareContents`, `sdk/tiles/square-contents.ts`, generic: built as first
+     drawn, nearest first, a few at a time, LRU by bytes, a square building drawn from its
+     nearest ancestor built), its contents in texture slots shared by every such layer of a size
+     and format in the renderer (`GeoSquareSlots`, 384, 24 MB): one sampler, so the layers can
+     be drawn as one later. A source says it is made per square (`GeoTileLayerSource.perSquare`);
+     draped and following nothing given, no store, budget, choice or `TileTransitions`.
+   - **The worker:** the `vectorCells` generator (`generateVectorCells`); on the main thread
+     where none is registered.
+   - **The overlay tiles retired** (`buildOverlayTile`, `generateOverlayTile`, `overlayTile`):
+     flat polygons are drawn from the same cells, on tiles of the layer's own about 512 pixels
+     across (`texelPixels` 8), so they blend overlaps too. Overlaps blend by default
+     (`blendOverlaps`; false, the later's fill alone).
+   - **The caps:** a cell over 32 features takes a finer grid (to 32 × 32), then keeps its
+     largest; edges that do not fit simplify the rings to 2 pixels at most, then the smallest
+     shapes over the square are left out; a dot is a fixed 1.5 pixels. The first version let
+     the tolerance double 16 times under hundreds of discoveries, and a dot sized from it filled
+     whole squares north of Norway (seen from space). The shelf's coarsest squares build in
+     50–230 ms, the field's in under 5.
+   - **Measured** (relief tiles story, `Earth`, 1860 × 1265, Iris Xe): the layer's unit 0.53 /
+     1.27 ms a frame on the move (following at 0: 0.62 / 1.51 with swaps; the spike 0.83 / 3.42;
+     the overlay tiles by their texels 5.96 / 12.84); GPU 0.13 ms from 60 km down, 0.6 ms at
+     15 km oblique, the same with the graticule drawn too (0.16 / 1.6 ms). Merging the draped
+     layers into one draw would save little now: decided against for the moment.
+   - **Texel layers** (rasters, heat maps) stay on tiles of their own; carried per square
+     later, as data and a colour ramp, not baked colours (a ramp's range changed without a
+     rebuild, the data interpolated, as the fences' seismic). Demo data chosen: GlobSed v3
+     sediment thickness (CC0, a grid) and the Global Heat Flow Database (CC BY 4.0, points to
+     grid on a worker).
 4. Lines and regular grids (blocks, quadrants); then points.
 
 Decided with the user (2026-12-15): a draw per vector layer for a start (merged later if the draws

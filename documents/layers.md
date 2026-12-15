@@ -59,7 +59,7 @@ and facilities on the seabed, `On the seabed` and `To the coast`),
 | piece | draws | how |
 | --- | --- | --- |
 | `GeoTileLayer` | area data from tiles of your own: the core `GeoPolygons` is built on | geographic tiles: your texels per tile, your GLSL per pixel |
-| `GeoPolygons` | polygons, filled and outlined | a signed distance field per tile |
+| `GeoPolygons` | polygons, filled and outlined | their edges per geographic square, worked out per pixel |
 | `GeoGraticule` | lines on the Earth: latitude and longitude, the UTM zones, the nautical time zones, and their names | a `GeoTileLayer` with no data: each pixel's lines worked out from where it lies |
 | `GeoTubes` | lines as 3D tubes on the ground, their diameter as built (exaggerated), never thinner than a few pixels | one instanced tube, a segment per instance, nodes laid about the camera |
 | `GeoSymbols` | points as 3D symbols of any geometry, standing on the ground, their size as built (exaggerated), never narrower than a few pixels | one instanced mesh (`Symbols`) |
@@ -117,7 +117,7 @@ A new layer calls it too: what it must not show is decided in one place.
 
 ## The core: `GeoTileLayer`
 
-`GeoPolygons` is a `GeoTileLayer` with tiles and sampling of its own; give it yours to draw
+`GeoPolygons` is a `GeoTileLayer` with a source and sampling of its own; give it yours to draw
 other area data (a raster, a heat map). It takes two things, both kept stable (`useMemo`):
 
 ```tsx
@@ -185,6 +185,16 @@ const shader: GeoTileLayerShader = {
   named `layer/<id>` (or a name of its own), reading what it follows and, draped, `relief/main`:
   it runs after them, and its store is flushed in the same frame. Outside a `World`, a frame task
   of its own, as before.
+- **Made per square** (`perSquare` on a source with `load`): content worked out per pixel from
+  what each geographic square holds (`GeoPolygons`' vector cells). Draped on a relief and
+  following nothing given, drawn on the relief's own squares, its content per relief square
+  (`SquareContents`: built as first drawn, nearest first, a square still building drawn from its
+  nearest ancestor built), in texture slots shared by every such layer of a size and format in
+  the renderer; no tiles of its own chosen, stored or swapped. Flat, its tiles are chosen as any
+  layer's. Its shader takes its derivatives before any branch, so it is drawn with `transition` 0.
+  Texel data (a raster, a heat map) stays on tiles of its own for now: carried per square too,
+  later, as data and a colour ramp rather than baked colours, so a ramp's range can change
+  without a rebuild and the data, not the colours, is interpolated (as the fences' seismic).
 - ⚠️ **Not for lines or points.** Tiles are split by their texels' size on screen the same
   every way, but at a grazing angle a texel is squeezed one way, by up to tens of times.
   Anything only a few texels wide — a line, a dot — is then thinner than a pixel that way,
@@ -309,91 +319,75 @@ Earth's curve stays hidden. What lies on land stays where it is.
 
 ## Polygons: `GeoPolygons`
 
-Drawn from **geographic tiles of their own** (the relief's quadtree, `geo-tile-keys`), not
-from meshes of the polygons — a `GeoTileLayer`, `water` `'clear'` by default:
+**Worked out per pixel from their edges** (Nehab and Hoppe's random-access vector graphics), not
+from meshes of the polygons nor from rasters of them: a `GeoTileLayer` whose source is made per
+geographic square (`GeoTileLayerSource.perSquare`), `water` `'clear'` by default.
 
-- **Per tile, a distance field** (`buildOverlayTile`, `OverlayTile`): 64 texels a side and a
-  border of one, RGBA8. R is the distance to the nearest edge of any polygon, in metres alike
-  both ways (along a parallel a texel is `cos(latitude)` narrower), positive inside any of
-  them, exact within 4 texels of an edge. G and B are the id of the polygon on top (the last
-  in the data), spread a texel past the polygons. Built by the `overlayTile` generator
-  (`generateOverlayTile`) where it is registered, else on the main thread; only the polygons
-  over a tile are sent to it (`packOverlayShapes`), so a feed of new polygons needs nothing
-  of the store.
-- **Chosen where there are polygons** (`GeoFeatureIndex`, by their bounds) and split until
-  a texel spans no more than `texelPixels` (2) pixels: edges stay sharp at any zoom, a
-  distance field magnifies well. A tile no edge comes near is a leaf (wholly inside or
-  outside), so the inside of a large polygon is never split. A polygon smaller than a texel
-  shows as a dot, so none is lost from afar.
-- **Chosen only when something changed**: the view, the canvas's size, the tiles in, the
-  globe or the height. A view held still costs nothing. The view is taken from the
-  camera's matrices of this frame (`camera.updateMatrixWorld()` first), as the relief's is.
-  Each tile's bounds — flat, at a
-  fixed height (or between the lowest and highest ground, draped), on a globe placed once —
-  are kept between frames (`GeoTileBounds`), so
-  choosing costs a few vector operations a tile rather than `geoTileInView`'s placements.
-  An empty tile holds no texels and no slot, so the budget and the slots go to what is drawn.
-- **Shared by their polygons** (`key` `polygons:<band>:<hash>`, `overlayShapesKey`: every
-  polygon's id and coordinates, in order): two `GeoPolygons` of the same polygons in a `World`
-  share one store and its tiles, whatever their styles (each draws its own from the tiles' ids).
-  Another order, or a point moved, is another key: a new store, the old one let go with its last
-  layer (measured in `Discoveries`: `producingOnly` swaps the store, the old disposed).
-- **Never a blur while loading, never a hole.** The relief must load a tile to know whether
-  to split it; an overlay's tile is flat with no error, so whether it splits is known without
-  it. A tile too coarse to bring in — its texels wider on screen than `fallbackPixels`
-  (default 4 x `texelPixels`), or shallower than `minDepth` — is passed through as if in,
-  never loaded: the choice goes straight to the detail the view needs, and only the last two
-  or three levels load (before, the first view drew the 180° roots first, a texel 3°
-  across). What is drawn already stays drawn — a stand-in (`TileTransitions`) — until the
-  tiles chosen in its place are in and cover all of it that is in view, however coarse it
-  has become; they then blend from it. (Until 2026-10-28 a tile past `fallbackPixels` was
-  dropped at once, and the sea showed through until its replacements loaded.) A tile with
-  no edge on it — wholly inside a polygon — is drawn at any size. Measured in
-  `Discoveries`, a cold zoom from 40 to 1.2 km onto an edge of Sleipner Øst: the two tiles
-  drawn from afar stay until the first finer ones are in (about 40 ms with the tiles
-  cached by the browser), never fewer drawn than before; the finer ones blend from them,
-  settled 300 ms after the last came in.
-- **`minDepth`** forces a floor on the detail: no tile shallower is loaded or drawn,
-  whatever the view (a depth-`d` tile spans `180 / 2^d` degrees: 10 is about 19 km north to
-  south).
-- **Soft swaps** (`transition`, default 300 ms; 0 at once): each tile blends from the look of
-  the one it replaces (`TileTransitions`, `sdk/tiles`). The fragment shader samples the source
-  tile's distance field at the same place and mixes the two colours, premultiplied, so
-  nothing is drawn twice and the see-through layer does not darken. A split blends from the
-  parent drawn; on a merge the children stay drawn, blending back toward the parent, until
-  they look the same. Where nothing was drawn — the first view, the layer shown again, a
-  stand-in no longer fine enough — the layer fades in. Measured: a 2.5x zoom-in blends 97
-  of 98 tiles, settled 300 ms later; a zoom-out holds the finer tiles, then swaps.
-- **Drawn** as one instanced patch (16 x 16 cells) per tile — draped, over the relief's own
-  draws instead (see [On the relief](#on-the-relief-drape)) — each node placed on the globe by its latitude
-  and longitude (`globeGeodetic`, through `geo-tile.glsl`, which the relief's tiles share),
-  `height` metres over the sea's level or on the relief, then moved toward the camera by
-  `lift` + `liftPerDistance` x distance — a move, not a depth bias, so it holds with a
-  linear, logarithmic or reversed depth buffer (`shaders/geo-tile-vertex.glsl`).
-- **The fragment shader** (`shaders/geo-polygons-sample.glsl`) draws the fill's edge from R
-  (anti-aliased by `fwidth`) and an outline `strokeWidth` pixels wide inside it, coloured
-  by the polygon on top: its `fill`, `fillOpacity`, `stroke` and `strokeOpacity`, from a
-  small texture of styles by id. Where polygons overlap the later one's fill is on top, and
-  every outline shows.
+- **Per square, its edges in a grid of cells** (`buildVectorCells`, `VectorCells`): the edges of
+  the polygons over the square (and within a margin of 6 of its 512 pixels, for outlines across
+  its edge), in the square's own coordinates (0 to 1 across it, single floats), simplified to a
+  quarter of a pixel where the square is drawn finest. An 8 × 8 grid of cells: each lists the
+  polygons over it (an entry each: its id, whether the cell's reference point lies inside it,
+  even-odd over all its rings, and its edges near the cell). RGBA floats, read by index; only
+  the texels used are uploaded (62 + 2 a side at most, 64 KB). Built by the `vectorCells`
+  generator (`generateVectorCells`) where it is registered, else on the main thread; only the
+  polygons over a square are sent to it (`packGeoShapes`).
+- **Per pixel** (`shaders/geo-polygons-sample.glsl`): the pixel's cell; for each polygon over
+  it, inside-ness is the reference point's, flipped by each of its edges crossed between it and
+  the pixel; the distance to its nearest edge, in pixels, softens the fill's edge and draws the
+  outline `strokeWidth` pixels wide inside it, sharp at any zoom and angle. Pixels come from the
+  derivatives of the place across the square alone, taken before any branch (smooth over the
+  relief's triangles; never `fwidth` of a distance, which jumps across a cell's border), and an
+  edge's distance is mapped through their inverse, exact at a grazing angle each way. Styles
+  (`fill`, `fillOpacity`, `stroke`, `strokeOpacity`) from a small texture by id.
+- **Overlaps** (`blendOverlaps`, default true): the fills of polygons over each other blend in
+  the data's order, the later over the earlier, as the minimap fills them; false, the later's
+  fill alone. Every outline shows either way, over the fills.
+- **The reference point is not the cell's middle** (`VECTOR_CELLS_REFERENCE`, 0.4142, 0.5773
+  into it): middles lie on dyadic fractions of the square, as do edges on a regular grid (a
+  block's corner), which would turn a whole cell's inside-ness over. It is worked out on the
+  edges as the GPU reads them (single floats), so both sides agree.
+- **Far off, many polygons in a cell**: a cell over the shader's 32 polygons takes a grid twice
+  as fine, up to 32 × 32; past it the cell keeps its 32 largest (still in order). Edges that do
+  not fit a slot simplify the rings further, to 2 pixels at most; past that the smallest
+  polygons over the square are left out. A polygon smaller than the tolerance is a dot of about
+  1.5 pixels, whatever the tolerance, so none is lost from afar and none grows. (A dot sized
+  from the tolerance once filled whole squares north of Norway, 2026-12-15.) The coarsest squares
+  over the shelf (depths 0 to 5, 385 to 598 discoveries) build in 50–230 ms on the worker, the
+  field's in under 5 ms.
+- **Draped** (`drape`, on a relief, following nothing given): drawn on the relief's own squares,
+  a draw each, as the graticule is ([On the relief](#on-the-relief-drape)): each square's cells
+  built as it is first drawn, nearest first, a few at a time, and kept per square
+  (`SquareContents`, LRU, 64 MB); a square still building drawn from its nearest ancestor built,
+  at its place in it, so nothing is missing as the view moves. No tiles of its own are chosen,
+  stored or swapped (`texelPixels`, `fallbackPixels` and `transition` are not used). The cells
+  of every such layer in a renderer share one texture array of slots (384, 24 MB), each layer's
+  squares in slots of their own, the least recently drawn let go.
+- **Flat** (at `height`, or where no relief is drawn): on tiles of its own, chosen where there
+  are polygons (`GeoFeatureIndex`, by their bounds) and split while a tile spans more than about
+  512 pixels (`texelPixels` 8, a pixel per 8 of its 64 texels), with the same cells; stored and
+  chosen as any `GeoTileLayer`'s, at once (`transition` 0). Two `GeoPolygons` of the same
+  polygons share them (`key` `vector-cells:<hash>`, `geoShapesKey`: every polygon's id and
+  coordinates, in order).
 - **On top of the see-through** by default (`water` `'clear'`): on `LAYERS.OVERLAY` (after
   the transparent layers with an `OITRenderPass`, at `renderOrder` 999 without), tested
   against what is opaque, not picked.
 
-Costs, measured in the `Discoveries` story (598 discoveries, about 1.3 MB of GeoJSON;
-Iris Xe, 1.33 megapixels, 30 km off at 35°): 30 to 160 tiles drawn, 512 triangles each, of
-66 x 66 x 4 bytes (at most 512 held, 8.9 MB). The draw 0.7 ms of GPU, the frame within
-noise of the layer off. On the main thread, choosing the tiles 0.6 to 1.2 ms a frame while
-the camera moves and 0.02 ms while it is still; before the bounds were kept and the
-choosing skipped, 4.7 and 7.5 ms. Nothing at all while no polygon is in view or the layer
-is out of its heights.
+Costs, measured in the relief tiles story (`Earth`, 598 discoveries; Iris Xe, 1860 × 1265 at 1,
+2026-12-15): on the GPU 0.13 ms from 60 km straight down and 0.6 ms at 15 km oblique (the
+graticule beside it 0.16 and 1.6 ms, the relief's own draws 0.5 and 2.8 ms). On the main thread
+on the low orbit, the layer's unit 0.53 ms a frame (1.27 ms at four times the speed), no swaps
+and no tiles chosen; following the relief at 0 instead, 0.62 / 1.51 ms with swaps; the distance
+field tiles it replaced, chosen by their texels, 5.96 / 12.84 ms
+([tiles-redesign.md](./tiles-redesign.md#draped-vector-layers-per-pixel-design-2026-12-15)).
 
-### Why not meshes, and why not the relief's tiles
+### Why not meshes, nor rasters
 
 | way | against |
 | --- | --- |
 | a mesh per polygon, draped on the ground | must meet a surface that changes with the view and the curve: it floats or fights; a 50 km polygon needs fine triangles only near the camera; depth offsets fail with a logarithmic depth |
-| the relief's tiles drawn again ([the first design](https://github.com/equinor/videx-3d/blob/c1a74d29/documents/tiles.md#8-overlays-shapes-on-the-relief-the-sea-and-the-seabed), on the relief's tiles before the data tiles) | needs a relief; and over flat seabed the relief stops coarse (cells of 870 m from 3 km up over Volve), where a 64² distance field cannot hold a 2 km polygon |
-| **tiles of its own** | the surface is the overlay's own: flat at a height, so it needs no relief; on the ground (`drape`) it draws the relief's own draws again under it |
+| distance fields per tile of its own (until 2026-12-15, `buildOverlayTile`) | hundreds of small tiles close up, their quadtree, swaps, slots and budget cost 6–13 ms a frame on the move; a field blurs over a coarse square; overlaps showed the later fill alone |
+| **edges per square, per pixel** | exact at any zoom, nothing to swap; draped, the relief's own squares and nothing of its own to choose |
 
 ## Lines: `GeoTubes`
 
@@ -838,8 +832,8 @@ polygon); `layerVisibilityAt`, `layerShownAt` (see [When a layer is drawn](#when
 (`sdk/layers/map-draw.ts`: `traceMapPixels`, `mapPathData`, `mapViewGeoLine`,
 `mapViewLonLatBox`, `lonLatBoxesMeet`, `paintMapPath`, `drawMapLabel`, `MapLabelSpacer`);
 `advanceTrack`, `courseToHeading`, `knots`; `globeUprightMatrix` (what is drawn flat about a
-point, stood upright on the globe there, through no map); `buildOverlayTile`,
-`packOverlayShapes`; `geoDistance`, `greatCircleSteps`, `joinNearestEnd`, `simplifyGeoLine`
+point, stood upright on the globe there, through no map); `buildVectorCells`,
+`packGeoShapes`, `geoShapesKey` (polygons per pixel); `geoDistance`, `greatCircleSteps`, `joinNearestEnd`, `simplifyGeoLine`
 (lines in longitude and latitude); `packGeoTubeRoutes`, `geoTubeNodesAround`,
 `layGeoTubeNodes`, `liftGeoTubeNodes`, `geoSpanLift` (tubes' nodes); `conformalOffset`
 (`Globe.sphereOffset` without a globe, for workers);
