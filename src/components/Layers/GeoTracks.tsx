@@ -211,19 +211,24 @@ export const GeoTracks = <T extends Track>({
       const wasDrawn = state.drawn !== null;
       if (fresh) {
         // A new fix: ease from where it was drawn.
-        state.offset = state.drawn
-          ? [
-              wrapDegrees(state.drawn[0] - there.longitude),
-              state.drawn[1] - there.latitude,
-            ]
-          : [0, 0];
+        const offset = state.offset;
+        if (state.drawn) {
+          offset[0] = wrapDegrees(state.drawn[0] - there.longitude);
+          offset[1] = state.drawn[1] - there.latitude;
+        } else {
+          offset[0] = 0;
+          offset[1] = 0;
+        }
       } else {
         state.offset[0] *= ease;
         state.offset[1] *= ease;
       }
       const longitude = there.longitude + state.offset[0];
       const latitude = there.latitude + state.offset[1];
-      state.drawn = [longitude, latitude];
+      // Written in place: made once, the first time it is drawn.
+      const drawnAt = (state.drawn ??= [0, 0]);
+      drawnAt[0] = longitude;
+      drawnAt[1] = latitude;
       const course = fix.course ?? 0;
       const frameGroup = frames.current.get(id);
       if (globe) {

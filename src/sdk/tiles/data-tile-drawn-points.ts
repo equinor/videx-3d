@@ -17,8 +17,8 @@ import {
   type DataTileSelection,
 } from './data-tile-selection';
 import { DATA_TILE_CELLS, type DataTile } from '../geometries/data-tile';
-import { geoTileKeyAt, geoTileRegion } from './geo-tile-keys';
-import { tileAddress, tileParent } from './tile-keys';
+import { geoTileKeyAt, geoTileRegionInto } from './geo-tile-keys';
+import { tileDepth, tileParent } from './tile-keys';
 
 type DataTileTriangles = ReturnType<DataTileSelection['triangleAt']>;
 
@@ -46,6 +46,8 @@ type Walked = { key: number; drawn: boolean };
 
 const scratchPoint = {} as DataTileDrawnPoint;
 const scratchOffset = new Vector2();
+const scratchRegion: [number, number, number] = [0, 0, 0];
+const ascending = (a: number, b: number) => a - b;
 
 /**
  * Points (longitude and latitude) on what a data tile selection draws, for the GPU: each point's
@@ -80,19 +82,37 @@ export class DataTileDrawnPoints {
   private groups: (Group | null)[] = [];
   private readonly bySquare = new Map<number, number>();
   private free: number[] = [];
-  // Points over no square drawn, by the tile where looking stopped (-1: never looked for).
+  // Groups let go, made again from (their members emptied).
+  private readonly groupPool: Group[] = [];
+  // Points over no square drawn, by the tile where looking stopped (-1: never looked for); the
+  // map it is found into anew (two kept, swapped), and lists of points let go, used again.
   private homeless = new Map<number, number[]>();
+  private homelessSpare = new Map<number, number[]>();
+  private readonly listPool: number[][] = [];
   // Points to find, not yet looked for (an update's deadline came first).
-  private queue: number[] = [];
+  private readonly queue: number[] = [];
   private seenKeys = -1;
   private seenGlobe = -1;
-  // Per row of points, the first and last written since the last upload.
-  private readonly dirty = new Map<number, [number, number]>();
+  // Per row of points, the first and last written since the last upload (-1: none), the rows
+  // written, and the spans uploaded (kept, as their list).
+  private dirtyFirst = new Int32Array(0);
+  private dirtyLast = new Int32Array(0);
+  private readonly dirtyRows: number[] = [];
+  private readonly spanPool: [number, number][] = [];
+  private readonly spans: [number, number][] = [];
+  // Where looking for a point's square ended (`walkAt`), and for a tile's points (`walkTo`),
+  // with the tiles above that tile.
+  private readonly walkedAt: Walked = { key: -1, drawn: false };
+  private readonly walkedTo: Walked = { key: -1, drawn: false };
+  private readonly chain: number[] = [];
 
   constructor(selection: DataTileSelection) {
     this.selection = selection;
     this.points = pointsTexture(1);
     this.draws = drawsTexture(1);
+    this.dirtyRows.length = 0;
+    this.dirtyFirst = new Int32Array(1).fill(-1);
+    this.dirtyLast = new Int32Array(1).fill(-1);
     this.uniforms = {
       uDataTilePoints: new Uniform(this.points),
       uDataTilePointDraws: new Uniform(this.draws),
@@ -140,17 +160,16 @@ export class DataTileDrawnPoints {
         this.bySquare.delete(group.square);
         this.groups[g] = null;
         this.free.push(g);
+        this.groupPool.push(group);
       }
       const misses = this.homeless;
-      this.homeless = new Map();
-      for (const [miss, list] of misses) {
-        const found = miss < 0 ? null : this.walkTo(miss);
-        if (!found || found.drawn) for (const i of list) moved.push(i);
-        else this.strand(found.key, list);
-      }
+      this.homeless = this.homelessSpare;
+      this.homeless.clear();
+      misses.forEach(this.rehome);
+      misses.clear();
+      this.homelessSpare = misses;
     }
-    if (this.queue.length > 0)
-      this.queue = this.relocate(this.queue, globe, deadline);
+    if (this.queue.length > 0) this.relocate(this.queue, globe, deadline);
     this.drawGroups();
     this.upload(renderer);
     return this.queue.length === 0;
@@ -161,13 +180,24 @@ export class DataTileDrawnPoints {
     this.draws.dispose();
   }
 
+  // A tile's points over nothing before (`update`): looked for again where squares are drawn
+  // there now, else kept by where looking stops now. Its list theirs from then, or let go.
+  private readonly rehome = (list: number[], miss: number) => {
+    const found = miss < 0 ? null : this.walkTo(miss);
+    if (!found || found.drawn) {
+      for (const i of list) this.queue.push(i);
+      list.length = 0;
+      this.listPool.push(list);
+    } else this.strand(found.key, list);
+  };
+
   // Every point over nothing yet, looked for from the root.
   private forget() {
     this.groups = [];
     this.bySquare.clear();
     this.free = [];
     this.homeless.clear();
-    this.queue = [];
+    this.queue.length = 0;
     this.seenKeys = -1;
     const data = this.points.image.data as Float32Array;
     for (let i = 0; i < this.count; i++) {
@@ -179,23 +209,24 @@ export class DataTileDrawnPoints {
         -1,
         Array.from({ length: this.count }, (_, i) => i),
       );
-      for (let first = 0; first < this.count; first += PER_ROW)
-        this.dirty.set(first / PER_ROW, [
-          first,
-          Math.min(first + PER_ROW, this.count) - 1,
-        ]);
+      for (let first = 0; first < this.count; first += PER_ROW) {
+        this.touch(first);
+        this.touch(Math.min(first + PER_ROW, this.count) - 1);
+      }
     }
   }
 
   // Each point in `list` on the square drawn over it, if any: where the last was found (or
   // looking stopped for it) tried first. What a square drawn looks up — its tile, the mesh's
   // triangles, the tile's region and place, the square's group — once for the points in a row
-  // on it (sorted, they mostly are). Until `deadline`: returns those not looked for.
-  private relocate(list: number[], globe: Globe, deadline: number): number[] {
-    list.sort((a, b) => a - b);
+  // on it (sorted, they mostly are). Until `deadline`: `list` left with those not looked for.
+  private relocate(list: number[], globe: Globe, deadline: number) {
+    list.sort(ascending);
     const selection = this.selection;
     const data = this.points.image.data as Float32Array;
-    let hint: Walked = { key: -1, drawn: false };
+    let hint = this.walkedAt;
+    hint.key = -1;
+    hint.drawn = false;
     let draw: DataTileDraw | null = null;
     let west = 0;
     let north = 0;
@@ -213,8 +244,11 @@ export class DataTileDrawnPoints {
         deadline < Infinity &&
         (k & 255) === 255 &&
         performance.now() > deadline
-      )
-        return list.slice(k);
+      ) {
+        list.copyWithin(0, k);
+        list.length -= k;
+        return;
+      }
       const i = list[k];
       const longitude = this.lonLat[2 * i];
       const latitude = this.lonLat[2 * i + 1];
@@ -227,7 +261,10 @@ export class DataTileDrawnPoints {
         latitude >= north - extent;
       if (!inside) {
         hint = this.walkAt(longitude, latitude);
-        [west, north, extent] = geoTileRegion(hint.key);
+        geoTileRegionInto(hint.key, scratchRegion);
+        west = scratchRegion[0];
+        north = scratchRegion[1];
+        extent = scratchRegion[2];
         const next = hint.drawn ? selection.square(hint.key) : null;
         if (next !== draw) {
           draw = next;
@@ -237,7 +274,10 @@ export class DataTileDrawnPoints {
           triangles = null;
           if (draw && tile) {
             triangles = selection.triangleAt(tile, draw.mesh);
-            [dataWest, dataNorth, dataSpan] = geoTileRegion(draw.data);
+            geoTileRegionInto(draw.data, scratchRegion);
+            dataWest = scratchRegion[0];
+            dataNorth = scratchRegion[1];
+            dataSpan = scratchRegion[2];
           }
         }
       }
@@ -259,16 +299,19 @@ export class DataTileDrawnPoints {
       this.touch(i);
       if (!point || g < 0) {
         data[FLOATS * i + GROUP] = -1;
-        const known = this.homeless.get(hint.key);
-        if (known) known.push(i);
-        else this.homeless.set(hint.key, [i]);
+        let known = this.homeless.get(hint.key);
+        if (!known) {
+          known = this.listPool.pop() ?? [];
+          this.homeless.set(hint.key, known);
+        }
+        known.push(i);
         continue;
       }
       this.groups[g]!.members.push(i);
       place ??= selection.placeOf(point.data, globe);
       this.write(i, point, tile!, place);
     }
-    return [];
+    list.length = 0;
   }
 
   // Point `i`'s triangle, found at `point` on `tile` (placed at `place`), into its texels: its
@@ -358,11 +401,19 @@ export class DataTileDrawnPoints {
   }
 
   private upload(renderer?: WebGLRenderer) {
-    if (this.dirty.size === 0) return;
-    const spans: [number, number][] = [];
-    for (const [, [first, last]] of this.dirty)
-      spans.push([TEXELS * first, TEXELS * last + TEXELS - 1]);
-    this.dirty.clear();
+    const { dirtyRows: rows, dirtyFirst, dirtyLast, spans, spanPool } = this;
+    if (rows.length === 0) return;
+    spans.length = 0;
+    for (let r = 0; r < rows.length; r++) {
+      const row = rows[r];
+      const span = (spanPool[r] ??= [0, 0]);
+      span[0] = TEXELS * dirtyFirst[row];
+      span[1] = TEXELS * dirtyLast[row] + TEXELS - 1;
+      spans.push(span);
+      dirtyFirst[row] = -1;
+      dirtyLast[row] = -1;
+    }
+    rows.length = 0;
     if (renderer && uploadTextureSpans(renderer, this.points, spans)) return;
     // Not on the GPU yet, or no renderer: whole, at the next draw.
     this.points.needsUpdate = true;
@@ -371,11 +422,14 @@ export class DataTileDrawnPoints {
   // Point `i` written: its row's range grown over it.
   private touch(i: number) {
     const row = Math.floor(i / PER_ROW);
-    const range = this.dirty.get(row);
-    if (!range) this.dirty.set(row, [i, i]);
-    else {
-      if (i < range[0]) range[0] = i;
-      if (i > range[1]) range[1] = i;
+    const { dirtyFirst, dirtyLast } = this;
+    if (dirtyFirst[row] < 0) {
+      dirtyFirst[row] = i;
+      dirtyLast[row] = i;
+      this.dirtyRows.push(row);
+    } else {
+      if (i < dirtyFirst[row]) dirtyFirst[row] = i;
+      if (i > dirtyLast[row]) dirtyLast[row] = i;
     }
   }
 
@@ -392,6 +446,10 @@ export class DataTileDrawnPoints {
       this.points.dispose();
       this.points = pointsTexture(rows);
       this.uniforms.uDataTilePoints.value = this.points;
+      // A new texture, uploaded whole: the rows written so far with it.
+      this.dirtyRows.length = 0;
+      this.dirtyFirst = new Int32Array(rows).fill(-1);
+      this.dirtyLast = new Int32Array(rows).fill(-1);
     }
   }
 
@@ -404,51 +462,78 @@ export class DataTileDrawnPoints {
       g = this.groups.length;
       this.groups.push(null);
     }
-    this.groups[g] = {
-      square: draw.key,
-      data: draw.data,
-      mesh: draw.mesh,
+    const group = this.groupPool.pop() ?? {
+      square: 0,
+      data: 0,
+      mesh: 0,
       members: [],
       start: null,
     };
+    group.square = draw.key;
+    group.data = draw.data;
+    group.mesh = draw.mesh;
+    group.members.length = 0;
+    group.start = null;
+    this.groups[g] = group;
     this.bySquare.set(draw.key, g);
     return g;
   }
 
   // Looking from the root for the square drawn over a point: the one drawn, or where looking
   // stopped, a tile neither drawn nor over one drawn.
+  // Into `walkedAt`, which it returns.
   private walkAt(longitude: number, latitude: number): Walked {
     const selection = this.selection;
-    let key = -1;
+    const walked = this.walkedAt;
+    walked.key = -1;
+    walked.drawn = false;
     for (let depth = 0; depth <= 30; depth++) {
-      key = geoTileKeyAt(depth, longitude, latitude);
-      if (selection.square(key)) return { key, drawn: true };
-      if (!selection.aboveSquares(key)) return { key, drawn: false };
+      const key = geoTileKeyAt(depth, longitude, latitude);
+      walked.key = key;
+      if (selection.square(key)) {
+        walked.drawn = true;
+        return walked;
+      }
+      if (!selection.aboveSquares(key)) return walked;
     }
-    return { key, drawn: false };
+    return walked;
   }
 
   // The same for every point in tile `miss`, where looking stopped before, as far down as it:
   // null where it is over squares drawn now, and each point must be looked for below it.
+  // Into `walkedTo`, which it returns (or null).
   private walkTo(miss: number): Walked | null {
     const selection = this.selection;
-    const chain = [miss];
-    for (let at = miss; tileAddress(at)[0] > 0; ) {
+    const { chain, walkedTo: walked } = this;
+    chain.length = 0;
+    chain.push(miss);
+    for (let at = miss; tileDepth(at) > 0; ) {
       at = tileParent(at);
       chain.push(at);
     }
     for (let k = chain.length - 1; k >= 0; k--) {
       const key = chain[k];
-      if (selection.square(key)) return { key, drawn: true };
-      if (!selection.aboveSquares(key)) return { key, drawn: false };
+      walked.key = key;
+      walked.drawn = false;
+      if (selection.square(key)) {
+        walked.drawn = true;
+        return walked;
+      }
+      if (!selection.aboveSquares(key)) return walked;
     }
     return null;
   }
 
+  // Points `list` kept by tile `miss`: the list theirs from then, or (one there already) let go.
   private strand(miss: number, list: number[]) {
     const known = this.homeless.get(miss);
-    if (known) for (const i of list) known.push(i);
-    else this.homeless.set(miss, list.slice());
+    if (!known) {
+      this.homeless.set(miss, list);
+      return;
+    }
+    for (const i of list) known.push(i);
+    list.length = 0;
+    this.listPool.push(list);
   }
 }
 

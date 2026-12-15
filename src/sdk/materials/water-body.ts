@@ -55,6 +55,11 @@ export class WaterBody {
 
   /** what last wrote this body ({@link copyFrom}), so it alone lets go of it */
   owner: unknown = null;
+  // The optics the colour and extinction were worked out for.
+  private readonly opticsOf: {
+    color: WaterOptics['color'] | undefined;
+    clarity: number;
+  } = { color: undefined, clarity: NaN };
 
   /** the surface's height along {@link up}, world units. Default 0 */
   get level(): number {
@@ -97,8 +102,14 @@ export class WaterBody {
     const extinction = this.uniforms.uWaterBodyExtinction.value;
     if (!value) {
       extinction.set(0, 0, 0);
+      this.opticsOf.color = undefined;
       return;
     }
+    // Set each frame by its sea: worked out again only as it changes.
+    const was = this.opticsOf;
+    if (was.color === value.color && was.clarity === value.clarity) return;
+    was.color = value.color;
+    was.clarity = value.clarity;
     extinction.fromArray(waterExtinctionOf(value));
     this.uniforms.uWaterBodyColor.value.fromArray(waterColorOf(value));
   }
@@ -186,6 +197,8 @@ export class WaterBody {
     a.uWaterBodyBedInfo.value.copy(b.uWaterBodyBedInfo.value);
     a.uWaterBodyGround.value.copy(b.uWaterBodyGround.value);
     this.ground.copyFrom(from.ground);
+    this.opticsOf.color = from.opticsOf.color;
+    this.opticsOf.clarity = from.opticsOf.clarity;
     this.owner = owner;
   }
 

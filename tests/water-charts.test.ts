@@ -151,7 +151,8 @@ describe('WaterCharts', () => {
     const { globe, charts } = earth();
     // Across the field's reach, due east, and on into the fixed charts, 100 m a step.
     const step = 100 / (111000 * Math.cos(58.44 * (Math.PI / 180)));
-    let last = charts.chartAt(sea(globe, 58.44, 1.88));
+    // chartAt hands back the same object each call: copied.
+    let last = { ...charts.chartAt(sea(globe, 58.44, 1.88)) };
     let crossings = 0;
     // The most of the waves kept where the chart changes.
     let keptAtSwitch = 0;
@@ -160,7 +161,7 @@ describe('WaterCharts', () => {
     let steepest = 0;
     let steepestAt = 0;
     for (let i = 1; i <= 70000; i++) {
-      const now = charts.chartAt(sea(globe, 58.44, 1.88 + i * step));
+      const now = { ...charts.chartAt(sea(globe, 58.44, 1.88 + i * step)) };
       const change = Math.abs(now.keep - last.keep);
       if (change > steepest) {
         steepest = change;

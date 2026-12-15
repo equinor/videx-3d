@@ -142,6 +142,8 @@ export const GeoMapCamera = forwardRef<GeoMapCameraHandle, GeoMapCameraProps>(
 
     // What it last told the map, to tell it again only on a change.
     const [last] = useState(() => new Float64Array(14).fill(NaN));
+    // What it sees this frame, compared with `last`: kept.
+    const [now] = useState(() => new Float64Array(14));
     const lastLonLat = useRef<unknown>(null);
     const firstHome = useRef<GeoMapHome | null>(null);
     const latest = useRef({ dragControls, onMarkerDrop, home, surface });
@@ -181,22 +183,20 @@ export const GeoMapCamera = forwardRef<GeoMapCameraHandle, GeoMapCameraProps>(
       const aspect = (camera as { aspect?: number }).aspect ?? 1;
       // Nothing moved: nothing to do.
       const was = last;
-      const now = [
-        position.x,
-        position.y,
-        position.z,
-        forward.x,
-        forward.y,
-        forward.z,
-        up.x,
-        up.y,
-        up.z,
-        hasControls ? pivot.x : NaN,
-        hasControls ? pivot.y : NaN,
-        hasControls ? pivot.z : NaN,
-        perspective,
-        aspect,
-      ];
+      now[0] = position.x;
+      now[1] = position.y;
+      now[2] = position.z;
+      now[3] = forward.x;
+      now[4] = forward.y;
+      now[5] = forward.z;
+      now[6] = up.x;
+      now[7] = up.y;
+      now[8] = up.z;
+      now[9] = hasControls ? pivot.x : NaN;
+      now[10] = hasControls ? pivot.y : NaN;
+      now[11] = hasControls ? pivot.z : NaN;
+      now[12] = perspective;
+      now[13] = aspect;
       let same = toLonLat === lastLonLat.current;
       for (let i = 0; same && i < now.length; i++)
         if (!Object.is(now[i], was[i])) same = false;

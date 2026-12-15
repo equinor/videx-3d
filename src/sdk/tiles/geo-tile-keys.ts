@@ -28,8 +28,23 @@ export const GEO_TILE_ROOTS: readonly number[] = [
  * @group Tiles
  */
 export function geoTileRegion(key: number): [number, number, number] {
+  return geoTileRegionInto(key, [0, 0, 0]);
+}
+
+/**
+ * {@link geoTileRegion} into `out`, which it returns: for code run each frame.
+ *
+ * @group Tiles
+ */
+export function geoTileRegionInto<T extends { [index: number]: number }>(
+  key: number,
+  out: T,
+): T {
   const span = GEO_TILE_ROOT_SPAN / 2 ** tileDepth(key);
-  return [-180 + tileColumn(key) * span, 90 - tileRow(key) * span, span];
+  out[0] = -180 + tileColumn(key) * span;
+  out[1] = 90 - tileRow(key) * span;
+  out[2] = span;
+  return out;
 }
 
 /**

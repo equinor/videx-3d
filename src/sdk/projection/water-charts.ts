@@ -26,6 +26,8 @@ const FREQUENCY = 4;
 // seen, within some tens of kilometres, no more than three meet.
 const FIXED_IN_VIEW = 3;
 const DEG = Math.PI / 180;
+// What the charts are made for (WaterCharts.refresh): on, radius, chi0, lambda0 and six vectors.
+const MADE_VALUES = 22;
 
 /**
  * The uniforms an {@link WaterCharts} keeps up to date, for `water-charts.glsl`.
@@ -114,6 +116,10 @@ function earthCharts(frequency: number) {
 
 let earthChartsCache: ReturnType<typeof earthCharts> | null = null;
 
+// The angle between two unit vectors.
+const angleTo = (u: Vector3, to: Vector3) =>
+  Math.acos(Math.min(Math.max(u.dot(to), -1), 1));
+
 const smoothstep = (a: number, b: number, t: number) => {
   const u = Math.min(Math.max((t - a) / (b - a), 0), 1);
   return u * u * (3 - 2 * u);
@@ -162,11 +168,17 @@ export class WaterCharts {
   private readonly xs: Vector3[] = [];
   private readonly zs: Vector3[] = [];
   private readonly fieldOffset = new Vector2();
-  // What they were made for, and where the camera uniforms were last set for.
-  private made: number[] = [];
+  // What they were made for (22 values, NaN until made), counted as they are made again; and the
+  // count and place the camera uniforms were last set for.
+  private readonly made = new Float64Array(MADE_VALUES).fill(NaN);
+  private madeCount = 0;
   private readonly cameraAt = new Vector3();
-  private cameraMade: number[] = [];
+  private cameraMade = -1;
   private cameraWaves = Infinity;
+  // setCamera's and locate's scratch.
+  private readonly nearest: number[] = [];
+  private readonly located = { chart: 0, margin: 0 };
+  private readonly chartAtOut: WaterChartAt = { chart: 0, keep: 1 };
 
   constructor(private readonly globe: Globe) {
     const vectors = (n: number) =>
@@ -198,7 +210,7 @@ export class WaterCharts {
   setPlane(x: Vector3, z: Vector3) {
     this.planeX.copy(x).normalize();
     this.planeZ.copy(z).normalize();
-    this.made = [];
+    this.made.fill(NaN);
   }
 
   /** whether the charts curve with the globe; off, only the field's plane */
@@ -253,44 +265,54 @@ export class WaterCharts {
    * waves are kept there: the field's within its reach, past it the fixed chart nearest the
    * point. Where two meet the waves calm over {@link WATER_CHART_CALM}, by how far the
    * point lies from the line between them: the field's reach, or the line as far from two
-   * fixed charts' centres.
+   * fixed charts' centres. The same object each call, its values set anew: read them before
+   * the next.
    */
   chartAt(point: Vector3): WaterChartAt {
     this.refresh();
-    if (!this.globe.enabled) return { chart: 0, keep: 1 };
+    const out = this.chartAtOut;
+    if (!this.globe.enabled) {
+      out.chart = 0;
+      out.keep = 1;
+      return out;
+    }
     const { chart, margin } = this.locate(point);
-    return { chart, keep: smoothstep(0, WATER_CHART_CALM / 2, margin) };
+    out.chart = chart;
+    out.keep = smoothstep(0, WATER_CHART_CALM / 2, margin);
+    return out;
   }
 
   // The chart `point` takes, and how far it lies from where that chart meets another (half
-  // the difference of its distances from two fixed charts' centres, which is never more).
+  // the difference of its distances from two fixed charts' centres, which is never more): into
+  // `located`, kept.
   private locate(point: Vector3): { chart: number; margin: number } {
     const { globe } = this;
     const R = globe.radius;
     const u = toPoint.subVectors(point, globe.centre).normalize();
-    const angle = (to: Vector3) =>
-      Math.acos(Math.min(Math.max(u.dot(to), -1), 1));
-    const fieldFrom = R * angle(globe.up);
-    if (fieldFrom < WATER_FIELD_CHART_REACH)
-      return { chart: 0, margin: WATER_FIELD_CHART_REACH - fieldFrom };
+    const out = this.located;
+    const fieldFrom = R * angleTo(u, globe.up);
+    if (fieldFrom < WATER_FIELD_CHART_REACH) {
+      out.chart = 0;
+      out.margin = WATER_FIELD_CHART_REACH - fieldFrom;
+      return out;
+    }
     let a1 = Infinity;
     let a2 = Infinity;
     let i1 = 0;
     for (let i = 0; i < this.centres.length; i++) {
-      const a = angle(this.centres[i]);
+      const a = angleTo(u, this.centres[i]);
       if (a < a1) {
         a2 = a1;
         a1 = a;
         i1 = i;
       } else if (a < a2) a2 = a;
     }
-    return {
-      chart: 1 + i1,
-      margin: Math.min(
-        fieldFrom - WATER_FIELD_CHART_REACH,
-        (R * (a2 - a1)) / 2,
-      ),
-    };
+    out.chart = 1 + i1;
+    out.margin = Math.min(
+      fieldFrom - WATER_FIELD_CHART_REACH,
+      (R * (a2 - a1)) / 2,
+    );
+    return out;
   }
 
   /**
@@ -304,12 +326,12 @@ export class WaterCharts {
   setCamera(position: Vector3, waves = Infinity) {
     this.refresh();
     if (
-      this.cameraMade === this.made &&
+      this.cameraMade === this.madeCount &&
       position.equals(this.cameraAt) &&
       waves === this.cameraWaves
     )
       return;
-    this.cameraMade = this.made;
+    this.cameraMade = this.madeCount;
     this.cameraAt.copy(position);
     this.cameraWaves = waves;
     const { globe } = this;
@@ -330,14 +352,18 @@ export class WaterCharts {
     const origin = u.uWaterChartOrigin.value.subVectors(position, globe.centre);
     const at = across.copy(origin).normalize();
     // The fixed charts nearest the camera, nearest first.
-    const nearest: number[] = [];
+    const nearest = this.nearest;
+    nearest.length = 0;
     for (let i = 0; i < this.centres.length; i++) {
       const d = at.dot(this.centres[i]);
       let k = nearest.length;
       while (k > 0 && at.dot(this.centres[nearest[k - 1]]) < d) k--;
       if (k < FIXED_IN_VIEW) {
-        nearest.splice(k, 0, i);
-        if (nearest.length > FIXED_IN_VIEW) nearest.pop();
+        // In at k, in place (splice would return an array).
+        if (nearest.length < FIXED_IN_VIEW) nearest.push(i);
+        for (let m = nearest.length - 1; m > k; m--)
+          nearest[m] = nearest[m - 1];
+        nearest[k] = i;
       }
     }
     for (let slot = 0; slot <= FIXED_IN_VIEW; slot++) {
@@ -364,6 +390,19 @@ export class WaterCharts {
     u.uWaterCharts.value.set(R, WATER_FIELD_CHART_REACH, WATER_CHART_CALM, 1);
   }
 
+  // Value `at` of what they are made for set to `value`: whether it was another.
+  private note(at: number, value: number): boolean {
+    if (this.made[at] === value) return false;
+    this.made[at] = value;
+    return true;
+  }
+
+  private noteVector(at: number, v: Vector3): boolean {
+    const x = this.note(at, v.x);
+    const y = this.note(at + 1, v.y);
+    return this.note(at + 2, v.z) || x || y;
+  }
+
   // Make the fixed charts again, and the field's offset, when the globe or the plane
   // changed: they lie on the Earth, which the globe places.
   private refresh() {
@@ -374,24 +413,19 @@ export class WaterCharts {
     const c = globe.discCentre;
     const chi0 = globe.frame ? globe.sphereLatitude : 0;
     const lambda0 = (globe.location?.longitude ?? 0) * DEG;
-    const state = [
-      globe.enabled ? 1 : 0,
-      globe.radius,
-      chi0,
-      lambda0,
-      ...up.toArray(),
-      ...n.toArray(),
-      ...C.toArray(),
-      ...c.toArray(),
-      ...this.planeX.toArray(),
-      ...this.planeZ.toArray(),
-    ];
-    if (
-      state.length === this.made.length &&
-      state.every((value, i) => value === this.made[i])
-    )
-      return;
-    this.made = state;
+    // Compared value by value with what they were made for, nothing made: the same, done.
+    let changed = this.note(0, globe.enabled ? 1 : 0);
+    changed = this.note(1, globe.radius) || changed;
+    changed = this.note(2, chi0) || changed;
+    changed = this.note(3, lambda0) || changed;
+    changed = this.noteVector(4, up) || changed;
+    changed = this.noteVector(7, n) || changed;
+    changed = this.noteVector(10, C) || changed;
+    changed = this.noteVector(13, c) || changed;
+    changed = this.noteVector(16, this.planeX) || changed;
+    changed = this.noteVector(19, this.planeZ) || changed;
+    if (!changed) return;
+    this.madeCount++;
     this.fieldOffset.set(c.dot(this.planeX), c.dot(this.planeZ));
     // The Earth's axes in the world, from the disc's centre: at conformal latitude chi0 and
     // longitude lambda0, up there, with true north and east.

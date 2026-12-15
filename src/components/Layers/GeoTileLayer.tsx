@@ -23,16 +23,14 @@ import {
   geoTileWidth,
   type GeoTileView,
 } from '../../sdk/tiles/geo-tile-globe';
-import { selectQuadtreeTiles } from '../../sdk/tiles/quadtree';
+import { QuadtreeScratch, selectQuadtreeTiles } from '../../sdk/tiles/quadtree';
 import {
   composeTileOffsetsInto,
-  followedTiles,
-  tileAncestors,
+  followedTilesInto,
   tilesUnderInto,
 } from '../../sdk/tiles/tile-cover';
-import type { DataTileDraw } from '../../sdk/tiles/data-tile-draws';
 import type { DataTileSelection } from '../../sdk/tiles/data-tile-selection';
-import { tileAddress } from '../../sdk/tiles/tile-keys';
+import { tileDepth } from '../../sdk/tiles/tile-keys';
 import { SquareContents } from '../../sdk/tiles/square-contents';
 import {
   PublishedTileSelection,
@@ -100,6 +98,7 @@ export type { GeoTileContent, GeoTileFormat } from './geo-tile-layer';
 const NO_DEPS: readonly unknown[] = [];
 // Nothing wanted of a store: built per square, its squares are asked of its contents instead.
 const NO_WANTS: { key: number; priority: number }[] = [];
+const NO_SQUARES: ReadonlySet<number> = new Set();
 // Slots of contents made per square in a renderer, shared by every such layer of a size and
 // format: some 320 relief squares drawn and their stand-ins (at 62 texels a side in floats,
 // 64 KB each: 24 MB).
@@ -721,6 +720,19 @@ export const GeoTileLayer = ({
       drawable: new Set<number>(),
       used: [] as number[],
       want: [] as { key: number; priority: number }[],
+      // Kept between frames: the following branch's tiles and wants, the own choice's list held.
+      followed: [] as number[],
+      followedFound: new Set<number>(),
+      followedWants: [] as { key: number; priority: number }[],
+      wantPool: [] as { key: number; priority: number }[],
+      ownUsed: [] as number[],
+      // Its own choice's: the tiles' records (`info`, differing in `leaf` alone) and what the
+      // quadtree chooses in.
+      infos: {
+        inner: { error: 0, minY: 0, maxY: 0, leaf: false },
+        leaf: { error: 0, minY: 0, maxY: 0, leaf: true },
+      },
+      quadtree: new QuadtreeScratch(),
     };
     return {
       frustum,
@@ -786,6 +798,8 @@ export const GeoTileLayer = ({
         fromAcross: [0, 0, 1],
         clip: [0, 0, 1],
         composed: [0, 0, 1],
+        // The relief's draw of a square (DataTileBatch.squareInto).
+        triangles: { row: 0, start: 0, count: 0 },
       },
       // The data tiles' drawing it was last laid on (their selection's version).
       dataVersion: -1,
@@ -839,25 +853,6 @@ export const GeoTileLayer = ({
     }
     return last.range;
   };
-  // The squares the data tiles draw, by key, and their ancestors: found again as they change.
-  const dataSquares = useRef({
-    version: -1,
-    map: new Map<number, DataTileDraw>(),
-    ancestors: new Set<number>() as ReadonlySet<number>,
-  });
-  const squaresOf = (selection: DataTileSelection) => {
-    const known = dataSquares.current;
-    if (known.version !== selection.keysVersion) {
-      const map = new Map<number, DataTileDraw>();
-      for (const draw of selection.draws) map.set(draw.key, draw);
-      dataSquares.current = {
-        version: selection.keysVersion,
-        map,
-        ancestors: tileAncestors(map.keys()),
-      };
-    }
-    return dataSquares.current;
-  };
   const compose = (slotIn: (key: number) => number) => {
     if (!mesh.current || !globe || !streaming) return;
     // Flat: where no relief's draw is drawn again under it.
@@ -866,7 +861,9 @@ export const GeoTileLayer = ({
     // On the data tiles: the batch their draws are in, drawn again by the mirror.
     const batch =
       mirror && dataTiles ? (dataTilesViewOf(dataTiles)?.batch ?? null) : null;
-    const squares = batch && dataTiles ? squaresOf(dataTiles) : null;
+    // The squares the data tiles draw, by key, and their ancestors: the selection's own.
+    const squares = batch && dataTiles ? dataTiles.squaresByKey : null;
+    const squaresAbove = dataTiles?.squaresAbove ?? NO_SQUARES;
     mirror?.begin(batch);
     const { coverSquares, coverUnders, offsets } = view;
     for (const drawn of view.drawn) {
@@ -888,8 +885,8 @@ export const GeoTileLayer = ({
       if (squares && !onFloor)
         tilesUnderInto(
           key,
-          squares.map,
-          squares.ancestors,
+          squares,
+          squaresAbove,
           coverSquares,
           coverUnders,
           true,
@@ -903,8 +900,9 @@ export const GeoTileLayer = ({
         const under = coverUnders[c];
         // On the data tiles: the part of the relief's draw under it, drawn again, where the
         // batch has it; else flat.
-        const draw = squares && under >= 0 ? squares.map.get(under) : undefined;
-        const triangles = draw && batch ? batch.square(under) : null;
+        const draw = squares && under >= 0 ? squares.get(under) : undefined;
+        const triangles =
+          draw && batch ? batch.squareInto(under, offsets.triangles) : null;
         if (draw && triangles) {
           const tile = draw.data;
           const across = geoTileAcrossInto(tile, content, offsets.across);
@@ -1159,11 +1157,15 @@ export const GeoTileLayer = ({
         for (const { key } of following.draws) squares.push(key);
         if (following.overview)
           for (const { key } of following.overview) squares.push(key);
-        const targets = followedTiles(squares, Math.round(followLevels), {
-          covers: source.covers,
+        const targets = followedTilesInto(
+          squares,
+          Math.round(followLevels),
+          source.covers,
           minDepth,
           maxDepth,
-        });
+          view.chosen.followed,
+          view.chosen.followedFound,
+        );
         let kept = 0;
         for (let i = 0; i < targets.length; i++)
           if (view.tiles.shows(targets[i])) targets[kept++] = targets[i];
@@ -1185,25 +1187,31 @@ export const GeoTileLayer = ({
                 perUnit(view.bounds.distance(key, camera.position)),
               );
           view.chosen.want = NO_WANTS;
-        } else
-          view.chosen.want = tileStore
-            ? targets
-                .filter(key => !tileStore.get(key))
-                .map(key => ({
-                  key,
-                  priority: perUnit(view.bounds.distance(key, camera.position)),
-                }))
-            : NO_WANTS;
+        } else if (tileStore) {
+          const { followedWants: wants, wantPool: pool } = view.chosen;
+          wants.length = 0;
+          for (const key of targets) {
+            if (tileStore.get(key)) continue;
+            const want = (pool[wants.length] ??= { key: 0, priority: 0 });
+            want.key = key;
+            want.priority = perUnit(view.bounds.distance(key, camera.position));
+            wants.push(want);
+          }
+          view.chosen.want = wants;
+        } else view.chosen.want = NO_WANTS;
       } else {
         const coarsest = fallbackPixels ?? 4 * texelPixels;
         // Too coarse to draw: shallower than `minDepth`, or its texels wider on screen than
         // `fallbackPixels`. Such a tile is never waited for: it is passed through as if in,
         // so the choice goes straight to the detail the view needs.
         const tooCoarse = (key: number) =>
-          tileAddress(key)[0] < minDepth ||
+          tileDepth(key) < minDepth ||
           (geoTileWidth(globe, key) / size) *
             perUnit(view.bounds.distance(key, camera.position)) >
             coarsest;
+        const infos = view.chosen.infos;
+        infos.inner.minY = infos.inner.maxY = y;
+        infos.leaf.minY = infos.leaf.maxY = y;
         const selection = selectQuadtreeTiles({
           eye: [0, y, 0],
           reach: layout.seen,
@@ -1211,26 +1219,23 @@ export const GeoTileLayer = ({
           pixelError: 1,
           cellPixels: { cells: size, pixels: texelPixels },
           maxDepth,
+          // Two records, kept: they differ in `leaf` alone.
           info: key => {
-            const deepest = tileAddress(key)[0] >= maxDepth;
+            const deepest = tileDepth(key) >= maxDepth;
             // Drawn from its shader alone: always in, split by its size on screen alone.
-            if (!tileStore)
-              return { error: 0, minY: y, maxY: y, leaf: deepest };
+            if (!tileStore) return deepest ? infos.leaf : infos.inner;
             const tile = tileStore.get(key);
             if (!tile) {
-              return tooCoarse(key)
-                ? { error: 0, minY: y, maxY: y, leaf: deepest }
-                : undefined;
+              if (!tooCoarse(key)) return undefined;
+              return deepest ? infos.leaf : infos.inner;
             }
-            return {
-              error: 0,
-              minY: y,
-              maxY: y,
-              leaf: tile.leaf || tile.empty || deepest,
-            };
+            return tile.leaf || tile.empty || deepest
+              ? infos.leaf
+              : infos.inner;
           },
           split: streaming.split,
           layout: view.tiles,
+          scratch: view.chosen.quadtree,
         });
         streaming.split = selection.split;
         // Chosen: every tile the view wants, in or not. Brought in to draw: what is in with
@@ -1247,8 +1252,7 @@ export const GeoTileLayer = ({
           )
             drawable.add(key);
         // Its own list again, not the following branch's targets.
-        const used =
-          view.chosen.used === view.chosen.targets ? [] : view.chosen.used;
+        const used = view.chosen.ownUsed;
         used.length = 0;
         for (const key of selection.draw) used.push(key);
         for (const key of selection.split) used.push(key);

@@ -72,6 +72,12 @@ export type AnnotationInstanceState = {
   _opacity?: string;
   _zIndex?: string;
   _transform?: string;
+  // The numbers the style strings above were made from: made again only as these change.
+  _styleX?: number;
+  _styleY?: number;
+  _styleScale?: number;
+  _styleOpacity?: number;
+  _styleZIndex?: number;
   _needsUpdate?: boolean;
   // Previous-frame anchor screen position (pixels), used by the overlay pass
   // to estimate per-frame screen motion for the connector length gate.

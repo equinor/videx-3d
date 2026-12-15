@@ -29,10 +29,17 @@ import {
 } from '../../sdk/materials/height-field-clip';
 import type { Globe } from '../../sdk/projection/globe';
 import type { DataTileDraw } from '../../sdk/tiles/data-tile-draws';
-import { geoSquareOver, geoTileSquare } from '../../sdk/tiles/geo-tile-globe';
+import {
+  geoSquareOver,
+  geoTileSquare,
+  geoTileSquareInto,
+} from '../../sdk/tiles/geo-tile-globe';
 import { geoTileKeyAt, geoTileRegion } from '../../sdk/tiles/geo-tile-keys';
 import { TILE_STORE_MAX_DEPTH } from '../../sdk/tiles/tile-store';
 import { geoWarp } from './scenery-relief-geo';
+
+// A square's place (geoTileSquareInto), for update: kept.
+const scratchSquare: [number, number, number] = [0, 0, 0];
 
 // A square's baked heights: its own nodes and a border of one, as the clip's shader reads them.
 const NODES = DATA_TILE_CELLS + 3;
@@ -130,7 +137,10 @@ export class DataTileGround implements HeightFieldClip {
   private index: HeightFieldIndex | null = null;
   private live = false;
   // What it was indexed from last, and the globe its region was found on.
-  private indexed = '';
+  // What it is indexed for (update): the tiles' version, the level, and per square its key, its
+  // tile's id and its mesh; and whether that holds (not after the region moved).
+  private readonly indexedFor: number[] = [];
+  private indexedValid = false;
   private globeVersion = -1;
   private square: [number, number, number, number] = [0, 0, 0, 0];
   private origin: [number, number] = [0, 0];
@@ -167,7 +177,7 @@ export class DataTileGround implements HeightFieldClip {
       this.scale,
       this.uniforms.heightClipWarp.value as Matrix4,
     );
-    this.indexed = '';
+    this.indexedValid = false;
     return this.square;
   }
 
@@ -186,18 +196,54 @@ export class DataTileGround implements HeightFieldClip {
     maxDepth = TILE_STORE_MAX_DEPTH,
   ) {
     const [a0, b0, a1, b1] = this.squareOn(globe);
+    // What is drawn over its region, compared number by number with what it is indexed for (the
+    // tiles' version, the level, and each square's key, tile and mesh): nothing made a frame.
+    const was = this.indexedFor;
+    let same = this.indexedValid && was[0] === version && was[1] === level;
+    was[0] = version;
+    was[1] = level;
+    let at = 2;
+    const square = scratchSquare;
+    for (let d = 0; d < draws.length; d++) {
+      const draw = draws[d];
+      geoTileSquareInto(draw.key, square);
+      const a = square[0];
+      const b = square[1];
+      const width = square[2];
+      if (!(a < a1 && b < b1 && a + width > a0 && b + width > b0)) continue;
+      const tile = tileOf(draw.data);
+      if (!tile || !(tile.parts & DATA_TILE_MESHES)) continue;
+      const id = idOf(tile);
+      if (
+        was[at] !== draw.key ||
+        was[at + 1] !== id ||
+        was[at + 2] !== draw.mesh
+      ) {
+        same = false;
+        was[at] = draw.key;
+        was[at + 1] = id;
+        was[at + 2] = draw.mesh;
+      }
+      at += 3;
+    }
+    if (was.length !== at) {
+      same = false;
+      was.length = at;
+    }
+    if (same) return;
+    this.indexedValid = true;
+    // Changed: the squares themselves, made now.
     const there: GroundSquare[] = [];
-    let indexed = `${version}|${level}`;
     for (const draw of draws) {
-      const [a, b, width] = geoTileSquare(draw.key);
+      geoTileSquareInto(draw.key, square);
+      const a = square[0];
+      const b = square[1];
+      const width = square[2];
       if (!(a < a1 && b < b1 && a + width > a0 && b + width > b0)) continue;
       const tile = tileOf(draw.data);
       if (!tile || !(tile.parts & DATA_TILE_MESHES)) continue;
       there.push({ key: draw.key, tile, mesh: draw.mesh });
-      indexed += `,${draw.key}:${idOf(tile)}:${draw.mesh}`;
     }
-    if (indexed === this.indexed) return;
-    this.indexed = indexed;
     // Past what is drawn (out of view), the finest tile in.
     const finestAt = (longitude: number, latitude: number) => {
       for (let depth = maxDepth; depth >= 0; depth--) {

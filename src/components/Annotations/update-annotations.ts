@@ -25,6 +25,18 @@ const _posScratch: Vec3 = [0, 0, 0];
 const _prevLabel: Vec2 = [0, 0];
 const _prevAnchor: Vec2 = [0, 0];
 
+// The annotations in view space, ranked: kept, filled again each frame.
+const _inViewspace: AnnotationInstance[] = [];
+const byRank = (a: AnnotationInstance, b: AnnotationInstance) =>
+  b.rank - a.rank;
+// The label slots tried, in order, by the slot it holds now.
+const SLOTS_FROM_FIRST = [0, 1] as const;
+const SLOTS_FROM_SECOND = [1, 0] as const;
+// The labels' rectangles inserted in the collision trees this frame: kept, taken in turn.
+type LabelRect = { minX: number; minY: number; maxX: number; maxY: number };
+const _rects: LabelRect[] = [];
+let _rectsUsed = 0;
+
 const nearTree = new RBush(); // used for near annotations
 const distantTree = new RBush(); // used for distant annotations
 
@@ -119,10 +131,12 @@ export function preprocessInstances(
   const halfFovRad = (camera.fov * PI) / 360;
 
   let nInViewSpace = 0;
-  const inViewspace: AnnotationInstance[] = [];
+  const inViewspace = _inViewspace;
+  inViewspace.length = 0;
   let positionChanged = false;
   let animating = false;
-  instances.forEach(instance => {
+  for (let k = 0; k < instances.length; k++) {
+    const instance = instances[k];
     const prevPosition = instance.state.position;
     const worldPosition = getAnnotationPosition(
       instance.annotation,
@@ -179,7 +193,7 @@ export function preprocessInstances(
     }
 
     if (instance.state.inViewSpace) {
-      position.set(...instance.state.position);
+      position.fromArray(instance.state.position);
       instance.state.distance = position.distanceTo(camera.position);
       instance.state.scaleFactor = Math.max(
         0.25,
@@ -191,7 +205,9 @@ export function preprocessInstances(
       );
 
       position.project(camera);
-      instance.state.screenPosition = [position.x, position.y];
+      const screen = (instance.state.screenPosition ??= [0, 0]);
+      screen[0] = position.x;
+      screen[1] = position.y;
 
       const withinLimits =
         (!instance.layer.minDistance ||
@@ -281,11 +297,11 @@ export function preprocessInstances(
     ) {
       animating = true;
     }
-  });
+  }
 
   prevTime = clock.elapsedTime;
 
-  inViewspace.sort((a, b) => b.rank - a.rank);
+  inViewspace.sort(byRank);
 
   annotationsActivity.animating = animating;
   annotationsActivity.positionChanged = positionChanged;
@@ -306,8 +322,10 @@ export function postProcessInstances(
 ) {
   nearTree.clear();
   distantTree.clear();
+  _rectsUsed = 0;
 
-  instances.forEach(instance => {
+  for (let k = 0; k < instances.length; k++) {
+    const instance = instances[k];
     // Capture the previous label/anchor positions into scratch buffers before
     // calculateLabelPosition overwrites them in-place. setTransition allocates
     // stable snapshots from these only when a transition actually starts.
@@ -331,7 +349,7 @@ export function postProcessInstances(
     } else if (!instance.state.cooldown) {
       let positionFound = false;
 
-      const slots = currentSlot === 0 ? [0, 1] : [1, 0];
+      const slots = currentSlot === 0 ? SLOTS_FROM_FIRST : SLOTS_FROM_SECOND;
 
       // calculate label size
       const labelWidth = instance.state.labelWidth;
@@ -343,21 +361,26 @@ export function postProcessInstances(
       for (let i = 0; i < slots.length; i++) {
         calculateLabelPosition(instance, slots[i], size);
 
-        // test for overlaps
-        const rect = {
-          minX: instance.state.labelPosition![0] - collisionMargin,
-          minY: instance.state.labelPosition![1] - collisionMargin,
-          maxX:
-            instance.state.labelPosition![0] + scaledWidth + collisionMargin2,
-          maxY:
-            instance.state.labelPosition![1] + scaledHeight + collisionMargin2,
-        };
+        // test for overlaps: a rectangle of the pool, kept only once inserted
+        const rect = (_rects[_rectsUsed] ??= {
+          minX: 0,
+          minY: 0,
+          maxX: 0,
+          maxY: 0,
+        });
+        rect.minX = instance.state.labelPosition![0] - collisionMargin;
+        rect.minY = instance.state.labelPosition![1] - collisionMargin;
+        rect.maxX =
+          instance.state.labelPosition![0] + scaledWidth + collisionMargin2;
+        rect.maxY =
+          instance.state.labelPosition![1] + scaledHeight + collisionMargin2;
 
         const collisionTree =
           instance.state.scaleFactor! >= 0.5 ? nearTree : distantTree;
 
         if (!collisionTree.collides(rect)) {
           collisionTree.insert(rect);
+          _rectsUsed++;
           positionFound = true;
           setTransition(instance, slots[i], hasPrevLabel, hasPrevAnchor);
           instance.state.positionSlot = slots[i];
@@ -400,22 +423,44 @@ export function postProcessInstances(
       instance.state.labelY = y - instance.state.scaledOffset![1];
 
       if (element) {
-        _transform = `translate(${instance.state.labelX}px,${
-          instance.state.labelY
-        }px) scale(${instance.state.scaleFactor!})`;
-        if (_transform !== instance.state._transform) {
-          instance.state._transform = _transform;
-          instance.state._needsUpdate = true;
+        // The styles' strings made again only as their numbers change.
+        const state = instance.state;
+        if (
+          state._transform === undefined ||
+          state._styleX !== state.labelX ||
+          state._styleY !== state.labelY ||
+          state._styleScale !== state.scaleFactor
+        ) {
+          state._styleX = state.labelX;
+          state._styleY = state.labelY;
+          state._styleScale = state.scaleFactor;
+          _transform = `translate(${state.labelX}px,${state.labelY}px) scale(${state.scaleFactor!})`;
+          if (_transform !== state._transform) {
+            state._transform = _transform;
+            state._needsUpdate = true;
+          }
         }
-        _opacity = `${instance.state.opacity!}`;
-        if (_opacity !== instance.state._opacity) {
-          instance.state._opacity = _opacity;
-          instance.state._needsUpdate = true;
+        if (
+          state._opacity === undefined ||
+          state._styleOpacity !== state.opacity
+        ) {
+          state._styleOpacity = state.opacity;
+          _opacity = `${state.opacity!}`;
+          if (_opacity !== state._opacity) {
+            state._opacity = _opacity;
+            state._needsUpdate = true;
+          }
         }
-        _zIndex = `${instance.state.zIndex!}`;
-        if (_zIndex !== instance.state._zIndex) {
-          instance.state._zIndex = _zIndex;
-          instance.state._needsUpdate = true;
+        if (
+          state._zIndex === undefined ||
+          state._styleZIndex !== state.zIndex
+        ) {
+          state._styleZIndex = state.zIndex;
+          _zIndex = `${state.zIndex!}`;
+          if (_zIndex !== state._zIndex) {
+            state._zIndex = _zIndex;
+            state._needsUpdate = true;
+          }
         }
         if (instance.state._visibility !== 'visible') {
           instance.state._visibility = 'visible';
@@ -426,7 +471,7 @@ export function postProcessInstances(
       instance.state._visibility = 'hidden';
       instance.state._needsUpdate = true;
     }
-  });
+  }
 }
 
 export function updateInstanceDOMElements(instances: AnnotationInstance[]) {

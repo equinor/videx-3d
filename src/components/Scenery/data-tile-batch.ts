@@ -51,6 +51,45 @@ type Entry = {
   started: Float32Array | null;
 };
 
+// A draw's instance: its geometry's name, and what that was made of (the tile, its mesh and a
+// fill's square, NaN for none), so a name is built again only once one changes; the last sync
+// that drew it.
+type Instance = {
+  key: number;
+  id: number;
+  name: string;
+  tile: number;
+  level: number;
+  square: [number, number, number, number];
+  seen: number;
+};
+
+// The name of the geometry `draw` is drawn with: `instance`'s, made of the same.
+function nameFor(draw: DataTileBatchDraw, instance: Instance | undefined) {
+  const { square } = draw;
+  if (
+    instance &&
+    instance.tile === draw.tile.key &&
+    instance.level === draw.level &&
+    (square
+      ? instance.square[0] === square[0] &&
+        instance.square[1] === square[1] &&
+        instance.square[2] === square[2] &&
+        instance.square[3] === square[3]
+      : Number.isNaN(instance.square[0]))
+  )
+    return instance.name;
+  return geometryName(draw.tile.key, draw.level, square);
+}
+
+// What `instance`'s name is made of: `draw`'s.
+function noteMadeOf(instance: Instance, draw: DataTileBatchDraw) {
+  instance.tile = draw.tile.key;
+  instance.level = draw.level;
+  for (let k = 0; k < 4; k++)
+    instance.square[k] = draw.square ? draw.square[k] : NaN;
+}
+
 // The name a geometry is kept by: its tile, its mesh, and a fill's square.
 const geometryName = (
   key: number,
@@ -208,7 +247,7 @@ export class DataTileBatch {
   /** per instance, its draw's row: `DATA_DRAW_TEXELS` RGBA texels */
   readonly draws: DataTexture;
   private readonly geometries = new Map<string, Entry>();
-  private readonly instances = new Map<number, { id: number; name: string }>();
+  private readonly instances = new Map<number, Instance>();
   private frame = 0;
   private maxVertices: number;
   private maxIndices: number;
@@ -247,21 +286,31 @@ export class DataTileBatch {
     const frame = ++this.frame;
     const { mesh } = this;
     const rows = this.draws.image.data as Float32Array;
-    const seen = new Set<number>();
-    for (const draw of draws) {
-      const entry = this.geometry(draw, draws);
+    for (let i = 0; i < draws.length; i++) {
+      const draw = draws[i];
+      let instance = this.instances.get(draw.key);
+      const name = nameFor(draw, instance);
+      const entry = this.geometry(draw, name, draws);
       if (!entry) continue;
       entry.used = frame;
-      const name = geometryName(draw.tile.key, draw.level, draw.square);
-      let instance = this.instances.get(draw.key);
       if (!instance) {
-        instance = { id: mesh.addInstance(entry.id), name };
+        instance = {
+          key: draw.key,
+          id: mesh.addInstance(entry.id),
+          name,
+          tile: 0,
+          level: 0,
+          square: [NaN, NaN, NaN, NaN],
+          seen: frame,
+        };
+        noteMadeOf(instance, draw);
         this.instances.set(draw.key, instance);
       } else if (instance.name !== name) {
         mesh.setGeometryIdAt(instance.id, entry.id);
         instance.name = name;
+        noteMadeOf(instance, draw);
       }
-      seen.add(draw.key);
+      instance.seen = frame;
       const range = mesh.getGeometryRangeAt(entry.id);
       if (!range) continue;
       const { vertexStart } = range;
@@ -276,10 +325,10 @@ export class DataTileBatch {
       rows[base + 10] = vertexStart + added;
       if (!draw.square) this.start(entry, vertexStart, draw.start);
     }
-    for (const [key, instance] of this.instances)
-      if (!seen.has(key)) {
+    for (const instance of this.instances.values())
+      if (instance.seen !== frame) {
         mesh.deleteInstance(instance.id);
-        this.instances.delete(key);
+        this.instances.delete(instance.key);
       }
     this.draws.needsUpdate = true;
   }
@@ -303,6 +352,14 @@ export class DataTileBatch {
    * For what draws the same triangles again (a draped layer, `GeoTileDataMirror`).
    */
   square(key: number): { row: number; start: number; count: number } | null {
+    return this.squareInto(key, { row: 0, start: 0, count: 0 });
+  }
+
+  /** {@link square} into `out`, nothing made (for what runs every frame): null where it has none. */
+  squareInto<T extends { row: number; start: number; count: number }>(
+    key: number,
+    out: T,
+  ): T | null {
     const instance = this.instances.get(key);
     if (!instance) return null;
     const entry = this.geometries.get(instance.name);
@@ -310,11 +367,10 @@ export class DataTileBatch {
     // Indexed: its draws run over its indices.
     const range = this.mesh.getGeometryRangeAt(entry.id);
     if (!range) return null;
-    return {
-      row: instance.id,
-      start: range.indexStart,
-      count: range.indexCount,
-    };
+    out.row = instance.id;
+    out.start = range.indexStart;
+    out.count = range.indexCount;
+    return out;
   }
 
   // The geometry of a draw's mesh (a fill's cut to its square), added if new: room made by
@@ -322,10 +378,10 @@ export class DataTileBatch {
   // that is not enough.
   private geometry(
     draw: DataTileBatchDraw,
+    name: string,
     drawing: readonly DataTileBatchDraw[],
   ): Entry | null {
     const { tile, level, square } = draw;
-    const name = geometryName(tile.key, level, square);
     const known = this.geometries.get(name);
     if (known && known.tile === tile) return known;
     if (known) this.drop(name);

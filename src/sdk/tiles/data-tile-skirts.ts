@@ -1,7 +1,7 @@
 // The skirts a data tile's draw hangs below its sides (documents/tiles.md, "Skirts"). Internal.
 
 import { DATA_TILE_EDGE_LEVELS, type DataTile } from '../geometries/data-tile';
-import { tileAncestors } from './tile-cover';
+import { tileAncestorsInto } from './tile-cover';
 import { geoTileNeighbour } from './geo-tile-keys';
 import {
   tileChild,
@@ -69,7 +69,8 @@ function seamDetail(
 ): number {
   const apart = tileDepth(a.tile.key) - tileDepth(b.tile.key);
   if (apart === 0) return 0;
-  const [finer, side] = apart > 0 ? [a, sideA] : [b, sideB];
+  const finer = apart > 0 ? a : b;
+  const side = apart > 0 ? sideA : sideB;
   const level = Math.min(Math.abs(apart), DATA_TILE_EDGE_LEVELS) - 1;
   const { edgeDetail } = finer.tile;
   // The finer one's seam lies on its tile's side: else its tile would hold the coarser square
@@ -99,27 +100,57 @@ function seamDetail(
 export function dataTileSkirts(
   draws: readonly DataTileSkirtDraw[],
 ): Float32Array {
-  const index = new Map<number, number>();
-  draws.forEach((draw, i) => index.set(draw.key, i));
-  const above = tileAncestors(index.keys());
-  const out = new Float32Array(4 * draws.length);
-  const found: number[] = [];
-  // The drawn squares inside `key` along its side `facing` (or itself, drawn).
-  const inside = (key: number, facing: number) => {
-    const at = index.get(key);
-    if (at !== undefined) found.push(at);
-    else if (above.has(key))
-      for (const child of ALONG[facing]) inside(tileChild(key, child), facing);
+  return dataTileSkirtsInto(draws, draws.length, dataTileSkirtScratch());
+}
+
+/** What {@link dataTileSkirtsInto} works in, kept by its caller from one call to the next. */
+export type DataTileSkirtScratch = {
+  /** per square drawn, where it is in the draws */
+  index: Map<number, number>;
+  /** every strict ancestor of the squares drawn */
+  above: Set<number>;
+  /** the draws found across a side */
+  found: number[];
+  /** the depths, 4 a draw: grown as needed */
+  out: Float32Array;
+};
+
+/** An empty {@link DataTileSkirtScratch}. */
+export function dataTileSkirtScratch(): DataTileSkirtScratch {
+  return {
+    index: new Map(),
+    above: new Set(),
+    found: [],
+    out: new Float32Array(0),
   };
-  draws.forEach((draw, i) => {
+}
+
+/**
+ * {@link dataTileSkirts} for the first `count` of `draws`, in `scratch` (its `out` grown as
+ * needed, and returned: 4 a draw, read before the next call): nothing made once it is big enough.
+ */
+export function dataTileSkirtsInto(
+  draws: readonly DataTileSkirtDraw[],
+  count: number,
+  scratch: DataTileSkirtScratch,
+): Float32Array {
+  const { index, above, found } = scratch;
+  index.clear();
+  for (let i = 0; i < count; i++) index.set(draws[i].key, i);
+  tileAncestorsInto(index.keys(), above);
+  if (scratch.out.length < 4 * count)
+    scratch.out = new Float32Array(Math.max(4 * count, 2 * scratch.out.length));
+  const out = scratch.out;
+  for (let i = 0; i < count; i++) {
+    const draw = draws[i];
     for (let side = 0; side < 4; side++) {
       const reach = edgeReach(draw, side);
       found.length = 0;
-      const [columns, rows] = STEPS[side];
-      const across = geoTileNeighbour(draw.key, columns, rows);
+      const step = STEPS[side];
+      const across = geoTileNeighbour(draw.key, step[0], step[1]);
       const facing = side ^ 1;
       if (across !== null) {
-        inside(across, facing);
+        drawnInside(across, facing, index, above, found);
         // Nothing drawn in it: the drawn square holding it, if any.
         if (!found.length && !above.has(across))
           for (let at = across; tileDepth(at) > 0; ) {
@@ -132,8 +163,8 @@ export function dataTileSkirts(
           }
       }
       let widest = 0;
-      for (const j of found) {
-        const other = draws[j];
+      for (let f = 0; f < found.length; f++) {
+        const other = draws[found[f]];
         // Drawn from the same tile: one surface, no crack.
         if (other.tile.key === draw.tile.key) continue;
         widest = Math.max(
@@ -143,6 +174,23 @@ export function dataTileSkirts(
       }
       out[4 * i + side] = reach + widest + DATA_TILE_SKIRT_MARGIN;
     }
-  });
+  }
   return out;
+}
+
+// The drawn squares inside `key` along its side `facing` (or itself, drawn), into `found`.
+function drawnInside(
+  key: number,
+  facing: number,
+  index: ReadonlyMap<number, number>,
+  above: ReadonlySet<number>,
+  found: number[],
+) {
+  const at = index.get(key);
+  if (at !== undefined) found.push(at);
+  else if (above.has(key)) {
+    const along = ALONG[facing];
+    drawnInside(tileChild(key, along[0]), facing, index, above, found);
+    drawnInside(tileChild(key, along[1]), facing, index, above, found);
+  }
 }

@@ -24,8 +24,11 @@ import {
 import { attachOitVariants } from '../../rendering/oit-material';
 import { DATA_TILE_CELLS } from '../../sdk/geometries/data-tile';
 import type { Globe } from '../../sdk/projection/globe';
-import { geoTileRegion } from '../../sdk/tiles/geo-tile-keys';
-import { tileAddress, tileParent } from '../../sdk/tiles/tile-keys';
+import {
+  geoTileRegion,
+  geoTileRegionInto,
+} from '../../sdk/tiles/geo-tile-keys';
+import { tileDepth, tileParent } from '../../sdk/tiles/tile-keys';
 import { TileStore, type TileSlots } from '../../sdk/tiles/tile-store';
 import type { SceneryMaterial } from '../Scenery/scenery-material';
 import { scenerySeaDefines } from '../Scenery/scenery-stage';
@@ -44,6 +47,7 @@ export const GEO_TILE_IDENTITY: [number, number, number] = [0, 0, 1];
 
 /** The line the fragment template takes a layer's sampling in at. */
 const SAMPLE_MARKER = 'GEO_TILE_SAMPLE_CHUNK';
+const scratchRegion: [number, number, number] = [0, 0, 0];
 
 /**
  * The texels a geographic tile layer holds per tile: how many channels (R, RG or RGBA) and
@@ -459,8 +463,8 @@ export class GeoFeatureIndex<T> {
   over(key: number): number[] {
     const kept = this.found.get(key);
     if (kept) return kept;
-    const [depth] = tileAddress(key);
-    const [west, north, span] = geoTileRegion(key);
+    const depth = tileDepth(key);
+    const [west, north, span] = geoTileRegionInto(key, scratchRegion);
     // The band past the tile's edge, a texel more, and a parallel's narrowing.
     const highest = Math.min(
       Math.max(Math.abs(north), Math.abs(north - span)),

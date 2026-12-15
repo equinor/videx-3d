@@ -14,6 +14,13 @@ import {
 
 // ⚠️ What a tile holds, and how the view is tested, are the caller's.
 
+// A tile's square, read at once (`squareInto`); and the children of a tile split for balance:
+// read before the next is split.
+const scratchSquare: [number, number, number] = [0, 0, 0];
+const splitKeys = new Float64Array(4);
+const splitIn = [false, false, false, false];
+const splitAside = new Float64Array(4);
+
 /**
  * What {@link selectQuadtreeTiles} needs of a tile that is in.
  *
@@ -60,6 +67,11 @@ export type QuadtreeLayout = {
   roots: readonly number[];
   /** a tile's min corner and width, in the layout's coordinates */
   square(key: number): [number, number, number];
+  /** {@link square} into `out`, which it returns: nothing made. Omitted, `square` is used */
+  squareInto?(
+    key: number,
+    out: [number, number, number],
+  ): [number, number, number];
   /** from the eye to the nearest point of the tile, reaching from `minY` to `maxY` */
   distance(key: number, minY: number, maxY: number): number;
   /** whether the tile, reaching from `minY` to `maxY`, can be seen: within reach and in view */
@@ -171,7 +183,70 @@ export type QuadtreeSelectOptions = {
    * view, or the deepest) is told in `unbalanced`. Omitted, none.
    */
   balance?: (key: number) => readonly number[];
+  /**
+   * What it works in and answers in, kept by the caller from one call to the next
+   * ({@link QuadtreeScratch}): nothing made once it is big enough. The answer is then the
+   * scratch's, read before the call after next — its `split` too, but for one passed back as
+   * `split`, which is never written over. Omitted, all of it made anew
+   */
+  scratch?: QuadtreeScratch;
 };
+
+// One answer of `selectQuadtreeTiles`, with the records of its fills and wants.
+type QuadtreeAnswer = QuadtreeSelection & {
+  fillPool: { key: number; source: number }[];
+  wantPool: { key: number; priority: number }[];
+};
+
+function quadtreeAnswer(): QuadtreeAnswer {
+  return {
+    draw: [],
+    fills: [],
+    want: [],
+    split: new Set(),
+    prefetched: [],
+    unbalanced: [],
+    aside: [],
+    fillPool: [],
+    wantPool: [],
+  };
+}
+
+/**
+ * What {@link selectQuadtreeTiles} works in (`scratch`), for what chooses every frame: two
+ * answers, used in turn, and the sets and lists it chooses with.
+ *
+ * @group Tiles
+ */
+export class QuadtreeScratch {
+  /** @internal */
+  readonly answers: [QuadtreeAnswer, QuadtreeAnswer] = [
+    quadtreeAnswer(),
+    quadtreeAnswer(),
+  ];
+  /** @internal */
+  next = 0;
+  /** @internal */
+  insideKeys = new Float64Array(0);
+  /** @internal */
+  insideInfo: (QuadtreeTileInfo | undefined)[] = [];
+  /** @internal */
+  asideKeys = new Float64Array(0);
+  /** @internal */
+  readonly drawn = new Set<number>();
+  /** @internal */
+  readonly filled = new Set<number>();
+  /** @internal */
+  readonly wanted = new Set<number>();
+  /** @internal */
+  readonly stuck = new Set<number>();
+  /** @internal */
+  readonly told = new Set<number>();
+  /** @internal */
+  readonly seen = new Set<number>();
+  /** @internal */
+  readonly queue: number[] = [];
+}
 
 /** The priority {@link selectQuadtreeTiles} wants prefetched tiles at: after every other. */
 export const PREFETCH_TILE_PRIORITY = -1;
@@ -254,10 +329,36 @@ export function selectQuadtreeTiles(
   } = options;
   const keepAside = fill && !!options.aside;
   const [ex, ey, ez] = eye;
-  const draw: number[] = [];
-  const fills: QuadtreeSelection['fills'] = [];
-  const want: QuadtreeSelection['want'] = [];
-  const split = new Set<number>();
+  const scratch = options.scratch;
+  // The answer: the scratch's not holding `split` as passed (the one before, as a rule).
+  let answer: QuadtreeAnswer;
+  if (scratch) {
+    let n = scratch.next;
+    if (scratch.answers[n].split === wasSplit) n ^= 1;
+    scratch.next = n ^ 1;
+    answer = scratch.answers[n];
+    answer.draw.length = 0;
+    answer.fills.length = 0;
+    answer.want.length = 0;
+    answer.split.clear();
+    answer.prefetched.length = 0;
+    answer.unbalanced.length = 0;
+    answer.aside.length = 0;
+  } else answer = quadtreeAnswer();
+  const { draw, fills, want, split, prefetched, unbalanced, aside } = answer;
+  const { fillPool, wantPool } = answer;
+  const addFill = (key: number, source: number) => {
+    const record = (fillPool[fills.length] ??= { key: 0, source: 0 });
+    record.key = key;
+    record.source = source;
+    fills.push(record);
+  };
+  const addWant = (key: number, priority: number) => {
+    const record = (wantPool[want.length] ??= { key: 0, priority: 0 });
+    record.key = key;
+    record.priority = priority;
+    want.push(record);
+  };
 
   // The most error a square's tile may show: the least of `pixelError` and the finer
   // squares it overlaps.
@@ -297,7 +398,10 @@ export function selectQuadtreeTiles(
   // as squares in X/Z. ⚠️ No tuples where the choice asks a tile at a time: it asks
   // thousands of times a frame, and each was garbage (2026-11-19).
   const squareOf = (key: number): [number, number, number] => {
-    if (layout) return layout.square(key);
+    if (layout)
+      return layout.squareInto
+        ? layout.squareInto(key, scratchSquare)
+        : layout.square(key);
     const [depth, i, j] = tileAddress(key);
     const size = rootSize / 2 ** depth;
     return [i * size, j * size, size];
@@ -322,21 +426,25 @@ export function selectQuadtreeTiles(
     const size = sizeOf(key);
     return nearXZ(tileColumn(key) * size, tileRow(key) * size, size) <= reach;
   };
-  const aside: number[] = [];
   // Only these need a tile's square in the layout's coordinates.
   const bySquare = !!errorCap || (finer !== undefined && finer.length > 0);
 
   // The children in view of the tile `visit` splits at each depth (it goes a level down at
   // a time): 4 slots a depth.
-  const insideKeys = new Float64Array(4 * (maxDepth + 1));
-  const insideInfo: (QuadtreeTileInfo | undefined)[] = new Array(
-    4 * (maxDepth + 1),
-  );
+  const slots = 4 * (maxDepth + 1);
+  if (scratch && scratch.insideKeys.length < slots) {
+    scratch.insideKeys = new Float64Array(slots);
+    scratch.insideInfo = new Array(slots);
+    scratch.asideKeys = new Float64Array(slots);
+  }
+  const insideKeys = scratch?.insideKeys ?? new Float64Array(slots);
+  const insideInfo: (QuadtreeTileInfo | undefined)[] =
+    scratch?.insideInfo ?? new Array(slots);
   // And those out of view within reach (`aside`), filled from it once it is split.
-  const asideKeys = new Float64Array(4 * (maxDepth + 1));
+  const asideKeys = scratch?.asideKeys ?? new Float64Array(slots);
   const putAside = (at: number, count: number, source: number) => {
     for (let n = at; n < at + count; n++) {
-      fills.push({ key: asideKeys[n], source });
+      addFill(asideKeys[n], source);
       aside.push(asideKeys[n]);
     }
   };
@@ -432,7 +540,7 @@ export function selectQuadtreeTiles(
     if (missing) {
       const priority = excess;
       for (let n = at; n < at + count; n++) {
-        if (!insideInfo[n]) want.push({ key: insideKeys[n], priority });
+        if (!insideInfo[n]) addWant(insideKeys[n], priority);
       }
       if (!fill || !some) {
         draw.push(key);
@@ -444,7 +552,7 @@ export function selectQuadtreeTiles(
       for (let n = at; n < at + count; n++) {
         const childInfo = insideInfo[n];
         if (childInfo) visit(insideKeys[n], childInfo);
-        else fills.push({ key: insideKeys[n], source: key });
+        else addFill(insideKeys[n], key);
       }
       return;
     }
@@ -459,15 +567,19 @@ export function selectQuadtreeTiles(
   // split is split on. Until 2026-12-02 they were drawn as they were, their own error unchecked
   // (2.9 px over a 2 px limit in the contract tests). A tile it can never split (none of its
   // children in view, or the deepest) is left as it is, and told: `unbalanced`.
-  const unbalanced: number[] = [];
   const balanceDrawn = () => {
     if (!balance) return;
-    const drawn = new Set(draw);
-    const filled = new Set<number>();
-    for (const { key } of fills) filled.add(key);
-    const wanted = new Set<number>();
-    for (const { key } of want) wanted.add(key);
-    const stuck = new Set<number>();
+    const drawn = scratch?.drawn ?? new Set<number>();
+    const filled = scratch?.filled ?? new Set<number>();
+    const wanted = scratch?.wanted ?? new Set<number>();
+    const stuck = scratch?.stuck ?? new Set<number>();
+    drawn.clear();
+    filled.clear();
+    wanted.clear();
+    stuck.clear();
+    for (let n = 0; n < draw.length; n++) drawn.add(draw[n]);
+    for (let n = 0; n < fills.length; n++) filled.add(fills[n].key);
+    for (let n = 0; n < want.length; n++) wanted.add(want[n].key);
     // The tile drawn or filled over a square: it, or its nearest ancestor that is.
     const covering = (key: number): number | null => {
       for (let at = key; ; at = tileParent(at)) {
@@ -479,9 +591,7 @@ export function selectQuadtreeTiles(
     // is in view or it is the deepest (`stuck`), for now where its children in view are not
     // in (wanted). A leaf too: its children hold no more than it, but meet a finer
     // neighbour's parent.
-    const splitKeys = new Float64Array(4);
-    const splitIn = [false, false, false, false];
-    const splitAside = new Float64Array(4);
+
     const splitFor = (at: number): boolean => {
       const tile = info(at);
       if (!tile || tileDepth(at) >= maxDepth) {
@@ -511,7 +621,7 @@ export function selectQuadtreeTiles(
         const child = splitKeys[n];
         if (splitIn[n] || wanted.has(child)) continue;
         wanted.add(child);
-        want.push({ key: child, priority: BALANCE_TILE_PRIORITY });
+        addWant(child, BALANCE_TILE_PRIORITY);
       }
       if (count === 0) {
         stuck.add(at);
@@ -524,14 +634,14 @@ export function selectQuadtreeTiles(
         const child = splitAside[n];
         filled.add(child);
         stuck.add(child);
-        fills.push({ key: child, source: at });
+        addFill(child, at);
         aside.push(child);
       }
       for (let n = 0; n < count; n++) {
         const child = splitKeys[n];
         if (!splitIn[n]) {
           filled.add(child);
-          fills.push({ key: child, source: at });
+          addFill(child, at);
           queue.push(child);
           continue;
         }
@@ -552,7 +662,9 @@ export function selectQuadtreeTiles(
       }
       return true;
     };
-    const queue = draw.slice();
+    const queue = scratch?.queue ?? [];
+    queue.length = 0;
+    for (let n = 0; n < draw.length; n++) queue.push(draw[n]);
     // Out of view (`aside`): never split, and nothing in view is split for them.
     for (const key of aside) stuck.add(key);
     for (const key of filled) if (!stuck.has(key)) queue.push(key);
@@ -571,7 +683,8 @@ export function selectQuadtreeTiles(
       }
     }
     // Those it left more than a level coarser than a tile touching them, for good.
-    const told = new Set<number>();
+    const told = scratch?.told ?? new Set<number>();
+    told.clear();
     const tell = (key: number) => {
       const depth = tileDepth(key);
       for (const neighbour of balance(key)) {
@@ -594,10 +707,10 @@ export function selectQuadtreeTiles(
   };
 
   // Each drawn tile's parent and the parent's siblings not in: wanted last.
-  const prefetched: number[] = [];
   const prefetchAround = () => {
     if (!prefetch) return;
-    const seen = new Set<number>();
+    const seen = scratch?.seen ?? new Set<number>();
+    seen.clear();
     for (const key of draw) {
       if (tileDepth(key) < 2) continue;
       const parent = tileParent(key);
@@ -608,7 +721,7 @@ export function selectQuadtreeTiles(
         const aunt = tileChild(grand, c);
         if (info(aunt)) {
           if (aunt !== parent) prefetched.push(aunt);
-        } else want.push({ key: aunt, priority: PREFETCH_TILE_PRIORITY });
+        } else addWant(aunt, PREFETCH_TILE_PRIORITY);
       }
     }
   };
@@ -617,7 +730,7 @@ export function selectQuadtreeTiles(
     for (const key of layout.roots) {
       const root = info(key);
       if (!root) {
-        want.push({ key, priority: Infinity });
+        addWant(key, Infinity);
         continue;
       }
       if (!showsTile(key, root.minY, root.maxY)) {
@@ -631,7 +744,7 @@ export function selectQuadtreeTiles(
     }
     balanceDrawn();
     prefetchAround();
-    return { draw, fills, want, split, prefetched, unbalanced, aside };
+    return answer;
   }
   const i0 = Math.floor((ex - reach) / rootSize);
   const i1 = Math.floor((ex + reach) / rootSize);
@@ -645,7 +758,7 @@ export function selectQuadtreeTiles(
       const key = tileKey(0, i, j);
       const root = info(key);
       if (!root) {
-        want.push({ key, priority: Infinity });
+        addWant(key, Infinity);
         continue;
       }
       if (!shows(minX, minZ, rootSize, root.minY, root.maxY)) {
@@ -660,7 +773,7 @@ export function selectQuadtreeTiles(
   }
   balanceDrawn();
   prefetchAround();
-  return { draw, fills, want, split, prefetched, unbalanced, aside };
+  return answer;
 }
 
 /**

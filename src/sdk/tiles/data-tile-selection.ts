@@ -26,9 +26,10 @@ import type {
 } from './data-tile-frame';
 import { geoTileOffsets } from './geo-tile-globe';
 import { geoTileKeyAt, geoTileRegion } from './geo-tile-keys';
-import { tileAncestors } from './tile-cover';
-import { tileAddress } from './tile-keys';
+import { tileAncestorsInto } from './tile-cover';
+import { tileColumn, tileDepth, tileRow } from './tile-keys';
 import type { TileStore } from './tile-store';
+import type { TileWant } from './tile-streamer';
 
 /** The data tiles' base level: every tile to depth 3 (170 tiles, some 25 MB, cells of some 20 km). */
 export const DATA_TILE_BASE_DEPTH = 3;
@@ -76,6 +77,7 @@ export type DataTilePlace = {
 };
 
 const scratchTriangle = {} as DataTileTriangleAt;
+const NO_WANTS: readonly TileWant[] = [];
 
 /**
  * {@link DataTileSelection.locateOn}'s point on square `draw`, from what it looks up: the mesh's
@@ -185,7 +187,8 @@ export class DataTileSelection {
   keysVersion = 0;
   // The squares drawn, by key, and every strict ancestor of them: where a point is looked for.
   private squares = new Map<number, DataTileDraw>();
-  private squareAncestors: ReadonlySet<number> = new Set();
+  private squaresSpare = new Map<number, DataTileDraw>();
+  private readonly squareAncestors = new Set<number>();
   // Per tile in, its meshes' triangles located, and where it lies on the globe.
   private readonly triangles = new Map<
     number,
@@ -207,8 +210,14 @@ export class DataTileSelection {
   /** counts the changes to where ground is handed out ({@link setGrounds}): what is drawn is chosen again */
   groundsVersion = 0;
   private readonly eyeAt = { latitude: 0, longitude: 0 };
-  // What is drawn: the tiles drawn from and those swaps start from, kept in.
+  // What is drawn: the tiles drawn from and those swaps start from, kept in; the list kept from
+  // the time before (filled anew, swapped), the sources and swaps of `drawn`, and what the store
+  // is told it holds (`use`).
   private drawnKeys: number[] = [];
+  private drawnSpare: number[] = [];
+  private readonly drawnSources = new Set<number>();
+  private readonly drawnSwapping = new Set<number>();
+  private readonly usedKeys: number[] = [];
   /** per tile swapped from, its mesh located */
   private readonly locators = new Map<
     number,
@@ -218,10 +227,10 @@ export class DataTileSelection {
       drop: (x: number, y: number) => number;
     }
   >();
-  /** per square swapping, its start heights, and what they were read for */
+  /** per square swapping, its start heights, and what they were read for: the tile, the one it swaps from, and that one's mesh */
   private readonly starts = new Map<
     number,
-    { name: string; heights: Float32Array }
+    { data: number; from: number; fromMesh: number; heights: Float32Array }
   >();
   private readonly unsubscribe: () => void;
 
@@ -393,15 +402,19 @@ export class DataTileSelection {
     const tile = this.store.get(draw.data);
     const source = this.store.get(draw.from);
     if (!tile || !source) return null;
-    const [depth, column, row] = tileAddress(draw.key);
-    const [fromDepth, fromColumn, fromRow] = tileAddress(draw.from);
-    const levels = depth - fromDepth;
+    const depth = tileDepth(draw.key);
+    const levels = depth - tileDepth(draw.from);
     // A swap's source covers it: an ancestor.
     if (levels <= 0) return null;
     const fromMesh = Math.min(draw.fromMesh, source.meshes.length - 1);
-    const name = `${draw.data}:${draw.from}:${fromMesh}`;
     const known = this.starts.get(draw.key);
-    if (known?.name === name) return known.heights;
+    if (
+      known &&
+      known.data === draw.data &&
+      known.from === draw.from &&
+      known.fromMesh === fromMesh
+    )
+      return known.heights;
     let locator = this.locators.get(draw.from);
     if (locator?.mesh !== fromMesh) {
       // Its surface as drawn: flat between its vertices less the sphere's drop (`dataTileDrop`).
@@ -422,8 +435,10 @@ export class DataTileSelection {
     }
     // Its grid in the source's: `scale` of its cells to one of the source's.
     const scale = 2 ** levels;
-    const ox = (column - fromColumn * scale) * DATA_TILE_CELLS;
-    const oy = (row - fromRow * scale) * DATA_TILE_CELLS;
+    const ox =
+      (tileColumn(draw.key) - tileColumn(draw.from) * scale) * DATA_TILE_CELLS;
+    const oy =
+      (tileRow(draw.key) - tileRow(draw.from) * scale) * DATA_TILE_CELLS;
     const { coords } = tile;
     const heights = new Float32Array(tile.heights.length);
     for (let i = 0; i < heights.length; i++) {
@@ -431,7 +446,12 @@ export class DataTileSelection {
       const y = (oy + coords[2 * i + 1]) / scale;
       heights[i] = locator.at(x, y) + locator.drop(x, y);
     }
-    this.starts.set(draw.key, { name, heights });
+    this.starts.set(draw.key, {
+      data: draw.data,
+      from: draw.from,
+      fromMesh,
+      heights,
+    });
     return heights;
   }
 
@@ -449,6 +469,16 @@ export class DataTileSelection {
   /** The square drawn with `key`, or null. */
   square(key: number): DataTileDraw | null {
     return this.squares.get(key) ?? null;
+  }
+
+  /** the squares drawn, by key: read, never kept (a new choice fills it anew) */
+  get squaresByKey(): ReadonlyMap<number, DataTileDraw> {
+    return this.squares;
+  }
+
+  /** every strict ancestor of the squares drawn ({@link aboveSquares}): read, never kept */
+  get squaresAbove(): ReadonlySet<number> {
+    return this.squareAncestors;
   }
 
   /** Whether tile `key` lies over squares drawn (an ancestor of one): a point in it may lie on one below. */
@@ -603,25 +633,30 @@ export class DataTileSelection {
   private noteSquares(draws: readonly DataTileDraw[]) {
     const was = this.squares;
     let same = draws.length === was.size;
-    const squares = new Map<number, DataTileDraw>();
+    // Filled into the map kept from the choice before last: two kept, swapped each choice.
+    const squares = this.squaresSpare;
+    squares.clear();
     for (const draw of draws) {
       squares.set(draw.key, draw);
       if (!same) continue;
       const before = was.get(draw.key);
       same = !!before && before.data === draw.data && before.mesh === draw.mesh;
     }
+    this.squaresSpare = was;
     this.squares = squares;
     if (same) return;
-    this.squareAncestors = tileAncestors(squares.keys());
+    tileAncestorsInto(squares.keys(), this.squareAncestors);
     this.keysVersion++;
   }
 
   // What is drawn now: the tiles drawn from and those its swaps start from kept in, whatever the
   // frame last answered; what the swaps no longer start from let go.
   private drawn(draws: readonly DataTileDraw[]) {
-    const keys: number[] = [];
-    const sources = new Set<number>();
-    const swapping = new Set<number>();
+    const keys = this.drawnSpare;
+    keys.length = 0;
+    const { drawnSources: sources, drawnSwapping: swapping } = this;
+    sources.clear();
+    swapping.clear();
     for (const draw of draws) {
       keys.push(draw.data);
       if (draw.from === null) continue;
@@ -634,19 +669,24 @@ export class DataTileSelection {
     for (const key of this.starts.keys())
       if (!swapping.has(key)) this.starts.delete(key);
     const was = this.drawnKeys;
-    if (keys.length === was.length && keys.every((key, i) => key === was[i]))
-      return;
+    let same = keys.length === was.length;
+    for (let i = 0; same && i < keys.length; i++) same = keys[i] === was[i];
+    if (same) return;
+    this.drawnSpare = was;
     this.drawnKeys = keys;
     this.use();
   }
 
   // What it holds and wants, told the store: merged with the other users' at its next flush.
+  // Its held list kept, refilled only here, where the store is told again.
   private use() {
-    this.store.use(
-      this,
-      [...(this.loading?.held ?? []), ...this.drawnKeys],
-      this.loading?.want ?? [],
-    );
+    const held = this.usedKeys;
+    held.length = 0;
+    const loading = this.loading?.held;
+    if (loading) for (let i = 0; i < loading.length; i++) held.push(loading[i]);
+    const drawn = this.drawnKeys;
+    for (let i = 0; i < drawn.length; i++) held.push(drawn[i]);
+    this.store.use(this, held, this.loading?.want ?? NO_WANTS);
   }
 }
 

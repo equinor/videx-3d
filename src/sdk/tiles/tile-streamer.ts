@@ -87,6 +87,17 @@ export class TileStreamer<T> {
   private loading = new Map<number, { lane: number; parts: number }>();
   private failed = new Map<number, number>();
   private queue: TileWant[] = [];
+  // Scratch kept between updates: nothing made a frame.
+  private readonly busy = new Map<number, number>();
+  private readonly byPriority = (a: TileWant, b: TileWant) =>
+    b.priority - a.priority;
+  private readonly statsOut = {
+    resident: 0,
+    bytes: 0,
+    loading: 0,
+    queued: 0,
+    settled: 0,
+  };
   private frame = 0;
   private held = 0;
   private settled = 0;
@@ -142,43 +153,53 @@ export class TileStreamer<T> {
 
   /**
    * What it holds and does now; `settled` counts the loads that came back since it was
-   * made, with a tile, with none, or failed.
+   * made, with a tile, with none, or failed. The same object each time, its values set anew.
    */
-  get stats() {
-    return {
-      resident: this.resident.size,
-      bytes: this.held,
-      loading: this.loading.size,
-      queued: this.queue.length,
-      settled: this.settled,
-    };
+  get stats(): {
+    readonly resident: number;
+    readonly bytes: number;
+    readonly loading: number;
+    readonly queued: number;
+    readonly settled: number;
+  } {
+    const out = this.statsOut;
+    out.resident = this.resident.size;
+    out.bytes = this.held;
+    out.loading = this.loading.size;
+    out.queued = this.queue.length;
+    out.settled = this.settled;
+    return out;
   }
 
   /**
    * One frame: marks `used` — the tiles drawn, and the ones the selection went through
    * to reach them (`split`), without which it cannot reach them again — replaces what is
    * wanted with `wanted` (the most wanted first), starts loading what it can, and lets go
-   * of the least recently used tiles over the budget.
+   * of the least recently used tiles over the budget. `wanted`'s entries are kept until the
+   * next update: give new ones, or the same ones unchanged.
    */
-  update(used: Iterable<number>, wanted: TileWant[]) {
+  update(used: Iterable<number>, wanted: readonly TileWant[]) {
     if (this.disposed) return;
     this.frame++;
     for (const key of used) {
       const entry = this.resident.get(key);
       if (entry) entry.used = this.frame;
     }
-    this.queue = wanted
-      .filter(want => {
-        const { key } = want;
-        const parts = this.partsOf(want);
-        const resident = this.resident.get(key);
-        if (resident && this.holds(resident.tile, parts)) return false;
-        const loading = this.loading.get(key);
-        if (loading && (loading.parts & parts) === parts) return false;
-        const at = this.failed.get(key);
-        return at === undefined || this.frame - at > this.retryAfter;
-      })
-      .sort((a, b) => b.priority - a.priority);
+    const queue = this.queue;
+    queue.length = 0;
+    for (let i = 0; i < wanted.length; i++) {
+      const want = wanted[i];
+      const { key } = want;
+      const parts = this.partsOf(want);
+      const resident = this.resident.get(key);
+      if (resident && this.holds(resident.tile, parts)) continue;
+      const loading = this.loading.get(key);
+      if (loading && (loading.parts & parts) === parts) continue;
+      const at = this.failed.get(key);
+      if (at === undefined || this.frame - at > this.retryAfter)
+        queue.push(want);
+    }
+    queue.sort(this.byPriority);
     this.pump();
     this.evict();
   }
@@ -204,10 +225,10 @@ export class TileStreamer<T> {
   }
 
   private pump() {
-    const busy = new Map<number, number>();
-    this.loading.forEach(({ lane }) =>
-      busy.set(lane, (busy.get(lane) ?? 0) + 1),
-    );
+    const busy = this.busy;
+    busy.clear();
+    for (const { lane } of this.loading.values())
+      busy.set(lane, (busy.get(lane) ?? 0) + 1);
     let kept = 0;
     for (let at = 0; at < this.queue.length; at++) {
       const want = this.queue[at];

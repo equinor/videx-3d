@@ -88,6 +88,9 @@ export class TileRegistry<S = void> {
   // The units in the order added; and in the order they run, found again as they come and go.
   private readonly units = new Set<TileUnit<S>>();
   private ordered: TileUnit<S>[] | null = [];
+  // The stores, each once, as of `storesVersion` (flush).
+  private readonly storeList: TileStoreLike[] = [];
+  private storesVersion = -1;
   // The cycles warned of, by their units' names, once each.
   private readonly warned = new Set<string>();
   private readonly listeners = new Set<() => void>();
@@ -196,11 +199,19 @@ export class TileRegistry<S = void> {
    * is measured after.
    */
   flush() {
-    const stores = [...new Set(this.stores.values())];
-    for (const store of stores) {
+    // The stores, each once (one may be under two names): listed again as they come or go.
+    if (this.storesVersion !== this.version) {
+      this.storesVersion = this.version;
+      this.storeList.length = 0;
+      for (const store of new Set(this.stores.values()))
+        this.storeList.push(store);
+    }
+    const stores = this.storeList;
+    for (let s = 0; s < stores.length; s++) {
+      const store = stores[s];
       let others = 0;
-      for (const other of stores)
-        if (other !== store) others += other.heldBytes;
+      for (let o = 0; o < stores.length; o++)
+        if (o !== s) others += stores[o].heldBytes;
       store.setRoom(Math.max(this.budget - others, 0));
       store.flush();
     }

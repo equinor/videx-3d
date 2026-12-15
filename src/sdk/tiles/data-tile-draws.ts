@@ -13,8 +13,16 @@ import {
   type DataTileChoiceRules,
   type DataTileInfo,
 } from './data-tile-frame';
-import { geoTileLayout, type GeoTileView } from './geo-tile-globe';
-import { selectQuadtreeTiles, type QuadtreeSelection } from './quadtree';
+import {
+  geoTileLayout,
+  geoTileSquareInto,
+  type GeoTileView,
+} from './geo-tile-globe';
+import {
+  QuadtreeScratch,
+  selectQuadtreeTiles,
+  type QuadtreeSelection,
+} from './quadtree';
 import { tileDepth, tileParent } from './tile-keys';
 import { frustumPastFar } from '../utils/depth-buffer';
 
@@ -88,11 +96,17 @@ type Shown = {
   fromMesh: number;
 };
 
+const drawnFromSources = new Set<number>();
+const scratchSquare: [number, number, number] = [0, 0, 0];
+
 /** How many tiles a choice draws from: its own, and the ancestors its fills are drawn from. */
 export function dataTilesDrawnFrom(selection: QuadtreeSelection): number {
-  const sources = new Set<number>();
+  const sources = drawnFromSources;
+  sources.clear();
   for (const { source } of selection.fills) sources.add(source);
-  return selection.draw.length + sources.size;
+  const count = selection.draw.length + sources.size;
+  sources.clear();
+  return count;
 }
 
 /**
@@ -137,12 +151,20 @@ export class DataTileDrawing {
   private transition: number;
   private split: ReadonlySet<number> = new Set();
   private shown = new Map<number, Shown>();
+  // Kept from one choice to the next: the map `shown` is filled into anew (two, swapped); the
+  // draws' lists and records, two of each used in turn, so the last choice's stand while the
+  // next is made (`DataTileSelection` tells them apart); and what the quadtree chooses in.
+  private shownSpare = new Map<number, Shown>();
+  private readonly drawLists: [DataTileDraw[], DataTileDraw[]] = [[], []];
+  private readonly drawPools: [DataTileDraw[], DataTileDraw[]] = [[], []];
+  private drawTurn = 0;
+  private readonly quadtree = new QuadtreeScratch();
   // The last view's pixels a unit spans at distance 1, and the ground handed out: what `judge` reads.
   private perUnit = 1;
   private grounds: readonly [number, number, number, number][] | undefined;
   private readonly geoView: GeoTileView;
   private readonly layout: ReturnType<typeof geoTileLayout>;
-  /** what was last drawn */
+  /** what was last drawn: its records written over two choices later */
   draws: DataTileDraw[] = [];
   /** what was last chosen for the overview past the far plane (`DataTileDrawView.overview`): none without one */
   overview: DataTileOverviewSquare[] = [];
@@ -178,7 +200,10 @@ export class DataTileDrawing {
 
   /** whether a swap is under way: {@link advance} each frame */
   get active(): boolean {
-    return this.draws.some(draw => draw.from !== null);
+    const draws = this.draws;
+    for (let i = 0; i < draws.length; i++)
+      if (draws[i].from !== null) return true;
+    return false;
   }
 
   /**
@@ -232,6 +257,7 @@ export class DataTileDrawing {
         finer,
         // A split tile's children in view not in yet: their squares drawn from it.
         fill: true,
+        scratch: this.quadtree,
       });
     // A step coarser while it would draw from more tiles than the slots hold: drawn coarser
     // rather than with holes.
@@ -244,7 +270,8 @@ export class DataTileDrawing {
     this.split = selection.split;
 
     const before = this.shown;
-    const shown = new Map<number, Shown>();
+    const shown = this.shownSpare;
+    shown.clear();
     const now = view.now;
     // What a square was drawn from before: its own entry, else the square drawn over it.
     const drawnOver = (key: number): Shown | null => {
@@ -254,7 +281,10 @@ export class DataTileDrawing {
         if (tileDepth(at) === 0) return null;
       }
     };
-    const draws: DataTileDraw[] = [];
+    const turn = (this.drawTurn ^= 1);
+    const draws = this.drawLists[turn];
+    const pool = this.drawPools[turn];
+    draws.length = 0;
     const overview: DataTileOverviewSquare[] = [];
     const place = (key: number, data: number) => {
       const known = tile(data);
@@ -275,8 +305,13 @@ export class DataTileDrawing {
       const allowed =
         (fixed ? DATA_TILE_GROUND_PIXEL_ERROR : rules.pixelError) /
         perUnit(distance);
-      let mesh = known.errors.findIndex(error => error <= allowed);
-      if (mesh < 0) mesh = known.errors.length - 1;
+      const { errors } = known;
+      let mesh = errors.length - 1;
+      for (let m = 0; m < errors.length; m++)
+        if (errors[m] <= allowed) {
+          mesh = m;
+          break;
+        }
       let entry: Shown;
       if (was && was.data === data) entry = was;
       else if (
@@ -303,26 +338,34 @@ export class DataTileDrawing {
       // Where the next coarser mesh is allowed, and a little nearer: the blend toward it. None
       // for a fill: it is drawn cut to its square (`dataTileMeshClip`), its mesh as it is; nor on
       // the ground handed out.
-      const coarser = mesh > 0 ? known.errors[mesh - 1] : 0;
-      const morph: [number, number] =
-        mesh > 0 && data === key && !fixed
-          ? [
-              (0.7 * coarser * view.perUnit) / rules.pixelError,
-              (coarser * view.perUnit) / rules.pixelError,
-            ]
-          : [Infinity, Infinity];
-      draws.push({
-        key,
-        data,
-        mesh,
-        morph,
-        from: entry.from,
-        fromMesh: entry.fromMesh,
+      const coarser = mesh > 0 ? errors[mesh - 1] : 0;
+      const draw = (pool[draws.length] ??= {
+        key: 0,
+        data: 0,
+        mesh: 0,
+        morph: [Infinity, Infinity],
+        from: null,
+        fromMesh: 0,
         blend: 1,
       });
+      draw.key = key;
+      draw.data = data;
+      draw.mesh = mesh;
+      if (mesh > 0 && data === key && !fixed) {
+        draw.morph[0] = (0.7 * coarser * view.perUnit) / rules.pixelError;
+        draw.morph[1] = (coarser * view.perUnit) / rules.pixelError;
+      } else {
+        draw.morph[0] = Infinity;
+        draw.morph[1] = Infinity;
+      }
+      draw.from = entry.from;
+      draw.fromMesh = entry.fromMesh;
+      draw.blend = 1;
+      draws.push(draw);
     };
     for (const key of selection.draw) place(key, key);
     for (const { key, source } of selection.fills) place(key, source);
+    this.shownSpare = before;
     this.shown = shown;
     this.draws = draws;
     this.overview = overview;
@@ -374,10 +417,12 @@ export class DataTileDrawing {
   private onGround(key: number): boolean {
     const grounds = this.grounds;
     if (!grounds || grounds.length === 0) return false;
-    const [x, z, size] = this.layout.square(key);
-    return grounds.some(
-      ([a0, b0, a1, b1]) => x < a1 && z < b1 && x + size > a0 && z + size > b0,
-    );
+    const [x, z, size] = geoTileSquareInto(key, scratchSquare);
+    for (let g = 0; g < grounds.length; g++) {
+      const [a0, b0, a1, b1] = grounds[g];
+      if (x < a1 && z < b1 && x + size > a0 && z + size > b0) return true;
+    }
+    return false;
   }
 
   /** The swaps' blends at `now`, without choosing again: whether any moved. */

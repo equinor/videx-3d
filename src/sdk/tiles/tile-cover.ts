@@ -53,7 +53,19 @@ export function composeTileOffsetsInto<T extends { [index: number]: number }>(
  * @group Tiles
  */
 export function tileAncestors(keys: Iterable<number>): Set<number> {
-  const found = new Set<number>();
+  return tileAncestorsInto(keys, new Set<number>());
+}
+
+/**
+ * {@link tileAncestors} into `found` (cleared first), which it returns: for what runs often.
+ *
+ * @group Tiles
+ */
+export function tileAncestorsInto(
+  keys: Iterable<number>,
+  found: Set<number>,
+): Set<number> {
+  found.clear();
   for (const key of keys) {
     let at = key;
     while (tileDepth(at) > 0) {
@@ -87,27 +99,48 @@ export function followedTiles(
     maxDepth?: number;
   } = {},
 ): number[] {
-  const chosen = new Set<number>();
-  const under = (key: number, depth: number, to: number) => {
-    if (covers && !covers(key)) return;
-    if (depth >= to) {
-      chosen.add(key);
-      return;
-    }
-    for (let c = 0; c < 4; c++) under(tileChild(key, c), depth + 1, to);
-  };
-  for (const square of squares) {
+  const list: number[] = [];
+  for (const square of squares) list.push(square);
+  return followedTilesInto(
+    list,
+    levels,
+    covers,
+    minDepth,
+    maxDepth,
+    [],
+    new Set(),
+  );
+}
+
+/**
+ * {@link followedTiles} into `out` (emptied first), `chosen` its scratch (cleared first), nothing
+ * else made: for what runs every frame. Returns `out`.
+ *
+ * @group Tiles
+ */
+export function followedTilesInto(
+  squares: readonly number[],
+  levels: number,
+  covers: ((key: number) => boolean) | undefined,
+  minDepth: number,
+  maxDepth: number,
+  out: number[],
+  chosen: Set<number>,
+): number[] {
+  chosen.clear();
+  out.length = 0;
+  for (let s = 0; s < squares.length; s++) {
+    const square = squares[s];
     const depth = tileDepth(square);
     const to = Math.max(Math.min(depth + levels, maxDepth), minDepth);
     if (to >= depth) {
-      under(square, depth, to);
+      followUnder(square, depth, to, covers, chosen);
       continue;
     }
     let key = square;
     for (let d = depth; d > to; d--) key = tileParent(key);
     if (!covers || covers(key)) chosen.add(key);
   }
-  const out: number[] = [];
   for (const key of chosen) {
     let inside = false;
     for (let at = key; !inside && tileDepth(at) > 0; ) {
@@ -117,6 +150,23 @@ export function followedTiles(
     if (!inside) out.push(key);
   }
   return out;
+}
+
+// Under `key`, its descendants at depth `to` that `covers` holds for (and every one on the way).
+function followUnder(
+  key: number,
+  depth: number,
+  to: number,
+  covers: ((key: number) => boolean) | undefined,
+  chosen: Set<number>,
+) {
+  if (covers && !covers(key)) return;
+  if (depth >= to) {
+    chosen.add(key);
+    return;
+  }
+  for (let c = 0; c < 4; c++)
+    followUnder(tileChild(key, c), depth + 1, to, covers, chosen);
 }
 
 /**

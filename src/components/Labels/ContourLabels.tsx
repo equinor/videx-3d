@@ -301,12 +301,20 @@ export function ContourLabels<L extends ContourLabelLook>({
   };
 
   useFrame(({ camera, clock, size }) => {
-    // Each style's layer, shown as its own rules say.
-    const on = groups.styles.map(
-      style => visible && (shownAt?.(style, camera) ?? true),
-    );
-    if (on.join() !== shown.join()) setShown(on);
-    if (!on.some(Boolean)) return;
+    // Each style's layer, shown as its own rules say: a new list only as one changes.
+    const styles = groups.styles;
+    let changed = styles.length !== shown.length;
+    let any = false;
+    for (let i = 0; i < styles.length; i++) {
+      const on = visible && (shownAt?.(styles[i], camera) ?? true);
+      if (on) any = true;
+      if (shown[i] !== on) changed = true;
+    }
+    if (changed)
+      setShown(
+        styles.map(style => visible && (shownAt?.(style, camera) ?? true)),
+      );
+    if (!any) return;
     // CSS pixels on screen a metre across at a metre's distance, head on.
     const focal = (camera.projectionMatrix.elements[5] * size.height) / 2;
     const drawn = source(camera, focal);

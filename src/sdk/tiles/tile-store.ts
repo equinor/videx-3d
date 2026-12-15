@@ -91,7 +91,10 @@ export class TileSlots<
   P,
   X extends TileSlotTextures<P> = TileSlotTextures<P>,
 > {
-  private readonly held = new Map<number, { slot: number; used: number }>();
+  private readonly held = new Map<
+    number,
+    { key: number; slot: number; used: number }
+  >();
 
   constructor(
     readonly textures: X,
@@ -108,25 +111,38 @@ export class TileSlots<
       return held.slot;
     }
     let slot = this.textures.put(this.part(tile));
+    // A record let go for it, reused.
+    let spare: { key: number; slot: number; used: number } | null = null;
     if (slot < 0) {
-      let oldest: [number, { slot: number; used: number }] | null = null;
-      for (const entry of this.held)
-        if (
-          entry[1].used < now - 1 &&
-          (!oldest || entry[1].used < oldest[1].used)
-        )
+      let oldest: { key: number; slot: number; used: number } | null = null;
+      for (const entry of this.held.values())
+        if (entry.used < now - 1 && (!oldest || entry.used < oldest.used))
           oldest = entry;
       if (!oldest) return -1;
-      this.release(oldest[0]);
+      this.release(oldest.key);
+      spare = oldest;
       slot = this.textures.put(this.part(tile));
     }
-    if (slot >= 0) this.held.set(key, { slot, used: now });
+    if (slot >= 0) {
+      const record = spare ?? { key, slot, used: now };
+      record.key = key;
+      record.slot = slot;
+      record.used = now;
+      this.held.set(key, record);
+    }
     return slot;
   }
 
   /** The tiles' slots kept this frame, as {@link slotOf} keeps them, without putting any in. */
   touch(keys: Iterable<number>) {
     const now = this.clock();
+    if (Array.isArray(keys)) {
+      for (let i = 0; i < keys.length; i++) {
+        const held = this.held.get(keys[i]);
+        if (held) held.used = now;
+      }
+      return;
+    }
     for (const key of keys) {
       const held = this.held.get(key);
       if (held) held.used = now;
@@ -226,6 +242,11 @@ export class TileStore<T> implements TileStoreLike {
     final: false,
   };
   private disposed = false;
+  // A flush's lists and the base level's wants, kept: nothing made a frame.
+  private readonly flushHeld: number[] = [];
+  private readonly flushWants: TileWant[] = [];
+  private readonly baseWants: TileWant[];
+  private readonly baseCentres: Float64Array;
 
   constructor(
     source: TileStoreSource<T>,
@@ -250,6 +271,14 @@ export class TileStore<T> implements TileStoreLike {
     }
     this.baseKeys = base;
     this.baseSet = new Set(base);
+    // Each base tile's want, its priority set at each flush, and its middle (latitude, longitude).
+    this.baseWants = base.map(key => ({ key, priority: 0 }));
+    this.baseCentres = new Float64Array(2 * base.length);
+    base.forEach((key, b) => {
+      const [west, north, span] = geoTileRegion(key);
+      this.baseCentres[2 * b] = north - span / 2;
+      this.baseCentres[2 * b + 1] = west + span / 2;
+    });
     const settled = (key: number) => () => {
       this.baseSettled.add(key);
     };
@@ -347,7 +376,11 @@ export class TileStore<T> implements TileStoreLike {
    * wanted first: replaced at each call, merged with every other user's at the next flush.
    */
   use(user: object, held: readonly number[], want: readonly TileWant[]) {
-    this.uses.set(user, { held, want });
+    const known = this.uses.get(user);
+    if (known) {
+      known.held = held;
+      known.want = want;
+    } else this.uses.set(user, { held, want });
   }
 
   /** `user` keeps and wants nothing any more. */
@@ -373,35 +406,41 @@ export class TileStore<T> implements TileStoreLike {
   flush() {
     if (this.disposed) return;
     this.frame++;
-    const held: number[] = [];
-    const wants: TileWant[] = [];
+    const held = this.flushHeld;
+    const wants = this.flushWants;
+    held.length = 0;
+    wants.length = 0;
     const { focusAt } = this;
     // The base level first, whoever wants what: lanes of their own (a map's) wait until every
     // tile of it has been asked for; the main lane waits behind it by priority.
     let baseAsked = true;
-    for (const key of this.baseKeys) {
+    const baseKeys = this.baseKeys;
+    for (let b = 0; b < baseKeys.length; b++) {
+      const key = baseKeys[b];
       if (this.streamer.get(key)) continue;
       if (
         !this.baseSettled.has(key) &&
         this.streamer.pending(key) !== 'loading'
       )
         baseAsked = false;
-      const [west, north, span] = geoTileRegion(key);
-      const angle = angleBetween(
-        focusAt.latitude,
-        focusAt.longitude,
-        north - span / 2,
-        west + span / 2,
-      );
-      wants.push({
-        key,
-        priority: BASE_PRIORITY - tileDepth(key) * BASE_DEPTH_STEP - angle,
-      });
+      const want = this.baseWants[b];
+      want.priority =
+        BASE_PRIORITY -
+        tileDepth(key) * BASE_DEPTH_STEP -
+        angleBetween(
+          focusAt.latitude,
+          focusAt.longitude,
+          this.baseCentres[2 * b],
+          this.baseCentres[2 * b + 1],
+        );
+      wants.push(want);
     }
     for (const use of this.uses.values()) {
-      for (const key of use.held) held.push(key);
-      for (const want of use.want)
+      for (let i = 0; i < use.held.length; i++) held.push(use.held[i]);
+      for (let i = 0; i < use.want.length; i++) {
+        const want = use.want[i];
         if (baseAsked || !want.lane) wants.push(want);
+      }
     }
     this.streamer.setBudget(this.room + this.baseBytes);
     this.streamer.update(held, wants);

@@ -597,6 +597,46 @@ export class OITRenderPass extends Pass {
 
   /** Monotonic count of classification entries created (cache misses). */
   private entriesCreated = 0;
+  // A frame's renderables, sorted into kinds by collectVisit: kept, emptied each frame.
+  private readonly lists = (() => {
+    const oit: RenderableEntry[] = [];
+    const opaque: Renderable[] = [];
+    const emissive: Renderable[] = [];
+    const overlay: Renderable[] = [];
+    const oitOpaque: RenderableEntry[] = [];
+    const invisibleOit: Renderable[] = [];
+    const lights: Object3D[] = [];
+    const hiddenOit: Renderable[] = [];
+    const idle: Object3D[] = [];
+    const keep: Object3D[] = [];
+    return {
+      oit,
+      opaque,
+      emissive,
+      overlay,
+      oitOpaque,
+      invisibleOit,
+      lights,
+      hiddenOit,
+      idle,
+      keep,
+      all: [
+        oit,
+        opaque,
+        emissive,
+        overlay,
+        oitOpaque,
+        invisibleOit,
+        lights,
+        hiddenOit,
+        idle,
+        keep,
+      ] as unknown[][],
+    };
+  })();
+  private readonly idleNeeded = new Set<Object3D>();
+  // The emissive objects' materials, in order, while the emitter stamp swaps them.
+  private readonly stampRestore: (Material | Material[])[] = [];
 
   /** Saved material state for OIT objects temporarily forced opaque this frame. */
   private forcedOpaque: {
@@ -854,60 +894,50 @@ export class OITRenderPass extends Pass {
    * OVERLAY layer. Hidden objects are left out: the passes show what they collect again.
    * The visible lights are collected too: the OIT sub-passes keep them.
    */
-  private collect(
-    oitList: RenderableEntry[],
-    opaqueList: Renderable[],
-    emissiveList: Renderable[],
-    overlayList: Renderable[],
-    oitOpaqueList: RenderableEntry[],
-    invisibleOitList: Renderable[],
-    lights: Object3D[],
-  ) {
-    this.scene.traverseVisible(obj => {
-      if ((obj as Object3D & { isLight?: boolean }).isLight) {
-        lights.push(obj);
-        return;
-      }
-      const r = obj as Renderable;
-      if (!(r.isMesh || r.isLine || r.isPoints) || !r.material) return;
+  private readonly collectVisit = (obj: Object3D) => {
+    if ((obj as Object3D & { isLight?: boolean }).isLight) {
+      this.lists.lights.push(obj);
+      return;
+    }
+    const r = obj as Renderable;
+    if (!(r.isMesh || r.isLine || r.isPoints) || !r.material) return;
 
-      if (r.layers.isEnabled(LAYERS.OVERLAY)) {
-        overlayList.push(r);
-        return;
-      }
+    if (r.layers.isEnabled(LAYERS.OVERLAY)) {
+      this.lists.overlay.push(r);
+      return;
+    }
 
-      if (r.layers.isEnabled(LAYERS.EMISSIVE)) {
-        emissiveList.push(r);
-        return;
-      }
+    if (r.layers.isEnabled(LAYERS.EMISSIVE)) {
+      this.lists.emissive.push(r);
+      return;
+    }
 
-      const entry = this.getEntry(r);
-      if (entry.kind !== 'oit') {
-        opaqueList.push(r);
-      } else if (r.layers.isEnabled(LAYERS.OIT_EXCLUDED)) {
-        // Escape hatch: render via the standard pipeline in the opaque pass,
-        // bypassing OIT entirely, but leave the material's own properties intact
-        // (no forced depthWrite/transparent). Not added to oitOpaqueList so
-        // applyForcedOpaque never touches it.
-        opaqueList.push(r);
-      } else if (
-        r.layers.isEnabled(LAYERS.FORCE_OPAQUE) ||
-        this.isEntryOpaque(entry)
-      ) {
-        // Forced opaque via the FORCE_OPAQUE layer (user escape hatch) or fully
-        // opaque right now: draw it as a real depth-writing occluder in the opaque
-        // pass (pushed to opaqueList for the visibility lifecycle) and skip OIT.
-        oitOpaqueList.push(entry);
-        opaqueList.push(r);
-      } else if (this.isEntryInvisible(entry)) {
-        // Fully invisible (opacity ≤ 0): skip all passes — the object writes nothing
-        // to any target. Hidden from the opaque pass and excluded from OIT passes.
-        invisibleOitList.push(r);
-      } else {
-        oitList.push(entry);
-      }
-    });
-  }
+    const entry = this.getEntry(r);
+    if (entry.kind !== 'oit') {
+      this.lists.opaque.push(r);
+    } else if (r.layers.isEnabled(LAYERS.OIT_EXCLUDED)) {
+      // Escape hatch: render via the standard pipeline in the opaque pass,
+      // bypassing OIT entirely, but leave the material's own properties intact
+      // (no forced depthWrite/transparent). Not added to oitOpaqueList so
+      // applyForcedOpaque never touches it.
+      this.lists.opaque.push(r);
+    } else if (
+      r.layers.isEnabled(LAYERS.FORCE_OPAQUE) ||
+      this.isEntryOpaque(entry)
+    ) {
+      // Forced opaque via the FORCE_OPAQUE layer (user escape hatch) or fully
+      // opaque right now: draw it as a real depth-writing occluder in the opaque
+      // pass (pushed to opaqueList for the visibility lifecycle) and skip OIT.
+      this.lists.oitOpaque.push(entry);
+      this.lists.opaque.push(r);
+    } else if (this.isEntryInvisible(entry)) {
+      // Fully invisible (opacity ≤ 0): skip all passes — the object writes nothing
+      // to any target. Hidden from the opaque pass and excluded from OIT passes.
+      this.lists.invisibleOit.push(r);
+    } else {
+      this.lists.oit.push(entry);
+    }
+  };
 
   // ---- material swapping --------------------------------------------------
 
@@ -943,8 +973,10 @@ export class OITRenderPass extends Pass {
     occluders: boolean,
   ) {
     for (const e of oitList) {
-      const mats = Array.isArray(e.original) ? e.original : [e.original];
-      for (const m of mats) {
+      const original = e.original;
+      const count = Array.isArray(original) ? original.length : 1;
+      for (let k = 0; k < count; k++) {
+        const m = Array.isArray(original) ? original[k] : original;
         if (!isOitCapable(m)) continue;
         const capable = m as Material & OitCapableMaterial;
         const u = capable.getOitUniforms();
@@ -1152,23 +1184,20 @@ export class OITRenderPass extends Pass {
       this.releaseOit = getRenderingState(scene).getState().acquireOit();
     }
 
-    const oitList: RenderableEntry[] = [];
-    const opaqueList: Renderable[] = [];
-    const emissiveList: Renderable[] = [];
-    const overlayList: Renderable[] = [];
-    const oitOpaqueList: RenderableEntry[] = [];
-    const invisibleOitList: Renderable[] = [];
-    const lights: Object3D[] = [];
-    const entriesBefore = this.entriesCreated;
-    this.collect(
-      oitList,
-      opaqueList,
-      emissiveList,
-      overlayList,
-      oitOpaqueList,
-      invisibleOitList,
+    // The lists, kept between frames and filled again: nothing made a frame.
+    const lists = this.lists;
+    for (const list of lists.all) list.length = 0;
+    const {
+      oit: oitList,
+      opaque: opaqueList,
+      emissive: emissiveList,
+      overlay: overlayList,
+      oitOpaque: oitOpaqueList,
+      invisibleOit: invisibleOitList,
       lights,
-    );
+    } = lists;
+    const entriesBefore = this.entriesCreated;
+    this.scene.traverseVisible(this.collectVisit);
 
     // Update per-pass object counts for debugging/inspection.
     let oitHidden = 0;
@@ -1311,7 +1340,7 @@ export class OITRenderPass extends Pass {
     this.setVisible(overlayList, false);
     this.setVisible(invisibleOitList, false);
     this.applyForcedOpaque(oitOpaqueList);
-    const hiddenOit: Renderable[] = [];
+    const hiddenOit = lists.hiddenOit;
     this.applyOpaqueSwap(oitList, hiddenOit);
     // Hybrid MSAA: opaque, emissive, tail composite, front and overlay all draw into
     // one multisample target (sharing the pipeline depth) and resolve once at the end.
@@ -1370,11 +1399,12 @@ export class OITRenderPass extends Pass {
       // emissive objects without one are drawn as a no-op (write nothing) so they
       // don't double their additive contribution.
       if (this.emitterDepthStamp) {
-        const restore: { obj: Renderable; mat: Material | Material[] }[] = [];
+        const restore = this.stampRestore;
+        restore.length = 0;
         let anyStamp = false;
         for (const r of emissiveList) {
           const stamp = this.getEmitterStamp(r);
-          restore.push({ obj: r, mat: r.material });
+          restore.push(r.material);
           if (stamp) {
             r.material = stamp;
             anyStamp = true;
@@ -1388,7 +1418,8 @@ export class OITRenderPass extends Pass {
           renderer.render(scene, camera);
           timer?.end();
         }
-        for (const s of restore) s.obj.material = s.mat;
+        for (let i = 0; i < emissiveList.length; i++)
+          emissiveList[i].material = restore[i];
       }
 
       camera.layers.mask = prevCameraMask;
@@ -1405,11 +1436,11 @@ export class OITRenderPass extends Pass {
       this.setVisible(hiddenOit, true);
       this.setVisible(opaqueList, false);
       // Nor walk the branches holding neither an OIT renderable nor a light.
-      const idleBranches: Object3D[] = [];
-      hideIdleBranches(
-        [...oitList.map(e => e.object as Object3D), ...lights],
-        idleBranches,
-      );
+      const idleBranches = lists.idle;
+      const keep = lists.keep;
+      for (const e of oitList) keep.push(e.object);
+      for (const light of lights) keep.push(light);
+      hideIdleBranches(keep, idleBranches, this.idleNeeded);
 
       // Every OIT sub-pass is order-independent: min-depth (MinEquation), the
       // weighted tail (additive) and the depth-peeled front layer (a single layer

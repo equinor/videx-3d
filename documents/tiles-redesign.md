@@ -1732,6 +1732,39 @@ an orbit, a climb to space and down):
 half the orbit as before, 0.85 over the rest). Left: each tile's geometry looked up twice a
 choice (tested, then visited) in a map of 53-bit keys, and the frustum test of its box.
 
+#### Garbage a frame (2026-12-15)
+
+A sampling heap profile (CDP, objects the minor and major collections took counted) over the low
+orbit, every tile consumer on (pipelines, symbols, polygons per pixel, graticule, sea), at its
+speed and four times it, KB made a frame:
+
+| | still | orbit | orbit × 4 |
+|--|--|--|--|
+| before | 84 | 498 | 1 120 |
+| after | 70 | 368 | 765 |
+
+What made it, and what is kept now:
+
+- **Lists and records filled in place**: the streamer's queue and stats, the store's flush and
+  wants, the registry's stores, the selection's draws (two pools used in turn: the last choice's
+  stand while the next is made, `DataTileSelection` tells them apart), the quadtree's answer
+  (`QuadtreeScratch`: two answers in turn, never the one holding the `split` passed back), the
+  draw rows, skirts and instances of the relief's batch, the drawn points' lists, groups and dirty
+  rows, a draped layer's followed tiles and wants, the OIT pass's lists, the annotations' rects.
+- **Out-parameter forms** (`…Into`) where a tuple or set was returned: `geoTileSquareInto`,
+  `geoTileRegionInto`, `tileAncestorsInto`, `followedTilesInto`, `dataTileSkirtsInto`,
+  `DataTileBatch.squareInto`, `QuadtreeLayout.squareInto`. A getter that hands out a kept object
+  says so (`TileStreamer.stats`, `WaterCharts.chartAt`).
+- **Compared as numbers, not strings or new arrays**: a draw's geometry name built only once its
+  tile, mesh or square changes; a swap's start heights by tile, source and mesh; the ground
+  clip's index; water charts' inputs; annotations' styles written only when they change.
+
+Left, about 700 KB a frame at four times the speed: tile keys are 53-bit numbers, past V8's small
+integers, so each one put in or looked up in a `Map` or `Set` (or passed through a call that is
+not inlined) is boxed — `compose`, `followedTilesInto`, the skirts' `drawnInside`, the drawn
+points. Removing that takes another key representation, or hash tables over typed arrays for the
+hot sets.
+
 ### Pipelines (`GeoTubes`)
 
 - **Their cost while the camera moves**, fixed 2026-12-14 (see "Per-frame cost on the move"):

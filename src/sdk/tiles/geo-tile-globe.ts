@@ -21,8 +21,23 @@ const DEG = Math.PI / 180;
  * @group Tiles
  */
 export function geoTileSquare(key: number): [number, number, number] {
+  return geoTileSquareInto(key, [0, 0, 0]);
+}
+
+/**
+ * {@link geoTileSquare} into `out`, which it returns: for code run each frame.
+ *
+ * @group Tiles
+ */
+export function geoTileSquareInto<T extends { [index: number]: number }>(
+  key: number,
+  out: T,
+): T {
   const span = GEO_TILE_ROOT_SPAN / 2 ** tileDepth(key);
-  return [-180 + tileColumn(key) * span, -(90 - tileRow(key) * span), span];
+  out[0] = -180 + tileColumn(key) * span;
+  out[1] = -(90 - tileRow(key) * span);
+  out[2] = span;
+  return out;
 }
 
 const corner = new Vector3();
@@ -542,6 +557,7 @@ export function geoTileLayout(view: GeoTileView): QuadtreeLayout {
   return {
     roots: GEO_TILE_ROOTS,
     square: geoTileSquare,
+    squareInto: geoTileSquareInto,
     distance,
     shows: (key, minY, maxY) => {
       const globe = view.globe;

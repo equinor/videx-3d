@@ -25,15 +25,17 @@ import type {
 } from '../../sdk/tiles/data-tile-frame';
 import type { DataTileSelection } from '../../sdk/tiles/data-tile-selection';
 import {
-  dataTileSkirts,
+  dataTileSkirtScratch,
+  dataTileSkirtsInto,
   type DataTileSkirtDraw,
 } from '../../sdk/tiles/data-tile-skirts';
 import {
   geoSquareOver,
   geoTileOffsets,
   geoTileSquare,
+  geoTileSquareInto,
 } from '../../sdk/tiles/geo-tile-globe';
-import { tileAddress, tileDepth } from '../../sdk/tiles/tile-keys';
+import { tileColumn, tileDepth, tileRow } from '../../sdk/tiles/tile-keys';
 import type { TileStore } from '../../sdk/tiles/tile-store';
 import { isReversedDepth } from '../../sdk/utils/depth-buffer';
 import { pixelsPerUnit } from '../../sdk/utils/lod';
@@ -127,6 +129,9 @@ const NO_SOURCE = [0, 0, 1, -1];
 const SEEN_STEP = Math.log(1.05);
 const scratchLon = new Float32Array(2);
 const scratchChi = new Float32Array(3);
+const scratchSquare: [number, number, number] = [0, 0, 0];
+// What a pooled draw record holds past the end of the draws: no tile.
+const NO_TILE = {} as DataTile;
 const NO_OVERVIEW: readonly DataTileOverviewSquare[] = [];
 
 // The view drawing each selection, for a layer draped on what it draws (`dataTilesViewOf`).
@@ -213,7 +218,7 @@ export class DataTilesView {
   private readStore = -1;
   // The squares last drawn swapping from where their swap started: their blends written as
   // they move on, each to 1 as it ends.
-  private drewSwapping = new Set<number>();
+  private readonly drewSwapping = new Set<number>();
   // What the last draws drew, for the stats; and the tiles they drew from.
   private drew = {
     drawn: 0,
@@ -222,9 +227,17 @@ export class DataTilesView {
     deepest: 0,
     blending: 0,
     slotless: 0,
-    drawnFrom: 0,
   };
-  private drewFrom: number[] = [];
+  private readonly drewFrom: number[] = [];
+  // The draws' records, kept from one choice to the next: pooled, and listed for the batches and
+  // the skirts; and what the skirts work in.
+  private readonly batchPool: (DataTileBatchDraw & {
+    fill: [number, number, number, number];
+  })[] = [];
+  private readonly batchDraws: DataTileBatchDraw[] = [];
+  private readonly skirtPool: DataTileSkirtDraw[] = [];
+  private readonly skirtDraws: DataTileSkirtDraw[] = [];
+  private readonly skirtScratch = dataTileSkirtScratch();
   /** per tile, where it lies on the sphere, and for which globe */
   private readonly placed = new Map<
     number,
@@ -243,13 +256,16 @@ export class DataTilesView {
   private seeBelow: DataTileDrawList | null = null;
   private regions: SceneryReliefRegions | null = null;
   private readonly regionBoxes: [number, number, number, number][] = [];
+  private readonly eyeXZ: [number, number] = [0, 0];
   private regionsFor: number[] = [];
   private regionSquares: [number, number, number, number][] = [];
   // The see-through draws are listed again: what is drawn, or the regions, changed.
   private seeDue = true;
-  private drewKeys: number[] = [];
+  private readonly drewKeys: number[] = [];
   private readonly unsubscribe: () => void;
-  stats: DataTilesStats | null = null;
+  // Read at least once, and how long the last read took (ms): for the stats.
+  private hasRead = false;
+  private readMs = 0;
   /** the tile last clicked, told in the stats (`DataTilesStats.picked`) */
   picked: DataTilePick | null = null;
 
@@ -546,9 +562,21 @@ export class DataTilesView {
     this.told.lowest = this.lowest;
     this.seeThrough(eye, under, visible && ready);
 
+    this.hasRead = true;
+    this.readMs = this.selectMs + performance.now() - began;
+  }
+
+  /**
+   * What it drew and holds now, for a debug display: made when asked for (`GeoRelief`'s `onStats`),
+   * nothing a frame otherwise; null before the first read.
+   */
+  get stats(): DataTilesStats | null {
+    if (!this.hasRead) return null;
+    const { store, selection } = this;
     const { resident, bytes, loading, queued } = store.streamer.stats;
-    this.stats = {
+    return {
       ...this.drew,
+      drawnFrom: new Set(this.drewFrom).size,
       resident,
       bytes,
       budgetBytes: store.heldBytes,
@@ -562,7 +590,7 @@ export class DataTilesView {
       drawsOf: selection.drawing.slots,
       overview: this.told.beyond ? this.indexed : 0,
       chooseMs: this.chooseMs,
-      updateMs: this.selectMs + performance.now() - began,
+      updateMs: this.readMs,
       ...(this.picked ? { picked: this.picked } : {}),
     };
   }
@@ -632,14 +660,12 @@ export class DataTilesView {
     const { regions, materials, globe } = this;
     if (!materials) return;
     const boxes = this.regionBoxes;
-    if (regions)
-      setReliefRegions(
-        materials.above.uniforms,
-        regions,
-        [eye.x, eye.z],
-        boxes,
-      );
-    else {
+    if (regions) {
+      const at = this.eyeXZ;
+      at[0] = eye.x;
+      at[1] = eye.z;
+      setReliefRegions(materials.above.uniforms, regions, at, boxes);
+    } else {
       boxes.length = 0;
       materials.above.uniforms.uReliefRegionCount.value = 0;
     }
@@ -662,11 +688,12 @@ export class DataTilesView {
       seeBelow?.begin(faces);
       if (faces && (seeAbove || seeBelow) && squares.length > 0)
         for (const key of this.drewKeys) {
-          const [a, b, width] = geoTileSquare(key);
-          const over = squares.some(
-            ([s0, t0, s1, t1]) =>
-              a < s1 && b < t1 && a + width > s0 && b + width > t0,
-          );
+          const [a, b, width] = geoTileSquareInto(key, scratchSquare);
+          let over = false;
+          for (let s = 0; s < squares.length && !over; s++) {
+            const [s0, t0, s1, t1] = squares[s];
+            over = a < s1 && b < t1 && a + width > s0 && b + width > t0;
+          }
           if (!over) continue;
           const drawn = faces.square(key);
           if (!drawn) continue;
@@ -695,20 +722,26 @@ export class DataTilesView {
     return placed;
   }
 
-  // The draws into the batches' rows.
+  // The draws into the batches' rows: their records, rows and lists kept from one choice to the
+  // next (the batches copy the rows; nothing keeps a record).
   private draw(draws: readonly DataTileDraw[]) {
-    const { store, selection } = this;
-    const batchDraws: DataTileBatchDraw[] = [];
-    const skirtDraws: DataTileSkirtDraw[] = [];
-    const drewFrom: number[] = [];
+    const { store, selection, batchPool, skirtPool } = this;
+    const batchDraws = this.batchDraws;
+    const skirtDraws = this.skirtDraws;
+    const drewFrom = this.drewFrom;
+    const swapping = this.drewSwapping;
+    batchDraws.length = 0;
+    skirtDraws.length = 0;
+    drewFrom.length = 0;
+    swapping.clear();
     let triangles = 0;
     let fills = 0;
     let deepest = 0;
     let blending = 0;
     let slotless = 0;
     let lowest = 0;
-    const swapping = new Set<number>();
-    for (const draw of draws) {
+    for (let d = 0; d < draws.length; d++) {
+      const draw = draws[d];
       const tile = store.get(draw.data);
       if (!tile) continue;
       lowest = Math.min(lowest, tile.min);
@@ -718,18 +751,25 @@ export class DataTilesView {
         continue;
       }
       drewFrom.push(tile.key);
-      const row = new Float32Array(DATA_DRAW_TEXELS * 4);
+      const record = (batchPool[batchDraws.length] ??= {
+        key: 0,
+        tile,
+        level: 0,
+        square: null,
+        row: new Float32Array(DATA_DRAW_TEXELS * 4),
+        start: null,
+        fill: [0, 0, 0, 0],
+      });
+      const row = record.row;
       const { lon, chi } = this.place(draw.data);
-      row.set([
-        lon[0],
-        lon[1],
-        chi[0],
-        chi[1],
-        chi[2],
-        slot,
-        tile.depth + (tile.final ? 0.5 : 0),
-        tile.cell,
-      ]);
+      row[0] = lon[0];
+      row[1] = lon[1];
+      row[2] = chi[0];
+      row[3] = chi[1];
+      row[4] = chi[2];
+      row[5] = slot;
+      row[6] = tile.depth + (tile.final ? 0.5 : 0);
+      row[7] = tile.cell;
       row[8] = Math.min(draw.morph[0], 1e30);
       row[9] = Math.min(draw.morph[1], 1e30);
       // A swap's vertices from where they start (texel 2's w); its shading its own at once.
@@ -757,43 +797,58 @@ export class DataTilesView {
             .error,
         );
       row[16] = error;
-      const square = this.square(draw);
+      const square = this.square(draw, record.fill);
       if (square) fills++;
-      batchDraws.push({
-        key: draw.key,
+      record.key = draw.key;
+      record.tile = tile;
+      record.level = draw.mesh;
+      record.square = square;
+      record.start = start;
+      batchDraws.push(record);
+      const skirt = (skirtPool[skirtDraws.length] ??= {
+        key: 0,
         tile,
-        level: draw.mesh,
-        square,
-        row,
-        start,
+        error: 0,
       });
-      skirtDraws.push({ key: draw.key, tile, error: meshes[draw.mesh].error });
+      skirt.key = draw.key;
+      skirt.tile = tile;
+      skirt.error = meshes[draw.mesh].error;
+      skirtDraws.push(skirt);
       triangles += tile.meshes[draw.mesh].triangles.length / 3;
       deepest = Math.max(deepest, tileDepth(draw.key));
     }
     // How deep each side's skirt hangs (texel 5): for what is drawn across it.
-    const skirts = dataTileSkirts(skirtDraws);
-    batchDraws.forEach((draw, i) =>
-      draw.row.set(skirts.subarray(4 * i, 4 * i + 4), 20),
+    const skirts = dataTileSkirtsInto(
+      skirtDraws,
+      skirtDraws.length,
+      this.skirtScratch,
     );
-    this.drewFrom = drewFrom;
-    this.drewSwapping = swapping;
-    this.drewKeys = batchDraws.map(draw => draw.key);
+    const drewKeys = this.drewKeys;
+    drewKeys.length = 0;
+    for (let i = 0; i < batchDraws.length; i++) {
+      const { row } = batchDraws[i];
+      for (let k = 0; k < 4; k++) row[20 + k] = skirts[4 * i + k];
+      drewKeys.push(batchDraws[i].key);
+    }
     this.drewLowest = lowest;
     this.seeDue = true;
     this.faces?.sync(batchDraws);
     this.wire?.sync(batchDraws);
-    this.drew = {
-      drawn: batchDraws.length,
-      fills,
-      triangles,
-      deepest,
-      blending,
-      slotless,
-      drawnFrom: new Set(drewFrom).size,
-    };
+    // Its pools' records past the end let go of what they drew: no tile gone stays held by one.
+    for (let i = batchDraws.length; i < batchPool.length; i++) {
+      batchPool[i].tile = NO_TILE;
+      batchPool[i].start = null;
+    }
+    for (let i = skirtDraws.length; i < skirtPool.length; i++)
+      skirtPool[i].tile = NO_TILE;
+    const drew = this.drew;
+    drew.drawn = batchDraws.length;
+    drew.fills = fills;
+    drew.triangles = triangles;
+    drew.deepest = deepest;
+    drew.blending = blending;
+    drew.slotless = slotless;
   }
-
   // The swaps moved on, nothing else: each swapping square's blend written into its row in place
   // (1 once its swap is done), as `draw` would write it — not every row, skirt and instance again
   // for each frame of a swap (until 2026-12-14, some 3 ms a frame for ~150 ms after each tile in).
@@ -809,20 +864,25 @@ export class DataTilesView {
       if (blend < 1) blending++;
       else swapping.delete(draw.key);
     }
-    this.drew = { ...this.drew, blending };
+    this.drew.blending = blending;
   }
 
   // A fill's square in the grid of the tile drawn there: its mesh drawn cut to it. Null for a
   // square drawn from its own tile.
-  private square(draw: DataTileDraw): DataTileSquare | null {
+  private square(
+    draw: DataTileDraw,
+    out: [number, number, number, number],
+  ): DataTileSquare | null {
     if (draw.data === draw.key) return null;
-    const [depth, column, rowAt] = tileAddress(draw.key);
-    const [dataDepth, dataColumn, dataRow] = tileAddress(draw.data);
-    const scale = 2 ** (depth - dataDepth);
+    const scale = 2 ** (tileDepth(draw.key) - tileDepth(draw.data));
     const size = DATA_TILE_CELLS / scale;
-    const x = (column - dataColumn * scale) * size;
-    const y = (rowAt - dataRow * scale) * size;
-    return [x, y, x + size, y + size];
+    const x = (tileColumn(draw.key) - tileColumn(draw.data) * scale) * size;
+    const y = (tileRow(draw.key) - tileRow(draw.data) * scale) * size;
+    out[0] = x;
+    out[1] = y;
+    out[2] = x + size;
+    out[3] = y + size;
+    return out;
   }
 
   /** Its batches let go; the store, the selection and the slots are their owner's. */

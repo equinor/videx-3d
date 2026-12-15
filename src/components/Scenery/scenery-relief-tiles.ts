@@ -556,6 +556,16 @@ function regionFieldsTexture(fields: PolygonDistanceField[]) {
 }
 
 const regionCorner = new Vector3();
+// setReliefRegions' records, kept between frames: each region where it lies, nearest first.
+type PlacedRegion = {
+  region: SceneryReliefRegions['prepared'][number];
+  box: [number, number, number, number];
+  distance: number;
+};
+const placedPool: PlacedRegion[] = [];
+const placedRegions: PlacedRegion[] = [];
+const byDistance = (a: PlacedRegion, b: PlacedRegion) =>
+  a.distance - b.distance;
 
 /**
  * Set a relief material's see-through regions (`uReliefRegionCount`, `uReliefRegions`: world
@@ -571,13 +581,23 @@ export function setReliefRegions(
   eye: [number, number],
   boxes: [number, number, number, number][],
 ): number {
-  const placed = regions.prepared.map(region => {
-    const box: [number, number, number, number] = [
-      Infinity,
-      Infinity,
-      -Infinity,
-      -Infinity,
-    ];
+  // Each region's box where it lies now, in records kept between frames.
+  const prepared = regions.prepared;
+  const placed = placedRegions;
+  placed.length = 0;
+  for (let r = 0; r < prepared.length; r++) {
+    const region = prepared[r];
+    const record = (placedPool[r] ??= {
+      region,
+      box: [0, 0, 0, 0],
+      distance: 0,
+    });
+    record.region = region;
+    const box = record.box;
+    box[0] = Infinity;
+    box[1] = Infinity;
+    box[2] = -Infinity;
+    box[3] = -Infinity;
     region.object?.updateWorldMatrix(true, false);
     for (const [x, z] of region.corners) {
       regionCorner.set(x, 0, z);
@@ -587,30 +607,34 @@ export function setReliefRegions(
       box[2] = Math.max(box[2], regionCorner.x);
       box[3] = Math.max(box[3], regionCorner.z);
     }
-    return { region, box };
-  });
-  const distance = ([a0, b0, a1, b1]: [number, number, number, number]) =>
-    Math.hypot(
-      Math.max(a0 - eye[0], 0, eye[0] - a1),
-      Math.max(b0 - eye[1], 0, eye[1] - b1),
+    record.distance = Math.hypot(
+      Math.max(box[0] - eye[0], 0, eye[0] - box[2]),
+      Math.max(box[1] - eye[1], 0, eye[1] - box[3]),
     );
-  const kept =
-    placed.length > SCENERY_RELIEF_MAX_REGIONS
-      ? [...placed]
-          .sort((a, b) => distance(a.box) - distance(b.box))
-          .slice(0, SCENERY_RELIEF_MAX_REGIONS)
-      : placed;
+    placed.push(record);
+  }
+  // Past the most there is room for, the nearest kept.
+  if (placed.length > SCENERY_RELIEF_MAX_REGIONS) {
+    placed.sort(byDistance);
+    placed.length = SCENERY_RELIEF_MAX_REGIONS;
+  }
+  const kept = placed;
   const matrices = uniforms.uReliefRegions.value as Matrix4[];
   const kinds = uniforms.uReliefRegionKinds.value as number[];
   const shapes = uniforms.uReliefRegionShapes.value as Vector4[];
-  kept.forEach(({ region, box }, i) => {
+  for (let i = 0; i < kept.length; i++) {
+    const { region, box } = kept[i];
     if (region.object) matrices[i].copy(region.object.matrixWorld).invert();
     else matrices[i].identity();
     if (region.turn) matrices[i].premultiply(region.turn);
     kinds[i] = region.kind;
     shapes[i].copy(region.shape);
-    boxes[i] = box;
-  });
+    const out = (boxes[i] ??= [0, 0, 0, 0]);
+    out[0] = box[0];
+    out[1] = box[1];
+    out[2] = box[2];
+    out[3] = box[3];
+  }
   uniforms.uReliefRegionCount.value = kept.length;
   uniforms.uReliefRegionFields.value = regions.fields;
   boxes.length = kept.length;

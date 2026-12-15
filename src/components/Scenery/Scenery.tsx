@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 import {
+  Camera,
   Color,
   ColorRepresentation,
   DirectionalLight,
@@ -59,6 +60,7 @@ import type { ProgressReport } from '../Progress/progress-store';
 import {
   createWaterContactRegistry,
   WaterContactContext,
+  type WaterContactUpload,
 } from '../Water/water-contact';
 import {
   chartedSeaHeights,
@@ -1632,16 +1634,66 @@ export const Scenery = ({
 
   // Bakes run here so several prop changes in one frame cost one bake.
   const step = useWeatherStep();
+  // The frame's values handed on, kept: nothing made a frame.
+  const frameKept = useMemo(
+    () => ({
+      up: [0, 1, 0] as Vec3,
+      optics: { color: seaOpticsColor, clarity: seaClarity },
+      contacts: {} as WaterContactUpload,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- set each frame
+    [],
+  );
+  // Its waves for this frame, baked once the layers shown are known (useFrame, below), in the
+  // chart every pixel takes: the whitecaps' life about the camera (none while a line where two
+  // meet is in view), ahead of it the way it looks.
+  const bakeWaves = (camera: Camera) => {
+    if (!water) return;
+    const charts = material.seaCharts;
+    let foamAt: Vector2 | null = null;
+    let foamAhead: Vector2 | null = null;
+    if ((charts.uniforms.uWaterChartOnly.value as number) >= 0) {
+      const earth = material.globe;
+      const stillUp = earth.upAt(camera.position, foamUp);
+      const still = foamPoint
+        .copy(stillUp)
+        .multiplyScalar(-earth.altitude(camera.position))
+        .add(camera.position);
+      const chart = charts.chartAt(still).chart;
+      foamAt = charts.coords(chart, still, foamCoords);
+      const look = camera.getWorldDirection(foamLook);
+      look.addScaledVector(stillUp, -look.dot(stillUp));
+      const on = charts.coords(
+        chart,
+        look.multiplyScalar(FOAM_AHEAD_STEP).add(still),
+        foamAheadCoords,
+      );
+      foamAhead = on.sub(foamAt).divideScalar(FOAM_AHEAD_STEP);
+    }
+    water.renderWaves(
+      gl,
+      camera,
+      material.heightOf(camera.position) - material.seaLevel,
+      foamAt,
+      foamAhead,
+    );
+  };
   useFrame(({ camera }, delta) => {
     const sceneWater = sceneWaterBody(scene);
     const seaUp = material.up;
-    sceneWater.up = [seaUp.x, seaUp.y, seaUp.z];
+    const seaUpTuple = frameKept.up;
+    seaUpTuple[0] = seaUp.x;
+    seaUpTuple[1] = seaUp.y;
+    seaUpTuple[2] = seaUp.z;
+    sceneWater.up = seaUpTuple;
     sceneWater.level = material.seaLevel;
     sceneWater.depth = material.seaDepth;
     sceneWater.daylight = material.daylight;
     sceneWater.extent = null;
-    sceneWater.optics =
-      water && seaWater ? { color: seaOpticsColor, clarity: seaClarity } : null;
+    const optics = frameKept.optics;
+    optics.color = seaOpticsColor;
+    optics.clarity = seaClarity;
+    sceneWater.optics = water && seaWater ? optics : null;
     if (sceneWater.owner !== material) {
       sceneWater.setBed(null);
       sceneWater.owner = material;
@@ -1655,47 +1707,14 @@ export const Scenery = ({
     sceneWater.setGround(sceneryGround.map, 1, material.seaLevel);
     // The waves at the enclosing Weather's pace.
     const waveStep = step(delta);
-    // Its waves for this frame, baked once the layers shown are known (below): only while one
-    // that reads them can show.
-    let bakeWaves: (() => void) | null = null;
+    // Its waves on the weather's clock while it draws the weather's sea; baked (bakeWaves) once
+    // the layers shown are known (below), only while one that reads them can show.
     if (water) {
-      // Its waves on the weather's clock while it draws the weather's sea.
       water.step(waveStep);
-      // Before the sky draws the sea: its layers for this frame, but those too fine to show
-      // from the camera's altitude over it; and the whitecaps' life about the camera, in the
-      // chart every pixel takes (none while a line where two meet is in view), ahead of it the
-      // way it looks: the level part of its look, as the chart has it a short way on.
-      bakeWaves = () => {
-        const charts = material.seaCharts;
-        let foamAt: Vector2 | null = null;
-        let foamAhead: Vector2 | null = null;
-        if ((charts.uniforms.uWaterChartOnly.value as number) >= 0) {
-          const earth = material.globe;
-          const stillUp = earth.upAt(camera.position, foamUp);
-          const still = foamPoint
-            .copy(stillUp)
-            .multiplyScalar(-earth.altitude(camera.position))
-            .add(camera.position);
-          const chart = charts.chartAt(still).chart;
-          foamAt = charts.coords(chart, still, foamCoords);
-          const look = camera.getWorldDirection(foamLook);
-          look.addScaledVector(stillUp, -look.dot(stillUp));
-          const on = charts.coords(
-            chart,
-            look.multiplyScalar(FOAM_AHEAD_STEP).add(still),
-            foamAheadCoords,
-          );
-          foamAhead = on.sub(foamAt).divideScalar(FOAM_AHEAD_STEP);
-        }
-        water.renderWaves(
-          gl,
-          camera,
-          material.heightOf(camera.position) - material.seaLevel,
-          foamAt,
-          foamAhead,
-        );
-      };
-      contacts.upload(water, { plane: wavePlane, from: camera.position });
+      const upload = frameKept.contacts;
+      upload.plane = wavePlane;
+      upload.from = camera.position;
+      contacts.upload(water, upload);
     }
     // What draws itself in the sky (the 3D clouds): in the air's bakes, which are due again
     // as it changes; in the sea's reflection; and the share of the light it lets through.
@@ -1888,8 +1907,8 @@ export const Scenery = ({
     // sea's clock runs on; a sea of another's (a Water, a stack's water) bakes its own. Until
     // 2026-11-19 it ran there every frame (2.2 ms at sea level on an RTX A1000; 1.4 ms of main
     // thread over a dry sea).
-    if (bakeWaves && (shown.water || (shown.sea && material.seaWater)))
-      bakeWaves();
+    if (water && (shown.water || (shown.sea && material.seaWater)))
+      bakeWaves(camera);
     const showLayer = (mesh: Mesh | null, layer: keyof typeof shown) => {
       if (mesh)
         mesh.visible =

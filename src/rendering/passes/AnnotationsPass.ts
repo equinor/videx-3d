@@ -34,6 +34,9 @@ let x1: number, y1: number, x2: number, y2: number;
 // Reusable scratch buffers to avoid per-frame heap allocations in the overlay.
 const _overlayList: AnnotationInstance[] = [];
 const _cursor: [number, number] = [0, 0];
+const _size: [number, number] = [0, 0];
+const byDistanceFarFirst = (a: AnnotationInstance, b: AnnotationInstance) =>
+  b.state.distance - a.state.distance;
 
 export class AnnotationsPass extends Pass {
   maxVisible: number;
@@ -162,7 +165,7 @@ export class AnnotationsPass extends Pass {
         _overlayList.push(d);
       }
     }
-    _overlayList.sort((a, b) => b.state.distance - a.state.distance);
+    _overlayList.sort(byDistanceFarFirst);
 
     for (let i = 0; i < _overlayList.length; i++) {
       const instance = _overlayList[i];
@@ -352,7 +355,9 @@ export class AnnotationsPass extends Pass {
       annotationsActivity.positionChanged;
 
     if (dirty) {
-      postProcessInstances(visibleInstances, [size.x, size.y]);
+      _size[0] = size.x;
+      _size[1] = size.y;
+      postProcessInstances(visibleInstances, _size);
       updateInstanceDOMElements(instances);
 
       this.updateOverlayTexture(visibleInstances);
