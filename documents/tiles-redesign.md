@@ -1787,3 +1787,144 @@ choice (tested, then visited) in a map of 53-bit keys, and the frustum test of i
   curve masked as the host chooses): parked for a design pass of its own.
 - **34 unexported types** outside the tiles, noted 2026-12-13 as the data tiles' public types
   were exported (dc38dba7): to be checked, and exported where they are public.
+
+## Draped vector layers, per pixel (design, 2026-12-15)
+
+Not built. Proposed after measuring the draped polygons on the move ("Draped layers", "Their cost
+on the move"): their cost is the machinery over hundreds of small tiles — their own quadtree,
+their swaps, slots, budget and the mirror's parts composed again as either side changes — not the
+drawing. Vector data (polygons, lines, grids, blocks, targets) needs none of it: draw the
+relief's own squares again, one draw a square, and work out the shapes per pixel from their edges,
+at the pixel's place on the square.
+
+### What the drape already has
+
+The mirror (`GeoTileDataMirror`, geo-tile-data-vertex.glsl) draws the relief's triangles again
+with the relief's own rows (`uDataDraws`): every vertex where the relief puts it, through its
+morphs and swaps. Per pixel it hands on where the pixel lies across the relief square's grid
+(`vGeoTileLocal`, 0 to 1 east and south): linear in longitude and latitude within the square (a
+geographic tile), exact for any triangle drawn, and in single floats to a fraction of a millimetre
+at any depth the relief draws (relative to the square, not to the Earth). The square's key gives
+its place (`geoTileRegion`); the relief's selection (`relief/main`) says which squares are drawn
+and when they change (`keysVersion`).
+
+### The shapes per pixel
+
+Random-access vector graphics (Nehab and Hoppe, 2008), per relief square:
+
+- **The square's edges.** The layer's edges that cross the square (and a margin of the widest
+  outline), clipped to it, in the square's own coordinates (0 to 1, single floats), each with its
+  feature's id. Simplified to a fraction of a pixel at the finest the square is drawn (its cells
+  at `cellPixels`): a far square holds the outline it can show, not every vertex. A GeoJSON edge
+  is straight in longitude and latitude, and so straight across the square.
+- **A grid of cells over it** (8 × 8, say): each cell's edges (those crossing it, and those within
+  the outline's margin), and which features hold the cell's corner (even-odd, as the overlay
+  tiles read rings). Built on a worker when the square is first drawn, from the features' index
+  (`GeoFeatureIndex`); a square inside a feature with no edge gets its corner from its parent's
+  cell, so no polygon is tested whole.
+- **Per pixel** (the layer's fragment shader): its cell from `vGeoTileLocal`; which features hold
+  it — the corner's, each flipped by its own edges crossed between the corner and the pixel —
+  each one's fill blended in the data's order; the distance to each one's nearest edge, in pixels (below), for the fill's
+  antialiased edge and an outline of a width in pixels (`strokeWidth`, as `GeoPolygons` takes
+  now) on every feature, the ones under others too. A few dozen edges a pixel at most; most
+  cells hold none, a texel's read.
+- **Overlaps** (the discoveries have them): a cell's corner holds a short list of the features
+  over it (4, say), each edge flipping its own feature; a cell under more is split again (16 ×
+  16 there), so the list never overflows.
+- **Pixels, without derivatives of the distance.** The distance to the nearest edge comes from
+  each cell's own edges: across a cell's border it can jump, and `fwidth` of it over a 2×2 quad
+  straddling the border is far larger than a pixel's — the zones' contact lines painted hundreds
+  of metres so (zone-frag.glsl), and on Direct3D (ANGLE) a derivative used past a branch reads 0
+  at random (scenery.md, `sceneryPixelAngle`). So the derivatives are taken of
+  `vGeoTileLocal` alone, smooth and continuous over the relief's triangles, once at the top of
+  the shader before anything branches; an edge's distance in pixels is its distance across its
+  normal mapped through them (exact at a grazing angle, each way); and capped by the projection
+  matrix's (`projectionMatrix[1][1]`, the distance, the view's height, as tubes and labels size
+  themselves), as the zones cap their lines.
+- **On the GPU:** the squares' cells and edges in a float texture, a slot a square (as the relief's
+  tiles: `TileSlots`, a kind of the relief store's, kept while drawn), its row in the mirror's
+  draw saying which slot. Some 1024 edges and 64 cells a slot (`RGBA32F`: about 32 KB); 320 slots,
+  some 10 MB. A square whose edges do not fit is simplified further.
+- **While a square's cells are built** (a frame or more on the worker): drawn from its nearest
+  ancestor's, at its offset in it (`tileOffsetIn`, exact in powers of two), as the relief's fills
+  are. No hole, no swap of its own: the relief's swap moves the geometry, the shapes lie where
+  they are.
+
+What goes: the layer's own tiles, store, slots of texels and budget; its tile choice (quadtree or
+following); `TileTransitions`; the overlay tiles' distance fields (`buildOverlayTile`) and their
+resolution — edges exact at any zoom, corners sharp, nothing blurs over a coarse seabed square.
+On the CPU each frame: nothing, but the mirror's rows written again as the relief's squares
+change (a row a square, as now at follow 0, without the parts per layer tile). On the worker: a
+square's cells once, as it is first drawn (cached by key and dataset while in the relief store).
+
+### Which layers
+
+| data | per pixel | |
+|--|--|--|
+| polygons (discoveries, licences, targets) | fill and outline | as above |
+| lines (boundaries, faults, seismic lines) | a stroke of a width in pixels | the edges' distance alone, no corners' state |
+| regular grids (blocks, quadrants, the graticule) | lines and labels' cells | worked out from the pixel's place: no edges at all; `GeoGraticule` moves onto the per-square draw first (Steps) |
+| points, clusters | a disc of a size in pixels | the cell's points' distance; clusters change with zoom: on the CPU, or `GeoSymbols` |
+| heat maps, rasters, imagery | — | texels: `GeoTileLayer` (or the overlays per relief square) |
+| a shared labels layer | — | texture: the overlays, or billboards |
+
+Not draped, unchanged: wellbore trajectories, regional surfaces, rigs and models in global
+coordinates.
+
+### Against the other ways
+
+- **The overlay tiles today** (`GeoPolygons`): what this replaces for vector data. Measured on the
+  move: hundreds of tiles close up, ~1–1.3 ms of swaps a frame, the mirror's parts composed again,
+  GC 83–151 ms an orbit after the fixes.
+- **Volume decals** ("Draped layers"): nothing on the CPU either, but the stencil and an order
+  among draws on the host's pipeline, and the ground's place per pixel from depth (log, reversed)
+  for the seabed's fog; this has both from the relief's own triangles.
+- **Overlays per relief tile** (the user's idea, above): texels again, at a square's resolution,
+  drawn again as a layer's swaps blend. Still the way for texel data; vector data skips the
+  texture.
+
+### Risks and open questions
+
+- **GPU:** a draped draw a layer, the relief's triangles again (as now at follow 0), and the
+  edges' loop per pixel: to measure (`videx3d.profile` with groups) against the overlay tiles on
+  the Iris Xe. Several vector layers as one draw (one shader, their edges together) if the draws
+  cost.
+- **Far views:** a depth-1 square over half the shelf, simplified to its pixels, still holds every
+  feature's outline: the edges' room per slot decides; past it, a coarser simplification (and an
+  outline thinned to its fill).
+- **Outlines across a square's edge:** a feature's edge just outside the square still draws its
+  outline inside it: the margin, in pixels at the square's finest, capped.
+- **The minimap** (`GeoMapPolygons`) draws its own way: unchanged.
+- **Water and reveal** as the drape now (`geoThroughWater`, `geoRevealHeight`); `'clear'` and a
+  revealed layer over the sea's surface, drawn on the relief's squares too.
+
+### Steps
+
+1. **The per-square draw, with the graticule** (`GeoGraticule`, a `GeoTileLayer` drawn from its
+   shader alone): draped, the relief's squares drawn again a draw each, no tiles, swaps or parts
+   of its own, its lines worked out from the pixel's place across the square (longitude and
+   latitude relative to the square: finer than `vGeoTileWorld`'s single floats far out) with
+   the pixel sizes above. No data to build: it proves the draw, the derivatives and the GPU cost
+   alone. (Before it, following the relief at level 0 already spares the graticule its own
+   choice.)
+   **Done (2026-12-15)** for the draw: a `GeoTileLayer` drawn from its shader alone, draped and
+   following nothing given, follows `relief/main` at 0 by itself and draws each square at once
+   (`perSquare`: no `TileTransitions`). `graticule.glsl` needed nothing: it already measures
+   from a base under the camera and takes its derivatives of `local` first. In the relief tiles
+   story (`graticule` on, the earth orbit, 1860 × 1265): the layer's unit 1.19 → 0.58 ms a
+   frame, 3.0 → 1.55 ms at four times the speed; tiles chosen 152 / 455 → 0, swaps 0.3 / 0.9 →
+   0 ms. Looks the same close up, at 40 and 600 km and at the horizon. A meridian near the
+   camera at a grazing angle is speckled, as before the change and with the sea off: left for
+   the per-pixel lines (step 4).
+2. A spike of the polygons on it: the cells of the squares on the CPU, in the relief tiles story
+   (`polygons`, a mode beside the overlay tiles): the look close up, far off and where the
+   discoveries overlap, and the GPU cost against the overlay tiles'.
+3. The worker's build and the cache, slots in the relief store, the ancestor's cells while
+   building; `GeoPolygons` drawn this way when draped (the overlay tiles kept for a flat layer
+   off the relief, or retired after).
+4. Lines and regular grids (blocks, quadrants); then points.
+
+Decided with the user (2026-12-15): a draw per vector layer for a start (merged later if the draws
+cost); outlines inside the edge, as now; `GeoPolygons` switches to it underneath, its props the
+same; overlapping fills blended in the data's order, as the minimap (`GeoMapPolygons`, canvas)
+already fills them — not the last alone, as the overlay tiles did.

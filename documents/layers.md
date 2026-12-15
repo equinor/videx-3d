@@ -214,7 +214,10 @@ relief square under it draws that square's triangles whole and discards all but 
 square drawn some 16 times (estimated, not measured: a 128-cell relief square at 4 pixels a
 cell, 64-texel layer tiles at 2 pixels a texel). Following the relief (`follow` `'relief/main'`,
 `followLevels` 0), each of its tiles is a relief square: one draw a square, none of it
-discarded.
+discarded. A layer drawn from its shader alone (`GeoGraticule`), draped and following nothing
+given, draws so by itself, and each square at once: no tiles of its own to choose, nothing
+swapped (2026-12-15: its CPU on the move 1.2 → 0.6 ms a frame, 3.0 → 1.6 ms at four times the
+speed, in the relief tiles story).
 
 **A floor** (`floor`, metres over the sea): the layer never lies lower — 0 lies on the land
 above the sea and on the sea's level over the sea, as `GeoGraticule` does with a sea that

@@ -51,6 +51,7 @@ import { CameraNavigation } from '../../CameraNavigation/CameraNavigation';
 import { setHudText } from '../../Html/hud';
 import { DATA_TILE_TRANSITION } from '../../../sdk/tiles/data-tile-draws';
 import { TILE_BUDGET } from '../../../sdk/tiles/tile-store';
+import { GeoGraticule } from '../../Layers/GeoGraticule';
 import { GeoPolygons } from '../../Layers/GeoPolygons';
 import { GeoRelief, type GeoReliefStats } from '../../Layers/GeoRelief';
 import { GeoSymbols } from '../../Layers/GeoSymbols';
@@ -174,6 +175,7 @@ type ReliefTilesArgs = {
   symbols: boolean;
   polygons: boolean;
   polygonsFollow: number;
+  graticule: boolean;
   field: boolean;
   minimap: boolean;
   hide: string[];
@@ -278,6 +280,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           {args.pipelines && <StoryPipelines />}
           {args.symbols && <StorySymbols />}
           {args.polygons && <StoryPolygons follow={args.polygonsFollow} />}
+          {args.graticule && <GeoGraticule />}
         </Scenery>
         <GeoRelief
           {...relief}
@@ -388,6 +391,7 @@ const meta = {
         symbols: false,
         polygons: false,
         polygonsFollow: -1,
+        graticule: false,
         field: true,
         minimap: false,
         hide: [],
@@ -531,6 +535,11 @@ const meta = {
           description:
             'How the draped discoveries choose their tiles: -1 by their texels (`texelPixels`, a quadtree of their own); 0\u20133 following the relief\u2019s squares (`follow` `relief/main`) that many levels deeper (`followLevels`): 2 is some 256 texels a square, about 2 pixels a texel at 4 pixels a cell.',
           if: { arg: 'polygons' },
+          table: { category: 'Tile consumers' },
+        },
+        graticule: {
+          description:
+            'Latitude and longitude (`GeoGraticule`, its defaults) draped on the relief: drawn from its shader alone, on the relief\u2019s own squares, a draw each (as following `relief/main` at 0), with no tiles or swaps of its own.',
           table: { category: 'Tile consumers' },
         },
         minimap: {

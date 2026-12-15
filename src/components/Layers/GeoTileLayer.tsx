@@ -101,6 +101,24 @@ function settingAt(parts: unknown[], at: number, value: unknown): boolean {
   return true;
 }
 
+// A tile drawn at once, nothing blended (`perSquare`).
+type AtOnceDraw = { key: number; from: number | null; blend: number };
+
+// Each of `targets` drawn at once, into `drawn` from the draws kept in `pool`: no swap.
+function drawnAtOnce(
+  targets: readonly number[],
+  pool: AtOnceDraw[],
+  drawn: AtOnceDraw[],
+): AtOnceDraw[] {
+  drawn.length = 0;
+  for (let i = 0; i < targets.length; i++) {
+    const draw = (pool[i] ??= { key: 0, from: null, blend: 1 });
+    draw.key = targets[i];
+    drawn.push(draw);
+  }
+  return drawn;
+}
+
 /**
  * Where a {@link GeoTileLayer}'s tiles come from.
  *
@@ -340,7 +358,9 @@ function squaresDrawn({ geometry, count }: Squares, mesh: Mesh | null) {
  * source `key`, within the World's tile budget — and kept in while there is room; swapped
  * softly between levels of detail. A view held still costs nothing; nothing is drawn or loaded
  * while the layer is out of its heights (`minHeight`, `maxHeight`). A source with no `load` is
- * drawn from the shader alone, every tile at once (`GeoGraticule`'s lines, say). In a `World`
+ * drawn from the shader alone, every tile at once (`GeoGraticule`'s lines, say); draped on the
+ * relief and following nothing of its own, it draws on the relief's own squares, a draw each, as
+ * following `relief/main` at 0 does, with no swaps (`transition` aside). In a `World`
  * its frame is a unit of the World's tiles, after what it reads, and with an `id` it publishes
  * what it draws (`layer/<id>`).
  *
@@ -373,8 +393,8 @@ export const GeoTileLayer = ({
   transition = 300,
   maxDepth = 18,
   reach = 'far',
-  follow,
-  followLevels = 0,
+  follow: followGiven,
+  followLevels: followLevelsGiven = 0,
   id,
   frame,
   renderOrder,
@@ -393,6 +413,15 @@ export const GeoTileLayer = ({
   // Draped on the World's data tiles, where it has them: their draws drawn again (a mirror).
   const dataTiles = useTileSelection<DataTileSelection>(RELIEF_TILES_MAIN);
   const onData = drape && !!dataTiles;
+  // Drawn from its shader alone: no texels, one placeholder slot for the sampler.
+  const shaded = !!source && !source.load;
+  // Drawn from its shader alone and draped, following nothing of its own: on the relief's own
+  // squares, a draw each, as they are — no tiles of its own to choose by their texels (it has
+  // none), and nothing to swap (TileTransitions): each drawn at once. Its CPU on the move is the
+  // rows written again as the relief's squares change (2026-12-15).
+  const perSquare = shaded && onData && !followGiven;
+  const follow = perSquare ? RELIEF_TILES_MAIN : followGiven;
+  const followLevels = perSquare ? 0 : followLevelsGiven;
   // The selection whose squares it draws, while there is one.
   const followed = useTileSelection(follow ?? NO_FOLLOW);
   const registry = useWorldTiles();
@@ -405,8 +434,6 @@ export const GeoTileLayer = ({
     [reliefHeights],
   );
   const size = source?.size ?? 1;
-  // Drawn from its shader alone: no texels, one placeholder slot for the sampler.
-  const shaded = !!source && !source.load;
   const formatKey = shaded
     ? '{"channels":1}'
     : JSON.stringify(source?.format ?? {});
@@ -638,6 +665,9 @@ export const GeoTileLayer = ({
       // the offsets it works out (u, v, scale each), written again for every part.
       coverSquares: [] as number[],
       coverUnders: [] as number[],
+      // Drawn at once (`perSquare`): a draw a target, kept and written again.
+      atOnce: [] as AtOnceDraw[],
+      atOnceDrawn: [] as AtOnceDraw[],
       offsets: {
         from: [0, 0, 1],
         own: [0, 0, 1],
@@ -1090,12 +1120,11 @@ export const GeoTileLayer = ({
     }
 
     // Each tile blends from what it replaces (TileTransitions): its source kept in while it
-    // does, and what it replaces kept drawn until all of it is covered.
-    view.drawn = transitions.update(
-      view.chosen.targets,
-      now,
-      view.transitionTiles,
-    );
+    // does, and what it replaces kept drawn until all of it is covered. On the relief's own
+    // squares (`perSquare`), each drawn at once, as chosen.
+    view.drawn = perSquare
+      ? drawnAtOnce(view.chosen.targets, view.atOnce, view.atOnceDrawn)
+      : transitions.update(view.chosen.targets, now, view.transitionTiles);
     published?.update(view.drawn);
     // What it keeps in and wants, told its store: in a World, flushed after its units in this
     // frame with every other user's; its own, now. The kept list the store reads at the flush.
