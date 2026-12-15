@@ -1919,6 +1919,32 @@ coordinates.
 2. A spike of the polygons on it: the cells of the squares on the CPU, in the relief tiles story
    (`polygons`, a mode beside the overlay tiles): the look close up, far off and where the
    discoveries overlap, and the GPU cost against the overlay tiles'.
+   **Done (2026-12-15)** as `GeoPolygonsPerPixel` (internal, not exported; the story's
+   `polygonsPerPixel`): `buildVectorCells` (`sdk/layers/vector-cells.ts`, free of three.js) and
+   `geo-polygons-vector-sample.glsl`, carried for now by the layer's own store as `f32` tiles
+   (62 + 2 a side, 64 KB a square), following `relief/main` at 0 with `transition` 0 (so the
+   derivatives of `uv` are never taken in a branch). An 8 × 8 grid; per cell, an entry a
+   feature (id, inside at the cell's reference point, its edges), the edges a texel each.
+   - **The reference point is not the cell's middle** (`VECTOR_CELLS_REFERENCE`, 0.4142,
+     0.5773 into it): middles lie on dyadic fractions of the square, and so do edges on a
+     regular grid — a hole's corner on a middle turned a whole cell's inside-ness over in the
+     first test. Inside-ness at the reference points is worked out on the edges in single
+     floats, as the GPU reads them.
+   - **The look:** sharp edges and outlines at 12 and 60 km from above, at 15 km oblique and
+     at a grazing angle (no dashes), and at 250 km. Where discoveries overlap, both fills and
+     both outlines show; the overlay tiles drew the inner one as a broken outline with no
+     fill. Faint straight lines across fills along the relief's squares' borders show in both
+     ways alike: the drape's, not this.
+   - **CPU on the move** (the earth orbit, 1860 × 1265; the machine busier than in the
+     morning: the frame without layers 9.6 ms, not 4.2, so only the layers' units compare):
+     the layer's unit 5.96 / 12.84 ms a frame by its texels, 1.91 / 2.94 following at 0, 0.83 /
+     3.42 per pixel (the orbit's speed and four times it). Still the layer's store and swaps,
+     which step 3 takes away; built on the main thread.
+   - **Open:** the GPU cost against the overlay tiles (`videx3d.profile`, the layer's group
+     and the relief's as the clock check: `gpu-poly`, not run to the end); the
+     projection-matrix cap on a pixel's size, not needed yet; the shader's caps (32 entries a
+     cell, 256 edges an entry) not enforced by the build; rings smaller than the tolerance
+     dropped (the overlay tiles kept them as a dot).
 3. The worker's build and the cache, slots in the relief store, the ancestor's cells while
    building; `GeoPolygons` drawn this way when draped (the overlay tiles kept for a flat layer
    off the relief, or retired after).

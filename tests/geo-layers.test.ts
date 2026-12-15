@@ -22,6 +22,13 @@ import {
 } from '../src/sdk/layers/overlay-tiles';
 import { advanceTrack, courseToHeading, knots } from '../src/sdk/layers/tracks';
 import {
+  buildVectorCells,
+  VECTOR_CELLS_GRID,
+  VECTOR_CELLS_SIZE,
+  VECTOR_CELLS_TOLERANCE,
+  type VectorCells,
+} from '../src/sdk/layers/vector-cells';
+import {
   PlanarPolygonGeometry,
   type PlanarPolygonCoordinates,
 } from '../src/sdk/geometries/planar-geometry';
@@ -257,6 +264,152 @@ describe('buildOverlayTile', () => {
     expect(overlayShapesKey([shapes[1], shapes[0]])).not.toBe(
       overlayShapesKey(shapes),
     );
+  });
+});
+
+describe('buildVectorCells', () => {
+  const key = geoTileKeyAt(8, 2.3, 58.3);
+  const [west, north, span] = geoTileRegion(key);
+  const mid = west + span / 2;
+  const midLat = north - span / 2;
+  // A square with a hole, a second over its east side, and a triangle across the square's
+  // north-west corner, partly off it.
+  const a: PlanarPolygonCoordinates = [
+    [
+      square(mid - span / 4, midLat - span / 4, span / 2),
+      square(mid - span / 16, midLat - span / 16, span / 8),
+    ],
+  ];
+  const b: PlanarPolygonCoordinates = [
+    [square(mid, midLat - span / 8, span / 4)],
+  ];
+  const triangle: PlanarPolygonCoordinates = [
+    [
+      [
+        [west - span / 3, north + span / 5],
+        [mid + span / 7, north - span / 9],
+        [west + span / 11, midLat - span / 6],
+        [west - span / 3, north + span / 5],
+      ],
+    ],
+  ];
+  const shapes = [
+    { id: 7, polygon: a },
+    { id: 300, polygon: b },
+    { id: 9, polygon: triangle },
+  ];
+
+  // The features holding (u, v) across the square, in order, read as the shader reads them.
+  const holding = (cells: VectorCells, u: number, v: number) => {
+    const texel = (i: number) => cells.data.subarray(4 * i, 4 * i + 4);
+    const [grid, rx, ry] = texel(0);
+    const i = Math.min(Math.max(Math.floor(u * grid), 0), grid - 1);
+    const j = Math.min(Math.max(Math.floor(v * grid), 0), grid - 1);
+    const cx = (i + rx) / grid;
+    const cy = (j + ry) / grid;
+    const [first, entries] = texel(1 + j * grid + i);
+    const ids: number[] = [];
+    for (let e = 0; e < entries; e++) {
+      const [id, middle, start, count] = texel(first + e);
+      let inside = middle > 0.5;
+      for (let k = 0; k < count; k++) {
+        const [ax, ay, bx, by] = texel(start + k);
+        const sa = (u - cx) * (ay - cy) - (v - cy) * (ax - cx);
+        const sb = (u - cx) * (by - cy) - (v - cy) * (bx - cx);
+        if (sa > 0 === sb > 0) continue;
+        const sc = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+        const sp = (bx - ax) * (v - ay) - (by - ay) * (u - ax);
+        if (sc > 0 !== sp > 0) inside = !inside;
+      }
+      if (inside) ids.push(id);
+    }
+    return ids;
+  };
+  // Even-odd over all of a polygon's rings.
+  const holds = (
+    polygon: PlanarPolygonCoordinates,
+    lon: number,
+    lat: number,
+  ) => {
+    let inside = false;
+    for (const part of polygon)
+      for (const ring of part)
+        for (let p = 0, q = ring.length - 1; p < ring.length; q = p++) {
+          const [xp, yp] = ring[p];
+          const [xq, yq] = ring[q];
+          if (
+            yp > lat !== yq > lat &&
+            lon < ((xq - xp) * (lat - yp)) / (yq - yp) + xp
+          )
+            inside = !inside;
+        }
+    return inside;
+  };
+
+  it('holds at every point what the polygons do: holes, overlaps and edges off the square', () => {
+    const cells = buildVectorCells(packOverlayShapes(shapes), key);
+    expect(cells.empty).toBe(false);
+    expect(cells.overflow).toBe(false);
+    const n = 97;
+    let wrong = 0;
+    let where = '';
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const u = (i + 0.37) / n;
+        const v = (j + 0.41) / n;
+        const expected = shapes
+          .filter(({ polygon }) =>
+            holds(polygon, west + u * span, north - v * span),
+          )
+          .map(({ id }) => id);
+        const got = holding(cells, u, v);
+        if (got.join() !== expected.join()) {
+          wrong++;
+          where ||= `(${u}, ${v}): ${got} not ${expected}`;
+        }
+      }
+    }
+    expect(wrong, where).toBe(0);
+  });
+
+  it('lists a square wholly inside a feature as one entry a cell, with no edges', () => {
+    const over: PlanarPolygonCoordinates = [
+      [square(west - 1, north - span - 1, span + 2)],
+    ];
+    const cells = buildVectorCells(
+      packOverlayShapes([{ id: 4, polygon: over }]),
+      key,
+    );
+    for (let c = 1; c <= VECTOR_CELLS_GRID * VECTOR_CELLS_GRID; c++) {
+      const [first, entries] = cells.data.subarray(4 * c, 4 * c + 2);
+      expect(entries).toBe(1);
+      const [id, middle, , count] = cells.data.subarray(
+        4 * first,
+        4 * first + 4,
+      );
+      expect([id, middle, count]).toEqual([4, 1, 0]);
+    }
+    expect(buildVectorCells(packOverlayShapes([]), key).empty).toBe(true);
+  });
+
+  it('simplifies further until the edges fit', () => {
+    // A ring of 6000 teeth, each four times the tolerance deep: too many edges as given.
+    const teeth = 6000;
+    const ring: Vec2[] = [];
+    for (let t = 0; t <= 2 * teeth; t++) {
+      const angle = (Math.PI * t) / teeth;
+      const r = span * (0.3 + (t % 2 ? 4 * VECTOR_CELLS_TOLERANCE : 0));
+      ring.push([mid + r * Math.cos(angle), midLat + r * Math.sin(angle)]);
+    }
+    const cells = buildVectorCells(
+      packOverlayShapes([{ id: 0, polygon: [[ring]] }]),
+      key,
+    );
+    expect(cells.tolerance).toBeGreaterThan(VECTOR_CELLS_TOLERANCE);
+    expect(cells.overflow).toBe(false);
+    expect(cells.used).toBeLessThanOrEqual((VECTOR_CELLS_SIZE + 2) ** 2);
+    expect(holding(cells, 0.5, 0.5)).toEqual([0]);
+    expect(holding(cells, 0.05, 0.5)).toEqual([]);
   });
 });
 

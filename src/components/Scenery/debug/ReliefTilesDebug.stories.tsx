@@ -53,6 +53,7 @@ import { DATA_TILE_TRANSITION } from '../../../sdk/tiles/data-tile-draws';
 import { TILE_BUDGET } from '../../../sdk/tiles/tile-store';
 import { GeoGraticule } from '../../Layers/GeoGraticule';
 import { GeoPolygons } from '../../Layers/GeoPolygons';
+import { GeoPolygonsPerPixel } from '../../Layers/GeoPolygonsPerPixel';
 import { GeoRelief, type GeoReliefStats } from '../../Layers/GeoRelief';
 import { GeoSymbols } from '../../Layers/GeoSymbols';
 import { GeoTubes } from '../../Layers/GeoTubes';
@@ -175,6 +176,7 @@ type ReliefTilesArgs = {
   symbols: boolean;
   polygons: boolean;
   polygonsFollow: number;
+  polygonsPerPixel: boolean;
   graticule: boolean;
   field: boolean;
   minimap: boolean;
@@ -211,10 +213,24 @@ const StorySymbols = () => {
 };
 
 // The demo discoveries draped on the relief, as the GeoLayers story fills them: chosen by their
-// texels, or following the relief's squares `follow` levels deeper (-1: not).
-const StoryPolygons = ({ follow }: { follow: number }) => {
+// texels, or following the relief's squares `follow` levels deeper (-1: not); or per pixel.
+const StoryPolygons = ({
+  follow,
+  perPixel,
+}: {
+  follow: number;
+  perPixel: boolean;
+}) => {
   const discoveries = useDemoDiscoveries();
   const style = useDemoDiscoveryStyle(0.35);
+  if (perPixel)
+    return (
+      <GeoPolygonsPerPixel
+        data={discoveries ?? null}
+        style={style}
+        height={-DEPTH}
+      />
+    );
   return (
     <GeoPolygons
       data={discoveries ?? null}
@@ -279,7 +295,12 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           <SceneryStage boundary={bounds} debug={{ hide: hide.stage }} />
           {args.pipelines && <StoryPipelines />}
           {args.symbols && <StorySymbols />}
-          {args.polygons && <StoryPolygons follow={args.polygonsFollow} />}
+          {args.polygons && (
+            <StoryPolygons
+              follow={args.polygonsFollow}
+              perPixel={args.polygonsPerPixel}
+            />
+          )}
           {args.graticule && <GeoGraticule />}
         </Scenery>
         <GeoRelief
@@ -391,6 +412,7 @@ const meta = {
         symbols: false,
         polygons: false,
         polygonsFollow: -1,
+        polygonsPerPixel: false,
         graticule: false,
         field: true,
         minimap: false,
@@ -534,6 +556,12 @@ const meta = {
           control: { type: 'range', min: -1, max: 3, step: 1 },
           description:
             'How the draped discoveries choose their tiles: -1 by their texels (`texelPixels`, a quadtree of their own); 0\u20133 following the relief\u2019s squares (`follow` `relief/main`) that many levels deeper (`followLevels`): 2 is some 256 texels a square, about 2 pixels a texel at 4 pixels a cell.',
+          if: { arg: 'polygons' },
+          table: { category: 'Tile consumers' },
+        },
+        polygonsPerPixel: {
+          description:
+            'The draped discoveries drawn per pixel instead (a spike, `GeoPolygonsPerPixel`): on the relief\u2019s own squares, each square\u2019s polygon edges in an 8 \u00d7 8 grid of cells (`buildVectorCells`), inside-ness and the distance to the edges worked out per pixel. `polygonsFollow` is ignored.',
           if: { arg: 'polygons' },
           table: { category: 'Tile consumers' },
         },
