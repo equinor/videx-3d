@@ -25,11 +25,10 @@ import {
 } from '../../sdk/tiles/geo-tile-globe';
 import { selectQuadtreeTiles } from '../../sdk/tiles/quadtree';
 import {
-  composeTileOffsets,
+  composeTileOffsetsInto,
   followedTiles,
   tileAncestors,
-  tilesUnder,
-  type TileCover,
+  tilesUnderInto,
 } from '../../sdk/tiles/tile-cover';
 import type { DataTileDraw } from '../../sdk/tiles/data-tile-draws';
 import type { DataTileSelection } from '../../sdk/tiles/data-tile-selection';
@@ -38,8 +37,9 @@ import {
   PublishedTileSelection,
   type TileDrawnSquare,
 } from '../../sdk/tiles/tile-registry';
+import type { TileStore } from '../../sdk/tiles/tile-store';
 import {
-  tileOffsetIn,
+  tileOffsetInto,
   TileTransitions,
 } from '../../sdk/tiles/tile-transitions';
 import {
@@ -50,6 +50,7 @@ import { pixelsPerUnit } from '../../sdk/utils/lod';
 import { useScenerySea } from '../Scenery/scenery-context';
 import { useCameraSite } from '../../hooks/useCameraSite';
 import { dataTilesViewOf } from '../Scenery/data-tiles-view';
+import { ReliefChoiceGate } from '../Scenery/scenery-relief-gate';
 import { useWorldRelief } from '../World/world-relief';
 import {
   layerTilesName,
@@ -62,7 +63,7 @@ import {
 import {
   GEO_TILE_DATA_TEXELS,
   GeoTileDataMirror,
-  geoTileAcross,
+  geoTileAcrossInto,
 } from './geo-tile-data-mirror';
 import {
   createGeoTileMaterial,
@@ -88,6 +89,17 @@ import {
 } from './layer-globe';
 
 export type { GeoTileContent, GeoTileFormat } from './geo-tile-layer';
+
+// The choice depends on no objects beyond its settings (ReliefChoiceGate's `deps`).
+const NO_DEPS: readonly unknown[] = [];
+const footAt = { latitude: 0, longitude: 0 };
+
+// `parts[at]` set to `value`: whether it was another (or not set yet).
+function settingAt(parts: unknown[], at: number, value: unknown): boolean {
+  if (at < parts.length && parts[at] === value) return false;
+  parts[at] = value;
+  return true;
+}
 
 /**
  * Where a {@link GeoTileLayer}'s tiles come from.
@@ -552,6 +564,31 @@ export const GeoTileLayer = ({
     };
     const tiles = geoTileLayout(layout);
     const bounds = new GeoTileBounds();
+    // What this frame reads its tiles' slots through (the store, the layer's slots), each
+    // tile's slot looked up once a frame (TileSlots.slotOf): the choice, the swaps and the
+    // squares ask for the same tiles some thousands of times a frame. A slot taken in a frame is
+    // never let go in it.
+    const live = {
+      streaming: null as {
+        store: TileStore<GeoTileContent> | null;
+        slotIn: (key: number) => number;
+      } | null,
+    };
+    const slotsNow = new Map<number, number>();
+    const slotIn = (key: number) => {
+      let slot = slotsNow.get(key);
+      if (slot === undefined) {
+        slot = live.streaming ? live.streaming.slotIn(key) : -1;
+        slotsNow.set(key, slot);
+      }
+      return slot;
+    };
+    const chosen = {
+      targets: [] as number[],
+      drawable: new Set<number>(),
+      used: [] as number[],
+      want: [] as { key: number; priority: number }[],
+    };
     return {
       frustum,
       matrix: new Matrix4(),
@@ -566,14 +603,26 @@ export const GeoTileLayer = ({
           bounds.distance(key, layout.eye) <= layout.seen &&
           bounds.shows(key, layout.eye, frustum, layout.floor),
       },
-      // What the tiles were last chosen for: chosen again only when it changes. What was
-      // chosen to draw, and what to keep in or load.
-      chosen: {
-        key: '',
-        targets: [] as number[],
-        drawable: new Set<number>(),
-        used: [] as number[],
-        want: [] as { key: number; priority: number }[],
+      // What the tiles were last chosen for (ReliefChoiceGate: the settings, the tiles in, and a
+      // view wider than the camera's, chosen again once it turns and moves through its margin,
+      // or at most every RELIEF_CHOICE_ARRIVALS_MS as tiles come or go — a tile in is drawn that
+      // much later, then blends in; until 2026-12-14 every frame the camera moved or a tile
+      // came chose, some 5 ms draped). What was chosen to draw, and what to keep in or load.
+      gate: new ReliefChoiceGate(1),
+      // The settings chosen for, value by value, and as the gate's key: made again only as one
+      // changes.
+      settingsParts: [] as unknown[],
+      settings: '',
+      chosen,
+      live,
+      slotsNow,
+      slotIn,
+      // The swaps' questions about the tiles (TileTransitions.update), asked every frame.
+      transitionTiles: {
+        isIn: (key: number) => slotIn(key) >= 0,
+        drawable: (key: number) => slotIn(key) >= 0 && chosen.drawable.has(key),
+        isBlank: (key: number) =>
+          !source?.covers(key) || !!live.streaming?.store?.get(key)?.empty,
       },
       transitions: new TileTransitions(),
       // What was drawn last, to lay on the relief again as it changes.
@@ -581,6 +630,22 @@ export const GeoTileLayer = ({
       // Its tiles and the tiles they blend from: their slots kept every frame, as other layers
       // of the store in this renderer may take any not used.
       slotted: [] as number[],
+      // What it keeps in this frame: its choice's tiles and the swaps' sources.
+      held: [] as number[],
+      // The squares followed, at a choice.
+      squares: [] as number[],
+      // compose's: the squares of a tile over the relief's and the relief tile under each, and
+      // the offsets it works out (u, v, scale each), written again for every part.
+      coverSquares: [] as number[],
+      coverUnders: [] as number[],
+      offsets: {
+        from: [0, 0, 1],
+        own: [0, 0, 1],
+        across: [0, 0, 1],
+        fromAcross: [0, 0, 1],
+        clip: [0, 0, 1],
+        composed: [0, 0, 1],
+      },
       // The data tiles' drawing it was last laid on (their selection's version).
       dataVersion: -1,
       // Following: the overview's squares last seen (a new list as they change), counted; and
@@ -610,8 +675,9 @@ export const GeoTileLayer = ({
   useEffect(() => () => store?.release(view), [store, view]);
 
   // The squares drawn: each tile drawn, or, draped, its parts over the relief's tiles drawn
-  // under it, each lying on its own. Again whenever either changes.
-  const covers: TileCover[] = useMemo(() => [], []);
+  // under it, each lying on its own. Again whenever either changes, into the flat squares'
+  // attributes, kept with the geometry.
+  const flatSquares = useMemo(() => squaresInto(geometry), [geometry]);
   // The relief's range over a tile, never below the floor: the same function while neither
   // changes, as GeoTileBounds keeps its boxes by it.
   const flooredRange = useRef<{
@@ -651,22 +717,24 @@ export const GeoTileLayer = ({
     }
     return dataSquares.current;
   };
-  const compose = () => {
+  const compose = (slotIn: (key: number) => number) => {
     if (!mesh.current || !globe || !streaming) return;
-    const { slotIn } = streaming;
     // Flat: where no relief's draw is drawn again under it.
-    const flat = squaresInto(geometry);
+    const flat = flatSquares;
+    flat.count = 0;
     // On the data tiles: the batch their draws are in, drawn again by the mirror.
     const batch =
       mirror && dataTiles ? (dataTilesViewOf(dataTiles)?.batch ?? null) : null;
     const squares = batch && dataTiles ? squaresOf(dataTiles) : null;
     mirror?.begin(batch);
+    const { coverSquares, coverUnders, offsets } = view;
     for (const { key, from, blend } of view.drawn) {
       const slot = slotIn(key);
       if (slot < 0) continue;
       const fromSlot = from === null ? -1 : slotIn(from);
-      const fromOffset = fromSlot >= 0 ? tileOffsetIn(key, from!) : null;
-      covers.length = 0;
+      if (fromSlot >= 0) tileOffsetInto(key, from!, offsets.from);
+      coverSquares.length = 0;
+      coverUnders.length = 0;
       // Wholly at or below the floor (open sea under a layer on the sea's level): one flat
       // square on it, rather than one per relief tile under it. Otherwise one square per
       // relief tile drawn under it, and flat squares over what no relief tile is drawn
@@ -674,37 +742,52 @@ export const GeoTileLayer = ({
       const range = squares && heightsRange ? heightsRange(key) : null;
       const onFloor = !!range && floor !== undefined && range[1] <= floor;
       if (squares && !onFloor)
-        tilesUnder(key, squares.map, squares.ancestors, covers, true);
-      if (covers.length === 0) covers.push({ square: key, under: -1 });
-      for (const { square, under } of covers) {
+        tilesUnderInto(
+          key,
+          squares.map,
+          squares.ancestors,
+          coverSquares,
+          coverUnders,
+          true,
+        );
+      if (coverSquares.length === 0) {
+        coverSquares.push(key);
+        coverUnders.push(-1);
+      }
+      for (let c = 0; c < coverSquares.length; c++) {
+        const square = coverSquares[c];
+        const under = coverUnders[c];
         // On the data tiles: the part of the relief's draw under it, drawn again, where the
         // batch has it; else flat.
         const draw = squares && under >= 0 ? squares.map.get(under) : undefined;
         const triangles = draw && batch ? batch.square(under) : null;
         if (draw && triangles) {
           const tile = draw.data;
-          const [u, v, scale] = geoTileAcross(tile, key);
-          const [fu, fv, fromScale] =
-            fromSlot >= 0 ? geoTileAcross(tile, from!) : [0, 0, 1];
-          const [cu, cv, clip] = tileOffsetIn(square, tile);
-          mirrorRow.set([
-            triangles.row,
-            slot,
-            blend,
-            fromSlot,
-            u,
-            v,
-            scale,
-            fromScale,
-            fu,
-            fv,
-            0,
-            0,
-            cu,
-            cv,
-            cu + clip,
-            cv + clip,
-          ]);
+          const across = geoTileAcrossInto(tile, key, offsets.across);
+          const fromAcross = offsets.fromAcross;
+          if (fromSlot >= 0) geoTileAcrossInto(tile, from!, fromAcross);
+          else {
+            fromAcross[0] = 0;
+            fromAcross[1] = 0;
+            fromAcross[2] = 1;
+          }
+          const clip = tileOffsetInto(square, tile, offsets.clip);
+          mirrorRow[0] = triangles.row;
+          mirrorRow[1] = slot;
+          mirrorRow[2] = blend;
+          mirrorRow[3] = fromSlot;
+          mirrorRow[4] = across[0];
+          mirrorRow[5] = across[1];
+          mirrorRow[6] = across[2];
+          mirrorRow[7] = fromAcross[2];
+          mirrorRow[8] = fromAcross[0];
+          mirrorRow[9] = fromAcross[1];
+          mirrorRow[10] = 0;
+          mirrorRow[11] = 0;
+          mirrorRow[12] = clip[0];
+          mirrorRow[13] = clip[1];
+          mirrorRow[14] = clip[0] + clip[2];
+          mirrorRow[15] = clip[1] + clip[2];
           if (mirror!.add(triangles, mirrorRow)) continue;
         }
         // Lying on no relief draw: flat.
@@ -712,13 +795,17 @@ export const GeoTileLayer = ({
         const i = flat.count++;
         const { tiles, chis, uvs, froms } = flat;
         const own =
-          square === key ? GEO_TILE_IDENTITY : tileOffsetIn(square, key);
+          square === key
+            ? GEO_TILE_IDENTITY
+            : tileOffsetInto(square, key, offsets.own);
         geoTileOffsets(globe, square, tiles, 4 * i, chis, 3 * i);
         tiles[4 * i + 2] = blend;
         tiles[4 * i + 3] = slot;
-        uvs.set(own, 3 * i);
-        if (fromOffset) {
-          froms.set(composeTileOffsets(own, fromOffset), 4 * i);
+        uvs[3 * i] = own[0];
+        uvs[3 * i + 1] = own[1];
+        uvs[3 * i + 2] = own[2];
+        if (fromSlot >= 0) {
+          composeTileOffsetsInto(own, offsets.from, froms, 4 * i);
           froms[4 * i + 3] = fromSlot;
         } else {
           froms.set(NO_SOURCE, 4 * i);
@@ -746,7 +833,7 @@ export const GeoTileLayer = ({
         mirror.begin(null);
         mirror.end();
       }
-      view.chosen.key = '';
+      view.gate.reset();
       view.drawn = [];
       view.slotted = [];
       published?.update(NO_DRAWN);
@@ -797,14 +884,13 @@ export const GeoTileLayer = ({
     // Controls move the camera before this runs but leave its matrices to the render: last
     // frame's frustum culls the tiles a quick turn brings in at the edges.
     camera.updateMatrixWorld();
-    view.matrix.multiplyMatrices(
-      camera.projectionMatrix,
-      camera.matrixWorldInverse,
-    );
     // Nothing moved, nothing came in or went: the tiles chosen last time stand. A view held
     // still costs nothing, once the swaps' blends are done, but keeping its tiles' slots.
-    const { store: tileStore, slotIn } = streaming;
-    const e = view.matrix.elements;
+    const { store: tileStore } = streaming;
+    // Each tile's slot looked up once this frame (a slot taken this frame is never let go in it).
+    view.live.streaming = streaming;
+    view.slotsNow.clear();
+    const slotIn = view.slotIn;
     // Following: chosen again as the squares followed change.
     const following = follow ? followed : null;
     const known = view.followed;
@@ -813,20 +899,50 @@ export const GeoTileLayer = ({
       known.overviews++;
     }
     if (follow && !following) {
-      const now = performance.now();
-      if (known.missingSince < 0) known.missingSince = now;
-      else if (!known.warned && now - known.missingSince > FOLLOW_WARN_MS) {
+      const since = performance.now();
+      if (known.missingSince < 0) known.missingSince = since;
+      else if (!known.warned && since - known.missingSince > FOLLOW_WARN_MS) {
         known.warned = true;
         console.warn(
           `GeoTileLayer: no selection '${follow}' to follow in the World's tiles; its tiles are chosen by their texels until there is.`,
         );
       }
     } else known.missingSince = -1;
-    const followKey = following
-      ? `${follow}:${followLevels}:${following.keysVersion}:${known.overviews}`
-      : '-';
-    const chosenKey = `${e.join(',')}|${canvas.width}x${canvas.height}x${viewport.dpr}|${tileStore?.version ?? 0}|${laid}|${heightsVersion ?? '-'}|${texelPixels}|${fallbackPixels}|${minDepth}|${maxDepth}|${reach}|${globe.version}|${followKey}`;
-    const choose = chosenKey !== view.chosen.key;
+    // The settings chosen for, as the gate's key: made again only as one of them changes (a
+    // string a frame otherwise).
+    const parts = view.settingsParts;
+    let changedSettings = parts.length === 0;
+    changedSettings = settingAt(parts, 0, canvas.width) || changedSettings;
+    changedSettings = settingAt(parts, 1, canvas.height) || changedSettings;
+    changedSettings = settingAt(parts, 2, viewport.dpr) || changedSettings;
+    changedSettings = settingAt(parts, 3, laid) || changedSettings;
+    changedSettings = settingAt(parts, 4, heightsVersion) || changedSettings;
+    changedSettings = settingAt(parts, 5, texelPixels) || changedSettings;
+    changedSettings = settingAt(parts, 6, fallbackPixels) || changedSettings;
+    changedSettings = settingAt(parts, 7, minDepth) || changedSettings;
+    changedSettings = settingAt(parts, 8, maxDepth) || changedSettings;
+    changedSettings = settingAt(parts, 9, reach) || changedSettings;
+    changedSettings = settingAt(parts, 10, globe.version) || changedSettings;
+    changedSettings =
+      settingAt(parts, 11, following ? follow : undefined) || changedSettings;
+    changedSettings =
+      settingAt(parts, 12, following ? followLevels : undefined) ||
+      changedSettings;
+    changedSettings =
+      settingAt(parts, 13, following?.keysVersion) || changedSettings;
+    changedSettings =
+      settingAt(parts, 14, following ? known.overviews : undefined) ||
+      changedSettings;
+    if (changedSettings) {
+      const followKey = following
+        ? `${follow}:${followLevels}:${following.keysVersion}:${known.overviews}`
+        : '-';
+      view.settings = `${canvas.width}x${canvas.height}x${viewport.dpr}|${laid}|${heightsVersion ?? '-'}|${texelPixels}|${fallbackPixels}|${minDepth}|${maxDepth}|${reach}|${globe.version}|${followKey}`;
+    }
+    const settings = view.settings;
+    const now = performance.now();
+    const changes = tileStore?.version ?? 0;
+    const choose = view.gate.due(settings, NO_DEPS, camera, changes, now);
     // On the data tiles, laid on their draws again as these change.
     const relaid =
       !!dataTiles && onData && dataTiles.version !== view.dataVersion;
@@ -835,9 +951,21 @@ export const GeoTileLayer = ({
       return;
     }
     if (dataTiles) view.dataVersion = dataTiles.version;
-    view.chosen.key = chosenKey;
 
     if (choose) {
+      // For a view wider than the camera's, its height over the ground under it the scale its
+      // moves are measured by.
+      const foot = globe.geographic(camera.position, footAt);
+      const ground = reliefHeights?.heightAt(foot.longitude, foot.latitude);
+      view.gate.choose(
+        settings,
+        NO_DEPS,
+        camera,
+        Math.max(Math.abs(altitude - Math.max(ground ?? laid, laid)), 1),
+        changes,
+        now,
+        view.matrix,
+      );
       setFrustumFromMatrix(view.frustum, view.matrix, camera);
       // Reaching for the horizon: past the far plane too.
       const pastFar = reach === 'horizon' && globe.enabled;
@@ -869,19 +997,26 @@ export const GeoTileLayer = ({
       if (following) {
         // The squares followed, each drawn from its tiles `followLevels` deeper, those in view;
         // drawn as they are in, wanted nearest first. Its own choice starts afresh after.
-        const squares: number[] = [];
+        const squares = view.squares;
+        squares.length = 0;
         for (const { key } of following.draws) squares.push(key);
-        for (const { key } of following.overview ?? []) squares.push(key);
+        if (following.overview)
+          for (const { key } of following.overview) squares.push(key);
         const targets = followedTiles(squares, Math.round(followLevels), {
           covers: source.covers,
           minDepth,
           maxDepth,
-        }).filter(key => view.tiles.shows(key));
+        });
+        let kept = 0;
+        for (let i = 0; i < targets.length; i++)
+          if (view.tiles.shows(targets[i])) targets[kept++] = targets[i];
+        targets.length = kept;
         streaming.split.clear();
         view.chosen.targets = targets;
-        view.chosen.drawable = new Set(
-          tileStore ? targets.filter(key => slotIn(key) >= 0) : targets,
-        );
+        const drawable = view.chosen.drawable;
+        drawable.clear();
+        for (const key of targets)
+          if (!tileStore || slotIn(key) >= 0) drawable.add(key);
         view.chosen.used = targets;
         view.chosen.want = tileStore
           ? targets
@@ -935,46 +1070,53 @@ export const GeoTileLayer = ({
         // when it would only blur them; a leaf is the same at any detail. What is drawn
         // already stays until replaced (TileTransitions).
         view.chosen.targets = selection.draw;
-        view.chosen.drawable = new Set(
-          selection.draw.filter(key => {
-            if (!tileStore) return true;
-            if (slotIn(key) < 0) return false;
-            return tileStore.get(key)!.leaf || !tooCoarse(key);
-          }),
-        );
-        view.chosen.used = [...selection.draw, ...selection.split];
+        const drawable = view.chosen.drawable;
+        drawable.clear();
+        for (const key of selection.draw)
+          if (
+            !tileStore ||
+            (slotIn(key) >= 0 && (tileStore.get(key)!.leaf || !tooCoarse(key)))
+          )
+            drawable.add(key);
+        // Its own list again, not the following branch's targets.
+        const used =
+          view.chosen.used === view.chosen.targets ? [] : view.chosen.used;
+        used.length = 0;
+        for (const key of selection.draw) used.push(key);
+        for (const key of selection.split) used.push(key);
+        view.chosen.used = used;
         view.chosen.want = selection.want;
       }
     }
 
     // Each tile blends from what it replaces (TileTransitions): its source kept in while it
     // does, and what it replaces kept drawn until all of it is covered.
-    const isIn = (key: number) => slotIn(key) >= 0;
-    view.drawn = transitions.update(view.chosen.targets, performance.now(), {
-      isIn,
-      drawable: key => isIn(key) && view.chosen.drawable.has(key),
-      isBlank: key => !source.covers(key) || !!tileStore?.get(key)?.empty,
-    });
+    view.drawn = transitions.update(
+      view.chosen.targets,
+      now,
+      view.transitionTiles,
+    );
     published?.update(view.drawn);
     // What it keeps in and wants, told its store: in a World, flushed after its units in this
-    // frame with every other user's; its own, now.
+    // frame with every other user's; its own, now. The kept list the store reads at the flush.
     if (tileStore) {
-      tileStore.use(
-        view,
-        transitions.keep.length
-          ? [...view.chosen.used, ...transitions.keep]
-          : view.chosen.used,
-        view.chosen.want,
-      );
+      let held = view.chosen.used;
+      if (transitions.keep.length) {
+        held = view.held;
+        held.length = 0;
+        for (const key of view.chosen.used) held.push(key);
+        for (const key of transitions.keep) held.push(key);
+      }
+      tileStore.use(view, held, view.chosen.want);
       if (streaming.own) tileStore.flush();
     }
-    compose();
-    const slotted: number[] = [];
+    compose(slotIn);
+    const slotted = view.slotted;
+    slotted.length = 0;
     for (const { key, from } of view.drawn) {
       slotted.push(key);
       if (from !== null) slotted.push(from);
     }
-    view.slotted = slotted;
   };
   // Its unit: `layer/<id>`, or a name of its own; reading what it follows, and the relief's
   // drawing it is draped on (its batch, laid out in the relief's unit).

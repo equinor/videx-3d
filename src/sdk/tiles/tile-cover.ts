@@ -1,5 +1,5 @@
 import { geoTileKeyAt } from './geo-tile-keys';
-import { tileChild, tileChildren, tileDepth, tileParent } from './tile-keys';
+import { tileChild, tileDepth, tileParent } from './tile-keys';
 
 // ⚠️ Free of three.js: shared with code that runs where the generators run.
 
@@ -22,11 +22,28 @@ export function composeTileOffsets(
   inner: TileOffset,
   outer: TileOffset,
 ): TileOffset {
-  return [
-    outer[0] + inner[0] * outer[2],
-    outer[1] + inner[1] * outer[2],
-    inner[2] * outer[2],
-  ];
+  return composeTileOffsetsInto(inner, outer, [0, 0, 0]);
+}
+
+/**
+ * {@link composeTileOffsets} into `out` from `at`, nothing made (for what runs every frame):
+ * `inner` and `outer` read from their start. Returns `out`.
+ *
+ * @group Tiles
+ */
+export function composeTileOffsetsInto<T extends { [index: number]: number }>(
+  inner: ArrayLike<number>,
+  outer: ArrayLike<number>,
+  out: T,
+  at = 0,
+): T {
+  const u = outer[0] + inner[0] * outer[2];
+  const v = outer[1] + inner[1] * outer[2];
+  const scale = inner[2] * outer[2];
+  out[at] = u;
+  out[at + 1] = v;
+  out[at + 2] = scale;
+  return out;
 }
 
 /**
@@ -134,26 +151,66 @@ export function tilesUnder(
   out: TileCover[] = [],
   fill = false,
 ): TileCover[] {
+  const squares: number[] = [];
+  const unders: number[] = [];
+  tilesUnderInto(key, drawn, ancestors, squares, unders, fill);
+  for (let i = 0; i < squares.length; i++)
+    out.push({ square: squares[i], under: unders[i] });
+  return out;
+}
+
+/**
+ * {@link tilesUnder} as two lists, nothing else made (for what runs every frame): each square
+ * appended to `squares`, the tile under it to `unders` (-1 for none).
+ *
+ * @group Tiles
+ */
+export function tilesUnderInto(
+  key: number,
+  drawn: { has(key: number): boolean },
+  ancestors: ReadonlySet<number>,
+  squares: number[],
+  unders: number[],
+  fill = false,
+) {
   for (let at = key; ; at = tileParent(at)) {
     if (drawn.has(at)) {
-      out.push({ square: key, under: at });
-      return out;
+      squares.push(key);
+      unders.push(at);
+      return;
     }
     if (tileDepth(at) === 0) break;
   }
   if (!ancestors.has(key)) {
-    if (fill) out.push({ square: key, under: -1 });
-    return out;
-  }
-  const below = (at: number) => {
-    for (const child of tileChildren(at)) {
-      if (drawn.has(child)) out.push({ square: child, under: child });
-      else if (ancestors.has(child)) below(child);
-      else if (fill) out.push({ square: child, under: -1 });
+    if (fill) {
+      squares.push(key);
+      unders.push(-1);
     }
-  };
-  below(key);
-  return out;
+    return;
+  }
+  coversBelow(key, drawn, ancestors, squares, unders, fill);
+}
+
+function coversBelow(
+  at: number,
+  drawn: { has(key: number): boolean },
+  ancestors: ReadonlySet<number>,
+  squares: number[],
+  unders: number[],
+  fill: boolean,
+) {
+  for (let c = 0; c < 4; c++) {
+    const child = tileChild(at, c);
+    if (drawn.has(child)) {
+      squares.push(child);
+      unders.push(child);
+    } else if (ancestors.has(child))
+      coversBelow(child, drawn, ancestors, squares, unders, fill);
+    else if (fill) {
+      squares.push(child);
+      unders.push(-1);
+    }
+  }
 }
 
 /**

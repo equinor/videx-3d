@@ -56,6 +56,7 @@ import { GeoRelief, type GeoReliefStats } from '../../Layers/GeoRelief';
 import { GeoSymbols } from '../../Layers/GeoSymbols';
 import { GeoTubes } from '../../Layers/GeoTubes';
 import { World } from '../../World/World';
+import { RELIEF_TILES_MAIN } from '../../World/world-tiles';
 import { Scenery } from '../Scenery';
 import { SceneryBelowGround } from '../SceneryGroundSides';
 import { SceneryStage } from '../SceneryStage';
@@ -115,6 +116,15 @@ function useHud(shown: boolean) {
 const metres = (value: number) =>
   value >= 1000 ? `${(value / 1000).toFixed(1)} km` : `${value.toFixed(0)} m`;
 
+// The triangles drawn: each tile's mesh as chosen, a few at sea (a flat seabed needs its
+// coarsest), where "0.00 M" said nothing.
+const triangles = (count: number) =>
+  count >= 1e6
+    ? `${(count / 1e6).toFixed(2)} M`
+    : count >= 1e4
+      ? `${(count / 1e3).toFixed(0)} k`
+      : `${count}`;
+
 // Bytes in a megabyte, as the budget's control has them.
 const MB = 2 ** 20;
 // The controls' group for what the tiles choose, hold and load within.
@@ -130,7 +140,7 @@ function useTileStats(shown: boolean) {
       const picked = stats.picked;
       setHudText(
         element.current,
-        `tiles ${stats.drawn} (${stats.fills} fills) from ${stats.drawnFrom} of ${stats.drawsOf}${stats.overview > 0 ? `  ·  overview ${stats.overview}` : ''}  ·  ${(stats.triangles / 1e6).toFixed(2)} M triangles  ·  deepest ${stats.deepest}  ·  swapping ${stats.blending}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}${stats.base < stats.baseOf ? `  ·  base ${stats.base} of ${stats.baseOf}` : ''}\n` +
+        `tiles ${stats.drawn} (${stats.fills} fills) from ${stats.drawnFrom} of ${stats.drawsOf}${stats.overview > 0 ? `  ·  overview ${stats.overview}` : ''}  ·  ${triangles(stats.triangles)} triangles  ·  deepest ${stats.deepest}  ·  swapping ${stats.blending}${stats.slotless > 0 ? `  ·  ${stats.slotless} slotless` : ''}${stats.base < stats.baseOf ? `  ·  base ${stats.base} of ${stats.baseOf}` : ''}\n` +
           `in ${stats.resident} (${(stats.bytes / MB).toFixed(1)} MB)  ·  budget ${(stats.budgetBytes / MB).toFixed(0)} of ${(stats.budgetOf / MB).toFixed(0)} MB  ·  loading ${stats.loading}  ·  companion ${stats.companionMs.toFixed(1)} ms  ·  choice ${stats.chooseMs.toFixed(2)} ms  ·  update ${stats.updateMs.toFixed(2)} ms${stats.step > 0 ? `  ·  load step ${stats.step}` : ''}${stats.drawStep > 0 ? `  ·  draw step ${stats.drawStep}` : ''}` +
           (picked
             ? `\npicked ${picked.key}: depth ${picked.depth} (${metres(picked.cell)} cells)  ·  ${picked.data === picked.key ? `mesh ${picked.mesh + 1} of ${picked.meshes}` : `filled from ${picked.data}`}  ·  ${picked.final ? 'final' : 'not final'}  ·  ${picked.layers.join(', ')}\n${picked.splits ? 'splits' : 'not split'}: ${picked.why}`
@@ -163,6 +173,7 @@ type ReliefTilesArgs = {
   pipelines: boolean;
   symbols: boolean;
   polygons: boolean;
+  polygonsFollow: number;
   field: boolean;
   minimap: boolean;
   hide: string[];
@@ -197,8 +208,9 @@ const StorySymbols = () => {
   );
 };
 
-// The demo discoveries draped on the relief, as the GeoLayers story fills them.
-const StoryPolygons = () => {
+// The demo discoveries draped on the relief, as the GeoLayers story fills them: chosen by their
+// texels, or following the relief's squares `follow` levels deeper (-1: not).
+const StoryPolygons = ({ follow }: { follow: number }) => {
   const discoveries = useDemoDiscoveries();
   const style = useDemoDiscoveryStyle(0.35);
   return (
@@ -207,6 +219,8 @@ const StoryPolygons = () => {
       style={style}
       height={-DEPTH}
       drape
+      follow={follow >= 0 ? RELIEF_TILES_MAIN : undefined}
+      followLevels={Math.max(follow, 0)}
     />
   );
 };
@@ -263,7 +277,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           <SceneryStage boundary={bounds} debug={{ hide: hide.stage }} />
           {args.pipelines && <StoryPipelines />}
           {args.symbols && <StorySymbols />}
-          {args.polygons && <StoryPolygons />}
+          {args.polygons && <StoryPolygons follow={args.polygonsFollow} />}
         </Scenery>
         <GeoRelief
           {...relief}
@@ -373,6 +387,7 @@ const meta = {
         pipelines: false,
         symbols: false,
         polygons: false,
+        polygonsFollow: -1,
         field: true,
         minimap: false,
         hide: [],
@@ -509,6 +524,13 @@ const meta = {
         polygons: {
           description:
             'The demo discoveries (`GeoPolygons`, as the GeoLayers story fills them) draped on the relief (`drape`): tiles of their own, drawn on the relief\u2019s draws drawn again (`GeoTileDataMirror`), through its swaps.',
+          table: { category: 'Tile consumers' },
+        },
+        polygonsFollow: {
+          control: { type: 'range', min: -1, max: 3, step: 1 },
+          description:
+            'How the draped discoveries choose their tiles: -1 by their texels (`texelPixels`, a quadtree of their own); 0\u20133 following the relief\u2019s squares (`follow` `relief/main`) that many levels deeper (`followLevels`): 2 is some 256 texels a square, about 2 pixels a texel at 4 pixels a cell.',
+          if: { arg: 'polygons' },
           table: { category: 'Tile consumers' },
         },
         minimap: {

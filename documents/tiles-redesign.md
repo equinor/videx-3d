@@ -1606,6 +1606,39 @@ start. Measured is marked so; the rest is a suspicion until checked.
   Following the relief at level 0, one draw a square. Time the draped layers' draws on the GPU
   (`videx3d.profile` with groups) by their texels and following, in `Discoveries` and with the
   graticule, before deciding on the overlays below.
+- **Their cost on the move** (2026-12-14; the relief tiles story's `polygons`, the demo
+  discoveries draped, `Earth`, the low orbit, 1860 × 1265 at 1). Main thread a frame, warm, mean
+  / p95: none 3.8 / 7.5 (sea off 4.5 / 10.5); draped 18.5 / 30.6 before (profiled), 12.5 / 26.1
+  after (sea off 12.4 / 23.0); following the relief two levels deeper 12.6 / 28.5 (11.7 / 27.7).
+  Made cheaper: the choice gated (`ReliefChoiceGate`: a wider view, chosen again past its margin,
+  tiles in at most every 100 ms — it still chooses every 2–3 frames on this orbit, ~157 m a frame
+  at 5 km), each tile's slot looked up once a frame (some 2800 lookups a frame for ~660 tiles),
+  and `TileTransitions`' stand-in test at the stand-ins' depths alone (exact: the same draws over
+  600 frames of a harness probe; a quarter off an update). What remains is the per-frame
+  machinery over hundreds of draped tiles, whichever way they are chosen: its swaps
+  (`TileTransitions.update`, ~1–1.3 ms a frame for ~370 tiles, every frame while either the layer
+  or the relief swaps), its slots, and the mirror's parts composed again (`compose`, a part per
+  layer tile and relief square under it) — following removes its own walk, not these. The
+  structure, not the constants: see the overlays below, and volume decals for vector data.
+  Open: a frame of 1–7.6 s the first time the layer comes on (not the heap: 57 MB; not the
+  tiles, built on a worker) — trace it (a shader compiled at its first draw?).
+  Its garbage cut 2026-12-15 (exact: the swaps' draws hashed the same): `TileTransitions`
+  keeps its Sets, Maps, lists and draw objects between updates, the layer's frame and `compose`
+  their lists and offsets (`tileOffsetInto`, `geoTileAcrossInto`, `composeTileOffsetsInto`,
+  `tilesUnderInto`), the gate's key made again only as a setting changes. GC an orbit 304 →
+  151 ms by texels, 83 ms following at 0; warm, mean / p95 / max 12.5 / 26.1 / 97 → 9.7 / 19.2
+  / 37.5 by texels (frames over 16.7 ms 159 → 67), 6.3 / 11.9 / 28.3 following at 0 (7).
+- **Volume decals for vector data** (2026-12-14, to weigh with the overlays): polygons, lines,
+  grids, blocks and targets as volumes over the ground's height range under them (on the globe in
+  the vertex shader), the relief's pixels inside marked in the stencil and filled (Cesium's
+  `GroundPrimitive`; outlines as ground polylines). Nothing a frame on the CPU, built once per
+  dataset and batched (instanced for regular grids); exact on whatever the relief draws (morphs,
+  swaps, overview), edges sharp at any zoom, no tiles, store or LOD of their own. Needs: the
+  relief marking its pixels in the stencil (or volumes paint pipelines, wells and the subsurface
+  through see-through regions), drawn after the relief and before the rest, a depth-stencil
+  attachment in the host's pipeline; the ground's position per pixel (depth decoded, with log or
+  reversed depth) for the seabed's fog and for any texture. Texel data (heat maps, rasters, a
+  shared labels layer) stays with the overlays.
 - **Overlays per relief tile** (the user's idea, 2026-12-14): an overlay texture per relief square
   drawn, the draped layers rendered into it in their units' order, offscreen, before the relief
   draws; the relief samples it.
@@ -1733,6 +1766,23 @@ choice (tested, then visited) in a map of 53-bit keys, and the frustum test of i
 - **Following the up at the camera's target** (`CameraNavigation`): after a key move that moves
   the target, follow the globe's up there; guard targets far from the surface (the `Earth`
   story's is the Earth's centre).
+- **The camera jumps on every turn in fly mode** (`CameraNavigation`, F; reported 2026-12-15 in
+  the relief tiles story's `Earth`, circling along the horizon): not from `followUp` (off, and
+  `levelHorizon` off, it persists; `followUp` only re-bases the up on key moves, never while the
+  mouse turns). The look smoothing is not it either: it eases the mouse's pixels, and
+  `turnView` turns the direction vector about the up, with no angle wrapped. Ruled out
+  2026-12-15 in the user's pose (11.8 km up): the controls' polar limits (0–180°, the polar
+  angle stayed at 86.0–86.4° over a whole turn; the camera's and the globe's up 0.2° apart), and
+  the turn itself — two whole turns driven through the real fly mode by `pointermove` events,
+  ~3° a frame, the camera never moved and the heading turned evenly through the azimuth's wrap.
+  Those events got no pointer lock. Confirmed 2026-12-15 with the user's mouse (a logger in the
+  page): Chrome's pointer lock on Windows reports the hidden cursor put back to the middle as
+  movement — 20 of 494 locked `movementX` samples were 910–953 px (half the 1860 px view; the
+  rest 29 px typical), each one a jerk of 70–152° in a frame (0.15° a pixel), the camera itself
+  never moved, once or twice every turn. Fixed 2026-12-15 (`CameraNavigator`): fly mode asks for
+  raw movement, `requestPointerLock({ unadjustedMovement: true })` (a plain lock where refused),
+  and under a lock leaves out a sample past a third of the view in its axis (`pointerLockWarp`).
+  The user circled again as before: no jerk.
 - **A globe view** apart from `Scenery` (a rim outline, an optional land outline, data past the
   curve masked as the host chooses): parked for a design pass of its own.
 - **34 unexported types** outside the tiles, noted 2026-12-13 as the data tiles' public types

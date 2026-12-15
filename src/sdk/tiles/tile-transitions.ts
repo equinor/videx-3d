@@ -1,4 +1,11 @@
-import { tileAddress, tileChild, tileDepth, tileParent } from './tile-keys';
+import {
+  tileChild,
+  tileColumn,
+  tileDepth,
+  tileKey,
+  tileParent,
+  tileRow,
+} from './tile-keys';
 
 // ⚠️ Free of three.js.
 // ⚠️ The entries are walked with `forEach`, not `for (const [key, entry] of …)`: that makes a
@@ -69,7 +76,11 @@ type Entry = {
   held: boolean;
   /** drawn from this ancestor, as a fill, while its own tile is not in */
   proxy: number | null;
+  /** what is drawn for it, written again at each update rather than made anew */
+  draw: TileTransitionDraw | null;
 };
+
+const NONE: readonly number[] = [];
 
 /**
  * Where a tile lies in an ancestor it blends from: its offset there along its columns and
@@ -82,14 +93,32 @@ export function tileOffsetIn(
   key: number,
   ancestor: number,
 ): [u: number, v: number, scale: number] {
-  const [depth, i, j] = tileAddress(key);
-  const [from, ai, aj] = tileAddress(ancestor);
+  const out: [number, number, number] = [0, 0, 0];
+  tileOffsetInto(key, ancestor, out);
+  return out;
+}
+
+/**
+ * {@link tileOffsetIn} into `out` from `at`: u, v and scale, nothing made (for what runs every
+ * frame). Returns `out`.
+ *
+ * @group Tiles
+ */
+export function tileOffsetInto<T extends { [index: number]: number }>(
+  key: number,
+  ancestor: number,
+  out: T,
+  at = 0,
+): T {
+  const depth = tileDepth(key);
+  const from = tileDepth(ancestor);
   const scale = 1 / 2 ** (depth - from);
-  return [
-    (i - ai * 2 ** (depth - from)) * scale,
-    (j - aj * 2 ** (depth - from)) * scale,
-    scale,
-  ];
+  out[at] =
+    (tileColumn(key) - tileColumn(ancestor) * 2 ** (depth - from)) * scale;
+  out[at + 1] =
+    (tileRow(key) - tileRow(ancestor) * 2 ** (depth - from)) * scale;
+  out[at + 2] = scale;
+  return out;
 }
 
 /**
@@ -131,8 +160,19 @@ export class TileTransitions {
   private readonly entries = new Map<number, Entry>();
   /** tiles chosen to replace held ones, drawn once those are done */
   private readonly waiting = new Map<number, number>();
-  private kept: number[] = [];
+  private readonly kept: number[] = [];
   private busy = false;
+  // What an update works with, kept between updates and cleared at the start of each: it runs
+  // every frame while anything blends, over hundreds of tiles (until 2026-12-14 a dozen Sets,
+  // Maps and arrays and a draw object a tile each time, some 20 times the relief's garbage).
+  private readonly target = new Set<number>();
+  private readonly proxyNow = new Map<number, number>();
+  private readonly chosenAbove = new Set<number>();
+  private readonly standIns = new Set<number>();
+  private readonly above = new Set<number>();
+  private readonly keeping = new Set<number>();
+  private readonly found: number[] = [];
+  private readonly drawn: TileTransitionDraw[] = [];
 
   constructor(duration = 300, fadeIn = true) {
     this.duration = duration;
@@ -144,7 +184,7 @@ export class TileTransitions {
     return this.busy;
   }
 
-  /** the tiles drawn or sampled that the choice no longer holds: keep them in */
+  /** the tiles drawn or sampled that the choice no longer holds: keep them in. The same array, written again at each {@link update} */
   get keep(): readonly number[] {
     return this.kept;
   }
@@ -153,7 +193,8 @@ export class TileTransitions {
   clear() {
     this.entries.clear();
     this.waiting.clear();
-    this.kept = [];
+    this.kept.length = 0;
+    this.drawn.length = 0;
     this.busy = false;
   }
 
@@ -177,7 +218,8 @@ export class TileTransitions {
 
   /**
    * The tiles to draw now, from the tiles chosen (`chosen`, in or not), each with its
-   * source and blend.
+   * source and blend. The same array and draw objects at each update, written again: read
+   * them before the next (copy what must outlive it).
    *
    * @param now ms, as `performance.now()`
    */
@@ -192,10 +234,13 @@ export class TileTransitions {
       proxy,
     }: TileTransitionTiles,
   ): TileTransitionDraw[] {
-    const target = new Set(chosen);
+    const target = this.target;
+    target.clear();
+    for (const key of chosen) target.add(key);
     const entries = this.entries;
     // Fills chosen now, and what each is drawn from: counted as in, and drawable.
-    const proxyNow = new Map<number, number>();
+    const proxyNow = this.proxyNow;
+    proxyNow.clear();
     if (proxy) {
       for (const key of target) {
         const source = proxy(key);
@@ -226,7 +271,8 @@ export class TileTransitions {
     const blank = (key: number) => !!isBlank?.(key);
 
     // Every ancestor of what is chosen: where chosen tiles may lie under a drawn one.
-    const chosenAbove = new Set<number>();
+    const chosenAbove = this.chosenAbove;
+    chosenAbove.clear();
     for (const key of target) {
       let at = key;
       for (let depth = tileDepth(key); depth > 0; depth--) {
@@ -246,7 +292,8 @@ export class TileTransitions {
     };
     // Stand-ins: tiles drawn whose area the chosen tiles ready do not yet cover. They stay
     // drawn; the chosen tiles under them wait.
-    const standIns = new Set<number>();
+    const standIns = this.standIns;
+    standIns.clear();
     entries.forEach((entry, key) => {
       if (entry.held || !isIn(key) || ready(key)) return;
       let chosenAncestor: number | null = null;
@@ -267,18 +314,38 @@ export class TileTransitions {
         if (!chosenCovers(key)) standIns.add(key);
       }
     });
+    let standInShallowest = Infinity;
+    let standInDeepest = -1;
+    standIns.forEach(key => {
+      const depth = tileDepth(key);
+      if (depth < standInShallowest) standInShallowest = depth;
+      if (depth > standInDeepest) standInDeepest = depth;
+    });
     const underStandIn = (key: number) => {
       if (standIns.size === 0) return false;
-      let at = key;
-      for (let depth = tileDepth(key); depth > 0; depth--) {
-        at = tileParent(at);
-        if (standIns.has(at)) return true;
+      // Only the depths stand-ins lie at can hold one: its ancestor there, from its column and
+      // row (tileParent's halvings at once), not every level walked (until 2026-12-14, a fifth
+      // of an overlay's update).
+      const depth = tileDepth(key);
+      const high = Math.min(standInDeepest, depth - 1);
+      if (high < standInShallowest) return false;
+      const column = tileColumn(key);
+      const row = tileRow(key);
+      for (let at = high; at >= standInShallowest; at--) {
+        const scale = 2 ** (depth - at);
+        if (
+          standIns.has(
+            tileKey(at, Math.floor(column / scale), Math.floor(row / scale)),
+          )
+        )
+          return true;
       }
       return false;
     };
 
     // Every ancestor of what is drawn: where to look for tiles to hold on a merge.
-    const above = new Set<number>();
+    const above = this.above;
+    above.clear();
     for (const key of entries.keys()) {
       let at = key;
       for (let depth = tileDepth(key); depth > 0; depth--) {
@@ -296,8 +363,10 @@ export class TileTransitions {
         if (!covered(tileChild(key, c), levels - 1)) return false;
       return true;
     };
+    // The tiles drawn under `key`, not held: into the update's own list, read before the next.
     const heldUnder = (key: number) => {
-      const found: number[] = [];
+      const found = this.found;
+      found.length = 0;
       entries.forEach((entry, drawn) => {
         if (drawn === key || entry.held) return;
         let at = drawn;
@@ -330,6 +399,7 @@ export class TileTransitions {
             start: -Infinity,
             held: false,
             proxy: null,
+            draw: null,
           });
         }
         continue;
@@ -351,10 +421,11 @@ export class TileTransitions {
           start: now,
           held: false,
           proxy: null,
+          draw: null,
         });
         continue;
       }
-      const under = above.has(key) ? heldUnder(key) : [];
+      const under = above.has(key) ? heldUnder(key) : NONE;
       if (under.length > 0 && this.duration > 0 && covered(key, 8)) {
         for (const drawn of under) {
           const entry = entries.get(drawn)!;
@@ -370,6 +441,7 @@ export class TileTransitions {
         start: this.fadeIn && under.length === 0 ? now : -Infinity,
         held: false,
         proxy: null,
+        draw: null,
       });
     }
 
@@ -413,9 +485,9 @@ export class TileTransitions {
         return;
       }
       let holding = false;
-      for (const entry of entries.values()) {
+      entries.forEach(entry => {
         if (entry.held && entry.from === key) holding = true;
-      }
+      });
       if (now >= until || !holding) {
         this.waiting.delete(key);
         entries.set(key, {
@@ -423,13 +495,17 @@ export class TileTransitions {
           start: -Infinity,
           held: false,
           proxy: null,
+          draw: null,
         });
       }
     });
 
-    // What to draw, and what to keep in.
-    const draw: TileTransitionDraw[] = [];
-    const keep = new Set<number>();
+    // What to draw, and what to keep in: the same list and draw objects as the last update's,
+    // written again.
+    const draw = this.drawn;
+    draw.length = 0;
+    const keep = this.keeping;
+    keep.clear();
     let busy = this.waiting.size > 0;
     entries.forEach((entry, key) => {
       if (!isIn(key)) return;
@@ -457,13 +533,16 @@ export class TileTransitions {
       if (filled) keep.add(entry.proxy!);
       if (from !== null) keep.add(from);
       if (!ready(key) && !filled) keep.add(key);
-      draw.push(
-        filled
-          ? { key, from, blend, proxy: entry.proxy! }
-          : { key, from, blend },
-      );
+      const out = (entry.draw ??= { key, from, blend, proxy: undefined });
+      out.key = key;
+      out.from = from;
+      out.blend = blend;
+      out.proxy = filled ? entry.proxy! : undefined;
+      draw.push(out);
     });
-    this.kept = [...keep];
+    const kept = this.kept;
+    kept.length = 0;
+    keep.forEach(key => kept.push(key));
     this.busy = busy;
     return draw;
   }

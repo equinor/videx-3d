@@ -7,7 +7,7 @@ import {
   type Material,
 } from 'three';
 import { tileDepth } from '../../sdk/tiles/tile-keys';
-import { tileOffsetIn } from '../../sdk/tiles/tile-transitions';
+import { tileOffsetInto } from '../../sdk/tiles/tile-transitions';
 import {
   DataTileDrawList,
   type DataTileBatch,
@@ -25,9 +25,26 @@ export function geoTileAcross(
   tile: number,
   key: number,
 ): [u: number, v: number, scale: number] {
-  if (tileDepth(key) <= tileDepth(tile)) return tileOffsetIn(tile, key);
-  const [u, v, scale] = tileOffsetIn(key, tile);
-  return [-u / scale, -v / scale, 1 / scale];
+  return geoTileAcrossInto(tile, key, [0, 0, 0]);
+}
+
+const within = [0, 0, 0];
+
+/** {@link geoTileAcross} into `out` from `at`, nothing made (for what runs every frame). Returns `out`. */
+export function geoTileAcrossInto<T extends { [index: number]: number }>(
+  tile: number,
+  key: number,
+  out: T,
+  at = 0,
+): T {
+  if (tileDepth(key) <= tileDepth(tile))
+    return tileOffsetInto(tile, key, out, at);
+  tileOffsetInto(key, tile, within);
+  const scale = within[2];
+  out[at] = -within[0] / scale;
+  out[at + 1] = -within[1] / scale;
+  out[at + 2] = 1 / scale;
+  return out;
 }
 
 // Rows the draws texture holds at first; doubled as needed, up to the most draws.
