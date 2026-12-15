@@ -802,6 +802,12 @@ export const GeoTileLayer = ({
             fromAcross[2] = 1;
           }
           const clip = tileOffsetInto(square, tile, offsets.clip);
+          // Cut only inside the relief square: at its own edges its triangles end anyway. With
+          // MSAA a pixel partly covered there is shaded at its centre, off the triangle, its
+          // place across the square extrapolated past 0 or 1, so a cut there left the pixels
+          // along every square's edge to neither draw (faint lines across the drape).
+          const clipEnd = clip[0] + clip[2];
+          const clipSouth = clip[1] + clip[2];
           mirrorRow[0] = triangles.row;
           mirrorRow[1] = slot;
           mirrorRow[2] = blend;
@@ -814,10 +820,10 @@ export const GeoTileLayer = ({
           mirrorRow[9] = fromAcross[1];
           mirrorRow[10] = 0;
           mirrorRow[11] = 0;
-          mirrorRow[12] = clip[0];
-          mirrorRow[13] = clip[1];
-          mirrorRow[14] = clip[0] + clip[2];
-          mirrorRow[15] = clip[1] + clip[2];
+          mirrorRow[12] = clip[0] <= 0 ? -1 : clip[0];
+          mirrorRow[13] = clip[1] <= 0 ? -1 : clip[1];
+          mirrorRow[14] = clipEnd >= 1 ? 2 : clipEnd;
+          mirrorRow[15] = clipSouth >= 1 ? 2 : clipSouth;
           if (mirror!.add(triangles, mirrorRow)) continue;
         }
         // Lying on no relief draw: flat.

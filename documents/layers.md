@@ -208,6 +208,10 @@ draw: the relief draw's triangles, reading its row (`uDataDraws`) for where ever
 it (`geoTileAcross`), its blend from the tile it replaces, and the part of the relief tile's
 grid it keeps, the rest discarded after the samples. Parts that meet keep the same edge values,
 so every pixel is drawn once. Skirts collapse onto their edges: the layer is not drawn down them.
+Only cuts inside a relief square discard: along the square's own edges the part is left open
+(its triangles end there anyway). With MSAA a pixel the edge passes through is shaded at its
+centre, off the triangle, its place across the square extrapolated just past it, so a cut there
+left those pixels to neither square: faint lines along every square's edge (2026-12-15).
 Where no relief draw is under it, flat at `height`, as below. The layer keeps its own tiles,
 chosen by its texels on screen, its material and its options. A layer tile finer than the
 relief square under it draws that square's triangles whole and discards all but its part: a

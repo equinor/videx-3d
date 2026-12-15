@@ -28,7 +28,8 @@ attribute float skirt;
 // (GeoTileDataMirror): 0 the relief's row, the layer tile's slot, its blend and the slot of the
 // tile it blends from; 1 where the relief tile's grid lies across the layer tile (an offset, then
 // a scale) and the scale across the tile it blends from; 2 that one's offset; 3 the part of the
-// relief tile's grid kept (west, north, east, south, 0 to 1 across it).
+// relief tile's grid kept (west, north, east, south, 0 to 1 across it; -1 and 2 where it runs
+// to the square's own edge, which is never cut).
 uniform highp sampler2D uDataDraws;
 uniform highp sampler2D uGeoTileDraws;
 uniform float uReliefTileCells;

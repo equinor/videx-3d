@@ -1666,13 +1666,15 @@ start. Measured is marked so; the rest is a suspicion until checked.
     maps), the per-pixel path kept for layers worked out per pixel (graticule, checkerboard) until
     their derivatives have an answer.
 - **Lines across the draped checkerboard** (the `GeoTileLayer` story): faint straight lines
-  along tile edges, darker on the coloured cells. The same at 011459dd (pixel for pixel), so not
-  from steps 9–10. Not looked into. They look like pixels left out (the background showing) rather
-  than drawn twice (which would be more opaque). Suspects, unchecked: the parts of a layer tile
-  over relief squares meeting at the clip (`vGeoTileClip`: discarded below its start, at or past
-  its end) with `vGeoTileLocal` rounding differently in two draws; flat squares beside mirrored
-  ones. Start top-down (`polar` 2) at Volve, draped against `drape` off: if only draped, the
-  mirror's parts; `seamAudit.frame()` counts `lines`.
+  along tile edges, darker on the coloured cells. **Fixed (2026-12-15): MSAA.** Each draped
+  draw discarded outside its part of the relief square (`vGeoTileClip`), at the square's own
+  edges too. With MSAA a pixel the edge passes through is shaded at its centre, off the
+  triangle, `vGeoTileLocal` extrapolated just past 0 or 1, so both squares discarded it. Now
+  only cuts inside a square discard (the clip open, -1 or 2, along its own edges). Line pixels
+  (`seamAudit.frame`, the layer alone, top-down; what is left is the pattern's and the
+  outlines' own edges): the checkerboard following at 2, 5993 / 6061 → 1442 / 1452; the
+  overlay polygons by texels, 4285 / 3887 → 2226 / 1829; the per-pixel polygons, 3389 /
+  3433 → 1315 / 1367. The square-edge lines are gone from the shots.
 
 ### Per-frame cost on the move (2026-12-14)
 
@@ -1933,8 +1935,9 @@ coordinates.
    - **The look:** sharp edges and outlines at 12 and 60 km from above, at 15 km oblique and
      at a grazing angle (no dashes), and at 250 km. Where discoveries overlap, both fills and
      both outlines show; the overlay tiles drew the inner one as a broken outline with no
-     fill. Faint straight lines across fills along the relief's squares' borders show in both
-     ways alike: the drape's, not this.
+     fill. Faint straight lines across fills along the relief's squares' borders showed in both
+     ways alike: the drape's clip under MSAA, fixed since ("Lines across the draped
+     checkerboard").
    - **CPU on the move** (the earth orbit, 1860 × 1265; the machine busier than in the
      morning: the frame without layers 9.6 ms, not 4.2, so only the layers' units compare):
      the layer's unit 5.96 / 12.84 ms a frame by its texels, 1.91 / 2.94 following at 0, 0.83 /

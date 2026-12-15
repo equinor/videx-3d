@@ -38,7 +38,9 @@ varying float vGeoTileGround;
 #ifdef GEO_TILE_DATA
 // Draped on the data tiles (geo-tile-data-vertex.glsl): across the relief tile's grid, and the
 // part of it this draw keeps (west, north, east, south). Neighbouring draws keep parts that meet
-// on the same values, so every pixel is drawn once.
+// on the same values, so every pixel is drawn once. Open (-1, 2) along the relief square's own
+// edges: a cut there would leave MSAA's edge pixels, shaded at their centre off the triangle, to
+// neither square.
 varying vec2 vGeoTileLocal;
 flat varying vec4 vGeoTileClip;
 #endif
