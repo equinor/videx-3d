@@ -52,6 +52,8 @@ Stories: `Components/Layers/GeoLayers` (the Norwegian continental shelf's discov
 `Discoveries` and `Discoveries (World only)`), `Components/Layers/Pipelines` (its pipelines
 and facilities on the seabed, `On the seabed` and `To the coast`), `Components/Geo layers/GeoLines
 and GeoPoints` (the same pipelines and facilities drawn per pixel, `On the seabed` and `From afar`),
+`Components/Geo layers/GeoJsonLayer` (`Sodir`: the shelf's structural elements, fields, faults and
+wellbores; `Natural Earth`: northern Europe's countries, rivers and towns in one collection),
 `Components/Layers/Tracks` (`Ships`) and `Components/Layers/Graticule` (with a `Scenery`, in a
 `World` alone, and with no relief).
 
@@ -63,6 +65,7 @@ and GeoPoints` (the same pipelines and facilities drawn per pixel, `On the seabe
 | `GeoPolygons` | polygons, filled, patterned and outlined | their edges per geographic square, worked out per pixel |
 | `GeoLines` | lines a width in pixels, with a casing, dashes and caps | the same, their edges and their distance along the line |
 | `GeoPoints` | points as shapes a size in pixels, thinned as the view zooms out | the same, each point listed in the cells it reaches |
+| `GeoJsonLayer` | GeoJSON of any mix of kinds, a style for each kind | the same: all kinds in one layer's cells |
 | `GeoGraticule` | lines on the Earth: latitude and longitude, the UTM zones, the nautical time zones, and their names | a `GeoTileLayer` with no data: each pixel's lines worked out from where it lies |
 | `GeoTubes` | lines as 3D tubes on the ground, their diameter as built (exaggerated), never thinner than a few pixels | one instanced tube, a segment per instance, nodes laid about the camera |
 | `GeoSymbols` | points as 3D symbols of any geometry, standing on the ground, their size as built (exaggerated), never narrower than a few pixels | one instanced mesh (`Symbols`) |
@@ -522,6 +525,13 @@ texel each). Styles are 4 texels a feature.
   squeezes a square more, strokes and points are drawn smaller, the same on both sides of a square's
   edge (`uGeoVectorMargin`), rather than cut off at their cells' edges.
 
+- **GeoJSON** (`GeoJsonLayer`): any mix of kinds in one layer, each with its own style, one for all
+  or per feature (`polygons`, `lines`, `points`), `false` leaving a kind out; every kind drawn by
+  default. `filter` chooses the features, `pointSpacing` and `pointPriority` thin its points. Single
+  and multi-part geometries alike; a `GeometryCollection` is not drawn. Polygons' fills lie under
+  every line and point, which are drawn in the data's order. Several layers draw in the order they
+  are mounted (draped, in the overlay's `renderOrder`).
+
 For lines and points sized in metres, standing in the scene, use `GeoTubes` and `GeoSymbols`. Not on
 the minimap yet (`GeoMapLines`, `GeoMapSymbols` take their own styles).
 
@@ -597,6 +607,12 @@ some with none; the script joins each end to its facility within 60 km (the land
 terminals onshore too), draws a route missing straight between its facilities, and makes up a
 hub at Volve with lines to Navion Saga and Sleipner A (`joinNearestEnd`, `greatCircleSteps`).
 The minimap draws the same two files: one dataset, whatever draws it.
+
+For `GeoJsonLayer` (`npm run generate-overlays -- <names>` makes only those named): from Sodir,
+`wellbores` (every wellbore's top, 9 831 points, 2.1 MB), `fields` (141), `faults` (faults and
+boundaries, 3 590 lines) and `structural-elements` (263); from Natural Earth (public domain, 1:50m),
+`natural-earth`: the countries, rivers and populated places touching northern Europe in one
+collection, each feature's `layer` saying which. Served by Storybook, not part of the package.
 
 ## Labels: `GeoLabels`
 

@@ -1,0 +1,528 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useCallback } from 'react';
+import type { GeoFeature } from '../../sdk/layers/geo-features';
+import { useDemoCollection } from '../../storybook/components/demo-pipelines';
+import { orderControls } from '../../storybook/components/order-controls';
+import {
+  reportReliefProgress,
+  SCENERY_DEMO_RELIEF_LAYERS,
+  sceneryReliefBaseArgs,
+  sceneryReliefBaseArgTypes,
+  type SceneryReliefBaseArgs,
+} from '../../storybook/components/scenery-controls';
+import { demoFrame } from '../../storybook/data/demo-crs';
+import { Canvas3dDecorator } from '../../storybook/decorators/canvas-3d-decorator';
+import { DataProviderDecorator } from '../../storybook/decorators/data-provider-decorator';
+import { GeneratorsProviderDecorator } from '../../storybook/decorators/generators-provider-decorator';
+import { SceneryGenerators } from '../../storybook/decorators/scenery-generators';
+import { Scenery } from '../Scenery/Scenery';
+import { ScenerySea } from '../Scenery/ScenerySea';
+import { SceneryStage } from '../Scenery/SceneryStage';
+import { World } from '../World/World';
+import { GeoJsonLayer } from './GeoJsonLayer';
+import type { GeoLineStyle } from './GeoLines';
+import type { GeoPointStyle } from './GeoPoints';
+import type { GeoPolygonStyle } from './GeoPolygons';
+import { GeoRelief } from './GeoRelief';
+import type { GeoTileSide } from './GeoTileLayer';
+
+// GeoJSON drawn per pixel (GeoJsonLayer): the Norwegian continental shelf's structural elements,
+// fields, faults and wellbores (Sodir, NLOD 2.0), and the countries, rivers and towns of northern
+// Europe in one collection (Natural Earth, public domain). `npm run generate-overlays`.
+
+const LEVEL = 0;
+const DEPTH = 100;
+const STAGE_BOUNDS: [number, number, number, number] = [
+  -8000, -8000, 8000, 8000,
+];
+
+type Structure = {
+  name: string;
+  level: number;
+  topography: string;
+  age: string | null;
+};
+type Field = { name: string; status: string; hcType: string };
+type Fault = { theme: string; legend: string };
+type Wellbore = {
+  name: string;
+  type: string;
+  purpose: string;
+  content: string | null;
+  status: string;
+  year: number | null;
+};
+type NaturalEarth = {
+  layer: 'country' | 'river' | 'place';
+  name: string;
+  color?: number;
+  rank?: number;
+  kind?: string;
+  population?: number;
+};
+
+// The structural elements by what they are: basins hatched, highs dotted, terraces hatched the
+// other way, platforms plain.
+const TOPOGRAPHY: Record<string, GeoPolygonStyle> = {
+  'Deep Cretaceous Basin': { fill: '#1c7ed6', pattern: 'hatch' },
+  'Shallow Cretaceous Basin in Platform': {
+    fill: '#74c0fc',
+    pattern: 'hatch',
+    patternSpacing: 12,
+  },
+  'Pre-Jurassic Basin in Platform': { fill: '#0ca678', pattern: 'crosshatch' },
+  'Cretaceous High': { fill: '#a0522d', pattern: 'dots' },
+  'Palaeozoic High in Platform': { fill: '#e8590c', pattern: 'dots' },
+  'Terraces and Intra-Basinal Elevations': {
+    fill: '#c9a227',
+    pattern: 'hatch',
+    patternAngle: 135,
+  },
+  Platform: { fill: '#868e96' },
+  'Marginal Volcanic High': { fill: '#e03131', pattern: 'crosshatch' },
+  Volcanics: { fill: '#e03131', pattern: 'crosshatch' },
+};
+const HC_COLORS: Record<string, string> = {
+  OIL: '#2fbf4a',
+  GAS: '#e5383b',
+  'OIL/GAS': '#f59f00',
+  'GAS/CONDENSATE': '#c44dff',
+  'OIL/CONDENSATE': '#82c91e',
+};
+const CONTENT_COLORS: Record<string, string> = {
+  OIL: '#2fbf4a',
+  GAS: '#e5383b',
+  'OIL/GAS': '#f59f00',
+  'GAS/CONDENSATE': '#c44dff',
+  'OIL/GAS/CONDENSATE': '#f59f00',
+  DRY: '#dee2e6',
+  WATER: '#4dabf7',
+};
+// Natural Earth's seven map colours, muted.
+const MAP_COLORS = [
+  '#a9c6a0',
+  '#e3c98f',
+  '#d9a3a3',
+  '#a3b8d9',
+  '#c9b3d9',
+  '#e0b48a',
+  '#b3d1c4',
+];
+
+type JsonArgs = {
+  relief: boolean;
+  sea: boolean;
+  drape: boolean;
+  height: number;
+  side: GeoTileSide;
+  opacity: number;
+  dataset: 'sodir' | 'natural-earth';
+  structures: boolean;
+  structureLevel: 'all' | '2' | '3';
+  patternOpacity: number;
+  fields: boolean;
+  faults: boolean;
+  wellbores: boolean;
+  pointSpacing: number;
+  points: boolean;
+} & SceneryReliefBaseArgs;
+
+const SodirLayers = ({
+  structures,
+  structureLevel,
+  patternOpacity,
+  fields,
+  faults,
+  wellbores,
+  pointSpacing,
+  placed,
+}: Pick<
+  JsonArgs,
+  | 'structures'
+  | 'structureLevel'
+  | 'patternOpacity'
+  | 'fields'
+  | 'faults'
+  | 'wellbores'
+  | 'pointSpacing'
+> & { placed: object }) => {
+  const structureData = useDemoCollection<Structure>(
+    '/data/overlays/structural-elements.json',
+  );
+  const fieldData = useDemoCollection<Field>('/data/overlays/fields.json');
+  const faultData = useDemoCollection<Fault>('/data/overlays/faults.json');
+  const wellboreData = useDemoCollection<Wellbore>(
+    '/data/overlays/wellbores.json',
+  );
+
+  const structureStyle = useCallback(
+    (f: GeoFeature<Structure>): GeoPolygonStyle => ({
+      fillOpacity: 0.15,
+      strokeOpacity: 0.8,
+      strokeWidth: 1,
+      patternOpacity,
+      ...(TOPOGRAPHY[f.properties.topography] ?? { fill: '#adb5bd' }),
+    }),
+    [patternOpacity],
+  );
+  const structureFilter = useCallback(
+    (f: GeoFeature<Structure>) =>
+      structureLevel === 'all' || String(f.properties.level) === structureLevel,
+    [structureLevel],
+  );
+  const fieldStyle = useCallback(
+    (f: GeoFeature<Field>): GeoPolygonStyle => ({
+      fill: HC_COLORS[f.properties.hcType] ?? '#999999',
+      fillOpacity: 0.55,
+      strokeWidth: 1.5,
+      pattern: f.properties.status === 'Shut down' ? 'crosshatch' : undefined,
+      patternColor: '#1b1b1b',
+      patternOpacity: 0.5,
+    }),
+    [],
+  );
+  // Faults thin and dark; the elements' borders and other boundaries dashed.
+  const faultStyle = useCallback((f: GeoFeature<Fault>): GeoLineStyle => {
+    const theme = f.properties.theme?.trim();
+    if (theme === 'faults' || theme === 'Borders and faults')
+      return { color: '#212529', width: theme === 'faults' ? 1 : 1.75 };
+    if (theme === 'Geol. boundaries')
+      return { color: '#7048e8', width: 1.25, dash: [6, 4] };
+    return { color: '#495057', width: 1, dash: [3, 3] };
+  }, []);
+  // Exploration wells triangles, development circles, the rest crosses; by what they found.
+  const wellboreStyle = useCallback(
+    (f: GeoFeature<Wellbore>): GeoPointStyle => {
+      const { type, content } = f.properties;
+      return {
+        shape:
+          type === 'EXPLORATION'
+            ? 'triangle'
+            : type === 'DEVELOPMENT'
+              ? 'circle'
+              : 'cross',
+        color: CONTENT_COLORS[content ?? ''] ?? '#ced4da',
+        size: type === 'EXPLORATION' ? 4.5 : 3,
+        outline: '#1b1b1b',
+      };
+    },
+    [],
+  );
+  // Exploration first, wildcats before appraisals; then development.
+  const wellborePriority = useCallback(
+    (f: GeoFeature<Wellbore>) =>
+      f.properties.type === 'EXPLORATION'
+        ? f.properties.purpose === 'WILDCAT'
+          ? 3
+          : 2
+        : f.properties.type === 'DEVELOPMENT'
+          ? 1
+          : 0,
+    [],
+  );
+
+  return (
+    <>
+      {structures && (
+        <GeoJsonLayer
+          data={structureData}
+          polygons={structureStyle}
+          filter={structureFilter}
+          {...placed}
+        />
+      )}
+      {fields && (
+        <GeoJsonLayer data={fieldData} polygons={fieldStyle} {...placed} />
+      )}
+      {faults && (
+        <GeoJsonLayer data={faultData} lines={faultStyle} {...placed} />
+      )}
+      {wellbores && (
+        <GeoJsonLayer
+          data={wellboreData}
+          points={wellboreStyle}
+          pointSpacing={pointSpacing}
+          pointPriority={wellborePriority}
+          {...placed}
+        />
+      )}
+    </>
+  );
+};
+
+const NaturalEarthLayer = ({
+  pointSpacing,
+  points,
+  placed,
+}: Pick<JsonArgs, 'pointSpacing' | 'points'> & { placed: object }) => {
+  const data = useDemoCollection<NaturalEarth>(
+    '/data/overlays/natural-earth.json',
+  );
+  const polygons = useCallback(
+    (f: GeoFeature<NaturalEarth>): GeoPolygonStyle => ({
+      fill: MAP_COLORS[((f.properties.color ?? 1) - 1) % MAP_COLORS.length],
+      fillOpacity: 0.45,
+      stroke: '#ffffff',
+      strokeWidth: 1,
+    }),
+    [],
+  );
+  // The larger rivers wider.
+  const lines = useCallback(
+    (f: GeoFeature<NaturalEarth>): GeoLineStyle => ({
+      color: '#4dabf7',
+      width: Math.max(0.75, 2.5 - 0.25 * (f.properties.rank ?? 5)),
+    }),
+    [],
+  );
+  // Capitals squares, towns circles by their size.
+  const pointStyle = useCallback(
+    (f: GeoFeature<NaturalEarth>): GeoPointStyle => {
+      const capital = f.properties.kind?.startsWith('Admin-0 capital');
+      const people = f.properties.population ?? 1e5;
+      return {
+        shape: capital ? 'square' : 'circle',
+        color: capital ? '#ffffff' : '#ffd43b',
+        size: capital ? 4 : Math.min(4, Math.max(2, Math.log10(people) - 3)),
+        outline: '#1b1b1b',
+      };
+    },
+    [],
+  );
+  const priority = useCallback(
+    (f: GeoFeature<NaturalEarth>) => f.properties.population ?? 0,
+    [],
+  );
+  return (
+    <GeoJsonLayer
+      data={data}
+      polygons={polygons}
+      lines={lines}
+      points={points ? pointStyle : false}
+      pointSpacing={pointSpacing}
+      pointPriority={priority}
+      {...placed}
+    />
+  );
+};
+
+const JsonStory = ({
+  relief,
+  sea,
+  reliefBaseDepth,
+  drape,
+  height,
+  side,
+  opacity,
+  dataset,
+  structures,
+  structureLevel,
+  patternOpacity,
+  fields,
+  faults,
+  wellbores,
+  pointSpacing,
+  points,
+}: JsonArgs) => {
+  const layers = relief ? SCENERY_DEMO_RELIEF_LAYERS : [];
+  const placed = { drape, height, side, opacity, water: 'clear' as const };
+  return (
+    <World frame={demoFrame}>
+      <SceneryGenerators>
+        <Scenery>
+          <ScenerySea level={LEVEL} depth={DEPTH} water={sea} />
+          <SceneryStage boundary={STAGE_BOUNDS} />
+          <GeoRelief
+            layers={layers}
+            depth={DEPTH}
+            color={{ ramp: 'terrain' }}
+            baseDepth={reliefBaseDepth}
+            onProgress={reportReliefProgress}
+          />
+          {dataset === 'sodir' ? (
+            <SodirLayers
+              structures={structures}
+              structureLevel={structureLevel}
+              patternOpacity={patternOpacity}
+              fields={fields}
+              faults={faults}
+              wellbores={wellbores}
+              pointSpacing={pointSpacing}
+              placed={placed}
+            />
+          ) : (
+            <NaturalEarthLayer
+              pointSpacing={pointSpacing}
+              points={points}
+              placed={placed}
+            />
+          )}
+        </Scenery>
+      </SceneryGenerators>
+    </World>
+  );
+};
+
+/**
+ * GeoJSON of any kind drawn per pixel by `GeoJsonLayer`: each kind with a style of its own,
+ * per feature here, on the relief (`drape`) or flat at a height.
+ *
+ * - **Sodir**: the Norwegian continental shelf (NLOD 2.0), a `GeoJsonLayer` per file. Its
+ *   structural elements patterned by what they are (deep basins hatched blue, shallow ones wider,
+ *   highs dotted, terraces hatched the other way, platforms plain), its fields filled by what they
+ *   hold (shut down crosshatched), its faults (dark) and other boundaries (dashed), and its 9 831
+ *   wellbores (exploration triangles, development circles, others crosses; coloured by what they
+ *   found), thinned as you zoom out, exploration kept first.
+ * - **Natural Earth**: northern Europe's countries, rivers and towns in one collection, one
+ *   layer: polygons, lines and points each styled by its own function (capitals squares, towns by
+ *   their population, kept first where thinned).
+ */
+const meta = {
+  title: 'Components/Geo layers/GeoJsonLayer',
+  component: JsonStory,
+  decorators: [
+    Canvas3dDecorator,
+    GeneratorsProviderDecorator,
+    DataProviderDecorator,
+  ],
+  parameters: {
+    scale: 1000,
+    far: 5000000,
+    autoClear: true,
+    cameraPosition: [60000, 220000, 160000],
+    cameraTarget: [60000, -DEPTH, 0],
+    ownLighting: () => true,
+  },
+  ...orderControls<JsonArgs>(
+    {
+      args: {
+        relief: true,
+        sea: true,
+        ...sceneryReliefBaseArgs,
+        drape: true,
+        height: 0,
+        side: 'both',
+        opacity: 1,
+        dataset: 'sodir',
+        structures: true,
+        structureLevel: '3',
+        patternOpacity: 0.6,
+        fields: true,
+        faults: true,
+        wellbores: true,
+        pointSpacing: 10,
+        points: true,
+      },
+      argTypes: {
+        relief: {
+          description: 'The relief (`GeoRelief`) the layers are draped on.',
+          table: { category: 'Scene' },
+        },
+        sea: {
+          description: 'The sea\u2019s water (`ScenerySea`\u2019s `water`).',
+          table: { category: 'Scene' },
+        },
+        reliefBaseDepth: {
+          ...sceneryReliefBaseArgTypes('relief').reliefBaseDepth,
+          table: { category: 'Scene' },
+        },
+        drape: {
+          description:
+            'On the relief (`drape`), composited into its colour; off, flat at `height`.',
+          table: { category: 'Layers' },
+        },
+        height: {
+          control: { type: 'range', min: -4000, max: 2000, step: 10 },
+          description: 'Metres over the sea\u2019s level, flat.',
+          table: { category: 'Layers' },
+          if: { arg: 'drape', truthy: false },
+        },
+        side: {
+          control: 'inline-radio',
+          options: ['front', 'back', 'both'],
+          description: 'Flat: seen from above, from below, or both.',
+          table: { category: 'Layers' },
+          if: { arg: 'drape', truthy: false },
+        },
+        opacity: {
+          control: { type: 'range', min: 0, max: 1, step: 0.05 },
+          table: { category: 'Layers' },
+        },
+        dataset: {
+          control: 'inline-radio',
+          options: ['sodir', 'natural-earth'],
+          description:
+            'Sodir\u2019s shelf, a layer per file; or Natural Earth\u2019s northern Europe, polygons, lines and points in one collection and one layer.',
+          table: { category: 'Data' },
+        },
+        structures: {
+          description:
+            'The structural elements (polygons), patterned by their topography.',
+          table: { category: 'Sodir' },
+          if: { arg: 'dataset', eq: 'sodir' },
+        },
+        structureLevel: {
+          control: 'inline-radio',
+          options: ['all', '2', '3'],
+          description:
+            'Their level: 2 the regions, 3 the elements in them (`filter`); all, overlapping.',
+          table: { category: 'Sodir' },
+          if: { arg: 'dataset', eq: 'sodir' },
+        },
+        patternOpacity: {
+          control: { type: 'range', min: 0, max: 1, step: 0.05 },
+          table: { category: 'Sodir' },
+          if: { arg: 'dataset', eq: 'sodir' },
+        },
+        fields: {
+          description:
+            'The fields (polygons), by what they hold; shut down crosshatched.',
+          table: { category: 'Sodir' },
+          if: { arg: 'dataset', eq: 'sodir' },
+        },
+        faults: {
+          description:
+            'Faults (dark) and the elements\u2019 borders and other boundaries (dashed): lines.',
+          table: { category: 'Sodir' },
+          if: { arg: 'dataset', eq: 'sodir' },
+        },
+        wellbores: {
+          description:
+            'Every wellbore\u2019s top (points): exploration triangles, development circles, the rest crosses; by what they found.',
+          table: { category: 'Sodir' },
+          if: { arg: 'dataset', eq: 'sodir' },
+        },
+        pointSpacing: {
+          control: { type: 'range', min: 0, max: 40, step: 1 },
+          description:
+            'Points thinned as you zoom out, about this many pixels apart (0: all).',
+          table: { category: 'Data' },
+        },
+        points: {
+          description: 'The towns (points), in the same layer.',
+          table: { category: 'Natural Earth' },
+          if: { arg: 'dataset', eq: 'natural-earth' },
+        },
+      },
+    },
+    'alphabetical',
+  ),
+} satisfies Meta<typeof JsonStory>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+/** The shelf about the demo field: structural elements, fields, faults and wellbores. */
+export const Sodir: Story = {
+  name: 'Sodir',
+};
+
+/** Northern Europe from about 2000 km: countries, rivers and towns in one collection. */
+export const NaturalEarth: Story = {
+  name: 'Natural Earth',
+  args: { dataset: 'natural-earth', pointSpacing: 24 },
+  parameters: {
+    cameraPosition: [300000, 2200000, 1400000],
+    cameraTarget: [300000, -DEPTH, -600000],
+  },
+};

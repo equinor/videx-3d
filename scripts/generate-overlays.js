@@ -23,6 +23,21 @@
  *     lines to Navion Saga, its storage ship, and Sleipner A, and Navion Saga (removed
  *     since) added back to the facilities.
  *
+ * - `wellbores.json`: every wellbore's top (layer 201), with its type, purpose, content and
+ *   status: 9 895 points, for `GeoPoints`' thinning.
+ * - `fields.json`: the fields, by status (layer 502).
+ * - `faults.json`: faults and boundaries (layer 702), lines.
+ * - `structural-elements.json`: the shelf's structural elements (layer 704): highs, basins,
+ *   platforms.
+ *
+ * From Natural Earth (public domain), `natural-earth.json`: the countries, rivers and populated
+ * places of northern Europe (1:50m) in one collection, its features' `layer` saying which (the
+ * GeoJsonLayer's mixed example).
+ *
+ * Each file is made by its name; none given, all of them:
+ *
+ *   npm run generate-overlays -- wellbores natural-earth
+ *
  * A minimap draws the same files (its twins of the scene's layers — `GeoMapLines`,
  * `GeoMapSymbols` — thin them as they draw, and filter).
  */
@@ -87,6 +102,37 @@ const PIPELINE_FIELDS = {
   fclNpdidFacilityTo: 'toId',
   pplFactPageUrl: 'url',
 };
+
+const WELLBORE_FIELDS = {
+  wlbWellboreName: 'name',
+  wlbWellType: 'type',
+  wlbPurpose: 'purpose',
+  wlbContent: 'content',
+  wlbStatus: 'status',
+  wlbEntryYear: 'year',
+  wlbField: 'field',
+};
+const FIELD_FIELDS = {
+  fldName: 'name',
+  fldCurrentActivitySatus: 'status',
+  fldHcType: 'hcType',
+  cmpLongName: 'operator',
+  fldDiscoveryYear: 'year',
+};
+const FAULT_FIELDS = { TEMA_DEF: 'theme', LEGEND2: 'legend' };
+const STRUCTURE_FIELDS = {
+  NAME: 'name',
+  LEVEL: 'level',
+  TOPOGRAPHY: 'topography',
+  AGE: 'age',
+};
+
+const NATURAL_EARTH =
+  'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson';
+const NATURAL_EARTH_CREDIT =
+  'Made with Natural Earth: free vector and raster map data at naturalearthdata.com (public domain).';
+// Northern Europe and its seas: what touches this box is kept, whole.
+const NATURAL_EARTH_BOX = [-15, 48, 40, 75];
 
 async function fetchLayer(layer, fields, { where = '1=1', all = false } = {}) {
   const features = [];
@@ -252,46 +298,150 @@ function write(id, features, attribution) {
 
 fs.mkdirSync(OUTPUT, { recursive: true });
 
-write('discoveries', await fetchLayer(504, DISCOVERY_FIELDS), SODIR_CREDIT);
+// The files asked for by name, or all of them.
+const wanted = new Set(process.argv.slice(2));
+const want = id => wanted.size === 0 || wanted.has(id);
+
+if (want('discoveries'))
+  write('discoveries', await fetchLayer(504, DISCOVERY_FIELDS), SODIR_CREDIT);
 
 const validPoint = f =>
   f.geometry?.type === 'Point' &&
   f.geometry.coordinates.length >= 2 &&
   f.geometry.coordinates.every(value => Number.isFinite(value));
-// Some have no place (Øygarden Energipark, movable rigs): left out.
-const facilities = (await fetchLayer(304, FACILITY_FIELDS))
-  .filter(validPoint)
-  .map(f => ({
-    ...f,
-    geometry: {
-      type: 'Point',
-      coordinates: roundPoint(f.geometry.coordinates),
-    },
-  }));
-// Every facility's place, those removed too, for the pipelines' ends.
-const everyFacility = (await fetchLayer(307, FACILITY_FIELDS)).filter(
-  validPoint,
-);
-const at = new Map(
-  everyFacility.map(f => [f.properties.id, roundPoint(f.geometry.coordinates)]),
-);
-const navionSaga = everyFacility.find(f => f.properties.name === 'NAVION SAGA');
-const made = volve(
-  facilities,
-  navionSaga && {
-    ...navionSaga,
-    geometry: {
-      type: 'Point',
-      coordinates: roundPoint(navionSaga.geometry.coordinates),
-    },
-  },
-);
-const allFacilities = [...facilities, ...made.facilities];
-write('facilities', allFacilities, FILLED_CREDIT);
 
-console.log('pipelines:');
-const pipelines = [
-  ...fillPipelines(await fetchLayer(311, PIPELINE_FIELDS, { all: true }), at),
-  ...made.pipelines,
-];
-write('pipelines', pipelines, FILLED_CREDIT);
+// The pipelines are joined to the facilities: made together.
+if (want('facilities') || want('pipelines')) {
+  // Some have no place (Øygarden Energipark, movable rigs): left out.
+  const facilities = (await fetchLayer(304, FACILITY_FIELDS))
+    .filter(validPoint)
+    .map(f => ({
+      ...f,
+      geometry: {
+        type: 'Point',
+        coordinates: roundPoint(f.geometry.coordinates),
+      },
+    }));
+  // Every facility's place, those removed too, for the pipelines' ends.
+  const everyFacility = (await fetchLayer(307, FACILITY_FIELDS)).filter(
+    validPoint,
+  );
+  const at = new Map(
+    everyFacility.map(f => [
+      f.properties.id,
+      roundPoint(f.geometry.coordinates),
+    ]),
+  );
+  const navionSaga = everyFacility.find(
+    f => f.properties.name === 'NAVION SAGA',
+  );
+  const made = volve(
+    facilities,
+    navionSaga && {
+      ...navionSaga,
+      geometry: {
+        type: 'Point',
+        coordinates: roundPoint(navionSaga.geometry.coordinates),
+      },
+    },
+  );
+  const allFacilities = [...facilities, ...made.facilities];
+  write('facilities', allFacilities, FILLED_CREDIT);
+
+  console.log('pipelines:');
+  const pipelines = [
+    ...fillPipelines(await fetchLayer(311, PIPELINE_FIELDS, { all: true }), at),
+    ...made.pipelines,
+  ];
+  write('pipelines', pipelines, FILLED_CREDIT);
+}
+
+// A point rounded to 5 decimals (about a metre), or null for one with no place.
+const placed = f =>
+  validPoint(f)
+    ? {
+        ...f,
+        geometry: {
+          type: 'Point',
+          coordinates: roundPoint(f.geometry.coordinates),
+        },
+      }
+    : null;
+
+if (want('wellbores'))
+  write(
+    'wellbores',
+    (await fetchLayer(201, WELLBORE_FIELDS)).map(placed).filter(Boolean),
+    SODIR_CREDIT,
+  );
+if (want('fields'))
+  write('fields', await fetchLayer(502, FIELD_FIELDS), SODIR_CREDIT);
+if (want('faults'))
+  write('faults', await fetchLayer(702, FAULT_FIELDS), SODIR_CREDIT);
+if (want('structural-elements'))
+  write(
+    'structural-elements',
+    await fetchLayer(704, STRUCTURE_FIELDS),
+    SODIR_CREDIT,
+  );
+
+// Coordinates rounded to 5 decimals, at any depth of nesting.
+const roundDeep = c =>
+  typeof c[0] === 'number' ? roundPoint(c) : c.map(roundDeep);
+
+// Whether any of a geometry's points lies in the box.
+function touches(geometry, [west, south, east, north]) {
+  const walk = c =>
+    typeof c[0] === 'number'
+      ? c[0] >= west && c[0] <= east && c[1] >= south && c[1] <= north
+      : c.some(walk);
+  return walk(geometry.coordinates);
+}
+
+// A Natural Earth file's features in the box, `fields` renamed, as `layer`.
+async function naturalEarth(name, layer, fields) {
+  const response = await fetch(`${NATURAL_EARTH}/${name}.geojson`);
+  if (!response.ok) throw new Error(`${response.status} for ${name}`);
+  const { features } = await response.json();
+  return features
+    .filter(f => f.geometry && touches(f.geometry, NATURAL_EARTH_BOX))
+    .map(f => {
+      const properties = { layer };
+      for (const [from, to] of Object.entries(fields))
+        properties[to] = f.properties[from] ?? null;
+      return {
+        type: 'Feature',
+        geometry: {
+          type: f.geometry.type,
+          coordinates: roundDeep(f.geometry.coordinates),
+        },
+        properties,
+      };
+    });
+}
+
+if (want('natural-earth'))
+  write(
+    'natural-earth',
+    [
+      ...(await naturalEarth('ne_50m_admin_0_countries', 'country', {
+        NAME: 'name',
+        ISO_A3: 'iso',
+        CONTINENT: 'continent',
+        POP_EST: 'population',
+        MAPCOLOR7: 'color',
+      })),
+      ...(await naturalEarth('ne_50m_rivers_lake_centerlines', 'river', {
+        name: 'name',
+        scalerank: 'rank',
+      })),
+      ...(await naturalEarth('ne_50m_populated_places_simple', 'place', {
+        name: 'name',
+        adm0name: 'country',
+        featurecla: 'kind',
+        pop_max: 'population',
+        scalerank: 'rank',
+      })),
+    ],
+    NATURAL_EARTH_CREDIT,
+  );
