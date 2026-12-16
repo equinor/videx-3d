@@ -341,33 +341,48 @@ void main() {
   // The sun's light as much as the clouds let through here (skyCloudShadow): on land, read over
   // the pixel's footprint.
   float shade = under ? 1.0 : skyCloudShadow(world, pixel);
-  vec3 color = sceneBlinnPhongShaded(albedo, specular, shininess, uScenerySeabedAmbient, position, normalize(mat3(viewMatrix) * normal), shade);
+  vec3 viewNormal = normalize(mat3(viewMatrix) * normal);
   // The scene's lights are the field's: far round the Earth, where the sun has set, the
-  // ground is dark as by night (skyDayFrom; with the sky off, where its steady sun has).
-  color *= skyDayFrom(uSceneryUp, up);
+  // ground is dark as by night (skyDayFrom; with the sky off, where its steady sun has). Taken
+  // once, as the light on a white surface, for the ground and its draped layers alike.
+  vec3 shine;
+  float day = skyDayFrom(uSceneryUp, up);
+  vec3 light = sceneBlinnPhongLight(specular, shininess, uScenerySeabedAmbient, position, viewNormal, shade, shine) * day;
+  vec3 color = light * albedo + shine * day;
   // From high up, as the sun lights it where it lies (skyFromSpaceOver): the same for every
   // pixel, so the branch is uniform.
   bool fromSpace = skyFromSpace() > 0.0;
   vec3 lit = fromSpace ? skySpaceGround(albedo, normal, world) : color;
-  // Lines over the lit ground, under the air and the water it is seen through.
-  color = reliefContours(color, height, gHeight, look);
-  lit = fromSpace ? reliefContours(lit, height, gHeight, look) : color;
+  // Lines over the lit ground, under the air and the water it is seen through: taken once, as
+  // what they do to a colour (reliefContourLines), the waterline over them.
+  vec4 lines = reliefContourLines(height, gHeight, look);
   #if defined(RELIEF_WATERLINE) && !defined(RELIEF_FAR)
-  color = mix(color, uReliefWaterline.rgb, waterline);
-  lit = mix(lit, uReliefWaterline.rgb, waterline);
+  lines = vec4(mix(lines.rgb, uReliefWaterline.rgb, waterline), lines.w * (1.0 - waterline));
   #endif
+  color = reliefLinesOver(color, lines);
+  lit = fromSpace ? reliefLinesOver(lit, lines) : color;
   // The sky's own scale is applied to everything it draws, last; a lit surface keeps the scene's.
   color /= max(uSceneryIntensity, 1e-4);
   lit /= max(uSceneryIntensity, 1e-4);
   #ifdef RELIEF_DRAPE
   // Its draped layers (relief-drape.glsl), in the colour's scale: with 'fog' here, seen through the
-  // water and the air as the ground is; with 'clear' over all of that, below.
+  // water and the air as the ground is; with 'clear' over all of that, below. Shaded as the
+  // ground (`drape.shade`): by the hillshade on its normal, or by the light on it above (from
+  // space, as space lights it); and the lines over them (`drape.contours`), in the same scale.
   float drapeScale = 1.0 / max(uSceneryIntensity, 1e-4);
+  vec4 drapeLines = vec4(lines.rgb * drapeScale, lines.w);
   vec4 drape = reliefDrapeAt(drapeDepth, drapeGradient);
+  vec4 drapeLit = reliefDrapeLit(drape, reliefDrapeShadeFactor(tileNormal, light));
   if(uReliefDrape.y > 0.5) {
-    color = reliefDrapeOver(color, drape, drapeScale);
-    lit = reliefDrapeOver(lit, drape, drapeScale);
+    vec3 spaceLight = reliefDrapeSceneLit() && fromSpace ? skySpaceGround(vec3(1.0), normal, world) : light;
+    color = reliefDrapeOver(color, drapeLit, drapeScale);
+    lit = reliefDrapeOver(lit, reliefDrapeLit(drape, reliefDrapeShadeFactor(tileNormal, spaceLight)), drapeScale);
+    if(reliefDrapeLinesOver()) {
+      color = mix(color, reliefLinesOver(color, drapeLines), drape.a);
+      lit = mix(lit, reliefLinesOver(lit, drapeLines), drape.a);
+    }
     drape = vec4(0.0);
+    drapeLit = vec4(0.0);
   }
   #endif
 
@@ -453,7 +468,9 @@ void main() {
     }
   }
   #ifdef RELIEF_DRAPE
-  color = reliefDrapeOver(color, drape, drapeScale);
+  color = reliefDrapeOver(color, drapeLit, drapeScale);
+  if(reliefDrapeLinesOver())
+    color = mix(color, reliefLinesOver(color, drapeLines), drape.a);
   #endif
   // Bitten through: the subsurface, as the background draws it through the gap.
   if(seabed < 1.0)

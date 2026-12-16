@@ -303,6 +303,18 @@ land and skerries, and copied its rules (`GEO_TILE_LAND_TIE`) without matching t
 - **Cost.** With the kriged heat flow and the graticule draped, in the relief tiles story at
   1600 × 1000: GPU 9.87 → 10.50 ms a frame (the layers 3.88 → 4.46 ms; nothing without draped
   layers: 5.99 → 6.04 ms; 2026-12-16). `drape.scale` 0.5 draws a quarter of the pixels.
+- **Mix and shading.** Each layer's `opacity` is how much of its colour it mixes over the relief's
+  own (lit, with its contours): per layer. `drape.shade` shades every draped layer alike, lines
+  too, as the ground under them: `'hillshade'` by a light of its own on the relief's normal
+  (`azimuth`, `elevation`, default north-west at 45°), over the light on level ground, so level
+  ground keeps the layers' colours and the legend holds there; or `'scene'`, the scene's lights
+  on a white surface where the ground lies, dark where the sun is down. Mixed in by `strength`
+  (default 0.5). The relief takes its light once, as the light on a white surface
+  (`sceneBlinnPhongLight`), for itself and the layers alike, and its lines once, as what they do
+  to a colour (`reliefContourLines`): `drape.contours` lays the relief's contours and waterline
+  over the layers too, as much as they cover. The background's seabed past the stage lies level:
+  hillshade leaves the layers there as they are, `'scene'` takes its light. Nothing compiled
+  again; off, the frame costs what it did (2026-12-16).
 - **Debug.** `drape.debug`: `'overlay'` composites it at every pixel, whatever it was drawn on;
   `'mismatch'` paints magenta where it holds a layer the relief leaves out (`drapeDebug` in the
   relief tiles story).

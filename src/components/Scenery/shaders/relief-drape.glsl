@@ -26,6 +26,12 @@ uniform vec4 uReliefDrape;
 // and column 3 of row 2), log2(far + 1) with a logarithmic depth buffer and a perspective camera
 // (else 0), and 1 for a perspective camera.
 uniform vec4 uReliefDrapeCamera;
+// Shading the layers as the ground under them (relief-wide, `GeoRelief`'s `drape.shade`): x, y, z the
+// hillshade's light along true east, up and true south; w how much (0 none, 1 all).
+uniform vec4 uReliefDrapeShade;
+// x 1 lit by the scene's lights rather than the hillshade; y 1 the relief's contours and
+// waterline drawn again over the layers (`drape.contours`).
+uniform vec4 uReliefDrapeLook;
 
 // The least two depths may differ by and still be one surface: the overlay's layers and the
 // relief place their vertices by the same functions, but in programs of their own.
@@ -115,6 +121,33 @@ vec4 reliefDrapeAt(float depth, vec2 gradient) {
   return uReliefDrape.w == 2.0 ? vec4(1.0, 0.0, 1.0, 1.0) : vec4(0.0);
 }
 
+// How much the layers are lit at a pixel of the ground with `normal` (along true east, up and true
+// south): the hillshade's light over the light on level ground, so level ground keeps the layers'
+// own colours; or `sceneLight`, the scene's lights' on a white surface there, which the caller
+// works out where it has them (reliefDrapeSceneLit). Mixed in by the strength.
+vec3 reliefDrapeShadeFactor(vec3 normal, vec3 sceneLight) {
+  vec4 shade = uReliefDrapeShade;
+  if(shade.w <= 0.0)
+    return vec3(1.0);
+  vec3 factor = uReliefDrapeLook.x > 0.5 ? sceneLight : vec3(max(dot(normal, shade.xyz), 0.0) / max(shade.y, 1e-3));
+  return mix(vec3(1.0), factor, shade.w);
+}
+
+// Whether the layers are lit by the scene's lights: the caller works out their light then.
+bool reliefDrapeSceneLit() {
+  return uReliefDrape.x > 0.5 && uReliefDrapeShade.w > 0.0 && uReliefDrapeLook.x > 0.5;
+}
+
+// Whether the relief's contours and waterline are drawn again over the layers.
+bool reliefDrapeLinesOver() {
+  return uReliefDrapeLook.y > 0.5;
+}
+
+// `drape` (premultiplied) lit by `factor`.
+vec4 reliefDrapeLit(vec4 drape, vec3 factor) {
+  return vec4(drape.rgb * factor, drape.a);
+}
+
 // `color` under `drape` (premultiplied), its colour scaled by `scale` to the colour's own.
 vec3 reliefDrapeOver(vec3 color, vec4 drape, float scale) {
   return drape.rgb * scale + color * (1.0 - drape.a);
@@ -152,15 +185,15 @@ float reliefDrapeThrough(vec3 dir) {
 
 // A sea's `surface` (straight colour, in the scale `scale` takes the layers' colour to), blended
 // over what lies under it, that holding the 'clear' layers composited over the seabed: the colour
-// that puts them over the surface, exactly as if drawn after it, its alpha kept. Over the
-// layers' `drape` (premultiplied) the surface shows only by 1 - the layers' alpha, and what the
-// blend takes of them (the surface's alpha) is made up in its colour. ⚠️ Divided by that alpha: a
-// target that clamps (8 bits, no tone mapping to bring it back) loses some under a faint surface.
+// that puts them over the surface, exactly as if drawn after it, its alpha kept: over the layers'
+// `drape` (premultiplied) the surface shows only by 1 - the layers' alpha, and what the blend takes
+// of them (the surface's alpha) is made up in its colour. Shaded (`drape.shade`), the layers under
+// it are, the share made up is not: no normals here (relief-wide hillshade on level ground is exact).
 vec4 reliefDrapeOverSurface(vec4 surface, vec3 dir, float scale) {
   if(uReliefDrape.y > 0.5 || surface.a <= 0.0)
     return surface;
   vec4 drape = reliefDrapeUnderSea(dir);
-  return vec4(surface.rgb * (1.0 - drape.a) + drape.rgb * scale / surface.a, surface.a);
+  return vec4(surface.rgb * (1.0 - drape.a) + drape.rgb * scale, surface.a);
 }
 
 #endif

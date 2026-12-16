@@ -15,7 +15,9 @@ void sceneBlinnPhongDirect(IncidentLight light, vec3 normal, vec3 viewDir, vec3 
 // ⚠️ The loops are unrolled as three unrolls its own (a one-light loop warns on ANGLE), so
 // their bodies may only index with `[ i ]` and declare nothing.
 // `shade` scales the directional lights' share (a cloud's shadow): 1 leaves them whole.
-vec3 sceneBlinnPhongShaded(vec3 diffuseColor, vec3 specularColor, float shininess, vec2 ambient, vec3 position, vec3 normal, float shade) {
+// The light on a white matte surface (the diffuse colour's factor), its shine into `specular`:
+// the lit colour is `light * diffuseColor + specular` (sceneBlinnPhongShaded).
+vec3 sceneBlinnPhongLight(vec3 specularColor, float shininess, vec2 ambient, vec3 position, vec3 normal, float shade, out vec3 shine) {
   vec3 viewDir = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(-position);
   vec3 direct = vec3(0.0);
   vec3 specular = vec3(0.0);
@@ -64,7 +66,14 @@ vec3 sceneBlinnPhongShaded(vec3 diffuseColor, vec3 specularColor, float shinines
   vec3 worldNormal = normalize(normal * mat3(viewMatrix));
   irradiance *= mix(ambient.y, ambient.x, worldNormal.y * 0.5 + 0.5);
 
-  return (direct + irradiance) * BRDF_Lambert(diffuseColor) + specular;
+  shine = specular;
+  return (direct + irradiance) * RECIPROCAL_PI;
+}
+
+vec3 sceneBlinnPhongShaded(vec3 diffuseColor, vec3 specularColor, float shininess, vec2 ambient, vec3 position, vec3 normal, float shade) {
+  vec3 shine;
+  vec3 light = sceneBlinnPhongLight(specularColor, shininess, ambient, position, normal, shade, shine);
+  return light * diffuseColor + shine;
 }
 
 vec3 sceneBlinnPhong(vec3 diffuseColor, vec3 specularColor, float shininess, vec2 ambient, vec3 position, vec3 normal) {

@@ -492,7 +492,8 @@ it, and draws at its own detail from every height, while a flat seabed stays coa
   debugging aid: off shows the cracks).
 - **Draped layers** (`GeoTileLayer` with `drape`) are drawn on its own geometry into a
   screen-space overlay that it composites into its colour (`drape`: `water` 'clear' over the water
-  and the air, 'fog' under them; `scale`; `debug`). See
+  and the air, 'fog' under them; `scale`; `shade` them as the ground, by a hillshade or the
+  scene's lights; its `contours` over them; `debug`). See
   [layers.md](./layers.md#composited-by-the-relief-the-overlay).
 - **The coast moves only as finer data comes in:** each tile reads the data at its own depth, the
   heights between its values bilinear. Where its heights lie closer than a layer's own values,

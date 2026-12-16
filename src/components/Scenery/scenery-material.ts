@@ -217,6 +217,8 @@ export class SceneryMaterial extends ShaderMaterial {
     uReliefDrapeViewport: this.uniforms.uReliefDrapeViewport,
     uReliefDrape: this.uniforms.uReliefDrape,
     uReliefDrapeCamera: this.uniforms.uReliefDrapeCamera,
+    uReliefDrapeShade: this.uniforms.uReliefDrapeShade,
+    uReliefDrapeLook: this.uniforms.uReliefDrapeLook,
   };
   private bedDetail: SurfaceDetail | undefined;
   private bedDetailKey = '';

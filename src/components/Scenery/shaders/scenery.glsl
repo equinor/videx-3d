@@ -795,12 +795,16 @@ vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
       // pixel thick (2026-11-19).
       edge = smoothstep(0.0, SCENERY_SEA_HORIZON_EDGE * sceneryPixelAngle(), globeBelowHorizon(origin, dir, bedDepth));
     }
-    vec3 bed = scenerySeabed(bedPoint, bedUp, bedDepth);
+    vec3 bedLight;
+    vec3 bed = scenerySeabedLit(bedPoint, bedUp, bedDepth, bedLight);
     // The layers draped on the relief, where it leaves its seabed to this one (relief-drape.glsl):
     // with 'fog' on the seabed, dimmed by its depth and seen through the water as it is; with
     // 'clear' over all of it, the surface's layer letting them through (reliefDrapeThrough).
     vec4 drape = reliefDrapeUnderSea(dir);
     float drapeScale = 1.0 / max(uSceneryIntensity, 1e-4);
+    // Shaded as the ground (`drape.shade`): it lies level here, as the hillshade's level ground, or
+    // lit by the scene's lights as this seabed is.
+    drape = reliefDrapeLit(drape, reliefDrapeShadeFactor(vec3(0.0, 1.0, 0.0), bedLight));
     if(uReliefDrape.y > 0.5) {
       bed = bed * (1.0 - drape.a) + drape.rgb * scenerySeaDim(bedDepth) * drapeScale;
       drape = vec4(0.0);

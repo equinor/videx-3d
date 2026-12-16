@@ -255,8 +255,10 @@ export type GeoReliefProps = {
    * `GeoPointHeatMap` …) are composited into its colour. They are drawn on its own geometry into
    * an overlay the size of the view, which it takes where the overlay lies on the surface it draws,
    * so nothing of them meets its depth (see `DrapeOverlayOptions`): `water` 'clear' over the
-   * water and the air it is seen through, 'fog' under them; `scale` the overlay's size. A change
-   * compiles nothing. Default `{ water: 'clear', scale: 1 }`
+   * water and the air it is seen through, 'fog' under them; `scale` the overlay's size; `shade`
+   * them as the ground under them (a hillshade, or the scene's lights) and draw its `contours`
+   * over them, all the layers alike. A change compiles nothing. Default
+   * `{ water: 'clear', scale: 1 }`, unshaded
    */
   drape?: DrapeOverlayOptions;
   /** Told what the tiles draw and hold, every few frames */
@@ -725,12 +727,25 @@ export const GeoRelief = ({
   const drapeWater = drape?.water ?? 'clear';
   const drapeScale = drape?.scale ?? 1;
   const drapeDebug = drape?.debug;
+  // Compared by value: an inline shade is new every render.
+  const drapeShadeKey = JSON.stringify([
+    drape?.shade ?? false,
+    !!drape?.contours,
+  ]);
   useEffect(() => {
     if (!view) return;
     view.overlay.water = drapeWater;
     view.overlay.scale = drapeScale;
     view.overlay.debug = drapeDebug;
   }, [view, drapeWater, drapeScale, drapeDebug]);
+  useEffect(() => {
+    if (!view) return;
+    const [shade, lines] = JSON.parse(drapeShadeKey) as [
+      NonNullable<DrapeOverlayOptions['shade']>,
+      boolean,
+    ];
+    view.overlay.setShade(shade, lines);
+  }, [view, drapeShadeKey]);
   // The see-through regions: the stage's area in world X/Z (the World's `boundary` without a
   // stage), and each loaded field's in its own frame, placed where they lie each frame; their
   // shapes made ready (the polygons' outlines as fields) once, as they change.

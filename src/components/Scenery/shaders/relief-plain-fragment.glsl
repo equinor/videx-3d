@@ -67,13 +67,24 @@ void main() {
 
   vec3 position = (viewMatrix * vec4(world, 1.0)).xyz;
   vec3 albedo = reliefLookAlbedo(height, look, uReliefBedColor, uReliefBedDepth, 0.5 * gHeight);
-  vec3 color = sceneBlinnPhong(albedo, under ? uReliefBedSpecular : RELIEF_LAND_SPECULAR, under ? uReliefBedShininess : RELIEF_LAND_SHININESS, uReliefBedAmbient, position, normalize(mat3(viewMatrix) * normal));
-  color = reliefContours(color, height, gHeight, look);
+  vec3 viewNormal = normalize(mat3(viewMatrix) * normal);
+  // The light on a white surface, taken once for the ground and its draped layers alike.
+  vec3 shine;
+  vec3 light = sceneBlinnPhongLight(under ? uReliefBedSpecular : RELIEF_LAND_SPECULAR, under ? uReliefBedShininess : RELIEF_LAND_SHININESS, uReliefBedAmbient, position, viewNormal, 1.0, shine);
+  vec3 color = light * albedo + shine;
+  // The lines, taken once as what they do to a colour (reliefContourLines), the waterline over them.
+  vec4 lines = reliefContourLines(height, gHeight, look);
   #ifdef RELIEF_WATERLINE
-  color = mix(color, uReliefWaterline.rgb, waterline);
+  lines = vec4(mix(lines.rgb, uReliefWaterline.rgb, waterline), lines.w * (1.0 - waterline));
   #endif
+  color = reliefLinesOver(color, lines);
   #ifdef RELIEF_DRAPE
-  color = reliefDrapeOver(color, reliefDrapeAt(drapeDepth, drapeGradient), 1.0);
+  // Shaded as the ground (`drape.shade`): by the hillshade, or the light on it above; and the
+  // lines over them (`drape.contours`).
+  vec4 drape = reliefDrapeAt(drapeDepth, drapeGradient);
+  color = reliefDrapeOver(color, reliefDrapeLit(drape, reliefDrapeShadeFactor(tileNormal, light)), 1.0);
+  if(reliefDrapeLinesOver())
+    color = mix(color, reliefLinesOver(color, lines), drape.a);
   #endif
   #if defined(RELIEF_DEBUG_TILES) || defined(RELIEF_DEBUG_LAYERS)
   color = reliefTileDebug(color);

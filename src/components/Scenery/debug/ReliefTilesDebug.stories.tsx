@@ -192,9 +192,13 @@ type ReliefTilesArgs = {
     | 'heatFlowDensity'
     | 'heatFlowKriged';
   heatMapDebug: 'none' | GeoValueDebug;
+  heatMapOpacity: number;
   drapeWater: 'clear' | 'fog';
   drapeScale: number;
   drapeDebug: 'none' | 'overlay' | 'mismatch';
+  drapeShade: 'off' | 'hillshade' | 'scene';
+  drapeShadeStrength: number;
+  drapeContours: boolean;
   field: boolean;
   minimap: boolean;
   hide: string[];
@@ -260,9 +264,11 @@ const StoryPolygons = ({
 const StoryHeatMap = ({
   show,
   view,
+  opacity,
 }: {
   show: Exclude<ReliefTilesArgs['heatMap'], 'none'>;
   view: ReliefTilesArgs['heatMapDebug'];
+  opacity: number;
 }) => {
   const debug = view === 'none' ? undefined : view;
   const sediments = useDemoSediments(show === 'sediments');
@@ -277,7 +283,7 @@ const StoryHeatMap = ({
         colorRamp="rainbow"
         rampMin={30}
         rampMax={110}
-        opacity={0.85}
+        opacity={opacity}
         height={-DEPTH}
         debug={debug}
       />
@@ -286,7 +292,7 @@ const StoryHeatMap = ({
     <GeoGridLayer
       grid={sediments?.data ?? null}
       rampMax={10000}
-      opacity={0.85}
+      opacity={opacity}
       maxGround={0}
       height={-DEPTH}
       debug={debug}
@@ -299,7 +305,7 @@ const StoryHeatMap = ({
       colorRamp="rainbow"
       rampMin={show === 'heatFlow' ? 30 : undefined}
       rampMax={show === 'heatFlow' ? 110 : undefined}
-      opacity={0.85}
+      opacity={opacity}
       height={-DEPTH}
       debug={debug}
     />
@@ -366,7 +372,11 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           )}
           {args.graticule && <GeoGraticule />}
           {args.heatMap !== 'none' && (
-            <StoryHeatMap show={args.heatMap} view={args.heatMapDebug} />
+            <StoryHeatMap
+              show={args.heatMap}
+              view={args.heatMapDebug}
+              opacity={args.heatMapOpacity}
+            />
           )}
         </Scenery>
         <GeoRelief
@@ -389,6 +399,11 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
             water: args.drapeWater,
             scale: args.drapeScale,
             debug: args.drapeDebug === 'none' ? undefined : args.drapeDebug,
+            shade:
+              args.drapeShade === 'off'
+                ? false
+                : { light: args.drapeShade, strength: args.drapeShadeStrength },
+            contours: args.drapeContours,
           }}
           onStats={args.tileStats ? onStats : undefined}
         />
@@ -487,9 +502,13 @@ const meta = {
         graticule: false,
         heatMap: 'none',
         heatMapDebug: 'none',
+        heatMapOpacity: 0.85,
         drapeWater: 'clear',
         drapeScale: 1,
         drapeDebug: 'none',
+        drapeShade: 'off',
+        drapeShadeStrength: 0.5,
+        drapeContours: false,
         field: true,
         minimap: false,
         hide: [],
@@ -685,6 +704,32 @@ const meta = {
           options: ['none', 'overlay', 'mismatch'],
           description:
             'The draped layers\u2019 overlay (`drape.debug`): OVERLAY composites it at every pixel, whatever part of the relief it was drawn on (what lies behind a hill shows through it); MISMATCH paints magenta where it holds a layer the relief leaves out, its nearest surface there not the one drawn.',
+          table: { category: 'Tile consumers' },
+        },
+        drapeShade: {
+          control: { type: 'inline-radio' },
+          options: ['off', 'hillshade', 'scene'],
+          description:
+            'Shade the draped layers as the ground under them (`drape.shade`), all alike: HILLSHADE by a light of its own from the north-west on the relief\u2019s normals, level ground keeping the layers\u2019 colours; SCENE lit by the scene\u2019s lights as the ground is.',
+          table: { category: 'Tile consumers' },
+        },
+        heatMapOpacity: {
+          control: { type: 'range', min: 0, max: 1, step: 0.05 },
+          description:
+            'The heat map\u2019s `opacity`: how much of its colour is mixed over the relief\u2019s own (lit, with its contours), per layer.',
+          if: { arg: 'heatMap', neq: 'none' },
+          table: { category: 'Tile consumers' },
+        },
+        drapeShadeStrength: {
+          control: { type: 'range', min: 0, max: 1, step: 0.05 },
+          description:
+            'How much the draped layers are shaded (`drape.shade.strength`).',
+          if: { arg: 'drapeShade', neq: 'off' },
+          table: { category: 'Tile consumers' },
+        },
+        drapeContours: {
+          description:
+            'Draw the relief\u2019s contour lines and waterline again over the draped layers (`drape.contours`). Needs the relief\u2019s `contours` (or `waterline`).',
           table: { category: 'Tile consumers' },
         },
         minimap: {

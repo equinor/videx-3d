@@ -49,15 +49,31 @@ vec3 reliefLookAlbedo(float height, int look, vec3 bedColor, float bedDepth, flo
   return mix(bed, land, smoothstep(-edge, edge, height));
 }
 
+// The lines as what they do to a colour `c`: `c * w + rgb` (reliefLinesOver), to take them once
+// and lay them over more than one colour (contourShade's three modes).
+vec4 reliefContourLines(float height, float gHeight, int look) {
+  vec4 lines = reliefLookRow(look, 3);
+  if(lines.x <= 0.0 || (height < 0.0 && lines.w < 0.5))
+    return vec4(0.0, 0.0, 0.0, 1.0);
+  vec4 shade = reliefLookRow(look, 4);
+  float k = contourCover(height, gHeight, lines.x, lines.y, lines.z) * shade.w;
+  int mode = int(reliefLookRow(look, 1).w + 0.5);
+  if(mode == 0)
+    return vec4(0.0, 0.0, 0.0, 1.0 - k);
+  if(mode == 1)
+    return vec4(0.0, 0.0, 0.0, 1.0 + k);
+  return vec4(shade.rgb * k, 1.0 - k);
+}
+
+// `color` with `lines` (reliefContourLines) over it.
+vec3 reliefLinesOver(vec3 color, vec4 lines) {
+  return color * lines.w + lines.rgb;
+}
+
 // `color` with look `look`'s contour lines over it, for ground `height` metres from the
 // sea's level, `gHeight` its gradient on screen (contourGradient); on the seabed only if
 // the look says so. The tiles and the overview past them draw the same lines, so they run
 // on across where one hands over to the other.
 vec3 reliefContours(vec3 color, float height, float gHeight, int look) {
-  vec4 lines = reliefLookRow(look, 3);
-  if(lines.x <= 0.0 || (height < 0.0 && lines.w < 0.5))
-    return color;
-  vec4 shade = reliefLookRow(look, 4);
-  float cover = contourCover(height, gHeight, lines.x, lines.y, lines.z);
-  return contourShade(color, cover, int(reliefLookRow(look, 1).w + 0.5), shade.w, shade.rgb);
+  return reliefLinesOver(color, reliefContourLines(height, gHeight, look));
 }

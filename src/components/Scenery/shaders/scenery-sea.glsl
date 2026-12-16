@@ -368,16 +368,25 @@ vec4 scenerySeaOverVoid(vec4 layer, vec3 dir, vec3 origin) {
 // far round the Earth, where the sun has set, it is dark as by night, as the relief's ground
 // is (skyDayFrom). Its colour scenerySeabedAlbedo's; under a relief
 // without the seabed's detail, which no one would see. ⚠️ Derivatives.
-vec3 scenerySeabed(vec3 world, vec3 up, float depth) {
+// `light` the light on a white surface there (sceneBlinnPhongLight), for what is draped on it.
+vec3 scenerySeabedLit(vec3 world, vec3 up, float depth, out vec3 light) {
   vec3 position = (viewMatrix * vec4(world, 1.0)).xyz;
   vec3 normal = normalize(mat3(viewMatrix) * up);
   vec3 albedo = scenerySeabedAlbedo(world, depth);
   #if defined(SURFACE_DETAIL) && !defined(SCENERY_SEABED_LOOK)
   albedo *= surfaceDetail(normal, world, position, 0.0, true);
   #endif
-  vec3 lit = sceneBlinnPhong(albedo, uScenerySeabedSpecular, uScenerySeabedShininess, uScenerySeabedAmbient, position, normal) * skyDayFrom(uSceneryUp, up);
+  vec3 shine;
+  float day = skyDayFrom(uSceneryUp, up);
+  light = sceneBlinnPhongLight(uScenerySeabedSpecular, uScenerySeabedShininess, uScenerySeabedAmbient, position, normal, 1.0, shine) * day;
+  vec3 lit = light * albedo + shine * day;
   // The sky's own scale is applied to everything it draws, last; a lit surface keeps the scene's.
   return lit * scenerySeaDim(depth) / max(uSceneryIntensity, 1e-4);
+}
+
+vec3 scenerySeabed(vec3 world, vec3 up, float depth) {
+  vec3 light;
+  return scenerySeabedLit(world, up, depth, light);
 }
 
 // How far the segment from a view's origin `a` to `b` runs through the water.

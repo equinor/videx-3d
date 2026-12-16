@@ -40,6 +40,29 @@ export type DrapeOverlayOptions = {
    * (another part of the relief is nearest there)
    */
   debug?: 'overlay' | 'mismatch';
+  /**
+   * shade the layers as the ground under them, all of them alike (lines too): `true` for the
+   * defaults. Off by default
+   */
+  shade?: boolean | DrapeShade;
+  /** draw the relief's contour lines and waterline again over the layers. Default false */
+  contours?: boolean;
+};
+
+/** How the layers draped on a relief are shaded as the ground under them (`DrapeOverlayOptions.shade`). */
+export type DrapeShade = {
+  /**
+   * `'hillshade'`: by a light of its own on the relief's normals, level ground keeping the
+   * layers' own colours (the legend holds there), slopes lighter or darker; `'scene'`: lit by
+   * the scene's lights as the ground is, dark where the sun is down. Default 'hillshade'
+   */
+  light?: 'hillshade' | 'scene';
+  /** how much, 0 (none) to 1. Default 0.5 */
+  strength?: number;
+  /** the hillshade's light, degrees clockwise from north. Default 315 (north-west) */
+  azimuth?: number;
+  /** and degrees over the horizon. Default 45 */
+  elevation?: number;
 };
 
 /** What the relief's tile materials read of the overlay (relief-drape.glsl): its uniform objects. */
@@ -49,6 +72,8 @@ export type DrapeOverlayUniforms = {
   uReliefDrapeViewport: Uniform<Vector4>;
   uReliefDrape: Uniform<Vector4>;
   uReliefDrapeCamera: Uniform<Vector4>;
+  uReliefDrapeShade: Uniform<Vector4>;
+  uReliefDrapeLook: Uniform<Vector4>;
 };
 
 const DEBUG = { overlay: 1, mismatch: 2 } as const;
@@ -73,6 +98,8 @@ export function drapeOverlayBlankUniforms(): DrapeOverlayUniforms {
     uReliefDrapeViewport: new Uniform(new Vector4(0, 0, 1, 1)),
     uReliefDrape: new Uniform(new Vector4(0, 0, 1, 0)),
     uReliefDrapeCamera: new Uniform(new Vector4(-1, -1, 0, 1)),
+    uReliefDrapeShade: new Uniform(new Vector4(0, 1, 0, 0)),
+    uReliefDrapeLook: new Uniform(new Vector4()),
   };
 }
 
@@ -85,7 +112,8 @@ export function drapeOverlayBlankUniforms(): DrapeOverlayUniforms {
  * stack in their `renderOrder`, later mounted over earlier at a tie.
  *
  * The sky's sea composites it too where the relief leaves its seabed to it (`SceneryMaterial`'s
- * `seaDrape`), and its surfaces let `'clear'` layers through.
+ * `seaDrape`), and its surfaces are drawn under `'clear'` layers. Optionally the layers are
+ * shaded as the ground under them, and the relief's lines drawn over them (`setShade`).
  *
  * Drawn from the relief's draws' `onBeforeRender` ({@link render}), once a frame
  * ({@link advance}) for each camera and viewport: first the layers' depth alone, then their
@@ -106,6 +134,35 @@ export class DrapeOverlay {
   scale = 1;
   /** a debug view (`DrapeOverlayOptions.debug`) */
   debug: DrapeOverlayOptions['debug'] = undefined;
+
+  /**
+   * How the layers are shaded (`DrapeOverlayOptions.shade`): none (`false`, undefined), the
+   * defaults (`true`), or as given. Into its uniforms at once.
+   */
+  setShade(shade: boolean | DrapeShade | undefined, contours = false) {
+    const given = shade === true ? {} : shade || null;
+    const {
+      light = 'hillshade',
+      strength = 0.5,
+      azimuth = 315,
+      elevation = 45,
+    } = given ?? {};
+    const az = (azimuth * Math.PI) / 180;
+    const el = (Math.min(Math.max(elevation, 1), 90) * Math.PI) / 180;
+    // Along true east, up and true south, as the relief's normals are.
+    this.uniforms.uReliefDrapeShade.value.set(
+      Math.sin(az) * Math.cos(el),
+      Math.sin(el),
+      -Math.cos(az) * Math.cos(el),
+      given ? Math.min(Math.max(strength, 0), 1) : 0,
+    );
+    this.uniforms.uReliefDrapeLook.value.set(
+      light === 'scene' ? 1 : 0,
+      contours ? 1 : 0,
+      0,
+      0,
+    );
+  }
   private readonly scene = new Scene();
   private target: WebGLRenderTarget | null = null;
   private frame = 0;
