@@ -8,7 +8,9 @@ export type {
   GeoValueDebug,
   GeoValueRampProps,
 } from './geo-value-layer';
+export * from './GeoLines';
 export * from './GeoPointHeatMap';
+export * from './GeoPoints';
 export * from './GeoPolygons';
 export * from './GeoRelief';
 export * from './GeoSymbols';

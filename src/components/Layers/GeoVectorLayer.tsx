@@ -185,8 +185,12 @@ const SHAPES: Record<GeoPointShape, number> = {
 };
 // Pixels across a square where it is drawn coarsest: half its 512 at its finest.
 const COARSEST_PIXELS = 256;
-// The widest margin, across the square: strokes and points reaching farther are drawn smaller.
+// The widest margin, across the square (a cell of the 8 a side): strokes and points reaching
+// farther are drawn smaller.
 const MAX_MARGIN = 32 / COARSEST_PIXELS;
+// How squeezed one way (seen at a grazing angle) a square may be with its strokes and points still
+// drawn at their size, within MAX_MARGIN.
+const SQUEEZE = 3;
 
 const styleOf = <S, P>(
   style: GeoFeatureStyle<S, P> | undefined,
@@ -376,12 +380,13 @@ export const GeoVectorLayer = <P,>({
   }, [styles, drawn, strokeWidth, polygonsKey, linesKey, pointsKey]);
 
   // How far past a cell its items are listed: the farthest a stroke or point reaches, and its
-  // softening, where the square is drawn coarsest; in steps of 4 pixels, so a style changed a
-  // little keeps its cells.
+  // softening, where the square is drawn coarsest and seen up to SQUEEZE times squeezed one way
+  // (geo-vector-sample.glsl draws them smaller past it); in steps of 4 pixels, so a style changed
+  // a little keeps its cells.
   const margin = Math.min(
     Math.max(
       VECTOR_CELLS_MARGIN,
-      (Math.ceil((reach + 1.5) / 4) * 4) / COARSEST_PIXELS,
+      (Math.ceil(((reach + 1.5) * SQUEEZE) / 4) * 4) / COARSEST_PIXELS,
     ),
     MAX_MARGIN,
   );

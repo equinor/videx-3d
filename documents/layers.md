@@ -50,7 +50,8 @@ the seabed and the land, and inside a `Scenery` be seen through its sea as the s
 
 Stories: `Components/Layers/GeoLayers` (the Norwegian continental shelf's discoveries,
 `Discoveries` and `Discoveries (World only)`), `Components/Layers/Pipelines` (its pipelines
-and facilities on the seabed, `On the seabed` and `To the coast`),
+and facilities on the seabed, `On the seabed` and `To the coast`), `Components/Geo layers/GeoLines
+and GeoPoints` (the same pipelines and facilities drawn per pixel, `On the seabed` and `From afar`),
 `Components/Layers/Tracks` (`Ships`) and `Components/Layers/Graticule` (with a `Scenery`, in a
 `World` alone, and with no relief).
 
@@ -59,7 +60,9 @@ and facilities on the seabed, `On the seabed` and `To the coast`),
 | piece | draws | how |
 | --- | --- | --- |
 | `GeoTileLayer` | area data from tiles of your own: the core `GeoPolygons` is built on | geographic tiles: your texels per tile, your GLSL per pixel |
-| `GeoPolygons` | polygons, filled and outlined | their edges per geographic square, worked out per pixel |
+| `GeoPolygons` | polygons, filled, patterned and outlined | their edges per geographic square, worked out per pixel |
+| `GeoLines` | lines a width in pixels, with a casing, dashes and caps | the same, their edges and their distance along the line |
+| `GeoPoints` | points as shapes a size in pixels, thinned as the view zooms out | the same, each point listed in the cells it reaches |
 | `GeoGraticule` | lines on the Earth: latitude and longitude, the UTM zones, the nautical time zones, and their names | a `GeoTileLayer` with no data: each pixel's lines worked out from where it lies |
 | `GeoTubes` | lines as 3D tubes on the ground, their diameter as built (exaggerated), never thinner than a few pixels | one instanced tube, a segment per instance, nodes laid about the camera |
 | `GeoSymbols` | points as 3D symbols of any geometry, standing on the ground, their size as built (exaggerated), never narrower than a few pixels | one instanced mesh (`Symbols`) |
@@ -482,6 +485,39 @@ field tiles it replaced, chosen by their texels, 5.96 / 12.84 ms
 | a mesh per polygon, draped on the ground | must meet a surface that changes with the view and the curve: it floats or fights; a 50 km polygon needs fine triangles only near the camera; depth offsets fail with a logarithmic depth |
 | distance fields per tile of its own (until 2026-12-15, `buildOverlayTile`) | hundreds of small tiles close up, their quadtree, swaps, slots and budget cost 6–13 ms a frame on the move; a field blurs over a coarse square; overlaps showed the later fill alone |
 | **edges per square, per pixel** | exact at any zoom, nothing to swap; draped, the relief's own squares and nothing of its own to choose |
+
+## Lines and points per pixel: `GeoLines`, `GeoPoints`
+
+The vector layers share one internal layer (`GeoVectorLayer`) and one shader
+(`shaders/geo-vector-sample.glsl`): `GeoPolygons`, `GeoLines` and `GeoPoints` are each that layer with one kind
+of shape, and a GeoJSON layer draws all three. Their cells are the polygons' (`buildVectorCells`),
+with an entry kind per feature: a fill, a line (2 texels an edge: its ends; then where it starts along the
+line in metres, modulo 4096 and 2^24, its length, and which of its ends are the line's own), or points (a
+texel each). Styles are 4 texels a feature.
+
+- **Lines** (`GeoLineStyle`): drawn about the nearest edge, `width` pixels wide, a `casing` either
+  side (`casingWidth`), each pixel's distance mapped to pixels as an outline's is, so they keep their
+  width at any zoom and angle. `cap` (`'butt'`, `'round'`, `'square'`) at a line's own ends only:
+  where a line runs on past a square, its edge's end is no end. `dash` `[dash, gap]` in pixels, laid
+  along the line in metres (`packGeoShapes` measures it, east by the cosine of the latitude), so dashes
+  stay put as the view moves; their period is a power of two metres, the next one up faded in, as a
+  pattern's spacing is.
+- **Points** (`GeoPointStyle`): `shape` (circle, square, diamond, triangle, cross) of `size`
+  pixels, upright on the screen and turned by `rotation`, with an `outline` outside it. A point is
+  listed in every cell within the margin of it, so it is never cut at a square's edge.
+- **Thinning** (`GeoPoints`' `spacing`, `priority`): each point's level is the shallowest
+  square it is drawn on (`geoPointLevels`): greedy in priority order (none: the data's order), a
+  point kept at a depth where it lies `spacing` of 512 pixels from every point kept before it there.
+  A square leaves out the points deeper than itself, so neighbouring squares agree and more come in as
+  the view closes in. The levels are part of the cells' key.
+- **The margin** (`VectorCellsOptions.margin`): how far past a cell its items are listed, from the
+  widest stroke, casing or point of the layer, for a square drawn at 256 pixels and seen up to 3 times
+  squeezed one way, in steps of 4 pixels; at most 32 of 256 (a cell of 8). Past it, where the view
+  squeezes a square more, strokes and points are drawn smaller, the same on both sides of a square's
+  edge (`uGeoVectorMargin`), rather than cut off at their cells' edges.
+
+For lines and points sized in metres, standing in the scene, use `GeoTubes` and `GeoSymbols`. Not on
+the minimap yet (`GeoMapLines`, `GeoMapSymbols` take their own styles).
 
 ## Lines: `GeoTubes`
 

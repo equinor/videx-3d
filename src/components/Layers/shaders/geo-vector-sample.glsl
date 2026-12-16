@@ -211,11 +211,15 @@ vec4 geoTileSample(float slot, vec2 uv, float texelMetres) {
   float det = dx.x * dy.y - dy.x * dx.y;
   det = det < 0.0 ? min(det, -1e-30) : max(det, 1e-30);
   mat2 toPixels = mat2(dy.y, -dx.y, -dy.x, dx.x) / det;
-  // The fewest pixels the cells' margin spans, any way: by the largest of (dx, dy)'s singular
-  // values, the most of the square a pixel spans.
+  // How far a line or a point may reach, in pixels, before the cells' margin cuts it off: the
+  // fewest pixels the margin spans any way, by the most of the square a pixel spans (the largest
+  // of (dx, dy)'s singular values). That halves across an edge to a square a level deeper, so the
+  // width would step there: it is held to what holds on any square drawn at least 256 pixels
+  // across, the margin's 256th parts over how squeezed the view is (the singular values' ratio),
+  // the same on both sides of any edge.
   float spread = dot(dx, dx) + dot(dy, dy);
-  float most = sqrt(0.5 * (spread + sqrt(max(spread * spread - 4.0 * det * det, 0.0))));
-  float reach = uGeoVectorMargin / max(most, 1e-30);
+  float most2 = max(0.5 * (spread + sqrt(max(spread * spread - 4.0 * det * det, 0.0))), 1e-60);
+  float reach = min(uGeoVectorMargin * inversesqrt(most2), uGeoVectorMargin * 256.0 * abs(det) / most2);
 
   int s = int(slot + 0.5);
   vec4 header = geoVectorTexel(s, 0);

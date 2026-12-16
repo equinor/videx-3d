@@ -419,10 +419,10 @@ function squaresDrawn({ geometry, count }: Squares, mesh: Mesh | null) {
 /**
  * Anything drawn on the Earth from geographic tiles of its own: a quadtree in longitude and
  * latitude (`geo-tile-keys`), each tile's texels made by `source` — on a worker or here —
- * and coloured per pixel by `shader`. `GeoPolygons` is this layer with its own tiles and
- * sampling; it takes any other area data: a raster, a heat map. ⚠️ Not for lines or points:
- * a tile's texels are squeezed one way at a grazing angle, so anything thinner than a few
- * of them breaks up there (draw lines as `GeoTubes`, points as `GeoSymbols`).
+ * and coloured per pixel by `shader`. `GeoPolygons`, `GeoLines` and `GeoPoints` are this layer with
+ * vector cells of their own per square (their edges and points, worked out per pixel); it takes any
+ * other area data: a raster, a heat map. ⚠️ Lines or points rasterised into a tile's texels break
+ * up at a grazing angle, where the texels are squeezed one way: draw them as vector cells.
  *
  * Tiles are chosen only where `source.covers` says there is something, and split until a
  * texel spans no more than `texelPixels` pixels — or, following another selection of the
