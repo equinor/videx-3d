@@ -11,7 +11,9 @@ import {
   geoPointsLeaf,
   geoPointsMinDepth,
   geoPointsTile,
+  geoValueContourStep,
   geoValueKey,
+  geoValueTileNodes,
   packGeoValuePoints,
   type GeoGrid,
 } from '../src/sdk/layers/geo-value-tiles';
@@ -46,6 +48,61 @@ function planeGrid(): GeoGrid {
       values[j * nx + i] = plane(0.5 * i, 64 - 0.5 * j);
   return { west: 0, north: 64, cell: 0.5, nx, ny, values };
 }
+
+describe('geoValueTileNodes', () => {
+  it('gives back the values in their units, and where the layer is drawn whole', () => {
+    const grid = planeGrid();
+    const range = geoGridRange(grid);
+    // Half on the grid, half off its eastern edge (12°E).
+    const key = geoTileKeyAt(5, 12, 60);
+    const { data } = geoGridTile(grid, key, SIZE, range);
+    const decode: [number, number] = [range[0], range[1] - range[0]];
+    const nodes = geoValueTileNodes(data, SIZE, decode, false, 0.5);
+    let worst = 0;
+    let shown = 0;
+    let hidden = 0;
+    for (let j = 1; j <= SIZE; j++)
+      for (let i = 1; i <= SIZE; i++) {
+        const at = j * N + i;
+        const [lon, lat] = texelAt(key, i, j);
+        if (!nodes.shown[at]) {
+          hidden++;
+          continue;
+        }
+        shown++;
+        // On the grid: past its edge the value is its last nodes' (where it fades).
+        if (lon <= 12)
+          worst = Math.max(worst, Math.abs(nodes.values[at] - plane(lon, lat)));
+      }
+    // Half floats: about 1e-3 of the range.
+    expect(worst).toBeLessThan(1e-3 * (range[1] - range[0]));
+    expect(shown).toBeGreaterThan(0);
+    expect(hidden).toBeGreaterThan(0);
+    expect(nodes.low).toBeLessThanOrEqual(nodes.high);
+  });
+
+  it('has nothing to show where no data lies', () => {
+    const { values, shown, low } = geoValueTileNodes(
+      new Uint16Array(2 * N * N),
+      SIZE,
+      [0, 1],
+      false,
+      0.5,
+    );
+    expect(values.length).toBe(N * N);
+    expect(shown.every(s => s === 0)).toBe(true);
+    expect(low).toBeNaN();
+  });
+});
+
+describe('geoValueContourStep', () => {
+  it('is a round step for about ten lines', () => {
+    expect(geoValueContourStep(30, 110)).toBe(10);
+    expect(geoValueContourStep(0, 10000)).toBe(1000);
+    expect(geoValueContourStep(0, 0.37)).toBeCloseTo(0.05);
+    expect(geoValueContourStep(5, 5)).toBe(1);
+  });
+});
 
 describe('geoGridTile', () => {
   const grid = planeGrid();

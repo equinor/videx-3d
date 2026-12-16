@@ -18,8 +18,25 @@ export function toHalfFloatBits(value: number): number {
   }
   if (exponent <= 0) {
     if (exponent < -10) return sign;
-    return sign | ((((mantissa | 0x800000) >>> (1 - exponent)) + 0x1000) >>> 13);
+    return (
+      sign | ((((mantissa | 0x800000) >>> (1 - exponent)) + 0x1000) >>> 13)
+    );
   }
   // A rounding carry out of the mantissa steps the exponent, which is right.
   return sign | ((exponent << 10) + ((mantissa + 0x1000) >>> 13));
+}
+
+/**
+ * The value of the IEEE half float with bits `bits` (`toHalfFloatBits`' inverse), as a texture
+ * of `HalfFloatType` holds it.
+ *
+ * @group Utils
+ */
+export function fromHalfFloatBits(bits: number): number {
+  const sign = bits & 0x8000 ? -1 : 1;
+  const exponent = (bits >>> 10) & 0x1f;
+  const mantissa = bits & 0x3ff;
+  if (exponent === 0) return sign * mantissa * 2 ** -24;
+  if (exponent === 31) return mantissa ? NaN : sign * Infinity;
+  return sign * (1 + mantissa / 1024) * 2 ** (exponent - 15);
 }

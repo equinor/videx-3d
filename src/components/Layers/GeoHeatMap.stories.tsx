@@ -81,6 +81,8 @@ type HeatMapArgs = {
   heatFlowReverse: boolean;
   heatFlowOpacity: number;
   heatFlowKriged: boolean;
+  contours: 'off' | 'lines' | 'labels';
+  contourInterval: number;
 } & SceneryReliefBaseArgs;
 
 const HeatMapStory = (args: HeatMapArgs) => {
@@ -89,6 +91,14 @@ const HeatMapStory = (args: HeatMapArgs) => {
   const heatFlow = useDemoHeatFlow(args.heatFlow);
   const kriged = useDemoKrigedHeatFlow(args.heatFlowKriged);
   const density = args.heatFlowMode === 'density';
+  // Every layer's contours alike; an interval of 0 takes the default (about ten over the ramp).
+  const contours =
+    args.contours === 'off'
+      ? undefined
+      : {
+          interval: args.contourInterval > 0 ? args.contourInterval : undefined,
+          labels: args.contours === 'labels',
+        };
   const radius = args.heatFlowRadius * 1000;
   // A density's ramp: up to the densest place's, as the layer's own default.
   const densest = useMemo(
@@ -184,6 +194,7 @@ const HeatMapStory = (args: HeatMapArgs) => {
             reverseRamp={args.sedimentsReverse}
             interpolate={args.sedimentsInterpolate}
             opacity={args.sedimentsOpacity}
+            contours={contours}
             maxGround={args.sedimentsSeabedOnly ? 0 : undefined}
             {...placed}
           />
@@ -199,6 +210,7 @@ const HeatMapStory = (args: HeatMapArgs) => {
             rampMax={density ? undefined : args.heatFlowMax}
             reverseRamp={args.heatFlowReverse}
             opacity={args.heatFlowOpacity}
+            contours={contours}
             {...placed}
           />
         )}
@@ -210,6 +222,7 @@ const HeatMapStory = (args: HeatMapArgs) => {
             rampMax={args.heatFlowMax}
             reverseRamp={args.heatFlowReverse}
             opacity={args.heatFlowOpacity}
+            contours={contours}
             {...placed}
           />
         )}
@@ -291,6 +304,8 @@ const meta = {
         heatFlowReverse: false,
         heatFlowOpacity: 0.85,
         heatFlowKriged: false,
+        contours: 'off',
+        contourInterval: 0,
       },
       argTypes: {
         scenery: {
@@ -411,6 +426,20 @@ const meta = {
           control: { type: 'range', min: 0, max: 1, step: 0.05 },
           description: 'The layer\u2019s opacity (`opacity`).',
           table: { category: 'Heat flow (points)' },
+        },
+        contours: {
+          control: { type: 'inline-radio' },
+          options: ['off', 'lines', 'labels'],
+          description:
+            'Contour lines over every layer\u2019s values (`contours`, as the relief\u2019s), and with LABELS their values written along them.',
+          table: { category: 'Contours' },
+        },
+        contourInterval: {
+          control: { type: 'number', min: 0, step: 1 },
+          description:
+            'Between the lines, in the data\u2019s units (`contours.interval`): 0 for the default, a round step for about ten over the ramp.',
+          if: { arg: 'contours', neq: 'off' },
+          table: { category: 'Contours' },
         },
       },
     },

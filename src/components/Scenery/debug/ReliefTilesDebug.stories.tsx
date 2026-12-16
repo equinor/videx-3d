@@ -193,6 +193,8 @@ type ReliefTilesArgs = {
     | 'heatFlowKriged';
   heatMapDebug: 'none' | GeoValueDebug;
   heatMapOpacity: number;
+  heatMapContours: 'off' | 'lines' | 'labels';
+  heatMapContourInterval: number;
   drapeWater: 'clear' | 'fog';
   drapeScale: number;
   drapeDebug: 'none' | 'overlay' | 'mismatch';
@@ -265,12 +267,23 @@ const StoryHeatMap = ({
   show,
   view,
   opacity,
+  lines,
+  interval,
 }: {
   show: Exclude<ReliefTilesArgs['heatMap'], 'none'>;
   view: ReliefTilesArgs['heatMapDebug'];
   opacity: number;
+  lines: ReliefTilesArgs['heatMapContours'];
+  interval: number;
 }) => {
   const debug = view === 'none' ? undefined : view;
+  const contours =
+    lines === 'off'
+      ? undefined
+      : {
+          interval: interval > 0 ? interval : undefined,
+          labels: lines === 'labels',
+        };
   const sediments = useDemoSediments(show === 'sediments');
   const heatFlow = useDemoHeatFlow(
     show === 'heatFlow' || show === 'heatFlowDensity',
@@ -284,6 +297,7 @@ const StoryHeatMap = ({
         rampMin={30}
         rampMax={110}
         opacity={opacity}
+        contours={contours}
         height={-DEPTH}
         debug={debug}
       />
@@ -293,6 +307,7 @@ const StoryHeatMap = ({
       grid={sediments?.data ?? null}
       rampMax={10000}
       opacity={opacity}
+      contours={contours}
       maxGround={0}
       height={-DEPTH}
       debug={debug}
@@ -306,6 +321,7 @@ const StoryHeatMap = ({
       rampMin={show === 'heatFlow' ? 30 : undefined}
       rampMax={show === 'heatFlow' ? 110 : undefined}
       opacity={opacity}
+      contours={contours}
       height={-DEPTH}
       debug={debug}
     />
@@ -376,6 +392,8 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
               show={args.heatMap}
               view={args.heatMapDebug}
               opacity={args.heatMapOpacity}
+              lines={args.heatMapContours}
+              interval={args.heatMapContourInterval}
             />
           )}
         </Scenery>
@@ -503,6 +521,8 @@ const meta = {
         heatMap: 'none',
         heatMapDebug: 'none',
         heatMapOpacity: 0.85,
+        heatMapContours: 'off',
+        heatMapContourInterval: 0,
         drapeWater: 'clear',
         drapeScale: 1,
         drapeDebug: 'none',
@@ -718,6 +738,21 @@ const meta = {
           description:
             'The heat map\u2019s `opacity`: how much of its colour is mixed over the relief\u2019s own (lit, with its contours), per layer.',
           if: { arg: 'heatMap', neq: 'none' },
+          table: { category: 'Tile consumers' },
+        },
+        heatMapContours: {
+          control: { type: 'inline-radio' },
+          options: ['off', 'lines', 'labels'],
+          description:
+            'The heat map\u2019s own contour lines over its values (`contours`), and with LABELS their values written along them. The relief\u2019s, over the layers, are `drapeContours`.',
+          if: { arg: 'heatMap', neq: 'none' },
+          table: { category: 'Tile consumers' },
+        },
+        heatMapContourInterval: {
+          control: { type: 'number', min: 0, step: 1 },
+          description:
+            'Between the heat map\u2019s lines, in its data\u2019s units: 0 for the default, a round step for about ten over the ramp.',
+          if: { arg: 'heatMapContours', neq: 'off' },
           table: { category: 'Tile consumers' },
         },
         drapeShadeStrength: {

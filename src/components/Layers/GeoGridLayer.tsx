@@ -12,11 +12,8 @@ import {
   useGeoValueShader,
   type GeoValueRampProps,
 } from './geo-value-layer';
-import {
-  GeoTileLayer,
-  type GeoTileLayerOptions,
-  type GeoTileLayerSource,
-} from './GeoTileLayer';
+import type { GeoTileLayerOptions, GeoTileLayerSource } from './GeoTileLayer';
+import { GeoValueTileLayer } from './GeoValueContourLabels';
 
 /**
  * GeoGridLayer props
@@ -45,7 +42,8 @@ const MIN_WEIGHT = 0.5;
  * only then coloured, and the ramp (`colorRamp`, `rampMin`, `rampMax`, `reverseRamp`) changes
  * the look at once, no tile made again. Where the grid has no value (NaN) and past its edges it
  * fades out over about half a cell. A tile is split until its texels are at most half a cell;
- * past that there is nothing finer to see.
+ * past that there is nothing finer to see. With `contours`, lines over the values, and their
+ * labels (see `GeoValueContours`).
  *
  * Its tiles are made on the main thread as they are first drawn (64 texels a side: a fraction of
  * a millisecond each). See `documents/heat-maps.md`.
@@ -64,6 +62,7 @@ export const GeoGridLayer = ({
   rampMin,
   rampMax,
   reverseRamp,
+  contours,
   debug,
   drape = true,
   water = 'clear',
@@ -73,11 +72,13 @@ export const GeoGridLayer = ({
     () => (grid ? geoGridRange(grid) : ([0, 0] as [number, number])),
     [grid],
   );
-  const shader = useGeoValueShader(
-    { colorRamp, rampMin, rampMax, reverseRamp, debug },
+  const { shader, contours: contourLook } = useGeoValueShader(
+    { colorRamp, rampMin, rampMax, reverseRamp, contours, debug },
     range,
     false,
     MIN_WEIGHT,
+    range,
+    interpolate,
   );
 
   const source = useMemo<GeoTileLayerSource | null>(() => {
@@ -104,12 +105,16 @@ export const GeoGridLayer = ({
   }, [grid, interpolate, range]);
 
   return (
-    <GeoTileLayer
+    <GeoValueTileLayer
       source={source}
       shader={shader}
       drape={drape}
       water={water}
       {...options}
+      contours={contourLook}
+      range={range}
+      density={false}
+      minWeight={MIN_WEIGHT}
     />
   );
 };

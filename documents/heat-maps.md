@@ -70,6 +70,31 @@ over as any land is. Until 2026-12-16 the layer was drawn against the relief's d
 that rule (`GEO_TILE_LAND_TIE`) but never quite matching it: islands poked through a layer
 covering land. `maxGround` keeps a marine layer off the land altogether.
 
+## Contour lines
+
+`contours` on either layer (`GeoValueContours`, the relief's `ReliefContours` but `seabed`):
+lines over the values every `interval` of the value, in the data's units, a heavier one every
+`major`-th, fading where they crowd, shaded as `colorMode` and `factor` say. `true` takes the
+defaults, with `interval` a round step for about ten lines over the ramp's range
+(`geoValueContourStep`: 10 over the heat flow's 30–110 mW/m², 1000 over the sediments' 0–10 km).
+Every option is a uniform: nothing is made again as they change.
+
+- **Drawn in the layer's own shader** (geo-value-sample.glsl, `contours.glsl`), on the value
+  decoded per pixel. So they are part of its colour: they fade where it fades, mix over the relief
+  at its `opacity`, go through the relief's overlay with it and are shaded with it
+  (`GeoRelief`'s `drape.shade`). With them, the tiles' two parts are filtered in the shader at full
+  precision: the hardware's bilinear weights have some 8 bits on many GPUs, so the value stepped
+  within a texel and lines broke into dashes along the steps.
+- **Labels** (`labels`, the relief's `ReliefContourLabels` options) are found as the relief's are
+  (`ContourLabels`, `reliefContourLabelPoints`), on each tile the layer draws, from its texels'
+  values (`geoValueTileNodes`), and none where it fades under `minWeight`. Draped they lie on the
+  relief's ground (`WorldReliefHeights.heightAt`), tilted with its slope; flat, at `height`.
+  Shown while the layer is, and below their own `maxHeight`.
+- **The relief's own lines** can be drawn over the layers too (`GeoRelief`'s `drape.contours`): a
+  second set, in metres. Keeping the two from clashing is the host's.
+- **Cost** (the kriged heat flow at 350 km, 1600 × 1000, 2026-12-16): lines and labels within the
+  noise of the GPU's frame (4.7–5.0 ms either way).
+
 ## Debug views
 
 `debug` on either layer (`GeoValueDebug`): `'tiles'` each tile tinted by its depth, its edges

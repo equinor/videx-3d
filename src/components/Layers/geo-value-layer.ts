@@ -1,14 +1,35 @@
 import { useLayoutEffect, useMemo } from 'react';
-import { Uniform, Vector2, Vector4 } from 'three';
+import { Color, Uniform, Vector2, Vector4 } from 'three';
 import {
   colorRampTexture,
   colorRampVector,
   type ColorRampRef,
 } from '../../common/color-ramps';
 import { useSharedTextures } from '../../hooks/useSharedTextures';
+import { geoValueContourStep } from '../../sdk/layers/geo-value-tiles';
+import type { ContourLabelLook } from '../Labels/ContourLabels';
+import {
+  contourLabelStep,
+  resolveReliefContourLabels,
+  resolveReliefContours,
+  type ReliefContours,
+} from '../Scenery/scenery-relief-look';
 import type { GeoTileFormat } from './geo-tile-layer';
 import type { GeoTileLayerShader } from './GeoTileLayer';
 import sample from './shaders/geo-value-sample.glsl';
+
+/**
+ * Contour lines over a value layer's values, as a relief draws its own (see `ReliefContours`):
+ * every `interval` of the value, in the data's units, a heavier one every `major`-th, fading where
+ * they crowd, with optional `labels` along them (`ReliefContourLabels`). `interval` defaults to a
+ * round step for about ten lines over the ramp's range (`geoValueContourStep`). They are part of
+ * the layer's colour: they fade with it, mix over the relief at its `opacity`, and are shaded with
+ * it (`GeoRelief`'s `drape.shade`). A relief's own contours drawn over the layer
+ * (`drape.contours`) are another set: keep the two apart.
+ *
+ * @group Layers
+ */
+export type GeoValueContours = Omit<ReliefContours, 'seabed'>;
 
 /**
  * How a value layer ({@link GeoGridLayer}, {@link GeoPointHeatMap}) colours its values: each
@@ -26,6 +47,8 @@ export type GeoValueRampProps = {
   rampMax?: number;
   /** run it the other way: the palette's first colour at the high end */
   reverseRamp?: boolean;
+  /** contour lines over the values (see {@link GeoValueContours}); `true` for the defaults. Default none */
+  contours?: boolean | GeoValueContours;
   /** a debug view in place of the colours (see {@link GeoValueDebug}). Default none */
   debug?: GeoValueDebug;
 };
@@ -60,10 +83,44 @@ const FORMAT_NEAREST: GeoTileFormat = {
   filter: 'nearest',
 };
 
+/** A value layer's contours resolved: its lines (none: null), and what their labels label (none: null). */
+export type GeoValueContourLook = {
+  lines: Required<ReliefContours> | null;
+  labels: ContourLabelLook | null;
+};
+
+/**
+ * A value layer's contours with their defaults (`interval` a round step over `rampLow` to
+ * `rampHigh`, the ramp's ends), and what their labels label.
+ */
+export function resolveGeoValueContours(
+  contours: boolean | GeoValueContours | undefined,
+  rampLow: number,
+  rampHigh: number,
+): GeoValueContourLook {
+  if (!contours) return { lines: null, labels: null };
+  const given = contours === true ? {} : contours;
+  const lines = resolveReliefContours({
+    ...given,
+    interval: given.interval ?? geoValueContourStep(rampLow, rampHigh),
+  });
+  const labels = resolveReliefContourLabels(lines);
+  return {
+    lines,
+    labels:
+      lines && labels
+        ? { step: contourLabelStep(lines, labels), labels }
+        : null,
+  };
+}
+
+const lineColor = new Color();
+
 /**
  * A value layer's shader (geo-value-sample.glsl), its uniforms kept and set as the props change:
  * the tiles' values back over `range` (the data's, as they were made), `density` for a
- * density's tiles, faded under `minWeight`.
+ * density's tiles, faded under `minWeight`, `bilinear` for linearly filtered tiles; and its contours
+ * resolved (for its labels).
  */
 export function useGeoValueShader(
   {
@@ -71,13 +128,15 @@ export function useGeoValueShader(
     rampMin,
     rampMax,
     reverseRamp,
+    contours,
     debug,
   }: GeoValueRampProps,
   range: readonly [number, number],
   density: boolean,
   minWeight: number,
   rampRange: readonly [number, number] = range,
-): GeoTileLayerShader {
+  bilinear = true,
+): { shader: GeoTileLayerShader; contours: GeoValueContourLook } {
   useSharedTextures();
   const uniforms = useMemo(
     () => ({
@@ -87,13 +146,17 @@ export function useGeoValueShader(
       uGeoValueDensity: new Uniform(0),
       uGeoValueMinWeight: new Uniform(0.5),
       uGeoValueDebug: new Uniform(0),
+      uGeoValueContours: new Uniform(new Vector4()),
+      uGeoValueContourLook: new Uniform(new Vector4()),
+      uGeoValueBilinear: new Uniform(1),
     }),
     [],
   );
   const [low, high] = range;
   const [rampLow, rampHigh] = rampRange;
-  useLayoutEffect(() => {
-    uniforms.uGeoValueRamp.value.fromArray(
+  // The ramp's ends as drawn: given, its own domain's, or the data's.
+  const ramp = useMemo(
+    () =>
       colorRampVector(
         colorRamp,
         rampMin ?? rampLow,
@@ -102,24 +165,43 @@ export function useGeoValueShader(
         [rampLow, rampHigh],
         [0, 0, 0, 0],
       ),
-    );
+    [colorRamp, rampMin, rampMax, reverseRamp, rampLow, rampHigh],
+  );
+  // Compared by value: an inline object is new every render.
+  const contoursKey = JSON.stringify(contours ?? false);
+  const look = useMemo(
+    () =>
+      resolveGeoValueContours(
+        JSON.parse(contoursKey) as boolean | GeoValueContours,
+        Math.min(ramp[1], ramp[2]),
+        Math.max(ramp[1], ramp[2]),
+      ),
+    [contoursKey, ramp],
+  );
+  useLayoutEffect(() => {
+    uniforms.uGeoValueRamp.value.fromArray(ramp);
     uniforms.uGeoValueDecode.value.set(low, high > low ? high - low : 1);
     uniforms.uGeoValueDensity.value = density ? 1 : 0;
     uniforms.uGeoValueMinWeight.value = Math.max(minWeight, 1e-6);
     uniforms.uGeoValueDebug.value = debug ? DEBUG_VIEWS[debug] : 0;
-  }, [
-    debug,
-    uniforms,
-    colorRamp,
-    rampMin,
-    rampMax,
-    reverseRamp,
-    low,
-    high,
-    rampLow,
-    rampHigh,
-    density,
-    minWeight,
-  ]);
-  return useMemo(() => ({ sample, uniforms }), [uniforms]);
+    uniforms.uGeoValueBilinear.value = bilinear ? 1 : 0;
+    const lines = look.lines;
+    if (lines) {
+      uniforms.uGeoValueContours.value.set(
+        Math.max(lines.interval, 0),
+        lines.thickness,
+        lines.major,
+        lines.factor,
+      );
+      lineColor.set(lines.color);
+      uniforms.uGeoValueContourLook.value.set(
+        lineColor.r,
+        lineColor.g,
+        lineColor.b,
+        lines.colorMode,
+      );
+    } else uniforms.uGeoValueContours.value.set(0, 0, 0, 0);
+  }, [debug, uniforms, ramp, low, high, density, minWeight, look, bilinear]);
+  const shader = useMemo(() => ({ sample, uniforms }), [uniforms]);
+  return { shader, contours: look };
 }

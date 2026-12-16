@@ -17,11 +17,8 @@ import {
   useGeoValueShader,
   type GeoValueRampProps,
 } from './geo-value-layer';
-import {
-  GeoTileLayer,
-  type GeoTileLayerOptions,
-  type GeoTileLayerSource,
-} from './GeoTileLayer';
+import type { GeoTileLayerOptions, GeoTileLayerSource } from './GeoTileLayer';
+import { GeoValueTileLayer } from './GeoValueContourLabels';
 import { geoValuePoints } from './layer-defs';
 
 /**
@@ -64,7 +61,8 @@ export type GeoPointHeatMapProps = GeoTileLayerOptions &
  *
  * Its tiles are made by the `geoValuePoints` generator where one is registered
  * (`generateGeoValuePoints`), else on the main thread, from the points within reach of each
- * (`GeoValuePointIndex`). See `documents/heat-maps.md`.
+ * (`GeoValuePointIndex`). With `contours`, lines over the values, and their labels (see
+ * `GeoValueContours`). See `documents/heat-maps.md`.
  *
  * @example
  * <World frame={frame}>
@@ -82,6 +80,7 @@ export const GeoPointHeatMap = ({
   rampMin,
   rampMax,
   reverseRamp,
+  contours,
   debug,
   drape = true,
   water = 'clear',
@@ -106,8 +105,8 @@ export const GeoPointHeatMap = ({
     () => (density ? [0, index?.densityMax() || 1] : range),
     [density, index, range],
   );
-  const shader = useGeoValueShader(
-    { colorRamp, rampMin, rampMax, reverseRamp, debug },
+  const { shader, contours: contourLook } = useGeoValueShader(
+    { colorRamp, rampMin, rampMax, reverseRamp, contours, debug },
     range,
     density,
     minWeight,
@@ -156,7 +155,7 @@ export const GeoPointHeatMap = ({
   }, [packed, index, range, radius, mode, generate]);
 
   return (
-    <GeoTileLayer
+    <GeoValueTileLayer
       source={source}
       shader={shader}
       drape={drape}
@@ -166,6 +165,10 @@ export const GeoPointHeatMap = ({
         geoPointsMinDepth(GEO_VALUE_TILE_SIZE, radius),
       )}
       {...options}
+      contours={contourLook}
+      range={range}
+      density={density}
+      minWeight={minWeight}
     />
   );
 };

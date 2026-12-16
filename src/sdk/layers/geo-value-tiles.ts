@@ -4,7 +4,7 @@
 // maps it through a colour ramp whose ends move without any tile made again.
 
 import { geoTileRegionInto } from '../tiles/geo-tile-keys';
-import { toHalfFloatBits } from '../utils/half-float';
+import { fromHalfFloatBits, toHalfFloatBits } from '../utils/half-float';
 
 // ⚠️ Free of three.js: the tiles are built where the generators run.
 
@@ -543,4 +543,59 @@ export function geoPointsRange(points: Float64Array): [number, number] {
     max = Math.max(max, points[p]);
   }
   return min <= max ? [min, max] : [0, 0];
+}
+
+/**
+ * A value tile's values on its texels' middles (`GeoValueTile`, `(size + 2)²` of them, its
+ * border counted, row by row from the north), as contour labels read a tile's heights: the
+ * value back in its units — `decode` its value at 0 in the tiles and what 1 adds (the range
+ * they were made over), a density's as it is — and `shown`, 1 where the weight is at least
+ * `minWeight` (where the layer is drawn whole), 0 where it fades or has none. `low` and `high`
+ * are the least and greatest value shown, NaN for none.
+ *
+ * @group Layers
+ */
+export function geoValueTileNodes(
+  data: Uint16Array,
+  size: number,
+  decode: readonly [number, number],
+  density: boolean,
+  minWeight: number,
+): { values: Float32Array; shown: Uint8Array; low: number; high: number } {
+  const count = (size + 2) * (size + 2);
+  const values = new Float32Array(count);
+  const shown = new Uint8Array(count);
+  let low = Infinity;
+  let high = -Infinity;
+  for (let i = 0; i < count; i++) {
+    const first = fromHalfFloatBits(data[2 * i]);
+    const second = fromHalfFloatBits(data[2 * i + 1]);
+    const weight = density ? first : second;
+    const ratio = density ? first : first / Math.max(second, 1e-6);
+    const value = decode[0] + decode[1] * ratio;
+    values[i] = Number.isFinite(value) ? value : decode[0];
+    if (weight >= minWeight && Number.isFinite(value)) {
+      shown[i] = 1;
+      if (value < low) low = value;
+      if (value > high) high = value;
+    }
+  }
+  return low <= high
+    ? { values, shown, low, high }
+    : { values, shown, low: NaN, high: NaN };
+}
+
+/**
+ * A round step for about `lines` contour lines over `low` to `high` — 1, 2 or 5 times a power of
+ * ten — as a value layer's contours take by default. 1 over an empty range.
+ *
+ * @group Layers
+ */
+export function geoValueContourStep(low: number, high: number, lines = 10) {
+  const span = Math.abs(high - low);
+  if (!(span > 0) || !Number.isFinite(span)) return 1;
+  const raw = span / Math.max(lines, 1);
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const unit = raw / power;
+  return (unit < 1.5 ? 1 : unit < 3.5 ? 2 : unit < 7.5 ? 5 : 10) * power;
 }

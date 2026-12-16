@@ -328,6 +328,16 @@ export type GeoTileLayerProps = GeoTileLayerOptions & {
   source: GeoTileLayerSource | null;
   /** how they are drawn: a new one makes a new material. Keep it stable (`useMemo`) */
   shader: GeoTileLayerShader;
+  /**
+   * @internal told what it draws, its store's tiles (a value layer's contour labels): the same
+   * selection while its store is, null once gone. None drawn from its shader alone
+   */
+  onSelection?: (
+    drawn: {
+      selection: PublishedTileSelection;
+      store: TileStore<GeoTileContent>;
+    } | null,
+  ) => void;
 };
 
 const LAYERS_OVERLAY = createLayers(LAYERS.OVERLAY, LAYERS.NOT_EMITTER);
@@ -461,6 +471,7 @@ export const GeoTileLayer = ({
   minHeight,
   maxHeight,
   fade,
+  onSelection,
 }: GeoTileLayerProps) => {
   const gl = useThree(state => state.gl);
   const placed = useLayerGlobe(frame);
@@ -859,6 +870,11 @@ export const GeoTileLayer = ({
     if (!registry || id === undefined || !published) return;
     return registry.addSelection(layerTilesName(id), published);
   }, [registry, id, published]);
+  useEffect(() => {
+    if (!onSelection || !published || !store) return;
+    onSelection({ selection: published, store });
+    return () => onSelection(null);
+  }, [onSelection, published, store]);
   const visibility = useRef<LayerVisibility>({});
   visibility.current = { visible, minHeight, maxHeight, fade };
   const revealRef = useRef(reveal);
