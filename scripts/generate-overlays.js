@@ -31,7 +31,7 @@
  *   platforms.
  *
  * From Natural Earth (public domain), `natural-earth.json`: the countries, rivers and populated
- * places of northern Europe (1:50m) in one collection, its features' `layer` saying which (the
+ * places of Europe and the Mediterranean (1:50m) in one collection, its features' `layer` saying which (the
  * GeoJsonLayer's mixed example).
  *
  * Each file is made by its name; none given, all of them:
@@ -131,8 +131,9 @@ const NATURAL_EARTH =
   'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson';
 const NATURAL_EARTH_CREDIT =
   'Made with Natural Earth: free vector and raster map data at naturalearthdata.com (public domain).';
-// Northern Europe and its seas: what touches this box is kept, whole.
-const NATURAL_EARTH_BOX = [-15, 48, 40, 75];
+// Europe and the Mediterranean, Iceland to the Urals' west and North Africa's coast to the North
+// Cape: what touches this box is kept, whole.
+const NATURAL_EARTH_BOX = [-25, 34, 45, 72];
 
 async function fetchLayer(layer, fields, { where = '1=1', all = false } = {}) {
   const features = [];

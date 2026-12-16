@@ -373,7 +373,7 @@ const JsonStory = ({
  *   hold (shut down crosshatched), its faults (dark) and other boundaries (dashed), and its 9 831
  *   wellbores (exploration triangles, development circles, others crosses; coloured by what they
  *   found), thinned as you zoom out, exploration kept first.
- * - **Natural Earth**: northern Europe's countries, rivers and towns in one collection, one
+ * - **Natural Earth**: Europe's countries, rivers and towns in one collection, one
  *   layer: polygons, lines and points each styled by its own function (capitals squares, towns by
  *   their population, kept first where thinned).
  */
@@ -452,7 +452,7 @@ const meta = {
           control: 'inline-radio',
           options: ['sodir', 'natural-earth'],
           description:
-            'Sodir\u2019s shelf, a layer per file; or Natural Earth\u2019s northern Europe, polygons, lines and points in one collection and one layer.',
+            'Sodir\u2019s shelf, a layer per file; or Natural Earth\u2019s Europe, polygons, lines and points in one collection and one layer.',
           table: { category: 'Data' },
         },
         structures: {
@@ -517,7 +517,7 @@ export const Sodir: Story = {
   name: 'Sodir',
 };
 
-/** Northern Europe from about 2000 km: countries, rivers and towns in one collection. */
+/** Europe from about 2000 km: countries, rivers and towns in one collection. */
 export const NaturalEarth: Story = {
   name: 'Natural Earth',
   args: { dataset: 'natural-earth', pointSpacing: 24 },
