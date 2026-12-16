@@ -672,6 +672,47 @@ export const GeoTileLayer = ({
     [globe, textures, shader, onData, overlaid, scenery, definesKey],
   );
   useEffect(() => () => dataMaterial?.dispose(), [dataMaterial]);
+  // Drawn into the relief's overlay: its squares past the relief's draws there too, flat, which the
+  // relief's overview composites past the far plane (and the sky's sea over its seabed), as it
+  // composites the mirror: nothing draped drawn over the scene on its own.
+  const overlayGeometry = useMemo(
+    () => (overlaid ? createGeoTilePatch(GEO_TILE_FLAT_CELLS) : null),
+    [overlaid],
+  );
+  useEffect(() => () => overlayGeometry?.dispose(), [overlayGeometry]);
+  const overlayMaterial = useMemo(
+    () =>
+      globe && textures && overlaid
+        ? createGeoTileMaterial({
+            globe,
+            textures,
+            sample: shader.sample,
+            uniforms: shader.uniforms,
+            cells: GEO_TILE_FLAT_CELLS,
+            overlay: true,
+            scenery: null,
+          })
+        : null,
+    [globe, textures, shader, overlaid],
+  );
+  useEffect(() => () => overlayMaterial?.dispose(), [overlayMaterial]);
+  const overlayFlat = useMemo(() => {
+    if (!overlayGeometry || !overlayMaterial) return null;
+    const flatMesh = new Mesh(overlayGeometry, overlayMaterial);
+    flatMesh.frustumCulled = false;
+    flatMesh.visible = false;
+    flatMesh.layers.enableAll();
+    return { mesh: flatMesh, squares: squaresInto(overlayGeometry) };
+  }, [overlayGeometry, overlayMaterial]);
+  useEffect(() => {
+    if (overlayFlat) overlayFlat.mesh.renderOrder = renderOrder ?? 0;
+  }, [overlayFlat, renderOrder]);
+  useEffect(
+    () => () => {
+      overlayFlat?.mesh.removeFromParent();
+    },
+    [overlayFlat],
+  );
   const mirror = useMemo(
     () =>
       dataMaterial
@@ -703,14 +744,22 @@ export const GeoTileLayer = ({
     mesh.onBeforeRender = scenery ? scenery.onBeforeDraw : () => {};
   }, [mirror, scenery, renderOrder, overlaid]);
   useEffect(() => {
-    for (const m of [material, dataMaterial]) {
+    for (const m of [material, dataMaterial, overlayMaterial]) {
       if (!m) continue;
       const u = m.uniforms;
       u.uGeoTileHeight.value = height;
       u.uGeoTileFloor.value = floor ?? NO_FLOOR;
       (u.uGeoTileLift.value as Vector2).set(lift, liftPerDistance);
     }
-  }, [material, dataMaterial, height, floor, lift, liftPerDistance]);
+  }, [
+    material,
+    dataMaterial,
+    overlayMaterial,
+    height,
+    floor,
+    lift,
+    liftPerDistance,
+  ]);
 
   // How the frame reads the tiles: the store's (null drawn from its shader alone, every tile
   // in, in the placeholder slot), each tile's slot, and the tiles split last.
@@ -953,7 +1002,7 @@ export const GeoTileLayer = ({
   const compose = (slotIn: (key: number) => number) => {
     if (!mesh.current || !globe || !streaming) return;
     const anchor = placeAnchorOf(globe.location);
-    for (const m of [material, dataMaterial])
+    for (const m of [material, dataMaterial, overlayMaterial])
       if (m) m.uniforms.uGeoTilePlaceEast.value = anchor.east;
     // Flat: where no relief's draw is drawn again under it.
     const flat = flatSquares;
@@ -963,6 +1012,11 @@ export const GeoTileLayer = ({
     const batch = tilesView?.batch ?? null;
     // Drawn into the relief's overlay: held there, also after the relief's view is made again.
     if (overlaid && mirror && tilesView) tilesView.overlay.hold(mirror.mesh);
+    const inOverlay = overlaid && overlayFlat && tilesView ? overlayFlat : null;
+    if (inOverlay) {
+      tilesView!.overlay.hold(inOverlay.mesh);
+      inOverlay.squares.count = 0;
+    }
     // The squares the data tiles draw, by key, and their ancestors: the selection's own.
     const squares = batch && dataTiles ? dataTiles.squaresByKey : null;
     const squaresAbove = dataTiles?.squaresAbove ?? NO_SQUARES;
@@ -1041,10 +1095,12 @@ export const GeoTileLayer = ({
           geoTilePlaceInto(content, anchor, mirrorRow, 16);
           if (mirror!.add(triangles, mirrorRow)) continue;
         }
-        // Lying on no relief draw: flat.
-        if (flat.count >= GEO_TILE_MAX_INSTANCES) continue;
-        const i = flat.count++;
-        const { tiles, chis, uvs, froms, places, placeSpans } = flat;
+        // Lying on no relief draw: flat. Drawn into the relief's overlay, there too (the open sea on
+        // the floor aside, which lies on no surface of the relief's).
+        const into = inOverlay && !onFloor ? inOverlay.squares : flat;
+        if (into.count >= GEO_TILE_MAX_INSTANCES) continue;
+        const i = into.count++;
+        const { tiles, chis, uvs, froms, places, placeSpans } = into;
         const own =
           square === content
             ? GEO_TILE_IDENTITY
@@ -1070,6 +1126,8 @@ export const GeoTileLayer = ({
       }
     }
     squaresDrawn(flat, mesh.current);
+    if (inOverlay) squaresDrawn(inOverlay.squares, inOverlay.mesh);
+    else if (overlayFlat) overlayFlat.mesh.visible = false;
     if (mirror && dataMaterial && batch) {
       dataMaterial.uniforms.uDataDraws.value = batch.draws;
       dataMaterial.uniforms.uGeoTileDraws.value = mirror.draws;
@@ -1100,6 +1158,10 @@ export const GeoTileLayer = ({
       if (mirror) {
         mirror.begin(null);
         mirror.end();
+      }
+      if (overlayFlat) {
+        overlayFlat.squares.geometry.instanceCount = 0;
+        overlayFlat.mesh.visible = false;
       }
       view.gate.reset();
       view.drawn = [];
@@ -1132,7 +1194,7 @@ export const GeoTileLayer = ({
       drawOverSea(mesh.current, revealed > 0, order);
       if (mirror && !overlaid) drawOverSea(mirror.mesh, revealed > 0, order);
     }
-    for (const m of [material, dataMaterial]) {
+    for (const m of [material, dataMaterial, overlayMaterial]) {
       if (!m) continue;
       (m.uniforms.uGeoReveal.value as Vector2).set(
         revealed > 0 ? 1 : 0,
@@ -1241,7 +1303,11 @@ export const GeoTileLayer = ({
       );
       setFrustumFromMatrix(view.frustum, view.matrix, camera);
       // Reaching for the horizon: past the far plane too.
-      const pastFar = reach === 'horizon' && globe.enabled;
+      // Drawn into the relief's overlay and following its squares, the overview's too: the overview
+      // composites them past the far plane.
+      const pastFar =
+        (reach === 'horizon' || (overlaid && !!following?.overview?.length)) &&
+        globe.enabled;
       if (pastFar) frustumPastFar(view.frustum);
       const layout = view.layout;
       layout.globe = globe;

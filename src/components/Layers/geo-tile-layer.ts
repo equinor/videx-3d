@@ -422,7 +422,8 @@ const SIDES = { front: FrontSide, back: BackSide, both: DoubleSide } as const;
  *   (`GeoTileDataMirror`, geo-tile-data-vertex.glsl): set `uDataDraws` to the relief batch's
  *   rows and `uGeoTileDraws` to the mirror's, and draw it on the mirror's mesh.
  * - `overlay`: draped, drawn into the relief's overlay (`DrapeOverlay`, which composites it):
- *   lying exactly where the relief draws, no floor, reveal nor lift, and no `scenery`.
+ *   lying exactly where the relief draws, no floor, reveal nor lift, and no `scenery`. Flat (not
+ *   `data`), the squares past the relief's draws, which its overview composites.
  * - `sky`: seen through the sea as its seabed is, before the sea's surface, wired for an
  *   `OITRenderPass`. Without one, drawn over everything see-through (`LAYERS.OVERLAY`).
  *
@@ -479,11 +480,11 @@ export function createGeoTileMaterial({
     // The relief's height texels, its batch's (`maxGround`): set as it draws.
     own.uReliefTileHeights = new Uniform(null);
     own.uReliefTileNodes = new Uniform(1);
-    if (overlay) {
-      defines.GEO_TILE_OVERLAY = '';
-      // The overlay's own object once it holds the mirror (DrapeOverlay.hold).
-      own.uGeoTileDepthPass = new Uniform(0);
-    }
+  }
+  if (overlay) {
+    defines.GEO_TILE_OVERLAY = '';
+    // The overlay's own object once it holds the mesh (DrapeOverlay.hold).
+    own.uGeoTileDepthPass = new Uniform(0);
   }
   if (scenery) defines.GEO_TILE_WATER = '';
   // The sky's own uniform objects, inherited rather than copied, as its other materials do.

@@ -45,6 +45,9 @@ export function createSceneryReliefFarMaterial(
 ) {
   const defines = scenerySeaDefines(scenery);
   defines.RELIEF_FAR = '';
+  // Composites the layers draped on the relief past the tiles' reach (the sky's uniforms hold the
+  // relief's overlay: `SceneryMaterial.seaDrape`).
+  defines.RELIEF_DRAPE = '';
   defines.SCENERY_INSIDE_FAR = '';
   const uniforms = Object.create(scenery.uniforms) as Record<string, Uniform>;
   Object.assign(uniforms, atlas.uniforms);

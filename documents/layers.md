@@ -297,6 +297,15 @@ land and skerries, and copied its rules (`GEO_TILE_LAND_TIE`) without matching t
   shaded at the pixel's middle, which lies on the ground behind, and the overlay (one sample a
   pixel) holds that. Left over: a few pixels at the far horizon, where a pixel spans several
   surfaces.
+- **Past the far plane.** The relief's overview (`RELIEF_FAR`, compiled with `RELIEF_DRAPE`)
+  composites the overlay too, where it holds a surface past the tiles' reach (`reliefDrapePast`):
+  the mirror's draws on the squares the relief draws across the far plane, which the tiles cut off
+  there, and the layer's squares past every relief draw. Those are drawn flat at the sea's level
+  into the overlay as well (`overlay` on a flat material: no lift), not over the scene, and the layer
+  follows the relief's overview squares as well as its draws while there are any. Lit and lined as
+  the tiles' layers are, from the overview's own normals. Until 2026-12-16 the overview drew no layer:
+  past the far plane a draped layer showed only on squares wholly past it (drawn flat over the scene),
+  and a band without it lay between, on the squares across the far plane.
 - **The sea.** Where the relief leaves its seabed to the background's sea (past the stage, or
   under its water), the background's `sea` layer composites the overlay where its surface lies
   under the sea's level. It does not do so for land past the horizon, which only the sea hides:
@@ -1008,7 +1017,8 @@ laid on another's tiles (`sdk/tiles/tile-cover.ts`: `tilesUnder`, `tileAncestors
   the land is (`reliefThroughAir`); seen from space, not lit as the land is.
 - **The relief past the far plane**: there only its overview is drawn. `GeoTubes` and
   `GeoSymbols` stand on its tiles' ground (`heightAt`, from the tiles in), but a draped
-  `GeoTileLayer`, laid on the relief's tiles drawn, lies at `height` there; and what lies
+  `GeoTileLayer` lies flat at the sea's level there (composited by the overview, which lies there
+  too, so it shows where the overview draws, but with no relief under it in depth); and what lies
   under the ground is hidden only below the sea's `depth` (`scenerySeaCover`), not under the
   relief's own land and seabed. Reading the overview's index (`SceneryReliefAtlas`) per
   vertex would mend both.

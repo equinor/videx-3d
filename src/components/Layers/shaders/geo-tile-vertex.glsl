@@ -66,11 +66,15 @@ void main() {
   #ifdef GEO_TILE_WATER
   vGeoTileGround = height;
   #endif
+  #ifndef GEO_TILE_OVERLAY
+  // Drawn into the relief's overlay (past its draws, composited by its overview), none: nothing
+  // there to cut through it.
   vec3 toCamera = cameraPosition - world;
   float away = max(length(toCamera), 1e-6);
   // Never as far as the camera: half the way at the most.
   float lift = min(uGeoTileLift.x + uGeoTileLift.y * away, 0.5 * away);
   world += toCamera / away * lift;
+  #endif
 
   vGeoTileUv = layerTileUv.xy + t * layerTileUv.z;
   vGeoTileFromUv = layerTileFrom.xy + t * layerTileFrom.z;

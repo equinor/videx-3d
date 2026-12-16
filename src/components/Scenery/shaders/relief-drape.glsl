@@ -5,6 +5,9 @@
 // it where the relief pulls its land in front of the sea.
 // - The relief's tiles (RELIEF_DRAPE) take the colour where that depth is the one they are drawn at
 //   themselves, before any of their depth rules moves it (reliefDrapeAt).
+// - The overview past the tiles' reach (RELIEF_FAR with RELIEF_DRAPE) takes it where the overlay holds a
+//   surface past that reach, or past the far plane (reliefDrapePast): the layers' mirror on the tiles
+//   across it, which the tiles leave to the overview there.
 // - The sky's sea, where the relief leaves the seabed to it, takes it where the overlay's surface
 //   lies under the sea's level (reliefDrapeUnderSea): into the seabed ('fog'), or after the water
 //   and the air, the sea's surfaces drawn under it ('clear', reliefDrapeOverSurface).
@@ -69,7 +72,7 @@ float reliefDrapeViewDepth(float depth) {
   return camera.w > 0.5 ? camera.y / (ndc + camera.x) : (camera.y - ndc) / camera.x;
 }
 
-#ifdef RELIEF_DRAPE
+#if defined(RELIEF_DRAPE) && !defined(RELIEF_FAR)
 // The depth the pixel is drawn at, as three writes it (logarithmic or not). Take it, and its
 // change across the screen (dFdx, dFdy), before any pixel leaves.
 float reliefDrapeOwnDepth() {
@@ -119,6 +122,26 @@ vec4 reliefDrapeAt(float depth, vec2 gradient) {
   if(found.x >= 0)
     return texelFetch(uReliefDrapeColor, found, 0);
   return uReliefDrape.w == 2.0 ? vec4(1.0, 0.0, 1.0, 1.0) : vec4(0.0);
+}
+
+// What the layers drew at this pixel, premultiplied, where the overlay holds a surface at least `reach`
+// from the camera along `dir`, or one past the far plane (its depth held at the far plane, as the
+// overlay is cleared to, with colour): what the overview draws. Nothing nearer is drawn where the
+// overview is, and the overview is the farthest surface, so no closer match is needed.
+vec4 reliefDrapePast(vec3 dir, float reach) {
+  if(uReliefDrape.x < 0.5)
+    return vec4(0.0);
+  vec2 offset;
+  ivec2 texel = reliefDrapeTexel(offset);
+  vec4 drape = texelFetch(uReliefDrapeColor, texel, 0);
+  if(drape.a <= 0.0 || uReliefDrape.w == 1.0)
+    return drape;
+  float depth = texelFetch(uReliefDrapeDepth, texel, 0).r;
+  if(reliefDrapeCleared(depth))
+    return drape;
+  vec3 look = -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
+  float along = reliefDrapeViewDepth(depth) / max(dot(dir, look), 1e-6);
+  return along >= 0.999 * reach ? drape : vec4(0.0);
 }
 
 // How much the layers are lit at a pixel of the ground with `normal` (along true east, up and true

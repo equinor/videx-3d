@@ -15,7 +15,8 @@
 // flat on the globe's sea, wherever on the Earth.
 // RELIEF_FROM_BELOW draws the tiles' undersides alone (their back faces), while the camera
 // is under the ground: the subsurface's lid, shaded as the subsurface draws its own (its main, below).
-// RELIEF_DRAPE (the tiles' from above) composites the layers draped on it (relief-drape.glsl).
+// RELIEF_DRAPE (the tiles' from above, and the overview's) composites the layers draped on it
+// (relief-drape.glsl).
 // Without a sky, relief-plain-fragment.glsl draws the tiles instead; the looks are both's
 // (relief-look.glsl).
 
@@ -371,12 +372,19 @@ void main() {
   // space, as space lights it); and the lines over them (`drape.contours`), in the same scale.
   float drapeScale = 1.0 / max(uSceneryIntensity, 1e-4);
   vec4 drapeLines = vec4(lines.rgb * drapeScale, lines.w);
+  #ifdef RELIEF_FAR
+  // Past the tiles' reach: what the layers drew there, on the tiles across it (their mirror).
+  vec4 drape = reliefDrapePast(dir, uReliefReach);
+  vec3 drapeNormal = own;
+  #else
   vec4 drape = reliefDrapeAt(drapeDepth, drapeGradient);
-  vec4 drapeLit = reliefDrapeLit(drape, reliefDrapeShadeFactor(tileNormal, light));
+  vec3 drapeNormal = tileNormal;
+  #endif
+  vec4 drapeLit = reliefDrapeLit(drape, reliefDrapeShadeFactor(drapeNormal, light));
   if(uReliefDrape.y > 0.5) {
     vec3 spaceLight = reliefDrapeSceneLit() && fromSpace ? skySpaceGround(vec3(1.0), normal, world) : light;
     color = reliefDrapeOver(color, drapeLit, drapeScale);
-    lit = reliefDrapeOver(lit, reliefDrapeLit(drape, reliefDrapeShadeFactor(tileNormal, spaceLight)), drapeScale);
+    lit = reliefDrapeOver(lit, reliefDrapeLit(drape, reliefDrapeShadeFactor(drapeNormal, spaceLight)), drapeScale);
     if(reliefDrapeLinesOver()) {
       color = mix(color, reliefLinesOver(color, drapeLines), drape.a);
       lit = mix(lit, reliefLinesOver(lit, drapeLines), drape.a);
@@ -389,6 +397,11 @@ void main() {
   #ifdef RELIEF_FAR
   // From high up, as lit where it lies (skyFromSpaceOver): dark over the Earth's night side.
   color = skyFromSpaceOver(reliefThroughAir(color, dir, dist), lit, world);
+  #ifdef RELIEF_DRAPE
+  color = reliefDrapeOver(color, drapeLit, drapeScale);
+  if(reliefDrapeLinesOver())
+    color = mix(color, reliefLinesOver(color, drapeLines), drape.a);
+  #endif
   #else
   // The triangles' chords sag under the globe's sea, by up to tens of metres on the coarse
   // tiles far off. So the ground's height decides which of the two shows: the seabed stays
