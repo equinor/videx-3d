@@ -11,7 +11,8 @@ import { get, getBinary } from '../dependencies/api';
 
 // The demo's heat map data over the northern North Sea and southern Norway, 0–12°E, 54–64°N
 // (npm run generate-heat-data; public/data/heat/NOTICE.md): GlobSed's sediment thickness, a grid
-// (CC0), and the Global Heat Flow Database's heat flow at its sites, points (CC BY 4.0).
+// (CC0), and the Global Heat Flow Database's heat flow at its sites, points, and kriged on a grid of
+// half a degree over a wider box, 10°W–30°E, 50–72°N (both CC BY 4.0).
 
 /** A demo dataset: its values, what they are, and whom to credit. */
 export type DemoValues<T> = {
@@ -22,12 +23,14 @@ export type DemoValues<T> = {
 };
 
 let sediments: Promise<DemoValues<GeoGrid> | null> | null = null;
+let krigedHeatFlow: Promise<DemoValues<GeoGrid> | null> | null = null;
 let heatFlow: Promise<DemoValues<GeoValuePoint[]> | null> | null = null;
 
-function loadSediments() {
-  sediments ??= Promise.all([
-    get('/data/heat/globsed-north-sea.json'),
-    getBinary('/data/heat/globsed-north-sea.bin'),
+// A grid written by generate-heat-data: its `.json` (where it lies, credit) and `.bin` (float32).
+function loadGrid(name: string): Promise<DemoValues<GeoGrid> | null> {
+  return Promise.all([
+    get(`/data/heat/${name}.json`),
+    getBinary(`/data/heat/${name}.bin`),
   ]).then(([meta, bytes]) =>
     meta && bytes
       ? {
@@ -45,7 +48,16 @@ function loadSediments() {
         }
       : null,
   );
+}
+
+function loadSediments() {
+  sediments ??= loadGrid('globsed-north-sea');
   return sediments;
+}
+
+function loadKrigedHeatFlow() {
+  krigedHeatFlow ??= loadGrid('ghfdb-kriged');
+  return krigedHeatFlow;
 }
 
 function loadHeatFlow() {
@@ -82,6 +94,10 @@ function useLoaded<T>(load: () => Promise<T | null>, wanted: boolean) {
 /** GlobSed's total sediment thickness, metres, once loaded (and while `wanted`). */
 export const useDemoSediments = (wanted = true) =>
   useLoaded(loadSediments, wanted);
+
+/** The Global Heat Flow Database's heat flow kriged on a grid of half a degree, mW/m², once loaded (and while `wanted`). */
+export const useDemoKrigedHeatFlow = (wanted = true) =>
+  useLoaded(loadKrigedHeatFlow, wanted);
 
 /** The Global Heat Flow Database's heat flow, mW/m², once loaded (and while `wanted`). */
 export const useDemoHeatFlow = (wanted = true) =>

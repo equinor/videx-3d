@@ -6,6 +6,7 @@ import {
 } from '../../sdk/layers/geo-value-tiles';
 import {
   useDemoHeatFlow,
+  useDemoKrigedHeatFlow,
   useDemoSediments,
   ValueLegend,
   type ValueLegendRow,
@@ -79,12 +80,14 @@ type HeatMapArgs = {
   heatFlowMax: number;
   heatFlowReverse: boolean;
   heatFlowOpacity: number;
+  heatFlowKriged: boolean;
 } & SceneryReliefBaseArgs;
 
 const HeatMapStory = (args: HeatMapArgs) => {
   const { scenery, relief, reliefBaseDepth, drape, height } = args;
   const sediments = useDemoSediments(args.sediments);
   const heatFlow = useDemoHeatFlow(args.heatFlow);
+  const kriged = useDemoKrigedHeatFlow(args.heatFlowKriged);
   const density = args.heatFlowMode === 'density';
   const radius = args.heatFlowRadius * 1000;
   // A density's ramp: up to the densest place's, as the layer's own default.
@@ -124,10 +127,24 @@ const HeatMapStory = (args: HeatMapArgs) => {
         attribution:
           'Global Heat Flow Database, Release 2024, GFZ Data Services (CC BY 4.0)',
       });
+    if (kriged)
+      list.push({
+        title: 'Heat flow, kriged',
+        units: kriged.units,
+        colorRamp: args.heatFlowRamp,
+        min: args.heatFlowMin,
+        max: args.heatFlowMax,
+        reverse: args.heatFlowReverse,
+        attribution:
+          'GHFDB v2024 kriged 0.5\u00b0 grid, GFZ Data Services (CC BY 4.0)',
+      });
     return list;
   }, [
     sediments,
     heatFlow,
+    kriged,
+    args.heatFlowMin,
+    args.heatFlowMax,
     density,
     args.sedimentsRamp,
     args.sedimentsMin,
@@ -180,6 +197,17 @@ const HeatMapStory = (args: HeatMapArgs) => {
             colorRamp={args.heatFlowRamp}
             rampMin={density ? undefined : args.heatFlowMin}
             rampMax={density ? undefined : args.heatFlowMax}
+            reverseRamp={args.heatFlowReverse}
+            opacity={args.heatFlowOpacity}
+            {...placed}
+          />
+        )}
+        {args.heatFlowKriged && (
+          <GeoGridLayer
+            grid={kriged?.data ?? null}
+            colorRamp={args.heatFlowRamp}
+            rampMin={args.heatFlowMin}
+            rampMax={args.heatFlowMax}
             reverseRamp={args.heatFlowReverse}
             opacity={args.heatFlowOpacity}
             {...placed}
@@ -262,6 +290,7 @@ const meta = {
         heatFlowMax: 110,
         heatFlowReverse: false,
         heatFlowOpacity: 0.85,
+        heatFlowKriged: false,
       },
       argTypes: {
         scenery: {
@@ -373,6 +402,11 @@ const meta = {
           description: 'The ramp the other way (`reverseRamp`).',
           table: { category: 'Heat flow (points)' },
         },
+        heatFlowKriged: {
+          description:
+            'The same database\u2019s heat flow kriged on a grid of half a degree (`GeoGridLayer`; GFZ Data Services, CC BY 4.0), over 10\u00b0W\u201330\u00b0E, 50\u201372\u00b0N: a smooth map of land and sea alike, on the heat flow\u2019s ramp.',
+          table: { category: 'Heat flow (points)' },
+        },
         heatFlowOpacity: {
           control: { type: 'range', min: 0, max: 1, step: 0.05 },
           description: 'The layer\u2019s opacity (`opacity`).',
@@ -401,4 +435,13 @@ export const SedimentThickness: Story = {};
  */
 export const HeatFlow: Story = {
   args: { sediments: false, heatFlow: true },
+};
+
+/**
+ * The heat flow kriged on a grid of half a degree (GHFDB v2024, GFZ Data Services): a smooth map
+ * over land and sea out to the Barents Sea, where the sites alone (`HeatFlow`) leave gaps. On the
+ * same ramp, to compare: tick `heatFlow` for the sites over it.
+ */
+export const HeatFlowKriged: Story = {
+  args: { sediments: false, heatFlowKriged: true },
 };

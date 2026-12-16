@@ -64,6 +64,7 @@ export const GeoGridLayer = ({
   rampMin,
   rampMax,
   reverseRamp,
+  debug,
   drape = true,
   water = 'clear',
   ...options
@@ -73,7 +74,7 @@ export const GeoGridLayer = ({
     [grid],
   );
   const shader = useGeoValueShader(
-    { colorRamp, rampMin, rampMax, reverseRamp },
+    { colorRamp, rampMin, rampMax, reverseRamp, debug },
     range,
     false,
     MIN_WEIGHT,

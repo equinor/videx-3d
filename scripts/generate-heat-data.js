@@ -18,7 +18,13 @@
  *   heat flow (`q`) as `[lon, lat, q]`. Read from the release's tab-separated table, inside its
  *   zip.
  *
- * NOTICE.md beside them credits both, as the licences ask.
+ * - `ghfdb-kriged.bin` and `.json`: the same database's heat flow interpolated on a grid of half
+ *   a degree by kriging (Petrunin et al., IHFC 2024 Global Heat Flow Database (GHFDB v2024):
+ *   Quality-Assessed Measurements, Gridded Products and Kriging Interpolation,
+ *   https://doi.org/10.5880/gfz.khag.2026.004; CC BY 4.0), over a wider box (10°W–30°E,
+ *   50–72°N): float32 as GlobSed's, mW/m². Read from the release's CSV (longitude, latitude, Q).
+ *
+ * NOTICE.md beside them credits all three, as the licences ask.
  */
 
 import fs from 'node:fs';
@@ -36,6 +42,12 @@ const GHFDB_ZIP =
   'https://datapub.gfz.de/download/10.5880.FIDGEO.2024.014-VEueRf/GHFBD-R2024_v.2026-03.zip';
 const GHFDB_CREDIT =
   'Global Heat Flow Data Assessment Group et al. (2024): The Global Heat Flow Database: Release 2024. V. 2026.03. GFZ Data Services. https://doi.org/10.5880/fidgeo.2024.014. CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Cropped to 0\u201312\u00b0E, 54\u201364\u00b0N; site, latitude, longitude and heat flow kept.';
+
+const KRIGED_CSV =
+  'https://datapub.gfz.de/download/10.5880.GFZ.KHAG.2026.004-Ncawui/2026-004_Petrunin-et-al_gridded-data/IHFC_2024_GHFDB_05x05_WGS1984_Kriging.csv';
+const KRIGED_BOX = { west: -10, east: 30, south: 50, north: 72 };
+const KRIGED_CREDIT =
+  'Petrunin, A., et al. (2026): IHFC 2024 Global Heat Flow Database (GHFDB v2024): Quality-Assessed Measurements, Gridded Products and Kriging Interpolation. GFZ Data Services. https://doi.org/10.5880/gfz.khag.2026.004. CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). The 0.5\u00b0 kriged grid, cropped to 10\u00b0W\u201330\u00b0E, 50\u201372\u00b0N.';
 
 const inBox = (lon, lat) =>
   lon >= BOX.west - 1e-9 &&
@@ -224,9 +236,59 @@ async function ghfdb() {
   );
 }
 
+// The kriged grid's crop from its CSV: a node a line, longitude, latitude and heat flow, half a
+// degree apart.
+async function kriged() {
+  const response = await fetch(KRIGED_CSV);
+  if (!response.ok) throw new Error(`Kriged heat flow: ${response.status}`);
+  const lines = (await response.text()).split(/\r?\n/);
+  const { west, east, south, north } = KRIGED_BOX;
+  const cell = 0.5;
+  const nx = Math.round((east - west) / cell) + 1;
+  const ny = Math.round((north - south) / cell) + 1;
+  const values = new Float32Array(nx * ny).fill(NaN);
+  let found = 0;
+  for (const line of lines.slice(1)) {
+    const [lon, lat, q] = line.split(',').map(Number);
+    if (!Number.isFinite(q)) continue;
+    const i = Math.round((lon - west) / cell);
+    const j = Math.round((north - lat) / cell);
+    if (i < 0 || i >= nx || j < 0 || j >= ny) continue;
+    values[j * nx + i] = q;
+    found++;
+  }
+  let min = Infinity;
+  let max = -Infinity;
+  for (const value of values)
+    if (!Number.isNaN(value)) {
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    }
+  fs.writeFileSync(`${OUTPUT}/ghfdb-kriged.bin`, Buffer.from(values.buffer));
+  const meta = {
+    name: 'Heat flow, kriged (GHFDB v2024, 0.5\u00b0)',
+    units: 'mW/m\u00b2',
+    west,
+    north,
+    cell,
+    nx,
+    ny,
+    min,
+    max,
+    attribution: KRIGED_CREDIT,
+  };
+  fs.writeFileSync(
+    `${OUTPUT}/ghfdb-kriged.json`,
+    `${JSON.stringify(meta, null, 1)}\n`,
+  );
+  console.log(
+    `ghfdb-kriged: ${nx} \u00d7 ${ny} (${found} nodes), ${min.toFixed(0)}\u2013${max.toFixed(0)} mW/m\u00b2`,
+  );
+}
+
 const NOTICE = `# Heat map demo data
 
-Cropped to 0–12°E, 54–64°N by \`npm run generate-heat-data\` (scripts/generate-heat-data.js).
+Cropped to 0–12°E, 54–64°N (the kriged grid to 10°W–30°E, 50–72°N) by \`npm run generate-heat-data\` (scripts/generate-heat-data.js).
 
 ## globsed-north-sea.bin, globsed-north-sea.json
 
@@ -236,10 +298,15 @@ Total sediment thickness, metres. ${GLOBSED_CREDIT}
 
 Heat flow, mW/m². ${GHFDB_CREDIT}
 
+## ghfdb-kriged.bin, ghfdb-kriged.json
+
+Heat flow, mW/m², interpolated by kriging on a grid of half a degree. ${KRIGED_CREDIT}
+
 The data was cropped and reduced to the fields named; nothing else was changed.
 `;
 
 fs.mkdirSync(OUTPUT, { recursive: true });
 await globsed();
 await ghfdb();
+await kriged();
 fs.writeFileSync(`${OUTPUT}/NOTICE.md`, NOTICE);

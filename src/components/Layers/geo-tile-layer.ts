@@ -369,6 +369,7 @@ export function createGeoTileMaterial({
   cells,
   data = false,
   scenery,
+  sea = null,
 }: {
   globe: Globe;
   textures: GeoTileTextures;
@@ -377,6 +378,8 @@ export function createGeoTileMaterial({
   cells: number;
   data?: boolean;
   scenery: SceneryMaterial | null;
+  /** draped, a Scenery's sea's `uScenerySeaWater` (its uniform, kept): none outside one */
+  sea?: IUniform | null;
 }): ShaderMaterial {
   const defines: Record<string, unknown> = scenery
     ? scenerySeaDefines(scenery)
@@ -405,6 +408,11 @@ export function createGeoTileMaterial({
     // The relief's height texels, its batch's (`maxGround`): set as it draws.
     own.uReliefTileHeights = new Uniform(null);
     own.uReliefTileNodes = new Uniform(1);
+    // The globe's uniforms under the fragment's own names (geo-tile-fragment.glsl): the same objects.
+    own.uGeoTileGlobe = globe.uniforms.uGlobe;
+    own.uGeoTileGlobeDisc = globe.uniforms.uGlobeDisc;
+    own.uGeoTileGlobeUp = globe.uniforms.uGlobeUp;
+    own.uGeoTileSea = sea ?? new Uniform(0);
   }
   if (scenery) defines.GEO_TILE_WATER = '';
   // The sky's own uniform objects, inherited rather than copied, as its other materials do.

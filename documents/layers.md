@@ -222,7 +222,9 @@ shaded as their edges, so the cracks the relief closes between squares drawn at 
 are closed in the layer too; collapsed onto their edges, as until 2026-12-15, an opaque layer
 showed the ground through each as dotted lines along the squares' edges. A layer may keep to the
 seabed (`maxGround`): its fragments read the relief tile's height texels under the pixel, as the
-relief tells land from sea, so coasts and skerries are the relief's, not the layer data's.
+relief tells land from sea, so coasts and skerries are the relief's, not the layer data's. Over low
+land the relief draws in front of the sea (its depth pulled to the sea's), the layer applies the
+same rule and is drawn a hair nearer still ([heat-maps.md](./heat-maps.md), "Over low land").
 Only cuts inside a relief square discard: along the square's own edges the part is left open
 (its triangles end there anyway). With MSAA a pixel the edge passes through is shaded at its
 centre, off the triangle, its place across the square extrapolated just past it, so a cut there

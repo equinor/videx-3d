@@ -14,11 +14,26 @@ uniform vec4 uGeoValueRamp;
 uniform vec2 uGeoValueDecode;
 uniform float uGeoValueDensity;
 uniform float uGeoValueMinWeight;
+// A debug view (GeoValueDebug): 0 none; 1 each tile tinted by its depth, its edges outlined;
+// 2 the weight, grey (1 white); 3 the data with no fade, opaque wherever there is any.
+uniform int uGeoValueDebug;
 
 vec4 geoTileSample(float slot, vec2 uv, float texelMetres) {
   vec2 texel = geoTileRead(slot, uv).rg;
+  if(uGeoValueDebug == 1) {
+    // Depth from the texel's width: 180° over 2^depth, `uGeoTileSize` texels a tile.
+    float depth = floor(log2(180.0 * 111195.0 / uGeoTileSize / max(texelMetres, 1e-3)) + 0.5);
+    vec3 hue = 0.5 + 0.5 * cos(6.2831 * (depth / 6.0 + vec3(0.0, 0.33, 0.67)));
+    vec2 apart = min(uv, 1.0 - uv) / max(fwidth(uv), 1e-6);
+    float edge = 1.0 - clamp(min(apart.x, apart.y) - 0.5, 0.0, 1.0);
+    return vec4(mix(hue, vec3(1.0), edge), 1.0);
+  }
+  if(uGeoValueDebug == 2) {
+    float shown = clamp(mix(texel.y, texel.x, uGeoValueDensity), 0.0, 1.0);
+    return vec4(vec3(shown), 1.0);
+  }
   float weight = mix(texel.y, texel.x, uGeoValueDensity);
-  float alpha = clamp(weight / uGeoValueMinWeight, 0.0, 1.0);
+  float alpha = uGeoValueDebug == 3 ? step(1e-6, weight) : clamp(weight / uGeoValueMinWeight, 0.0, 1.0);
   if(alpha <= 0.0)
     return vec4(0.0);
   float ratio = texel.x / max(mix(texel.y, 1.0, uGeoValueDensity), 1e-6);

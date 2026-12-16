@@ -1,0 +1,12 @@
+{
+ "name": "Heat flow, kriged (GHFDB v2024, 0.5°)",
+ "units": "mW/m²",
+ "west": -10,
+ "north": 72,
+ "cell": 0.5,
+ "nx": 81,
+ "ny": 45,
+ "min": 8.585884094238281,
+ "max": 243.21929931640625,
+ "attribution": "Petrunin, A., et al. (2026): IHFC 2024 Global Heat Flow Database (GHFDB v2024): Quality-Assessed Measurements, Gridded Products and Kriging Interpolation. GFZ Data Services. https://doi.org/10.5880/gfz.khag.2026.004. CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). The 0.5° kriged grid, cropped to 10°W–30°E, 50–72°N."
+}

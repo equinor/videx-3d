@@ -280,13 +280,20 @@ export type GeoPointsKernel = {
   mode: 'mean' | 'density';
 };
 
-/** How far a point reaches, in kernel widths: its weight falls to 0 there (`geoPointsTile`). */
-export const GEO_POINTS_REACH = 3;
+/**
+ * How far a point reaches, in kernel widths: its weight falls to 0 there (`geoPointsTile`). Far
+ * enough that its share of a mean is nothing by then, wherever the mean is drawn: a mean is a
+ * ratio, and where every point's weight is small a point's share fell to 0 over a few kilometres
+ * at 3σ — a crease or a ridge in the field along its reach, a site's value against its
+ * neighbours' (2026-12-16).
+ *
+ * @group Layers
+ */
+export const GEO_POINTS_REACH = 5;
 
 // A point's weight at `d2` (squared metres), its kernel's `inverse` −1 / 2σ²: the Gaussian,
 // tapered by (1 − d²/R²)² to 0 at R = GEO_POINTS_REACH σ, its slope 0 there too. Cut, it stepped
-// (1.1 % to 0); taken down to 0 but not flat there, the mean's slope kinked: either showed in a
-// mean as a line along each point's reach (2026-12-15).
+// to 0 there; taken down to 0 but not flat there, the mean's slope kinked.
 function kernelWeight(d2: number, inverse: number): number {
   // −1 / 2σ² · R² = −GEO_POINTS_REACH² / 2: d²/R² from d² · inverse.
   const t = 1 - (d2 * inverse) / (-(GEO_POINTS_REACH * GEO_POINTS_REACH) / 2);

@@ -614,11 +614,14 @@ export const GeoTileLayer = ({
             cells: GEO_TILE_FLAT_CELLS,
             data: true,
             scenery,
+            // Any Scenery's sea, also for a 'clear' layer: where the relief draws low land in
+            // front of it, the layer is drawn in front too.
+            sea: scenerySea?.material.uniforms.uScenerySeaWater ?? null,
           })
         : null,
     // The sky's defines are compiled in: new ones need a new material.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [globe, textures, shader, onData, scenery, definesKey],
+    [globe, textures, shader, onData, scenery, definesKey, scenerySea],
   );
   useEffect(() => () => dataMaterial?.dispose(), [dataMaterial]);
   const mirror = useMemo(

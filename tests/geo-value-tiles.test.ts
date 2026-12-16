@@ -183,10 +183,9 @@ describe('geoPointsTile', () => {
     ).toBeCloseTo(2, 2);
   });
 
-  it('fades a point to nothing at its reach: no step a mean would show as a line', () => {
-    // A point 2.95 σ east of texel (9, 9), along its parallel.
-    const east =
-      (2.95 * radius) / (111194.93 * Math.cos((lat * Math.PI) / 180));
+  it('still weighs a point 4 σ off: a mean has no crease where a nearer reach ended', () => {
+    // A point 4 σ east of texel (9, 9), along its parallel.
+    const east = (4 * radius) / (111194.93 * Math.cos((lat * Math.PI) / 180));
     const points = packGeoValuePoints([
       { longitude: lon + east, latitude: lat, value: 1 },
     ]);
@@ -196,9 +195,9 @@ describe('geoPointsTile', () => {
       9,
       9,
     );
-    expect(weight).toBeGreaterThan(0);
-    // A Gaussian cut there would still weigh 1.3 %.
-    expect(weight).toBeLessThan(0.003);
+    // The Gaussian's 3.4e-4, tapered to its reach: a little, not none (cut at 3σ, none).
+    expect(weight).toBeGreaterThan(1e-5);
+    expect(weight).toBeLessThan(3.4e-4);
   });
 
   it('is drawn from texels of at most a fifth of the kernel, split down to a tenth', () => {

@@ -82,6 +82,7 @@ export const GeoPointHeatMap = ({
   rampMin,
   rampMax,
   reverseRamp,
+  debug,
   drape = true,
   water = 'clear',
   minDepth = 0,
@@ -106,7 +107,7 @@ export const GeoPointHeatMap = ({
     [density, index, range],
   );
   const shader = useGeoValueShader(
-    { colorRamp, rampMin, rampMax, reverseRamp },
+    { colorRamp, rampMin, rampMax, reverseRamp, debug },
     range,
     density,
     minWeight,

@@ -3,6 +3,7 @@ export type { GeoGraticuleProps } from './GeoGraticule';
 export { GEO_LABEL_MAX_PIXELS, GeoLabels } from './GeoLabels';
 export type { GeoLabelPlace, GeoLabelsProps } from './GeoLabels';
 export * from './GeoGridLayer';
+export type { GeoValueDebug, GeoValueRampProps } from './geo-value-layer';
 export * from './GeoPointHeatMap';
 export * from './GeoPolygons';
 export * from './GeoRelief';

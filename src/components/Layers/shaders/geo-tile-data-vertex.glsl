@@ -55,6 +55,10 @@ varying vec2 vGeoTileLocal;
 // relief tells land from sea (`maxGround`).
 varying vec2 vGeoTileReliefNode;
 flat varying float vGeoTileReliefSlot;
+// The relief tile's cell along a meridian, metres: how near the sea low land may be met for the
+// relief to draw it in front of the sea (geo-tile-fragment.glsl's GEO_TILE_LAND_TIE).
+flat varying float vGeoTileReliefCell;
+flat varying float vGeoTileReliefError;
 flat varying vec4 vGeoTileClip;
 #ifdef GEO_TILE_WATER
 // Its height over the sea.
@@ -103,6 +107,8 @@ void main() {
   vGeoTileLocal = local;
   vGeoTileReliefNode = position.xy + 1.5;
   vGeoTileReliefSlot = tile.y;
+  vGeoTileReliefCell = tile.w;
+  vGeoTileReliefError = texelFetch(uDataDraws, ivec2(4, row), 0).x;
   vGeoTileUv = across.xy + local * across.z;
   vGeoTileFromUv = fromAcross.xy + local * across.w;
   vGeoTileSlot = layer.y;

@@ -26,6 +26,23 @@ export type GeoValueRampProps = {
   rampMax?: number;
   /** run it the other way: the palette's first colour at the high end */
   reverseRamp?: boolean;
+  /** a debug view in place of the colours (see {@link GeoValueDebug}). Default none */
+  debug?: GeoValueDebug;
+};
+
+/**
+ * A value layer's debug views: `'tiles'` each tile tinted by its depth, its edges outlined (how
+ * it splits); `'weight'` how much data is about each place, grey, 1 white (where it fades);
+ * `'data'` the values with no fade, opaque wherever any point or node reaches.
+ *
+ * @group Layers
+ */
+export type GeoValueDebug = 'tiles' | 'weight' | 'data';
+
+const DEBUG_VIEWS: Record<GeoValueDebug, number> = {
+  tiles: 1,
+  weight: 2,
+  data: 3,
 };
 
 /** Value tiles' format: two half floats, the value times its weight and the weight (`GeoValueTile`). */
@@ -49,7 +66,13 @@ const FORMAT_NEAREST: GeoTileFormat = {
  * density's tiles, faded under `minWeight`.
  */
 export function useGeoValueShader(
-  { colorRamp = 'plasma', rampMin, rampMax, reverseRamp }: GeoValueRampProps,
+  {
+    colorRamp = 'plasma',
+    rampMin,
+    rampMax,
+    reverseRamp,
+    debug,
+  }: GeoValueRampProps,
   range: readonly [number, number],
   density: boolean,
   minWeight: number,
@@ -63,6 +86,7 @@ export function useGeoValueShader(
       uGeoValueDecode: new Uniform(new Vector2()),
       uGeoValueDensity: new Uniform(0),
       uGeoValueMinWeight: new Uniform(0.5),
+      uGeoValueDebug: new Uniform(0),
     }),
     [],
   );
@@ -82,7 +106,9 @@ export function useGeoValueShader(
     uniforms.uGeoValueDecode.value.set(low, high > low ? high - low : 1);
     uniforms.uGeoValueDensity.value = density ? 1 : 0;
     uniforms.uGeoValueMinWeight.value = Math.max(minWeight, 1e-6);
+    uniforms.uGeoValueDebug.value = debug ? DEBUG_VIEWS[debug] : 0;
   }, [
+    debug,
     uniforms,
     colorRamp,
     rampMin,
