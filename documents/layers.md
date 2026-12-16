@@ -222,9 +222,9 @@ shaded as their edges, so the cracks the relief closes between squares drawn at 
 are closed in the layer too; collapsed onto their edges, as until 2026-12-15, an opaque layer
 showed the ground through each as dotted lines along the squares' edges. A layer may keep to the
 seabed (`maxGround`): its fragments read the relief tile's height texels under the pixel, as the
-relief tells land from sea, so coasts and skerries are the relief's, not the layer data's. Over low
-land the relief draws in front of the sea (its depth pulled to the sea's), the layer applies the
-same rule and is drawn a hair nearer still ([heat-maps.md](./heat-maps.md), "Over low land").
+relief tells land from sea, so coasts and skerries are the relief's, not the layer data's.
+The layer is drawn into the relief's overlay, never against the relief's depth: see "Composited
+by the relief" below.
 Only cuts inside a relief square discard: along the square's own edges the part is left open
 (its triangles end there anyway). With MSAA a pixel the edge passes through is shaded at its
 centre, off the triangle, its place across the square extrapolated just past it, so a cut there
@@ -255,6 +255,65 @@ camera next to every tile, and the layer split down to its deepest level near it
 so much finer than the pixels that a line's distance reached under a pixel and lines showed
 as broken dashes (found in the `Pipelines` story, 2026-10-29).
 
+### Composited by the relief: the overlay
+
+A draped layer with no `floor` that is not revealed is not drawn into the scene. The relief's
+view (`DataTilesView`) holds a screen-space overlay (`DrapeOverlay`, `drape-overlay.ts`): a scene of
+its own with every such layer's mirror mesh, and a target the size of the view (× `scale`),
+RGBA8 sRGB with a float depth texture. It is drawn from the relief's draws' `onBeforeRender`,
+once a frame for each camera and viewport, as three's `Reflector` draws its own (the renderer's
+target, clear colour, XR and shadow state put back):
+
+1. **Depth alone**: every layer's mirror, its fragment leaving at once (`uGeoTileDepthPass`).
+   This is the nearest surface of the relief any layer draws at each pixel.
+2. **Colour** where each layer lies on that surface (depth test `LessEqual`, no depth write),
+   premultiplied and linear, in `renderOrder` (higher over lower; at a tie the later mounted
+   over the earlier). What lies behind a hill never blends in.
+
+The mirror lies exactly where the relief draws it: the same vertex functions, no lift, floor or
+reveal (`GEO_TILE_OVERLAY`), `invariant gl_Position`. So the relief's tile materials
+(`RELIEF_DRAPE`, `relief-drape.glsl`, always compiled in) take the overlay's colour where its depth
+is their own. That depth is taken before any of the relief's depth rules moves it (land pulled in
+front of the sea, seabed pushed behind it). So no layer ever meets those rules, nor ties with
+them: until 2026-12-16 a draped layer was drawn against the relief's depth, lost to it over low
+land and skerries, and copied its rules (`GEO_TILE_LAND_TIE`) without matching them.
+
+- **Matching depths.** The relief predicts its own depth at the overlay texel's middle from its
+  depth gradient (so a coarser overlay matches too), within 1.5 pixels of that gradient. Where the
+  texel under the pixel holds another surface, the eight about it are searched and the nearest
+  match taken. This happens along a silhouette with MSAA: the samples of the ridge in front are
+  shaded at the pixel's middle, which lies on the ground behind, and the overlay (one sample a
+  pixel) holds that. Left over: a few pixels at the far horizon, where a pixel spans several
+  surfaces.
+- **The sea.** Where the relief leaves its seabed to the background's sea (past the stage, or
+  under its water), the background's `sea` layer composites the overlay where its surface lies
+  under the sea's level. It does not do so for land past the horizon, which only the sea hides:
+  that is reached only with the view passing under the sea's bulge (the relief's own test).
+- **`water`** is the relief's, for every layer draped on it (`GeoRelief`'s `drape.water`).
+  - `'clear'` (the default) lies over the water and the air, as a map: composited after the
+    relief's water and haze, and the background seabed's. The sea's surfaces (the background's
+    `surface` layer, a stage's surface and its tint pass) are drawn under it
+    (`reliefDrapeOverSurface`: the surface's colour makes up what its blend takes of the layer,
+    so the result is the layer over the surface, whatever lies between in the water: a well
+    stays in front).
+  - `'fog'` is composited into the ground's colour, before the water and the air it is seen
+    through, dimmed with the depth as the seabed is.
+
+  A layer's own `water` applies only to its flat parts (where no relief is drawn).
+- **Cost.** With the kriged heat flow and the graticule draped, in the relief tiles story at
+  1600 × 1000: GPU 9.87 → 10.50 ms a frame (the layers 3.88 → 4.46 ms; nothing without draped
+  layers: 5.99 → 6.04 ms; 2026-12-16). `drape.scale` 0.5 draws a quarter of the pixels.
+- **Debug.** `drape.debug`: `'overlay'` composites it at every pixel, whatever it was drawn on;
+  `'mismatch'` paints magenta where it holds a layer the relief leaves out (`drapeDebug` in the
+  relief tiles story).
+- **Not yet:**
+  - From in the water (the sea's `water` layer) and through the cutaway's opening the background
+    composites nothing.
+  - A floor or `reveal` keeps the old path: drawn over the relief, lifted and tested against its
+    depth.
+  - Combining the draped layers into one program the relief draws (`drape-merge`) would spare
+    their draws.
+
 ### Through the sea: `water`
 
 Inside a `Scenery` with a sea, `water` `'fog'` (the default, but `GeoPolygons`') draws the
@@ -266,7 +325,8 @@ then drawn among
 the see-through objects, after the relief and before the sea's surface (`renderOrder` 0.5,
 wired for an `OITRenderPass`), so the waves lie over it. `'clear'` draws it on top of
 everything see-through, as a map (`LAYERS.OVERLAY`, `renderOrder` 999). Outside a `Scenery`,
-always `'clear'`.
+always `'clear'`. Draped in the relief's overlay, the relief's `drape.water` decides for what lies
+on it (above); the layer's own `water` keeps to its flat parts.
 
 **Under the background's sea.** A stage draws the sea out to the far plane, but no farther
 than 3000 km, and only while the camera is over its area (see

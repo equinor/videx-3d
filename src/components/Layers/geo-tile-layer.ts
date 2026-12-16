@@ -356,6 +356,8 @@ export function createGeoTilePatch(
  * - `data`: draped on the relief's data tiles, their draws drawn again
  *   (`GeoTileDataMirror`, geo-tile-data-vertex.glsl): set `uDataDraws` to the relief batch's
  *   rows and `uGeoTileDraws` to the mirror's, and draw it on the mirror's mesh.
+ * - `overlay`: draped, drawn into the relief's overlay (`DrapeOverlay`, which composites it):
+ *   lying exactly where the relief draws, no floor, reveal nor lift, and no `scenery`.
  * - `sky`: seen through the sea as its seabed is, before the sea's surface, wired for an
  *   `OITRenderPass`. Without one, drawn over everything see-through (`LAYERS.OVERLAY`).
  *
@@ -368,8 +370,8 @@ export function createGeoTileMaterial({
   uniforms,
   cells,
   data = false,
+  overlay = false,
   scenery,
-  sea = null,
 }: {
   globe: Globe;
   textures: GeoTileTextures;
@@ -377,9 +379,8 @@ export function createGeoTileMaterial({
   uniforms?: Record<string, IUniform>;
   cells: number;
   data?: boolean;
+  overlay?: boolean;
   scenery: SceneryMaterial | null;
-  /** draped, a Scenery's sea's `uScenerySeaWater` (its uniform, kept): none outside one */
-  sea?: IUniform | null;
 }): ShaderMaterial {
   const defines: Record<string, unknown> = scenery
     ? scenerySeaDefines(scenery)
@@ -408,11 +409,11 @@ export function createGeoTileMaterial({
     // The relief's height texels, its batch's (`maxGround`): set as it draws.
     own.uReliefTileHeights = new Uniform(null);
     own.uReliefTileNodes = new Uniform(1);
-    // The globe's uniforms under the fragment's own names (geo-tile-fragment.glsl): the same objects.
-    own.uGeoTileGlobe = globe.uniforms.uGlobe;
-    own.uGeoTileGlobeDisc = globe.uniforms.uGlobeDisc;
-    own.uGeoTileGlobeUp = globe.uniforms.uGlobeUp;
-    own.uGeoTileSea = sea ?? new Uniform(0);
+    if (overlay) {
+      defines.GEO_TILE_OVERLAY = '';
+      // The overlay's own object once it holds the mirror (DrapeOverlay.hold).
+      own.uGeoTileDepthPass = new Uniform(0);
+    }
   }
   if (scenery) defines.GEO_TILE_WATER = '';
   // The sky's own uniform objects, inherited rather than copied, as its other materials do.

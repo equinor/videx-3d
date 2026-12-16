@@ -490,6 +490,10 @@ it, and draws at its own detail from every height, while a flat seabed stays coa
 - **Skirts** hang below the tiles' edges, as deep as the crack to what is drawn beside them can
   be, closing the cracks between neighbours drawn at different depths or meshes (`skirts`, a
   debugging aid: off shows the cracks).
+- **Draped layers** (`GeoTileLayer` with `drape`) are drawn on its own geometry into a
+  screen-space overlay that it composites into its colour (`drape`: `water` 'clear' over the water
+  and the air, 'fog' under them; `scale`; `debug`). See
+  [layers.md](./layers.md#composited-by-the-relief-the-overlay).
 - **The coast moves only as finer data comes in:** each tile reads the data at its own depth, the
   heights between its values bilinear. Where its heights lie closer than a layer's own values,
   they are lit by the layer's own slope, so coarse data is not shaded in facets a data cell wide.

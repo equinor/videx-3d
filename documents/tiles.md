@@ -982,7 +982,9 @@ A `GeoTileLayer` with `drape` draws the relief's own draws again (`GeoTileDataMi
 split over the relief's squares drawn under it (`tilesUnder`), each part one draw of the relief
 draw's triangles, reading its row for where every vertex lies (`dataTileVertexHeight`) and the
 layer tile across it (`geoTileAcross`), the rest of the relief draw discarded. Where no relief
-draw is under it, flat. See [layers.md](./layers.md#on-the-relief-drape).
+draw is under it, flat. Without a floor, and not revealed, it is drawn into the relief's
+screen-space overlay, which the relief composites where the depths are its own (`DrapeOverlay`).
+See [layers.md](./layers.md#on-the-relief-drape).
 
 ### Contour labels
 

@@ -624,6 +624,10 @@ vec3 sceneryVoidBelow(vec3 dir, vec3 origin) {
 }
 #endif
 
+// Draped layers, for the relief's tiles (relief-fragment.glsl) and for the sea where the relief
+// leaves its seabed to it.
+#include ./relief-drape.glsl
+
 #ifdef SCENERY_SEA
 #include ./scenery-sea.glsl
 #endif
@@ -791,7 +795,17 @@ vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
       // pixel thick (2026-11-19).
       edge = smoothstep(0.0, SCENERY_SEA_HORIZON_EDGE * sceneryPixelAngle(), globeBelowHorizon(origin, dir, bedDepth));
     }
-    vec3 bed = scenerySeabed(bedPoint, bedUp, bedDepth) * tint;
+    vec3 bed = scenerySeabed(bedPoint, bedUp, bedDepth);
+    // The layers draped on the relief, where it leaves its seabed to this one (relief-drape.glsl):
+    // with 'fog' on the seabed, dimmed by its depth and seen through the water as it is; with
+    // 'clear' over all of it, the surface's layer letting them through (reliefDrapeThrough).
+    vec4 drape = reliefDrapeUnderSea(dir);
+    float drapeScale = 1.0 / max(uSceneryIntensity, 1e-4);
+    if(uReliefDrape.y > 0.5) {
+      bed = bed * (1.0 - drape.a) + drape.rgb * scenerySeaDim(bedDepth) * drapeScale;
+      drape = vec4(0.0);
+    }
+    bed *= tint;
     bool reached;
     sea = scenerySeaFromAir(dir, origin, blend, reach, bed, reached);
     #ifndef SCENERY_VOID
@@ -799,6 +813,7 @@ vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
       sea = scenerySeaOverVoid(sea, dir, origin);
     #endif
     sea *= edge;
+    sea = vec4(reliefDrapeOver(sea.rgb, drape * edge, drapeScale), sea.a + drape.a * edge * (1.0 - sea.a));
   }
   return water ? vec4(0.0) : scenerySeaStagedOver(sea, staged, dir, origin);
 }

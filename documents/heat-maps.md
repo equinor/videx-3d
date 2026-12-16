@@ -63,15 +63,12 @@ demo grid, but the same reasoning applies to a grid with sharp detail.
 
 ## Over low land
 
-The relief draws low land met just past where the view meets the sea's level (its triangles
-sagging under the sea) at the sea's depth there, pulled nearer, so the coast wins against the sea
-(relief-fragment.glsl, `clears`). A draped layer lying on those triangles lost to it: skerries and
-coasts showed through a layer that covers land, speckled where the two depths tied. The draped
-fragment shader (geo-tile-fragment.glsl, `GEO_TILE_LAND_TIE`) applies the same rule — land by the
-relief tile's data, within two cells of the sea, or the view between them no deeper than the
-triangles may lie off the data — with the sea's distance from the globe's shape, and writes a
-depth 1e-4 of the distance nearer still (the relief's tie is 1e-5): 1.5 m nearer from 15 km, over
-nothing but what is opaque there. `maxGround` keeps a marine layer off the land altogether.
+Draped on the relief, a heat map is drawn into the relief's overlay and composited by the relief
+where its own depth is the overlay's, before the relief pulls low land in front of the sea
+([layers.md](./layers.md#composited-by-the-relief-the-overlay)). So coasts and skerries are drawn
+over as any land is. Until 2026-12-16 the layer was drawn against the relief's depth, copying
+that rule (`GEO_TILE_LAND_TIE`) but never quite matching it: islands poked through a layer
+covering land. `maxGround` keeps a marine layer off the land altogether.
 
 ## Debug views
 

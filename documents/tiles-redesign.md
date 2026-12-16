@@ -1595,6 +1595,13 @@ start. Measured is marked so; the rest is a suspicion until checked.
 
 ### Draped layers
 
+- **Composited by the relief, through a screen-space overlay (done 2026-12-16).** The draped
+  layers are drawn on the relief's geometry into a target the size of the view (depth first,
+  then colour in `renderOrder`), and the relief, and the background's seabed past it, take the
+  colour where the depths are their own ([layers.md](./layers.md#composited-by-the-relief-the-overlay)).
+  This settles the depth fights and the order between layers without per-square overlay
+  textures (below), at some 0.6 ms of GPU for two layers at 1600 × 1000. Still open: one program
+  for all the draped layers the relief draws (no mirror draws), and reveal through the overlay.
 - **Checks left from step 10:** following past a short far plane (`reach` `'horizon'`, the
   overview's squares followed; the script to shorten the far plane in the `GeoTileLayer` story
   hung and was dropped), and a relief swap under a draped layer (no frame of lag expected: its

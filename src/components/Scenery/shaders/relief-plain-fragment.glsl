@@ -4,7 +4,8 @@
 // below. The seabed's own colour and shine are uniforms of its own (the relief's `seabed`).
 // The tiles are relief-fragment.glsl's (data-tile-mesh-vertex.glsl, relief-tiles.glsl); with a
 // see-through area, RELIEF_STAGE_AROUND leaves it out and RELIEF_SEE_THROUGH draws it alone;
-// RELIEF_SEE_THROUGH_ALL draws every tile see-through (uReliefOpacity).
+// RELIEF_SEE_THROUGH_ALL draws every tile see-through (uReliefOpacity). RELIEF_DRAPE composites the
+// layers draped on it (relief-drape.glsl).
 
 #include <common>
 #include <logdepthbuf_pars_fragment>
@@ -14,6 +15,7 @@
 #include ../../../sdk/materials/shaderLib/scene-light.glsl
 #include ../../../sdk/materials/shaderLib/globe.glsl
 #include ./relief-tiles.glsl
+#include ./relief-drape.glsl
 #ifdef USE_OIT
 // View-space position, which the OIT pipeline sorts by.
 varying vec3 vViewPosition;
@@ -42,6 +44,12 @@ varying vec3 vReliefUp;
 
 void main() {
   #include <logdepthbuf_fragment>
+  #ifdef RELIEF_DRAPE
+  // The depth it is drawn at and its change across the screen, for its draped layers: before any
+  // pixel leaves.
+  float drapeDepth = reliefDrapeOwnDepth();
+  vec2 drapeGradient = vec2(dFdx(drapeDepth), dFdy(drapeDepth));
+  #endif
   vec3 world = vReliefWorld;
   // The tile's normal, along true east, up and true south where it lies on the globe.
   vec3 tileNormal = reliefTileNormal();
@@ -63,6 +71,9 @@ void main() {
   color = reliefContours(color, height, gHeight, look);
   #ifdef RELIEF_WATERLINE
   color = mix(color, uReliefWaterline.rgb, waterline);
+  #endif
+  #ifdef RELIEF_DRAPE
+  color = reliefDrapeOver(color, reliefDrapeAt(drapeDepth, drapeGradient), 1.0);
   #endif
   #if defined(RELIEF_DEBUG_TILES) || defined(RELIEF_DEBUG_LAYERS)
   color = reliefTileDebug(color);

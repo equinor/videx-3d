@@ -60,6 +60,10 @@ import fragmentShader from './shaders/sky-fragment.glsl';
 import vertexShader from './shaders/scenery-vertex.glsl';
 import { SkyAirColors } from './scenery-air-colors';
 import {
+  drapeOverlayBlankUniforms,
+  type DrapeOverlayUniforms,
+} from './drape-overlay';
+import {
   SCENERY_EARTH_RADIUS,
   SCENERY_SUBSURFACE_FALLOFF_INDEX,
   skyDaylight,
@@ -206,6 +210,14 @@ export class SceneryMaterial extends ShaderMaterial {
   readonly airColors: SkyAirColors;
   // Whether the globe is the sky's own, which it then sets (curvature): not a World's.
   private readonly ownsGlobe: boolean;
+  // Its own uniforms for no draped layers (seaDrape null), as made.
+  private readonly noDrape = {
+    uReliefDrapeColor: this.uniforms.uReliefDrapeColor,
+    uReliefDrapeDepth: this.uniforms.uReliefDrapeDepth,
+    uReliefDrapeViewport: this.uniforms.uReliefDrapeViewport,
+    uReliefDrape: this.uniforms.uReliefDrape,
+    uReliefDrapeCamera: this.uniforms.uReliefDrapeCamera,
+  };
   private bedDetail: SurfaceDetail | undefined;
   private bedDetailKey = '';
   // The seabed's colour as given (seabedColor), as it looks dry: the uniform holds it wet
@@ -378,6 +390,8 @@ export class SceneryMaterial extends ShaderMaterial {
         // The relief's looks, for the background's seabed under it (seaReliefBed).
         uReliefLook: new Uniform<Texture>(NO_RELIEF_LOOK),
         uColorRamps: new Uniform(colorRampTexture),
+        // The relief's draped layers, for the background's seabed and surfaces (seaDrape): none.
+        ...drapeOverlayBlankUniforms(),
         uScenerySeaClouds: new Uniform<CubeTexture | null>(null),
         uScenerySeaCloudsOn: new Uniform(0),
         // What the sea reflects of them away from where they were baked (setSeaCloudReflection).
@@ -1333,6 +1347,15 @@ export class SceneryMaterial extends ShaderMaterial {
   }
   set seaReliefBed(value: boolean) {
     this.setSwitch('SCENERY_SEABED_LOOK', value);
+  }
+
+  /**
+   * The layers draped on the relief (its `DrapeOverlay`'s uniform objects, which it keeps up to
+   * date), which the background's seabed composites where the relief leaves it the seabed, and
+   * the sea's surfaces let through when drawn over the water (relief-drape.glsl). Null for none.
+   */
+  set seaDrape(value: DrapeOverlayUniforms | null) {
+    Object.assign(this.uniforms, value ?? this.noDrape);
   }
 
   /**

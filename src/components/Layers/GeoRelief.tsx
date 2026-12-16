@@ -47,6 +47,7 @@ import type { ProgressReport } from '../Progress/progress-store';
 import { dataTileAccount, dataTileUnder } from '../Scenery/data-tile-account';
 import { DataTileGround } from '../Scenery/data-tile-ground';
 import { DataTilesView, type DataTilesStats } from '../Scenery/data-tiles-view';
+import type { DrapeOverlayOptions } from '../Scenery/drape-overlay';
 import { dataTile, dataTileMeshes } from '../Scenery/scenery-defs';
 import { sceneryDefaults } from '../Scenery/scenery-model';
 import {
@@ -249,6 +250,15 @@ export type GeoReliefProps = {
    * 'highlight' paints them magenta. Default true
    */
   skirts?: boolean | 'highlight';
+  /**
+   * How the layers draped on it (`GeoTileLayer` with `drape`: `GeoPolygons`, `GeoGridLayer`,
+   * `GeoPointHeatMap` …) are composited into its colour. They are drawn on its own geometry into
+   * an overlay the size of the view, which it takes where the overlay lies on the surface it draws,
+   * so nothing of them meets its depth (see `DrapeOverlayOptions`): `water` 'clear' over the
+   * water and the air it is seen through, 'fog' under them; `scale` the overlay's size. A change
+   * compiles nothing. Default `{ water: 'clear', scale: 1 }`
+   */
+  drape?: DrapeOverlayOptions;
   /** Told what the tiles draw and hold, every few frames */
   onStats?: (stats: GeoReliefStats) => void;
   /**
@@ -341,6 +351,7 @@ export const GeoRelief = ({
   wireframe = false,
   waterline,
   skirts = true,
+  drape,
   onStats,
   onSampler,
   onProgress,
@@ -710,6 +721,16 @@ export const GeoRelief = ({
     seeAll,
     sceneryMaterial,
   ]);
+  // How its draped layers are composited (its overlay's options).
+  const drapeWater = drape?.water ?? 'clear';
+  const drapeScale = drape?.scale ?? 1;
+  const drapeDebug = drape?.debug;
+  useEffect(() => {
+    if (!view) return;
+    view.overlay.water = drapeWater;
+    view.overlay.scale = drapeScale;
+    view.overlay.debug = drapeDebug;
+  }, [view, drapeWater, drapeScale, drapeDebug]);
   // The see-through regions: the stage's area in world X/Z (the World's `boundary` without a
   // stage), and each loaded field's in its own frame, placed where they lie each frame; their
   // shapes made ready (the polygons' outlines as fields) once, as they change.
@@ -732,11 +753,14 @@ export const GeoRelief = ({
     if (!sceneryMaterial || !material) return;
     sceneryMaterial.seaReliefReach = visible ? reach : 0;
     sceneryMaterial.seaReliefLooks = looks.texture;
+    // Its draped layers, where it leaves the seabed to the sea (relief-drape.glsl).
+    sceneryMaterial.seaDrape = view?.overlay.uniforms ?? null;
     return () => {
       sceneryMaterial.seaReliefReach = 0;
       sceneryMaterial.seaReliefLooks = null;
+      sceneryMaterial.seaDrape = null;
     };
-  }, [sceneryMaterial, material, reach, visible, looks]);
+  }, [sceneryMaterial, material, reach, visible, looks, view]);
 
   // With a sky, drawn only where the sea has a seabed (without one the subsurface lies below the
   // water), and chosen and loaded only while the sky is drawn (its `background`).

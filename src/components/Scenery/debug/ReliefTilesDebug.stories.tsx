@@ -192,6 +192,9 @@ type ReliefTilesArgs = {
     | 'heatFlowDensity'
     | 'heatFlowKriged';
   heatMapDebug: 'none' | GeoValueDebug;
+  drapeWater: 'clear' | 'fog';
+  drapeScale: number;
+  drapeDebug: 'none' | 'overlay' | 'mismatch';
   field: boolean;
   minimap: boolean;
   hide: string[];
@@ -382,6 +385,11 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           debug={args.tileDebug === 'none' ? undefined : args.tileDebug}
           wireframe={args.tileWireframe}
           waterline={args.waterline}
+          drape={{
+            water: args.drapeWater,
+            scale: args.drapeScale,
+            debug: args.drapeDebug === 'none' ? undefined : args.drapeDebug,
+          }}
           onStats={args.tileStats ? onStats : undefined}
         />
       </SceneryGenerators>
@@ -479,6 +487,9 @@ const meta = {
         graticule: false,
         heatMap: 'none',
         heatMapDebug: 'none',
+        drapeWater: 'clear',
+        drapeScale: 1,
+        drapeDebug: 'none',
         field: true,
         minimap: false,
         hide: [],
@@ -654,6 +665,26 @@ const meta = {
           description:
             'The heat map\u2019s debug view (`debug`): `tiles` each of its tiles tinted by its depth, its edges outlined (how it splits); `weight` how much data is about each place, grey, 1 white (where it fades); `data` the values with no fade, opaque wherever any site or node reaches.',
           if: { arg: 'heatMap', neq: 'none' },
+          table: { category: 'Tile consumers' },
+        },
+        drapeWater: {
+          control: { type: 'inline-radio' },
+          options: ['clear', 'fog'],
+          description:
+            'How the relief composites the layers draped on it (`GeoRelief`\u2019s `drape.water`): CLEAR over the water and the air the ground is seen through, as a map; FOG into the ground\u2019s own colour, dimmed by them as the seabed is.',
+          table: { category: 'Tile consumers' },
+        },
+        drapeScale: {
+          control: { type: 'range', min: 0.25, max: 1, step: 0.25 },
+          description:
+            'The draped layers\u2019 overlay\u2019s size as a share of the view\u2019s (`drape.scale`): lower costs less and is coarser.',
+          table: { category: 'Tile consumers' },
+        },
+        drapeDebug: {
+          control: { type: 'inline-radio' },
+          options: ['none', 'overlay', 'mismatch'],
+          description:
+            'The draped layers\u2019 overlay (`drape.debug`): OVERLAY composites it at every pixel, whatever part of the relief it was drawn on (what lies behind a hill shows through it); MISMATCH paints magenta where it holds a layer the relief leaves out, its nearest surface there not the one drawn.',
           table: { category: 'Tile consumers' },
         },
         minimap: {

@@ -40,6 +40,7 @@ import type { TileStore } from '../../sdk/tiles/tile-store';
 import { isReversedDepth } from '../../sdk/utils/depth-buffer';
 import { pixelsPerUnit } from '../../sdk/utils/lod';
 import type { DataTilePick } from './data-tile-account';
+import { DrapeOverlay } from './drape-overlay';
 import { SceneryReliefAtlas } from './scenery-relief-atlas';
 import { ReliefChoiceGate } from './scenery-relief-gate';
 import {
@@ -172,6 +173,11 @@ export class DataTilesView {
    * the choice drew there from, in their slots, over the region they cover
    */
   readonly atlas: SceneryReliefAtlas;
+  /**
+   * the layers draped on what it draws, drawn into a screen-space overlay its faces composite
+   * (`GeoTileLayer` holds its mirror in it): drawn as the faces are, from above the ground
+   */
+  readonly overlay = new DrapeOverlay();
   /** what the overview is told each frame (`SceneryStageReliefOverview`'s `told`) */
   readonly told: SceneryReliefOverviewState = {
     beyond: false,
@@ -268,6 +274,10 @@ export class DataTilesView {
   private readMs = 0;
   /** the tile last clicked, told in the stats (`DataTilesStats.picked`) */
   picked: DataTilePick | null = null;
+  // The overlay drawn before the faces' draws from above, which composite it.
+  private readonly drawOverlay: BatchHook = (renderer, scene, camera) => {
+    if (!this.under) this.overlay.render(renderer, scene, camera);
+  };
 
   constructor(
     private readonly globe: Globe,
@@ -310,6 +320,8 @@ export class DataTilesView {
       this.group.add(this.faces.mesh);
     }
     materials.above.uniforms.uDataDraws = { value: this.faces.draws };
+    // Its overlay's, for the faces and the see-through draws (the same uniform objects).
+    Object.assign(materials.above.uniforms, this.overlay.uniforms);
     if (materials.below) {
       if (!this.belowStandIn) {
         this.belowStandIn = new DataTileBatch(materials.below, 1, 3, 3);
@@ -340,13 +352,13 @@ export class DataTilesView {
     this.seeAbove = this.seeList(this.seeAbove, see?.above ?? null);
     this.seeBelow = this.seeList(this.seeBelow, see?.below ?? null);
     for (const mesh of [
-      this.faces.mesh,
       this.wire?.mesh,
       this.belowStandIn?.mesh,
-      this.seeAbove?.mesh,
       this.seeBelow?.mesh,
     ])
       if (mesh) hook(mesh, onBeforeDraw);
+    for (const mesh of [this.faces.mesh, this.seeAbove?.mesh])
+      if (mesh) hook(mesh, onBeforeDraw, this.drawOverlay);
     this.faces.mesh.material =
       this.under && materials.below ? materials.below : materials.above;
     // A new batch draws nothing until drawn again.
@@ -529,6 +541,7 @@ export class DataTilesView {
     const { selection, store } = this;
     const began = performance.now();
     this.under = under;
+    this.overlay.advance();
     const ready = store.baseReady;
     const materials = this.materials;
     if (this.faces && materials) {
@@ -899,6 +912,7 @@ export class DataTilesView {
     this.seeAbove?.dispose();
     this.seeBelow?.dispose();
     this.atlas.dispose();
+    this.overlay.dispose();
     this.group.clear();
   }
 }
@@ -907,16 +921,18 @@ type BatchHook = (
   ...args: Parameters<NonNullable<Group['onBeforeRender']>>
 ) => void;
 
-// A mesh's own hook (a batch's: its draws listed for the frame; a list's: none) and the sky's
-// after it.
-function hook(mesh: Mesh, onBeforeDraw?: BatchHook) {
+// A mesh's own hook (a batch's: its draws listed for the frame; a list's: none), then `first`
+// (the draped layers' overlay), then the sky's.
+function hook(mesh: Mesh, onBeforeDraw?: BatchHook, first?: BatchHook) {
   const hooked = mesh as Mesh & { __own?: BatchHook };
   hooked.__own ??= mesh.onBeforeRender.bind(mesh) as BatchHook;
   const own = hooked.__own;
-  mesh.onBeforeRender = onBeforeDraw
-    ? (...args) => {
-        own(...args);
-        onBeforeDraw(...args);
-      }
-    : own;
+  mesh.onBeforeRender =
+    onBeforeDraw || first
+      ? (...args) => {
+          own(...args);
+          first?.(...args);
+          onBeforeDraw?.(...args);
+        }
+      : own;
 }

@@ -8,7 +8,8 @@
 // shader). Skirts hang below their edges as the relief's do, shaded as their edges: the layer
 // closes the cracks the relief closes. Never below
 // `uGeoTileFloor`, revealed as a map and lifted toward the camera as the layer's patches are
-// (geo-tile-vertex.glsl).
+// (geo-tile-vertex.glsl); drawn into the relief's overlay (GEO_TILE_OVERLAY), none of that: it lies
+// where the relief draws, and the relief composites it where their depths are the same.
 // ⚠️ Assumes the default `up` (+Y).
 
 #include <common>
@@ -55,10 +56,6 @@ varying vec2 vGeoTileLocal;
 // relief tells land from sea (`maxGround`).
 varying vec2 vGeoTileReliefNode;
 flat varying float vGeoTileReliefSlot;
-// The relief tile's cell along a meridian, metres: how near the sea low land may be met for the
-// relief to draw it in front of the sea (geo-tile-fragment.glsl's GEO_TILE_LAND_TIE).
-flat varying float vGeoTileReliefCell;
-flat varying float vGeoTileReliefError;
 flat varying vec4 vGeoTileClip;
 #ifdef GEO_TILE_WATER
 // Its height over the sea.
@@ -67,6 +64,11 @@ varying float vGeoTileGround;
 #ifdef USE_OIT
 // View-space position, which the OIT pipeline sorts by.
 varying vec3 vViewPosition;
+#endif
+#ifdef GEO_TILE_OVERLAY
+// Every layer in the overlay at the same depth where it draws the same surface: its depth pass
+// is the nearest any of them draws, which its colour pass is tested against.
+invariant gl_Position;
 #endif
 
 void main() {
@@ -87,9 +89,11 @@ void main() {
   // edge), hung below it as the relief hangs it (data-tile-mesh-vertex.glsl): a crack between
   // two squares the relief closes with its skirts is closed here too.
   float ground = dataTileVertexHeight(offset, height, coarser, start, skirt, blend);
+  #ifndef GEO_TILE_OVERLAY
   ground = max(ground, uGeoTileFloor);
   // Revealed as a map, on the sea where it lies under it.
   ground = geoRevealHeight(ground);
+  #endif
   vec3 world = globeGeodetic(offset, ground);
   vGeoTileWorld = world;
   #ifdef GEO_TILE_WATER
@@ -98,17 +102,17 @@ void main() {
   vec4 skirts = texelFetch(uDataDraws, ivec2(5, row), 0);
   float hang = skirt > 0.5 && skirt < 4.5 ? dot(skirts, vec4(equal(vec4(skirt), vec4(1.0, 2.0, 3.0, 4.0)))) : 0.0;
   vec3 drawn = hang > 0.0 ? globeGeodetic(offset, ground - hang) : world;
+  #ifndef GEO_TILE_OVERLAY
   vec3 toCamera = cameraPosition - drawn;
   float away = max(length(toCamera), 1e-6);
   // Never as far as the camera: half the way at the most.
   float lift = min(uGeoTileLift.x + uGeoTileLift.y * away, 0.5 * away);
   drawn += toCamera / away * lift;
+  #endif
 
   vGeoTileLocal = local;
   vGeoTileReliefNode = position.xy + 1.5;
   vGeoTileReliefSlot = tile.y;
-  vGeoTileReliefCell = tile.w;
-  vGeoTileReliefError = texelFetch(uDataDraws, ivec2(4, row), 0).x;
   vGeoTileUv = across.xy + local * across.z;
   vGeoTileFromUv = fromAcross.xy + local * across.w;
   vGeoTileSlot = layer.y;

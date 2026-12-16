@@ -223,7 +223,10 @@ export type GeoTileLayerOptions = LayerVisibility & {
   /**
    * lie on the relief the `World`'s `GeoRelief` draws — its seabed and its land — exactly as
    * drawn, through its swaps between levels of detail too: the relief's own draws drawn again
-   * (`GeoTileDataMirror`). Where no relief is drawn, flat at `height`. Default false
+   * (`GeoTileDataMirror`), into the relief's overlay, which the relief composites into its own
+   * colour where the overlay lies on the surface it draws (its `drape`: `DrapeOverlayOptions`).
+   * With a `floor`, or revealed, drawn over the relief instead, lifted toward the camera and
+   * tested against its depth. Where no relief is drawn, flat at `height`. Default false
    */
   drape?: boolean;
   /**
@@ -241,7 +244,8 @@ export type GeoTileLayerOptions = LayerVisibility & {
    * inside a `Scenery` with a sea: `'fog'` is seen through the water as the seabed is,
    * dimmed with the depth and the water in front, and drawn under the sea's surface;
    * `'clear'` is drawn over everything see-through, as a map is. Outside a `Scenery`,
-   * always `'clear'`. Default 'fog'
+   * always `'clear'`. Draped on the relief (in its overlay), only for what is drawn flat: the
+   * relief's `drape.water` decides for what lies on it. Default 'fog'
    */
   water?: 'fog' | 'clear';
   /**
@@ -252,7 +256,7 @@ export type GeoTileLayerOptions = LayerVisibility & {
   reveal?: LayerReveal;
   /** the whole layer's. Default 1 */
   opacity?: number;
-  /** drawn this far toward the camera, in world units, so the surface it lies on does not cut through. Default 0.5 */
+  /** drawn this far toward the camera, in world units, so the surface it lies on does not cut through (not in the relief's overlay, which needs none). Default 0.5 */
   lift?: number;
   /** and this much more per world unit from the camera. Default 0.001 */
   liftPerDistance?: number;
@@ -305,7 +309,13 @@ export type GeoTileLayerOptions = LayerVisibility & {
   id?: string;
   /** where the scene lies on the Earth, without a `World` or `Scenery` to say */
   frame?: GeoFrame;
-  /** the order among see-through objects drawn without an `OITRenderPass`. Default 0.5 with `water` 'fog' (after the relief, before the sea's surface), else 999 */
+  /**
+   * the order among see-through objects drawn without an `OITRenderPass`. Default 0.5 with
+   * `water` 'fog' (after the relief, before the sea's surface), else 999. Draped on the relief (in
+   * its overlay), the order among the layers draped there, whatever the pipeline: higher over
+   * lower, and at a tie the later mounted over the earlier (default 0). Its flat parts keep the
+   * order above
+   */
   renderOrder?: number;
 };
 
@@ -462,6 +472,9 @@ export const GeoTileLayer = ({
   // Draped on the World's data tiles, where it has them: their draws drawn again (a mirror).
   const dataTiles = useTileSelection<DataTileSelection>(RELIEF_TILES_MAIN);
   const onData = drape && !!dataTiles;
+  // Lying where the relief draws (no floor, not revealed): drawn into the relief's overlay, which
+  // the relief composites (DrapeOverlay), its order among the draped layers its `renderOrder`.
+  const overlaid = onData && floor === undefined && !(reveal && scenery);
   // Drawn from its shader alone: no texels, one placeholder slot for the sampler.
   const shaded = !!source && !source.load;
   // Made per square (`perSquare`): its content per relief square, not tiles of its own.
@@ -602,7 +615,8 @@ export const GeoTileLayer = ({
   );
   useEffect(() => () => material?.dispose(), [material]);
   // Draped on the data tiles: the relief's draws drawn again with this, its squares where no
-  // relief is drawn flat (`material`).
+  // relief is drawn flat (`material`). In the relief's overlay, nothing of the sky: the relief
+  // composites it into its own colour, seen through the water and the air as it says.
   const dataMaterial = useMemo(
     () =>
       globe && textures && onData
@@ -613,15 +627,13 @@ export const GeoTileLayer = ({
             uniforms: shader.uniforms,
             cells: GEO_TILE_FLAT_CELLS,
             data: true,
-            scenery,
-            // Any Scenery's sea, also for a 'clear' layer: where the relief draws low land in
-            // front of it, the layer is drawn in front too.
-            sea: scenerySea?.material.uniforms.uScenerySeaWater ?? null,
+            overlay: overlaid,
+            scenery: overlaid ? null : scenery,
           })
         : null,
     // The sky's defines are compiled in: new ones need a new material.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [globe, textures, shader, onData, scenery, definesKey, scenerySea],
+    [globe, textures, shader, onData, overlaid, scenery, definesKey],
   );
   useEffect(() => () => dataMaterial?.dispose(), [dataMaterial]);
   const mirror = useMemo(
@@ -631,15 +643,29 @@ export const GeoTileLayer = ({
         : null,
     [dataMaterial],
   );
-  useEffect(() => () => mirror?.dispose(), [mirror]);
+  useEffect(
+    () => () => {
+      // Out of the relief's overlay, or the scene.
+      mirror?.mesh.removeFromParent();
+      mirror?.dispose();
+    },
+    [mirror],
+  );
   useEffect(() => {
     if (!mirror) return;
     const { mesh } = mirror;
+    if (overlaid) {
+      // Seen by any camera the relief is drawn for; ordered among the overlay's layers.
+      mesh.layers.enableAll();
+      mesh.renderOrder = renderOrder ?? 0;
+      mesh.onBeforeRender = () => {};
+      return;
+    }
     mesh.layers.mask = (scenery ? LAYERS_FOG : LAYERS_OVERLAY).mask;
     mesh.renderOrder = renderOrder ?? (scenery ? 0.5 : OVER_SEA_ORDER);
     // Its draws are set by the layer, never three's: the sky's camera uniforms, or nothing.
     mesh.onBeforeRender = scenery ? scenery.onBeforeDraw : () => {};
-  }, [mirror, scenery, renderOrder]);
+  }, [mirror, scenery, renderOrder, overlaid]);
   useEffect(() => {
     for (const m of [material, dataMaterial]) {
       if (!m) continue;
@@ -870,8 +896,10 @@ export const GeoTileLayer = ({
     const flat = flatSquares;
     flat.count = 0;
     // On the data tiles: the batch their draws are in, drawn again by the mirror.
-    const batch =
-      mirror && dataTiles ? (dataTilesViewOf(dataTiles)?.batch ?? null) : null;
+    const tilesView = mirror && dataTiles ? dataTilesViewOf(dataTiles) : null;
+    const batch = tilesView?.batch ?? null;
+    // Drawn into the relief's overlay: held there, also after the relief's view is made again.
+    if (overlaid && mirror && tilesView) tilesView.overlay.hold(mirror.mesh);
     // The squares the data tiles draw, by key, and their ancestors: the selection's own.
     const squares = batch && dataTiles ? dataTiles.squaresByKey : null;
     const squaresAbove = dataTiles?.squaresAbove ?? NO_SQUARES;
@@ -1032,7 +1060,7 @@ export const GeoTileLayer = ({
     if (scenery) {
       const order = renderOrder ?? 0.5;
       drawOverSea(mesh.current, revealed > 0, order);
-      if (mirror) drawOverSea(mirror.mesh, revealed > 0, order);
+      if (mirror && !overlaid) drawOverSea(mirror.mesh, revealed > 0, order);
     }
     for (const m of [material, dataMaterial]) {
       if (!m) continue;
@@ -1344,7 +1372,7 @@ export const GeoTileLayer = ({
         visible={false}
         onBeforeRender={scenery ? scenery.onBeforeDraw : undefined}
       />
-      {mirror && <primitive object={mirror.mesh} />}
+      {mirror && !overlaid && <primitive object={mirror.mesh} />}
     </>
   );
 };

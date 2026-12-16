@@ -59,6 +59,8 @@ void stageSurfaceTint() {
   vec3 shown = waterTransmittance(waterPathDown(depth, dot(dir, up)), uScenerySeaExtinction);
   if(altitude <= 0.0 || !staged || !gl_FrontFacing || left <= 0.0 || max(shown.r, max(shown.g, shown.b)) < 0.01)
     discard;
+  // Not over the draped layers drawn over the water ('clear', relief-drape.glsl).
+  left *= reliefDrapeThrough(dir);
   gl_FragColor = vec4(mix(vec3(1.0), scenerySeaTintUnder(depth, up, dir), left), 1.0);
   // A factor, not a colour: not tone mapped, but encoded as the target is, so it multiplies
   // there as it would in linear light.
@@ -155,6 +157,9 @@ void main() {
     vec4 surface = scenerySeaThroughAir(scenerySeaSurfaceOf(wave, p, texel, dir, blend, world), cameraPosition, dir, dist);
     gl_FragColor = scenerySeaCutawayMark(surface, world, rimAt);
     gl_FragColor.a *= fringe;
+    // Draped layers drawn over the water ('clear') stay over it (relief-drape.glsl): the relief
+    // composites them, after the water it is seen through, and the surface makes up its share.
+    gl_FragColor = reliefDrapeOverSurface(gl_FragColor, dir, 1.0 / max(uSceneryIntensity, 1e-4));
   } else {
     vec3 underside = scenerySeaUndersideOf(-wave.normal, dir, blend, -altitude);
     float wall = scenerySeaCutawayWall(cameraPosition, dir);

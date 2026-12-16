@@ -38,6 +38,7 @@ import type { ReliefTile } from '../../sdk/geometries/relief-tiles';
 import { applyFenceField, CutUniforms } from '../../sdk/materials/fence-field';
 import { attachOitVariants } from '../../rendering/oit-material';
 import type { Globe } from '../../sdk/projection/globe';
+import { drapeOverlayBlankUniforms } from './drape-overlay';
 import fragmentShader from './shaders/relief-fragment.glsl';
 import plainFragmentShader from './shaders/relief-plain-fragment.glsl';
 import vertexShader from './shaders/data-tile-mesh-vertex.glsl';
@@ -374,6 +375,8 @@ function reliefTileDefines(
   debug?: SceneryReliefTileDebug,
 ) {
   defines.RELIEF_TILES = '';
+  // Its draped layers composited (relief-drape.glsl), from an overlay or none: never recompiled.
+  defines.RELIEF_DRAPE = '';
   if (stage === 'around') defines.RELIEF_STAGE_AROUND = '';
   if (debug === 'tiles') defines.RELIEF_DEBUG_TILES = '';
   if (debug === 'layers') defines.RELIEF_DEBUG_LAYERS = '';
@@ -410,6 +413,8 @@ function reliefTileUniforms(
     uReliefRegionFields: new Uniform<DataArrayTexture | null>(null),
     uReliefLook: new Uniform(looks),
     uColorRamps: new Uniform(colorRampTexture),
+    // Nothing draped until its view gives it its overlay's (DataTilesView.setMaterials).
+    ...drapeOverlayBlankUniforms(),
   };
 }
 

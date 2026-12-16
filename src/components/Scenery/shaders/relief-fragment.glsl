@@ -15,6 +15,7 @@
 // flat on the globe's sea, wherever on the Earth.
 // RELIEF_FROM_BELOW draws the tiles' undersides alone (their back faces), while the camera
 // is under the ground: the subsurface's lid, shaded as the subsurface draws its own (its main, below).
+// RELIEF_DRAPE (the tiles' from above) composites the layers draped on it (relief-drape.glsl).
 // Without a sky, relief-plain-fragment.glsl draws the tiles instead; the looks are both's
 // (relief-look.glsl).
 
@@ -203,6 +204,13 @@ void main() {
   #ifndef USE_LOGARITHMIC_DEPTH_BUFFER
   gl_FragDepth = gl_FragCoord.z;
   #endif
+  #ifdef RELIEF_DRAPE
+  // The depth it is drawn at and its change across the screen, for its draped layers (scenery.glsl
+  // includes relief-drape.glsl): before any of the depth rules below moves it, and before any
+  // pixel leaves.
+  float drapeDepth = reliefDrapeOwnDepth();
+  vec2 drapeGradient = vec2(dFdx(drapeDepth), dFdy(drapeDepth));
+  #endif
 
   vec3 world = vReliefWorld;
   float dist = length(world - cameraPosition);
@@ -351,6 +359,17 @@ void main() {
   // The sky's own scale is applied to everything it draws, last; a lit surface keeps the scene's.
   color /= max(uSceneryIntensity, 1e-4);
   lit /= max(uSceneryIntensity, 1e-4);
+  #ifdef RELIEF_DRAPE
+  // Its draped layers (relief-drape.glsl), in the colour's scale: with 'fog' here, seen through the
+  // water and the air as the ground is; with 'clear' over all of that, below.
+  float drapeScale = 1.0 / max(uSceneryIntensity, 1e-4);
+  vec4 drape = reliefDrapeAt(drapeDepth, drapeGradient);
+  if(uReliefDrape.y > 0.5) {
+    color = reliefDrapeOver(color, drape, drapeScale);
+    lit = reliefDrapeOver(lit, drape, drapeScale);
+    drape = vec4(0.0);
+  }
+  #endif
 
   #ifdef RELIEF_FAR
   // From high up, as lit where it lies (skyFromSpaceOver): dark over the Earth's night side.
@@ -433,6 +452,9 @@ void main() {
       beyond = seaHit.z < 0.5 && sea < dist && !clears;
     }
   }
+  #ifdef RELIEF_DRAPE
+  color = reliefDrapeOver(color, drape, drapeScale);
+  #endif
   // Bitten through: the subsurface, as the background draws it through the gap.
   if(seabed < 1.0)
     color = mix(scenerySeaThroughCutaway(sceneryVoidBelow(dir, cameraPosition), dir, cameraPosition), color, seabed);
