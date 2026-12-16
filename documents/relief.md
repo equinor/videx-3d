@@ -539,8 +539,10 @@ culling (`frustumPastFar`), by the tiles' own rules (`pixelError`, `cellPixels`)
 nearest point lies past the far plane is not drawn as a mesh; those reaching past where the
 overview starts are indexed for it (`DataTileDrawing.overview`; each from its tile, or that tile's
 ancestor where the region is too wide for the index to hold it, `RELIEF_OVERVIEW_MAX_ENTRIES`).
-Squares across the far plane are both, so the two meet without easing. Its tiles take slots as
-the meshes' do, and count against `draws`; they are loaded as the meshes' are, by the companion
+Squares across the far plane are both, so the two meet without easing; both by a slack of 5 % of the far
+plane (`RELIEF_OVERVIEW_SLACK`), what is drawn chosen again once the camera has moved half of it, so a
+move under the choice's margin never leaves ground inside the far plane to neither (tiles.md). Its
+tiles take slots as the meshes' do, and count against `draws`; they are loaded as the meshes' are, by the companion
 with the far plane left out too.
 
 ## Limits

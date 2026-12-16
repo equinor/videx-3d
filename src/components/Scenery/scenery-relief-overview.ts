@@ -34,6 +34,17 @@ export const RELIEF_OVERVIEW_HANDOVER_MIN = 0.8;
 export const RELIEF_OVERVIEW_HANDOVER_MIN_DRY = 0.25;
 
 /**
+ * How far past the far plane the relief's draws reach, and short of where the overview starts its
+ * squares are listed, as a share of the far plane (`DataTileDrawView.overview.slack`); its draws are
+ * chosen again once the camera has moved half of it. The hand-over lies at a fixed distance while
+ * the choice is made again as the camera moves by a share of its height: from 4 900 km over a far
+ * plane at 5 000 km, 340 km nearer took the ground inside it from 1 060 to 2 080 km out from under
+ * the camera, none of the ring drawn, the overview leaving it to the tiles (2026-12-16: holes to the
+ * sea's surface).
+ */
+export const RELIEF_OVERVIEW_SLACK = 0.05;
+
+/**
  * Where the overview starts, metres from the camera: where a view from `altitude` (metres over
  * the sea) meets the deepest ground in view (`lowest`, metres over the sea, 0 or below) once it
  * has met the sea's level at `reach` (the tiles' reach), and no nearer than `handover` of it

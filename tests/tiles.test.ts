@@ -1238,6 +1238,67 @@ describe('the data tiles past a short far plane', () => {
     expect(nearest).toBeGreaterThan(from);
   });
 
+  it('keeps the far plane covered while the eye moves less than half its slack', () => {
+    // From space, as in the Natural Earth story: 4 890 km up, the far plane at 5 000 km, the
+    // ground inside it a disc some 1 000 km across. Chosen from one eye, judged from another as
+    // much nearer or farther as half the slack: from the second, every square nearer than the far
+    // plane must be drawn, and every square reaching past where the overview starts listed for
+    // it, or the ground between shows neither (2026-12-16: holes to the sea's surface).
+    const high = 4_890_000;
+    const farOff = 5_000_000;
+    const from = 0.8 * farOff;
+    const slack = 0.05 * farOff;
+    const seenFrom = (altitude: number) =>
+      Math.sqrt(2 * 6_371_000 * altitude + altitude * altitude) + 1;
+    const viewFrom = (
+      altitude: number,
+      overview?: DataTileDrawView['overview'],
+    ) => {
+      const eye = new PerspectiveCamera(60, 1860 / 1008, 1, farOff);
+      place(globe, eye, { lat, lon, altitude, look: [lat - 10, lon] });
+      return {
+        now: 0,
+        globe,
+        eye: eye.position,
+        view: new Matrix4().multiplyMatrices(
+          eye.projectionMatrix,
+          eye.matrixWorldInverse,
+        ),
+        reversedDepth: false,
+        perUnit: pixelsPerUnit(eye, 1008)(1),
+        seen: seenFrom(altitude),
+        overview,
+      } satisfies DataTileDrawView;
+    };
+    // Squares, from an eye `metres` higher, the choice with `withSlack` left to neither side.
+    const missed = (withSlack: number, metres: number) => {
+      const drawing = new DataTileDrawing();
+      const drawn = new Set(
+        drawing
+          .choose(
+            viewFrom(high, { far: farOff, from, slack: withSlack }),
+            every,
+          )
+          .map(draw => draw.key),
+      );
+      const listed = new Set(drawing.overview.map(square => square.key));
+      const judged = new DataTileDrawing();
+      judged.choose(viewFrom(high + metres), every);
+      let count = 0;
+      for (const key of new Set([...drawn, ...listed])) {
+        const d = judged.judge(key, every(key)!).distance;
+        if (d < farOff && !drawn.has(key)) count++;
+        if (d + 2 * geoTileWidth(globe, key) > from && !listed.has(key))
+          count++;
+      }
+      return count;
+    };
+    // The control: without a slack, nearer leaves squares to neither side. (Farther, from this
+    // high, every square already reaches past where the overview starts.)
+    expect(missed(0, -0.45 * slack)).toBeGreaterThan(0);
+    expect(missed(slack, -0.45 * slack)).toBe(0);
+    expect(missed(slack, 0.45 * slack)).toBe(0);
+  });
   it('loads past the far plane for an overview', () => {
     // The tiles over the point looked at, down to depth 9, in: its cells (305 m) span some 5 px
     // there, so the depth-10 tile under it is wanted, but only with the far plane left out.

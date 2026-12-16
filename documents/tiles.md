@@ -841,6 +841,15 @@ the curved sea, from the same choice as the meshes (`scenery-relief-overview.ts`
   reaching past where the overview starts are listed for it (`DataTileDrawing.overview`). Squares
   across the far plane are both, so the two meet without easing. Its tiles take slots and count
   against `draws` as the meshes' do.
+- **With a slack** (`RELIEF_OVERVIEW_SLACK`, 5 % of the far plane: `overview.slack`): squares are
+  drawn out to that far past the far plane, and listed from that short of where the overview
+  starts, and what is drawn is chosen again once the camera has moved half of it, beside the
+  gate's own rules. The hand-over lies at a fixed distance, but the gate moves on by a share of the
+  camera's height: from 4 890 km over a far plane at 5 000 km, 170 km nearer (under its margin)
+  took the ground inside the far plane from about 1 060 to 1 660 km out from under it, the ring not drawn and
+  the overview leaving it to the tiles: holes to the background sea, and draped layers gone where the
+  overview drew instead, until a tile came in (2026-12-16). Drawn on both sides, the tiles and the
+  overview each still leave the other its side per pixel.
 - **Read per pixel through an index** (`SceneryReliefAtlas`, `relief-atlas.glsl`): the listed
   squares' tiles, in their slots, by `buildHeightFieldIndex` over the region they cover in
   `geoTileSquare`'s coordinates (longitude east, latitude south), built again only when they or

@@ -50,6 +50,7 @@ import {
   RELIEF_OVERVIEW_HANDOVER_MIN,
   RELIEF_OVERVIEW_HANDOVER_MIN_DRY,
   RELIEF_OVERVIEW_MAX_ENTRIES,
+  RELIEF_OVERVIEW_SLACK,
 } from './scenery-relief-overview';
 import type { ReliefStoreSlots } from './scenery-relief-store';
 import type { SceneryReliefOverviewState } from './SceneryStageReliefOverview';
@@ -194,6 +195,8 @@ export class DataTilesView {
   private readonly drawView = new Matrix4();
   private readonly chosenView = new Matrix4();
   private readonly chosenEye = new Vector3();
+  // Where the camera was when what is drawn was last chosen.
+  private readonly drawnEye = new Vector3();
   private chosenSeen = 0;
   private chosenPerUnit = 1;
   private chosenReversed = false;
@@ -469,6 +472,7 @@ export class DataTilesView {
       ? {
           far: reach,
           from: reliefOverviewFrom(reach, altitude, this.lowest, handover),
+          slack: reach * RELIEF_OVERVIEW_SLACK,
         }
       : undefined;
     this.overviewWanted = pastFar;
@@ -504,7 +508,16 @@ export class DataTilesView {
     if (store.baseReady) {
       const reversed = isReversedDepth(camera);
       const settings = `${heightPixels}|${this.rules}|${globe.version}|${selection.groundsVersion}|${reversed}|${overview ? 1 : 0}|${Math.round(Math.log(Math.max(seen, 1)) / SEEN_STEP)}`;
-      if (this.drawGate.due(settings, [], camera, store.version, now)) {
+      // With an overview, also once the camera has moved half its slack from where the draws were
+      // chosen: the hand-over lies at a fixed distance, the gate's margin is a share of the height.
+      const crossed =
+        !!overview &&
+        camera.position.distanceToSquared(this.drawnEye) >
+          (0.5 * overview.slack) ** 2;
+      if (
+        this.drawGate.due(settings, [], camera, store.version, now) ||
+        crossed
+      ) {
         const start = performance.now();
         this.drawGate.choose(
           settings,
@@ -525,6 +538,7 @@ export class DataTilesView {
           seen,
           overview,
         });
+        this.drawnEye.copy(camera.position);
         this.chooseMs = performance.now() - start;
       } else if (selection.active) selection.advance(now);
     }

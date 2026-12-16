@@ -63,9 +63,11 @@ export type DataTileDrawView = {
    * An overview past the camera's far plane (`far`, metres), drawn from the same choice: the far
    * plane left out of the culling, so the squares are chosen out to `seen`; those whose nearest
    * point lies past `far` are not drawn, and those reaching past `from` (metres, at most `far`)
-   * listed for the overview ({@link DataTileDrawing.overview}). None: chosen inside the far plane
+   * listed for the overview ({@link DataTileDrawing.overview}); both by `slack` metres more (default
+   * 0), so a square the eye brings across either before the next choice is on both sides. None:
+   * chosen inside the far plane
    */
-  overview?: { far: number; from: number };
+  overview?: { far: number; from: number; slack?: number };
 };
 
 /** A square chosen for an overview past the far plane ({@link DataTileDrawing.overview}). */
@@ -291,11 +293,14 @@ export class DataTileDrawing {
       if (!known) return;
       const distance = layout.distance(key, known.min, known.max);
       // Past the far plane: the overview's where it reaches past where that starts, a mesh
-      // drawn only where its nearest point lies inside the far plane (both, across it).
+      // drawn only where its nearest point lies inside the far plane (both, across it), each by
+      // the slack more: the eye moves on before the next choice, and the tiles and the overview
+      // each leave the other its side per pixel, so a square on both sides draws no more.
       if (pastFar) {
-        if (distance + 2 * layout.width(key) > pastFar.from)
+        const slack = pastFar.slack ?? 0;
+        if (distance + 2 * layout.width(key) > pastFar.from - slack)
           overview.push({ key, data });
-        if (distance >= pastFar.far) return;
+        if (distance >= pastFar.far + slack) return;
       }
       const was = before.get(key);
       const over = was ?? drawnOver(key);
