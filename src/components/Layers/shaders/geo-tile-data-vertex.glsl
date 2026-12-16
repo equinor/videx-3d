@@ -31,7 +31,8 @@ attribute float skirt;
 // tile it blends from; 1 where the relief tile's grid lies across the layer tile (an offset, then
 // a scale) and the scale across the tile it blends from; 2 that one's offset; 3 the part of the
 // relief tile's grid kept (west, north, east, south, 0 to 1 across it; -1 and 2 where it runs
-// to the square's own edge, which is never cut).
+// to the square's own edge, which is never cut); 4 the layer tile's place for patterns, modulo 1024 m
+// and 2^24 m (geoTilePlaceInto), 5 its span along a meridian, metres.
 uniform highp sampler2D uDataDraws;
 uniform highp sampler2D uGeoTileDraws;
 uniform float uReliefTileCells;
@@ -57,6 +58,9 @@ varying vec2 vGeoTileLocal;
 varying vec2 vGeoTileReliefNode;
 flat varying float vGeoTileReliefSlot;
 flat varying vec4 vGeoTileClip;
+// The layer tile's place for patterns, and its span (geo-tile-fragment.glsl's geoTilePlaceFine).
+flat varying vec4 vGeoTilePlace;
+flat varying float vGeoTilePlaceSpan;
 #ifdef GEO_TILE_WATER
 // Its height over the sea.
 varying float vGeoTileGround;
@@ -77,6 +81,8 @@ void main() {
   vec4 across = texelFetch(uGeoTileDraws, ivec2(1, draw), 0);
   vec4 fromAcross = texelFetch(uGeoTileDraws, ivec2(2, draw), 0);
   vGeoTileClip = texelFetch(uGeoTileDraws, ivec2(3, draw), 0);
+  vGeoTilePlace = texelFetch(uGeoTileDraws, ivec2(4, draw), 0);
+  vGeoTilePlaceSpan = texelFetch(uGeoTileDraws, ivec2(5, draw), 0).x;
   int row = int(layer.x + 0.5);
   vec4 place = texelFetch(uDataDraws, ivec2(0, row), 0);
   vec4 tile = texelFetch(uDataDraws, ivec2(1, row), 0);

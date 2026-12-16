@@ -297,7 +297,64 @@ export const GEO_TILE_ATTRIBUTES = [
   ['layerTileChi', 3],
   ['layerTileUv', 3],
   ['layerTileFrom', 4],
+  ['layerTilePlace', 4],
+  ['layerTilePlaceSpan', 1],
 ] as const;
+
+// Metres along a degree of a great circle (a sphere of 6371 km), and the moduli a tile's place
+// is told in: a kilometre-odd (2^10 m) for fine patterns, 2^24 m (all the Earth) for coarse.
+const METRES_PER_DEGREE = 111194.93;
+const PLACE_FINE = 1024;
+const PLACE_COARSE = 2 ** 24;
+const positiveMod = (value: number, m: number) => ((value % m) + m) % m;
+
+/**
+ * Where a layer's patterns are measured from (`geoTilePlaceInto`): a whole degree of longitude and
+ * latitude, and the cosine of that latitude, which every tile's east is measured by.
+ */
+export type GeoTilePlaceAnchor = {
+  longitude: number;
+  latitude: number;
+  east: number;
+};
+
+/** The anchor about a frame at `longitude`, `latitude`: its whole degree, so it holds as the frame moves a little. */
+export function geoTilePlaceAnchor(
+  longitude: number,
+  latitude: number,
+): GeoTilePlaceAnchor {
+  const lon = Math.round(longitude);
+  const lat = Math.round(latitude);
+  return {
+    longitude: lon,
+    latitude: lat,
+    east: Math.cos((lat * Math.PI) / 180),
+  };
+}
+
+/**
+ * Tile `key`'s place for a pattern (geo-tile-fragment.glsl's `geoTilePlaceFine`): its north-west
+ * corner in metres east (by `anchor.east`) and north of `anchor`, worked out in doubles, modulo
+ * 1024 m and 2^24 m, into `out` from `at`; and its span along a meridian in metres at
+ * `at + 4`. Patterns of power-of-two periods in those metres run on across tiles exactly.
+ */
+export function geoTilePlaceInto(
+  key: number,
+  anchor: GeoTilePlaceAnchor,
+  out: { [index: number]: number },
+  at = 0,
+) {
+  geoTileRegionInto(key, placeRegion);
+  const [west, north, span] = placeRegion;
+  const x = (west - anchor.longitude) * anchor.east * METRES_PER_DEGREE;
+  const y = (north - anchor.latitude) * METRES_PER_DEGREE;
+  out[at] = positiveMod(x, PLACE_FINE);
+  out[at + 1] = positiveMod(y, PLACE_FINE);
+  out[at + 2] = positiveMod(x, PLACE_COARSE);
+  out[at + 3] = positiveMod(y, PLACE_COARSE);
+  out[at + 4] = span * METRES_PER_DEGREE;
+}
+const placeRegion: [number, number, number] = [0, 0, 0];
 
 /**
  * The patch every instance is drawn with: `cells` x `cells` cells over node coordinates
@@ -400,6 +457,8 @@ export function createGeoTileMaterial({
     uGeoTileMaxGround: new Uniform(1e9),
     // Revealed as a map (geo-reveal.glsl): not, all of it shown.
     uGeoReveal: new Uniform(new Vector2(0, 1)),
+    // The cosine of the patterns' anchor's latitude (`GeoTilePlaceAnchor.east`).
+    uGeoTilePlaceEast: new Uniform(1),
   };
   if (data) {
     defines.GEO_TILE_DATA = '';

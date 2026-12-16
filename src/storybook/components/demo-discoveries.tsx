@@ -1,5 +1,8 @@
 import { useMemo } from 'react';
-import { type GeoPolygonStyle } from '../../components/Layers/GeoPolygons';
+import type {
+  GeoFillPattern,
+  GeoPolygonStyle,
+} from '../../components/Layers/GeoPolygons';
 import type { GeoFeature } from '../../sdk/layers/geo-features';
 import { useDemoCollection } from './demo-pipelines';
 
@@ -28,13 +31,59 @@ export const DEMO_HC_COLORS: Record<DemoDiscovery['hcType'], string> = {
 export const useDemoDiscoveries = () =>
   useDemoCollection<DemoDiscovery>('/data/overlays/discoveries.json');
 
-/** Filled by what each holds, `fillOpacity` through: a stable style while it holds. */
-export const useDemoDiscoveryStyle = (fillOpacity: number) =>
-  useMemo(
+/** A demo pattern: one for all, by each discovery's status, or none. */
+export type DemoDiscoveryPattern = GeoFillPattern | 'none' | 'by status';
+
+// By status: producing plain, on its way hatched, shut down crosshatched, the rest dotted.
+const PATTERN_BY_STATUS: Record<string, GeoFillPattern | undefined> = {
+  Producing: undefined,
+  'Approved for production': 'hatch',
+  'Production likely but unclarified': 'hatch',
+  'Production in clarification phase': 'hatch',
+  'Shut down': 'crosshatch',
+};
+
+/** The pattern's look ({@link useDemoDiscoveryStyle}). */
+export type DemoPatternLook = Pick<
+  GeoPolygonStyle,
+  'patternAngle' | 'patternSpacing' | 'patternWidth' | 'patternOpacity'
+>;
+
+/**
+ * Filled by what each holds, `fillOpacity` through, with `pattern` over it in the outline's
+ * colour: a stable style while they hold.
+ */
+export const useDemoDiscoveryStyle = (
+  fillOpacity: number,
+  pattern: DemoDiscoveryPattern = 'none',
+  look: DemoPatternLook = {},
+) => {
+  const { patternAngle, patternSpacing, patternWidth, patternOpacity } = look;
+  return useMemo(
     () =>
       (feature: GeoFeature<DemoDiscovery>): GeoPolygonStyle => ({
         fill: DEMO_HC_COLORS[feature.properties.hcType] ?? '#999999',
         fillOpacity,
+        pattern:
+          pattern === 'by status'
+            ? feature.properties.status in PATTERN_BY_STATUS
+              ? PATTERN_BY_STATUS[feature.properties.status]
+              : 'dots'
+            : pattern === 'none'
+              ? undefined
+              : pattern,
+        patternAngle,
+        patternSpacing,
+        patternWidth,
+        patternOpacity,
       }),
-    [fillOpacity],
+    [
+      fillOpacity,
+      pattern,
+      patternAngle,
+      patternSpacing,
+      patternWidth,
+      patternOpacity,
+    ],
   );
+};

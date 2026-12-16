@@ -76,10 +76,13 @@ import {
   GeoTileBounds,
   geoTileBytes,
   geoTileSlotOf,
+  geoTilePlaceAnchor,
+  geoTilePlaceInto,
   geoTileSlots,
   GeoTileTextures,
   type GeoTileContent,
   type GeoTileFormat,
+  type GeoTilePlaceAnchor,
 } from './geo-tile-layer';
 import {
   geoSquareSlotsOf,
@@ -379,6 +382,8 @@ type Squares = {
   chis: Float32Array;
   uvs: Float32Array;
   froms: Float32Array;
+  places: Float32Array;
+  placeSpans: Float32Array;
 };
 
 function squaresInto(geometry: InstancedBufferGeometry): Squares {
@@ -392,6 +397,8 @@ function squaresInto(geometry: InstancedBufferGeometry): Squares {
     chis: attribute('layerTileChi'),
     uvs: attribute('layerTileUv'),
     froms: attribute('layerTileFrom'),
+    places: attribute('layerTilePlace'),
+    placeSpans: attribute('layerTilePlaceSpan'),
   };
 }
 
@@ -443,6 +450,8 @@ function squaresDrawn({ geometry, count }: Squares, mesh: Mesh | null) {
  */
 // A mirror draw's row (geo-tile-data-vertex.glsl), filled anew for each.
 const mirrorRow = new Float32Array(GEO_TILE_DATA_TEXELS * 4);
+// A flat square's tile's place for patterns (geoTilePlaceInto), before it is split up.
+const placeOf = new Float32Array(5);
 
 export const GeoTileLayer = ({
   source,
@@ -906,8 +915,30 @@ export const GeoTileLayer = ({
     }
     return last.range;
   };
+  // Where its patterns are measured from: the whole degree about the globe's place, made again
+  // only as that moves.
+  const placeAnchor = useRef<{
+    location: object | null;
+    anchor: GeoTilePlaceAnchor;
+  }>({ location: null, anchor: geoTilePlaceAnchor(0, 0) });
+  const placeAnchorOf = (
+    location: { latitude: number; longitude: number } | null,
+  ) => {
+    const held = placeAnchor.current;
+    if (location && held.location !== location) {
+      held.location = location;
+      const next = geoTilePlaceAnchor(location.longitude, location.latitude);
+      const last = held.anchor;
+      if (next.longitude !== last.longitude || next.latitude !== last.latitude)
+        held.anchor = next;
+    }
+    return held.anchor;
+  };
   const compose = (slotIn: (key: number) => number) => {
     if (!mesh.current || !globe || !streaming) return;
+    const anchor = placeAnchorOf(globe.location);
+    for (const m of [material, dataMaterial])
+      if (m) m.uniforms.uGeoTilePlaceEast.value = anchor.east;
     // Flat: where no relief's draw is drawn again under it.
     const flat = flatSquares;
     flat.count = 0;
@@ -991,12 +1022,13 @@ export const GeoTileLayer = ({
           mirrorRow[13] = clip[1] <= 0 ? -1 : clip[1];
           mirrorRow[14] = clipEnd >= 1 ? 2 : clipEnd;
           mirrorRow[15] = clipSouth >= 1 ? 2 : clipSouth;
+          geoTilePlaceInto(content, anchor, mirrorRow, 16);
           if (mirror!.add(triangles, mirrorRow)) continue;
         }
         // Lying on no relief draw: flat.
         if (flat.count >= GEO_TILE_MAX_INSTANCES) continue;
         const i = flat.count++;
-        const { tiles, chis, uvs, froms } = flat;
+        const { tiles, chis, uvs, froms, places, placeSpans } = flat;
         const own =
           square === content
             ? GEO_TILE_IDENTITY
@@ -1013,6 +1045,12 @@ export const GeoTileLayer = ({
         } else {
           froms.set(NO_SOURCE, 4 * i);
         }
+        geoTilePlaceInto(content, anchor, placeOf);
+        places[4 * i] = placeOf[0];
+        places[4 * i + 1] = placeOf[1];
+        places[4 * i + 2] = placeOf[2];
+        places[4 * i + 3] = placeOf[3];
+        placeSpans[i] = placeOf[4];
       }
     }
     squaresDrawn(flat, mesh.current);

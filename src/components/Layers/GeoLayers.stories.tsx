@@ -5,6 +5,7 @@ import {
   useDemoDiscoveries,
   useDemoDiscoveryStyle,
   type DemoDiscovery,
+  type DemoDiscoveryPattern,
 } from '../../storybook/components/demo-discoveries';
 import {
   reportReliefProgress,
@@ -61,6 +62,11 @@ type DiscoveriesArgs = {
   minHeight: number;
   maxHeight: number;
   producingOnly: boolean;
+  pattern: DemoDiscoveryPattern;
+  patternAngle: number;
+  patternSpacing: number;
+  patternWidth: number;
+  patternOpacity: number;
   labels: boolean;
   labelSize: 'fit' | LabelSizePreset | number;
   labelSizing: LabelSizing;
@@ -88,6 +94,11 @@ const DiscoveriesStory = ({
   minHeight,
   maxHeight,
   producingOnly,
+  pattern,
+  patternAngle,
+  patternSpacing,
+  patternWidth,
+  patternOpacity,
   labels,
   labelSize,
   labelSizing,
@@ -110,7 +121,12 @@ const DiscoveriesStory = ({
         : discoveries,
     [discoveries, producingOnly],
   );
-  const style = useDemoDiscoveryStyle(fillOpacity);
+  const style = useDemoDiscoveryStyle(fillOpacity, pattern, {
+    patternAngle,
+    patternSpacing,
+    patternWidth: patternWidth > 0 ? patternWidth : undefined,
+    patternOpacity,
+  });
   const layers = relief ? SCENERY_DEMO_RELIEF_LAYERS : [];
   // One object of props for the scene's layer and the map's: the same data, style and band.
   const polygons = {
@@ -230,6 +246,11 @@ const meta = {
         minHeight: 0,
         maxHeight: 0,
         producingOnly: false,
+        pattern: 'by status',
+        patternAngle: 45,
+        patternSpacing: 8,
+        patternWidth: 0,
+        patternOpacity: 0.8,
         labels: true,
         labelSize: 'fit',
         labelSizing: 'world',
@@ -271,6 +292,39 @@ const meta = {
         opacity: {
           control: { type: 'range', min: 0, max: 1, step: 0.05 },
           table: { category: 'Style' },
+        },
+        pattern: {
+          control: 'select',
+          options: ['none', 'hatch', 'crosshatch', 'dots', 'by status'],
+          description:
+            'Over each fill, in its outline\u2019s colour, laid on the map: it stays put as you pan and zoom, its spacing kept in pixels by powers of two. By status: producing plain, on its way to production hatched, shut down crosshatched, the rest dotted. Not on the minimap.',
+          table: { category: 'Style' },
+        },
+        patternAngle: {
+          control: { type: 'range', min: 0, max: 135, step: 45 },
+          description:
+            'Degrees anticlockwise from east. Dots: 45 and 135 turn their grid.',
+          table: { category: 'Style' },
+          if: { arg: 'pattern', neq: 'none' },
+        },
+        patternSpacing: {
+          control: { type: 'range', min: 3, max: 32, step: 1 },
+          description:
+            'Pixels between lines or dots, within a factor of two as you zoom.',
+          table: { category: 'Style' },
+          if: { arg: 'pattern', neq: 'none' },
+        },
+        patternWidth: {
+          control: { type: 'range', min: 0, max: 6, step: 0.25 },
+          description:
+            'Pixels: the lines\u2019 width, the dots\u2019 diameter (0: 1, dots 2.5).',
+          table: { category: 'Style' },
+          if: { arg: 'pattern', neq: 'none' },
+        },
+        patternOpacity: {
+          control: { type: 'range', min: 0, max: 1, step: 0.05 },
+          table: { category: 'Style' },
+          if: { arg: 'pattern', neq: 'none' },
         },
         blendOverlaps: {
           description:

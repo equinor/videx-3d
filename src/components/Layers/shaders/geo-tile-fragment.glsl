@@ -38,6 +38,12 @@ flat varying float vGeoTileFromSlot;
 flat varying vec2 vGeoTileTexelMetres;
 // Where the pixel lies on the Earth, before the lift: for a sample of where it is.
 varying vec3 vGeoTileWorld;
+// Its tile's place for patterns (geoTilePlaceInto): its north-west corner, metres east (by
+// uGeoTilePlaceEast, the cosine of the anchor's latitude) and north of the layer's anchor, modulo
+// 1024 m (xy) and 2^24 m (zw); and its span along a meridian, metres.
+flat varying vec4 vGeoTilePlace;
+flat varying float vGeoTilePlaceSpan;
+uniform float uGeoTilePlaceEast;
 #ifdef GEO_TILE_WATER
 varying float vGeoTileGround;
 #endif
@@ -86,6 +92,23 @@ vec4 geoTileRead(float slot, vec2 uv) {
 vec4 geoTileFetch(float slot, vec2 uv) {
   ivec2 node = clamp(ivec2(geoTileTexel(uv)), ivec2(0), ivec2(int(uGeoTileSize) + 1));
   return texelFetch(uGeoTiles, ivec3(node, int(slot + 0.5)), 0);
+}
+
+// Metres across the tile, east and north, per unit of `uv` (east and south).
+vec2 geoTileSpanMetres() {
+  return vec2(vGeoTilePlaceSpan * uGeoTilePlaceEast, -vGeoTilePlaceSpan);
+}
+
+// Where `uv` across the tile lies for a pattern, metres east and north of the layer's anchor,
+// modulo 1024 m: exact for periods of a power of two metres up to 1024 (a pattern repeating
+// every such period, along whole multiples of east and north, runs on across tiles).
+vec2 geoTilePlaceFine(vec2 uv) {
+  return vGeoTilePlace.xy + uv * geoTileSpanMetres();
+}
+
+// The same modulo 2^24 m, for periods past 1024 m (to a metre).
+vec2 geoTilePlaceCoarse(vec2 uv) {
+  return vGeoTilePlace.zw + uv * geoTileSpanMetres();
 }
 
 GEO_TILE_SAMPLE_CHUNK

@@ -41,6 +41,7 @@ import {
 import {
   useDemoDiscoveries,
   useDemoDiscoveryStyle,
+  type DemoDiscoveryPattern,
 } from '../../../storybook/components/demo-discoveries';
 import { SceneryStoryRendering } from '../../../storybook/components/scenery-story-rendering';
 import { demoFrame } from '../../../storybook/data/demo-crs';
@@ -184,6 +185,7 @@ type ReliefTilesArgs = {
   polygons: boolean;
   polygonsFollow: number;
   polygonsBlend: boolean;
+  polygonsPattern: DemoDiscoveryPattern;
   graticule: boolean;
   heatMap:
     | 'none'
@@ -237,16 +239,18 @@ const StorySymbols = () => {
 
 // The demo discoveries draped on the relief, as the GeoLayers story fills them: on the relief's
 // own squares, or following them `follow` levels deeper (-1: not, the default); their overlaps
-// blended or not.
+// blended or not; patterned or not.
 const StoryPolygons = ({
   follow,
   blend,
+  pattern,
 }: {
   follow: number;
   blend: boolean;
+  pattern: DemoDiscoveryPattern;
 }) => {
   const discoveries = useDemoDiscoveries();
-  const style = useDemoDiscoveryStyle(0.35);
+  const style = useDemoDiscoveryStyle(0.35, pattern);
   return (
     <GeoPolygons
       data={discoveries ?? null}
@@ -384,6 +388,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
             <StoryPolygons
               follow={args.polygonsFollow}
               blend={args.polygonsBlend}
+              pattern={args.polygonsPattern}
             />
           )}
           {args.graticule && <GeoGraticule />}
@@ -517,6 +522,7 @@ const meta = {
         polygons: false,
         polygonsFollow: -1,
         polygonsBlend: true,
+        polygonsPattern: 'none',
         graticule: false,
         heatMap: 'none',
         heatMapDebug: 'none',
@@ -677,6 +683,14 @@ const meta = {
         polygonsBlend: {
           description:
             'Where the discoveries overlap, their fills blended in the data\u2019s order (`blendOverlaps`); off, the later\u2019s fill alone. Every outline shows either way.',
+          if: { arg: 'polygons' },
+          table: { category: 'Tile consumers' },
+        },
+        polygonsPattern: {
+          control: 'select',
+          options: ['none', 'hatch', 'crosshatch', 'dots', 'by status'],
+          description:
+            'A pattern over the draped discoveries\u2019 fills (`GeoPolygonStyle.pattern`), laid on the map: it runs on across the relief\u2019s squares, and a stand-in square draws it where its own would.',
           if: { arg: 'polygons' },
           table: { category: 'Tile consumers' },
         },

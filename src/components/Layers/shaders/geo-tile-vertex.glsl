@@ -30,6 +30,10 @@ attribute vec3 layerTileChi;
 // tile's slot, -1 for none): tileOffsetIn.
 attribute vec3 layerTileUv;
 attribute vec4 layerTileFrom;
+// Its tile's place for patterns, modulo 1024 m and 2^24 m (geoTilePlaceInto), and its span along a
+// meridian in metres.
+attribute vec4 layerTilePlace;
+attribute float layerTilePlaceSpan;
 
 // Across its tile's data, and across the data of the tile it blends from.
 varying vec2 vGeoTileUv;
@@ -41,6 +45,8 @@ flat varying float vGeoTileFromSlot;
 flat varying vec2 vGeoTileTexelMetres;
 // Where it lies on the Earth, before the lift: for a sample of where a pixel is.
 varying vec3 vGeoTileWorld;
+flat varying vec4 vGeoTilePlace;
+flat varying float vGeoTilePlaceSpan;
 #ifdef GEO_TILE_WATER
 // Its height over the sea.
 varying float vGeoTileGround;
@@ -71,6 +77,8 @@ void main() {
   vGeoTileSlot = layerTile.w;
   vGeoTileBlend = layerTile.z;
   vGeoTileFromSlot = layerTileFrom.w;
+  vGeoTilePlace = layerTilePlace;
+  vGeoTilePlaceSpan = layerTilePlaceSpan;
   // The square's span along a meridian, over the part of each tile's data it holds.
   float span = abs(layerTileChi.z - layerTileChi.x) * uGlobe.x;
   vGeoTileTexelMetres = span / uGeoTileSize / vec2(layerTileUv.z, max(layerTileFrom.z, 1e-9));

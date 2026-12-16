@@ -17,6 +17,7 @@ import {
 import { advanceTrack, courseToHeading, knots } from '../src/sdk/layers/tracks';
 import {
   buildVectorCells,
+  geoPointLevels,
   geoShapesKey,
   packGeoShapes,
   VECTOR_CELLS_GRID,
@@ -389,8 +390,112 @@ describe('buildVectorCells', () => {
       geoShapesKey(shapes),
     );
   });
+
+  // A cell's entries for the point (u, v): each entry's id, kind and items.
+  const entriesAt = (cells: VectorCells, u: number, v: number) => {
+    const texel = (i: number) => cells.data.subarray(4 * i, 4 * i + 4);
+    const grid = texel(0)[0];
+    const i = Math.min(Math.floor(u * grid), grid - 1);
+    const j = Math.min(Math.floor(v * grid), grid - 1);
+    const [first, entries] = texel(1 + j * grid + i);
+    return Array.from({ length: entries }, (_, e) => {
+      const [id, kind, start, count] = texel(first + e);
+      return { id, kind, start, count, texel };
+    });
+  };
+
+  it('lists a line open, measured along it, its own ends marked', () => {
+    // From the west edge to past the east, through the middle: about 1 km east, 0.5 km north.
+    const line = [
+      [west + 0.1 * span, midLat],
+      [mid, midLat],
+      [west + 1.2 * span, midLat + 0.1 * span],
+    ];
+    const cells = buildVectorCells(
+      packGeoShapes([{ id: 3, lines: [line] }]),
+      key,
+    );
+    const [first] = entriesAt(cells, 0.12, 0.5);
+    expect(first).toMatchObject({ id: 3, kind: 2, count: 1 });
+    const [ax, , bx, , alongA, coarseA, metres, ends] = [
+      ...first.texel(first.start),
+      ...first.texel(first.start + 1),
+    ];
+    expect(ax).toBeCloseTo(0.1, 5);
+    expect(bx).toBeCloseTo(0.5, 5);
+    expect(alongA).toBe(0);
+    expect(coarseA).toBe(0);
+    // Along a parallel: metres east by the cosine of the latitude.
+    const east = 0.4 * span * Math.cos((midLat * Math.PI) / 180) * 111194.93;
+    expect(metres / east).toBeCloseTo(1, 3);
+    expect(ends).toBe(1);
+    // Its second edge runs off the square: its end is no end here.
+    const [second] = entriesAt(cells, 0.9, 0.45);
+    const flags = second.texel(second.start + 1)[3];
+    expect(flags).toBe(2);
+    // No inside: nothing holds the reference points.
+    expect(holding(cells, 0.5, 0.2)).toEqual([]);
+  });
+
+  it('lists points in the cells within the margin of them, deeper ones left out', () => {
+    const near = [mid + 0.001 * span, midLat];
+    const cells = buildVectorCells(
+      packGeoShapes([
+        { id: 1, points: [[mid, midLat], near], levels: [0, 30] },
+      ]),
+      key,
+    );
+    const [entry] = entriesAt(cells, 0.5, 0.5);
+    expect(entry).toMatchObject({ id: 1, kind: 3, count: 1 });
+    expect(cells.leaf).toBe(false);
+    // The cell west of the point's (at 8 a side, 0.375 to 0.5) holds it too, within the margin.
+    expect(entriesAt(cells, 0.49, 0.5)).toHaveLength(1);
+    expect(entriesAt(cells, 0.3, 0.5)).toHaveLength(0);
+  });
 });
 
+describe('geoPointLevels', () => {
+  it('keeps points apart on every square, more as the squares deepen, in priority order', () => {
+    // A row of points 1 km apart at 60° N.
+    const points = Array.from({ length: 64 }, (_, i) => [
+      5 + (i * 1000) / (111194.93 * 0.5),
+      60,
+    ]);
+    const priority = points.map((_, i) => (i === 37 ? 10 : 0));
+    const levels = geoPointLevels(points, 16, { priority });
+    // The prioritised one comes in first.
+    expect(levels[37]).toBe(Math.min(...levels));
+    // On a square of each depth, those drawn are at least the spacing apart: the closest pair
+    // over the spacing, at its worst.
+    let worst = Infinity;
+    let where = '';
+    for (let depth = 0; depth <= 16; depth++) {
+      const least = ((180 / 2 ** depth) * 16) / 512;
+      const drawn = points.filter((_, i) => levels[i] <= depth);
+      for (let a = 0; a < drawn.length; a++)
+        for (let b = a + 1; b < drawn.length; b++) {
+          const ratio = Math.abs((drawn[a][0] - drawn[b][0]) * 0.5) / least;
+          if (ratio < worst) {
+            worst = ratio;
+            where = `depth ${depth}`;
+          }
+        }
+    }
+    expect(worst, where).toBeGreaterThanOrEqual(1 - 1e-9);
+    // Deep enough, all of them.
+    expect(Math.max(...levels)).toBeLessThan(255);
+    // Two in the same place: one never comes in.
+    expect(
+      geoPointLevels(
+        [
+          [0, 0],
+          [0, 0],
+        ],
+        16,
+      )[1],
+    ).toBe(255);
+  });
+});
 describe('polygonLabelPoint', () => {
   it('lies inside a concave polygon, where its centroid does not', () => {
     // A C shape: the middle of its bounds is in its mouth.

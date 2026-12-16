@@ -14,7 +14,7 @@ import {
 } from '../Scenery/data-tile-batch';
 
 /** Texels a draw's row holds in a {@link GeoTileDataMirror}'s draws texture (geo-tile-data-vertex.glsl). */
-export const GEO_TILE_DATA_TEXELS = 4;
+export const GEO_TILE_DATA_TEXELS = 6;
 
 /**
  * Where a point across tile `tile`'s grid (0 to 1, east and south) lies across tile `key`, one

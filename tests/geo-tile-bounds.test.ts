@@ -3,12 +3,18 @@ import { describe, expect, it } from 'vitest';
 import {
   createGeoTileStore,
   GeoTileBounds,
+  geoTilePlaceAnchor,
+  geoTilePlaceInto,
   geoTileSlotOf,
   geoTileSlots,
 } from '../src/components/Layers/geo-tile-layer';
 import { getProjectionDefFromUtmZone } from '../src/sdk/projection/crs';
 import { Globe } from '../src/sdk/projection/globe';
-import { geoTileKeyAt, geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
+import {
+  geoTileKeyAt,
+  geoTileNeighbour,
+  geoTileRegion,
+} from '../src/sdk/tiles/geo-tile-keys';
 
 // A layer's tiles lie between fixed heights (flat at one, or draped on a relief between its
 // lowest and highest ground): their bounds are kept between frames (GeoTileBounds) instead
@@ -168,5 +174,64 @@ describe('geoTileSlotOf', () => {
     // An empty tile counts as a few bytes, not none.
     expect(store.heldBytes).toBe(texels + 64);
     store.dispose();
+  });
+});
+
+// A pattern's place (geo-tile-fragment.glsl's geoTilePlaceFine): a tile's corner plus its span
+// times uv, in single floats as the GPU holds them. Neighbours must meet exactly, modulo the
+// pattern's period, at any depth, or the pattern breaks at every tile's edge.
+describe('geoTilePlaceInto', () => {
+  const anchor = geoTilePlaceAnchor(2.3, 58.4);
+  const place = new Float32Array(5);
+  const at = (key: number, u: number, v: number) => {
+    geoTilePlaceInto(key, anchor, place);
+    const span = place[4];
+    return [
+      place[0] + Math.fround(u * Math.fround(span * anchor.east)),
+      place[1] - Math.fround(v * span),
+      place[2] + Math.fround(u * Math.fround(span * anchor.east)),
+      place[3] - Math.fround(v * span),
+    ];
+  };
+  // How far apart two places are, modulo `m`.
+  const apart = (a: number, b: number, m: number) => {
+    const d = (((a - b) % m) + m) % m;
+    return Math.min(d, m - d);
+  };
+
+  it('runs on across tiles east and south, at any depth', () => {
+    let worst = { error: 0, where: '' };
+    for (const depth of [8, 12, 16, 20]) {
+      const key = geoTileKeyAt(depth, 2.1, 58.7);
+      const east = geoTileNeighbour(key, 1, 0)!;
+      const south = geoTileNeighbour(key, 0, 1)!;
+      for (const v of [0, 0.3, 1]) {
+        const a = at(key, 1, v);
+        const b = at(east, 0, v);
+        const e = Math.max(apart(a[0], b[0], 1024), apart(a[1], b[1], 1024));
+        if (e > worst.error)
+          worst = { error: e, where: `east, depth ${depth}` };
+      }
+      for (const u of [0, 0.6, 1]) {
+        const a = at(key, u, 1);
+        const b = at(south, u, 0);
+        const e = Math.max(apart(a[0], b[0], 1024), apart(a[1], b[1], 1024));
+        if (e > worst.error)
+          worst = { error: e, where: `south, depth ${depth}` };
+      }
+    }
+    expect(worst.error, worst.where).toBeLessThan(0.01);
+  });
+
+  it('measures metres from the anchor, east by the cosine of its latitude', () => {
+    // The tile whose north-west corner lies a whole number of tiles off the anchor's degree.
+    const [west, north, span] = geoTileRegion(geoTileKeyAt(10, 2.5, 58.2));
+    const key = geoTileKeyAt(10, west + span / 2, north - span / 2);
+    geoTilePlaceInto(key, anchor, place);
+    const x = (west - 2) * Math.cos((58 * Math.PI) / 180) * 111194.93;
+    const y = (north - 58) * 111194.93;
+    expect(apart(place[2], x, 2 ** 24)).toBeLessThan(0.01);
+    expect(apart(place[3], y, 2 ** 24)).toBeLessThan(0.01);
+    expect(place[4] / (span * 111194.93)).toBeCloseTo(1, 6);
   });
 });

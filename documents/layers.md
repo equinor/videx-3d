@@ -411,14 +411,29 @@ geographic square (`GeoTileLayerSource.perSquare`), `water` `'clear'` by default
   the texels used are uploaded (62 + 2 a side at most, 64 KB). Built by the `vectorCells`
   generator (`generateVectorCells`) where it is registered, else on the main thread; only the
   polygons over a square are sent to it (`packGeoShapes`).
-- **Per pixel** (`shaders/geo-polygons-sample.glsl`): the pixel's cell; for each polygon over
+- **Per pixel** (`shaders/geo-vector-sample.glsl`, shared by every vector layer): the pixel's cell; for each polygon over
   it, inside-ness is the reference point's, flipped by each of its edges crossed between it and
   the pixel; the distance to its nearest edge, in pixels, softens the fill's edge and draws the
   outline `strokeWidth` pixels wide inside it, sharp at any zoom and angle. Pixels come from the
   derivatives of the place across the square alone, taken before any branch (smooth over the
   relief's triangles; never `fwidth` of a distance, which jumps across a cell's border), and an
   edge's distance is mapped through their inverse, exact at a grazing angle each way. Styles
-  (`fill`, `fillOpacity`, `stroke`, `strokeOpacity`) from a small texture by id.
+  (`fill`, `fillOpacity`, `stroke`, `strokeOpacity`, `strokeWidth`, the pattern's) from a small
+  texture by id, 4 texels a feature (`GeoTileStyles(4)`).
+- **Patterns** (`GeoPolygonStyle.pattern`: `'hatch'`, `'crosshatch'`, `'dots'`, per polygon, in
+  `patternColor` over the fill): laid on the map, not the screen, so they stay put as the view
+  pans and zooms and run on across squares. Each tile is told its north-west corner in metres
+  east and north of the layer's anchor (the whole degree about the globe's place; east by the
+  cosine of its latitude), worked out in doubles on the CPU, modulo 1024 m and 2^24 m, and its span
+  in metres (`geoTilePlaceInto`: texels 4 and 5 of a mirror's row draped, `layerTilePlace` and
+  `layerTilePlaceSpan` flat); the pixel's place is that plus its place across the tile, in single
+  floats. A period of a power of two metres divides the modulus, so the pattern is exact across
+  any tile's edge; angles snap to multiples of 45° (lines along whole multiples of east and north)
+  for the same reason. The spacing is kept in pixels by powers of two: the period is the power of
+  two metres below `patternSpacing` pixels, faded into the next up (whose lines are every other
+  of its), so the spacing on screen lies within a factor of two of it. The lines' width
+  (`patternWidth`) is in pixels, measured through the inverse of the place's derivatives as an
+  edge's distance is. Not on the minimap.
 - **Overlaps** (`blendOverlaps`, default true): the fills of polygons over each other blend in
   the data's order, the later over the earlier, as the minimap fills them; false, the later's
   fill alone. Every outline shows either way, over the fills.
