@@ -28,6 +28,7 @@ import { World } from '../World/World';
 import { GeoLines, type GeoLineStyle } from './GeoLines';
 import { GeoPoints, type GeoPointShape, type GeoPointStyle } from './GeoPoints';
 import { GeoRelief } from './GeoRelief';
+import type { GeoTileSide } from './GeoTileLayer';
 
 // Lines and points drawn per pixel (GeoLines, GeoPoints): the demo pipelines and facilities on
 // the Norwegian continental shelf (demo-pipelines.tsx), about the demo field at Volve.
@@ -53,6 +54,7 @@ type VectorArgs = {
   drape: boolean;
   height: number;
   water: 'fog' | 'clear';
+  side: GeoTileSide;
   opacity: number;
   lines: boolean;
   lineWidth: number;
@@ -91,6 +93,7 @@ const VectorStory = ({
   drape,
   height,
   water,
+  side,
   opacity,
   lines,
   lineWidth,
@@ -166,7 +169,7 @@ const VectorStory = ({
   );
 
   const layers = relief ? SCENERY_DEMO_RELIEF_LAYERS : [];
-  const placed = { drape, height, water, opacity };
+  const placed = { drape, height, water, side, opacity };
   return (
     <World frame={demoFrame}>
       <SceneryGenerators>
@@ -238,6 +241,7 @@ const meta = {
         drape: true,
         height: 0,
         water: 'clear',
+        side: 'both',
         opacity: 1,
         lines: true,
         lineWidth: 2.5,
@@ -275,7 +279,7 @@ const meta = {
           table: { category: 'Layers' },
         },
         height: {
-          control: { type: 'range', min: -400, max: 1000, step: 10 },
+          control: { type: 'range', min: -4000, max: 2000, step: 10 },
           description:
             'Metres over the sea\u2019s level, flat (and where no relief is drawn).',
           table: { category: 'Layers' },
@@ -287,6 +291,14 @@ const meta = {
           description:
             '`clear`: drawn as they are, over the sea. `fog`: seen through the sea as the seabed is.',
           table: { category: 'Layers' },
+        },
+        side: {
+          control: 'inline-radio',
+          options: ['front', 'back', 'both'],
+          description:
+            'Flat: seen from above (ront), from below (ack) or both: from under a layer at a height, or from the subsurface under one laid deeper than the ground.',
+          table: { category: 'Layers' },
+          if: { arg: 'drape', truthy: false },
         },
         opacity: {
           control: { type: 'range', min: 0, max: 1, step: 0.05 },

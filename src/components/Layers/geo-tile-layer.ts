@@ -1,10 +1,13 @@
 import {
+  BackSide,
   BufferAttribute,
   Box3,
   DataArrayTexture,
   DataTexture,
+  DoubleSide,
   DynamicDrawUsage,
   FloatType,
+  FrontSide,
   Frustum,
   HalfFloatType,
   InstancedBufferAttribute,
@@ -404,6 +407,11 @@ export function createGeoTilePatch(
   return geometry;
 }
 
+/** Which faces of a flat geographic tile layer are drawn: from above, from below, or both. */
+export type GeoTileSide = 'front' | 'back' | 'both';
+
+const SIDES = { front: FrontSide, back: BackSide, both: DoubleSide } as const;
+
 /**
  * The layer's material: its tiles on `globe`, from `textures`, coloured by `sample` — GLSL
  * defining `vec4 geoTileSample(float slot, vec2 uv, float texelMetres)`: the premultiplied
@@ -418,7 +426,8 @@ export function createGeoTilePatch(
  * - `sky`: seen through the sea as its seabed is, before the sea's surface, wired for an
  *   `OITRenderPass`. Without one, drawn over everything see-through (`LAYERS.OVERLAY`).
  *
- * See-through, never writing depth; tested against it, so what stands in front hides it.
+ * See-through, never writing depth; tested against it, so what stands in front hides it. Drawn
+ * from `side` (flat; draped, always its front: from under the ground the relief draws its lid).
  */
 export function createGeoTileMaterial({
   globe,
@@ -429,6 +438,7 @@ export function createGeoTileMaterial({
   data = false,
   overlay = false,
   scenery,
+  side = 'both',
 }: {
   globe: Globe;
   textures: GeoTileTextures;
@@ -438,6 +448,7 @@ export function createGeoTileMaterial({
   data?: boolean;
   overlay?: boolean;
   scenery: SceneryMaterial | null;
+  side?: GeoTileSide;
 }): ShaderMaterial {
   const defines: Record<string, unknown> = scenery
     ? scenerySeaDefines(scenery)
@@ -495,6 +506,7 @@ export function createGeoTileMaterial({
     transparent: true,
     depthWrite: false,
     lights: !!scenery,
+    side: data ? FrontSide : SIDES[side],
   });
   if (!scenery) return material;
   // Alpha is per fragment: below 1, so OITRenderPass routes it as transparent.

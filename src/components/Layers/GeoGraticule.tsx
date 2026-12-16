@@ -19,7 +19,11 @@ import { labelReachEstimate } from '../Labels/label-geometry';
 import type { Label, LabelsProvider, LabelStyle } from '../Labels/types';
 import { useScenerySea } from '../Scenery/scenery-context';
 import { useWorldRelief } from '../World/world-relief';
-import { GeoTileLayer, type GeoTileLayerSource } from './GeoTileLayer';
+import {
+  GeoTileLayer,
+  type GeoTileLayerSource,
+  type GeoTileSide,
+} from './GeoTileLayer';
 import {
   GRATICULE_LABEL_DENSITY,
   GRATICULE_LABEL_REACH,
@@ -65,6 +69,8 @@ export type GeoGraticuleProps = GeoGraticuleOptions &
     height?: number;
     /** the whole layer's, from 0 to 1. Default 1 */
     opacity?: number;
+    /** flat: seen from above (`'front'`), from below (`'back'`) or `'both'`. Default 'both' */
+    side?: GeoTileSide;
     /** where the scene lies on the Earth, without a `World` or `Scenery` to say */
     frame?: GeoFrame;
     /** the order among see-through objects drawn without an `OITRenderPass`. Default 999, over them */
@@ -140,6 +146,7 @@ export const GeoGraticule = ({
   drape,
   height = 0,
   opacity = 1,
+  side,
   frame,
   renderOrder,
   visible = true,
@@ -227,6 +234,7 @@ export const GeoGraticule = ({
         floor={onSea ? 0 : undefined}
         height={height}
         opacity={opacity}
+        side={side}
         texelPixels={CELL_PIXELS}
         transition={0}
         reach="horizon"

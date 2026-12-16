@@ -120,7 +120,7 @@ A new layer calls it too: what it must not show is decided in one place.
 
 ## The core: `GeoTileLayer`
 
-`GeoPolygons` is a `GeoTileLayer` with a source and sampling of its own; give it yours to draw
+`GeoPolygons` (as `GeoLines` and `GeoPoints`) is a `GeoTileLayer` with a source and sampling of its own; give it yours to draw
 other area data (a raster, a heat map). It takes two things, both kept stable (`useMemo`):
 
 ```tsx
@@ -198,14 +198,20 @@ const shader: GeoTileLayerShader = {
   Texel data (a raster, a heat map) stays on tiles of its own for now: carried per square too,
   later, as data and a colour ramp rather than baked colours, so a ramp's range can change
   without a rebuild and the data, not the colours, is interpolated (as the fences' seismic).
-- ⚠️ **Not for lines or points.** Tiles are split by their texels' size on screen the same
-  every way, but at a grazing angle a texel is squeezed one way, by up to tens of times.
-  Anything only a few texels wide — a line, a dot — is then thinner than a pixel that way,
-  missed between pixels, and breaks into dashes; a wider distance band and tiles split by
-  their squeeze would cost far more than the geometry. Lines and points were drawn this way
-  until 2026-10-29 (`GeoLines`, `GeoPoints`) and were dropped for it: draw lines as
-  `GeoTubes` and points as `GeoSymbols`. Area fills keep their look at any angle; only their
-  outlines thin there.
+- **Both sides** (`side`, flat only): `'both'` by default, so a layer at a height is seen from
+  under it too, and one laid deeper than the ground (a reservoir's depth, say) from the
+  subsurface; `'front'` from above only, `'back'` from below only. A new material when it
+  changes (its OIT variants are copied from it as first drawn). Draped, always its front: from
+  under the ground the relief draws its lid. A layer above the ground is still hidden from a
+  camera in the ground inside a `Scenery` with a sea (`layerShownAt`): the lid hides all above
+  it. ⚠️ `water` `'fog'` from under water, looking up, was not looked into (2026-12-16).
+- ⚠️ **Lines and points not rasterised into texels.** Tiles are split by their texels' size on
+  screen the same every way, but at a grazing angle a texel is squeezed one way, by up to tens of
+  times. Anything only a few texels wide — a line, a dot — is then thinner than a pixel that way,
+  missed between pixels, and breaks into dashes. Lines and points drawn into texels were dropped
+  for it (2026-10-29); they are now vector cells, worked out per pixel (`GeoLines`, `GeoPoints`,
+  [below](#lines-and-points-per-pixel-geolines-geopoints)). Area fills keep their look at any
+  angle.
 
 ### On the relief: `drape`
 

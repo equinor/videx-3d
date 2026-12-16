@@ -83,6 +83,7 @@ import {
   type GeoTileContent,
   type GeoTileFormat,
   type GeoTilePlaceAnchor,
+  type GeoTileSide,
 } from './geo-tile-layer';
 import {
   geoSquareSlotsOf,
@@ -96,7 +97,11 @@ import {
   useLayerGlobe,
 } from './layer-globe';
 
-export type { GeoTileContent, GeoTileFormat } from './geo-tile-layer';
+export type {
+  GeoTileContent,
+  GeoTileFormat,
+  GeoTileSide,
+} from './geo-tile-layer';
 
 // The choice depends on no objects beyond its settings (ReliefChoiceGate's `deps`).
 const NO_DEPS: readonly unknown[] = [];
@@ -251,6 +256,13 @@ export type GeoTileLayerOptions = LayerVisibility & {
    * relief's `drape.water` decides for what lies on it. Default 'fog'
    */
   water?: 'fog' | 'clear';
+  /**
+   * flat: which of its faces are drawn: `'front'` seen from above, `'back'` from below, `'both'`
+   * either (from under a layer at a height, from the subsurface under one laid deeper than the
+   * ground). Draped, always its front: from under the ground the relief draws its lid. Default
+   * 'both'
+   */
+  side?: GeoTileSide;
   /**
    * with `water` 'fog' inside a `Scenery` with a sea, revealed as a map: lifted to the sea's
    * level where it lies below it, and drawn over the sea, through its surface and seabed.
@@ -441,8 +453,9 @@ function squaresDrawn({ geometry, count }: Squares, mesh: Mesh | null) {
  *
  * Placed on the globe by latitude and longitude: inside a `Scenery`, on its globe; inside a
  * `World` alone, flat on its frame; outside both, on `frame`. Flat at `height` over the
- * sea, or, with `drape`, on the relief the `World`'s `GeoRelief` draws. With `water`
- * 'fog' inside a `Scenery` it is seen through the sea as the seabed is. Not picked.
+ * sea — seen from both sides by default (`side`) — or, with `drape`, on the relief the
+ * `World`'s `GeoRelief` draws. With `water` 'fog' inside a `Scenery` it is seen through the sea as
+ * the seabed is. Not picked.
  *
  * See `documents/layers.md`.
  *
@@ -460,6 +473,7 @@ export const GeoTileLayer = ({
   drape = false,
   floor,
   water = 'fog',
+  side = 'both',
   reveal,
   opacity = 1,
   maxGround = Infinity,
@@ -627,11 +641,13 @@ export const GeoTileLayer = ({
             uniforms: shader.uniforms,
             cells: GEO_TILE_FLAT_CELLS,
             scenery,
+            side,
           })
         : null,
-    // The sky's defines are compiled in: new ones need a new material.
+    // The sky's defines are compiled in: new ones need a new material; so is its side (its OIT
+    // variants are copied from it as first drawn).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [globe, textures, shader, scenery, definesKey],
+    [globe, textures, shader, scenery, definesKey, side],
   );
   useEffect(() => () => material?.dispose(), [material]);
   // Draped on the data tiles: the relief's draws drawn again with this, its squares where no
