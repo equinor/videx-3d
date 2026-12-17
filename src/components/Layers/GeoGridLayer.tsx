@@ -113,7 +113,7 @@ export const GeoGridLayer = ({
       {...options}
       contours={contourLook}
       range={range}
-      density={false}
+      absolute={false}
       minWeight={MIN_WEIGHT}
     />
   );

@@ -4,8 +4,9 @@ Two layers draw values over the Earth through a colour ramp, both built on `GeoT
 
 - `GeoGridLayer`: values on a regular grid of longitude and latitude (a sediment thickness, a
   heat flow map, a porosity map).
-- `GeoPointHeatMap`: values measured at scattered points (heat flow at wells), as a field
-  (`mode: 'mean'`), or how densely the points lie (`'density'`).
+- `GeoPointHeatMap`: values measured at scattered points (heat flow at wells), each place taking
+  an `aggregate` of the points about it — their mean, a sum, their density, a percentile, the
+  nearest one's — each point weighed by its `kernel`.
 
 Both lie on the relief by default (`drape`, `water: 'clear'`), or flat at a height, and need
 neither a relief nor a `Scenery`. Code: `src/sdk/layers/geo-value-tiles.ts` (the tiles),
@@ -27,7 +28,7 @@ direction as uniforms (`colorRampVector`). So `colorRamp`, `rampMin`, `rampMax`,
   weighted by its bilinear weight, nodes with none (NaN) and past the grid's edge left out. The
   weight is 1 inside the data and falls toward holes and edges; the layer fades out under half
   (about half a cell). `interpolate: false` reads the nearest node and filters nearest: blocks.
-- **Points, `'mean'`**: each point weighs by a Gaussian `radius` metres wide (σ), 1 at the point,
+- **Points, `'mean'`** (the default `aggregate`): each point weighs by a Gaussian `radius` metres wide (σ), 1 at the point,
   tapered by (1 − d²/R²)² to 0 at R = 5σ (`GEO_POINTS_REACH`), flat there too. The mean is a
   ratio: where every point's weight is small, a point's share of it fell from its own to nothing
   over a few kilometres along its reach. At 3σ that drew creases and ridges through the field (a
@@ -35,9 +36,30 @@ direction as uniforms (`colorRampVector`). So `colorRamp`, `rampMin`, `rampMax`,
   the raw points showed the same (2026-12-16). At 5σ its share there is about 1e-5. Far from every
   site the mean drifts to the nearest site's value: the method's own look with σ much smaller
   than the sites' spacing. For a smooth map, a larger `radius`, or a gridded product
-  (`ghfdb-kriged`, below) on a `GeoGridLayer`. It fades out under `minWeight` (default 0.5).- **Points, `'density'`**: the weights summed (1 at a lone point) in the first part, 1 in the
-  second. Its ramp runs from 0 to the densest point's density by default
-  (`GeoValuePointIndex.densityMax`).
+  (`ghfdb-kriged`, below) on a `GeoGridLayer`. It fades out under `minWeight` (default 0.5).
+- **Points, the kernel** (`kernel`): how a point's weight falls off, 1 at the point, each shape
+  as wide as the Gaussian as drawn (the same variance along an axis: tapered to 5σ, 0.918σ), so
+  a change of shape keeps the spread: `'gaussian'` (above, to 5σ), `'epanechnikov'` (1 − d²/h²,
+  h = 2.25σ), `'triangular'` (1 − d/h, h = 2.37σ) and `'uniform'` (1 out to h = 1.84σ).
+  `geoPointsReach` gives each one's reach, `geoPointsWeight` its weight.
+- **Points, the aggregate** (`aggregate`), each the weights summed in the second part, which
+  `minWeight` fades by:
+  - `'mean'`: as above, the value times the weights summed in the first part.
+  - `'sum'` and `'density'` hold the value itself in the first part (`geoPointsAbsolute`; the
+    shader's `uGeoValueAbsolute`): a sum the values times their weights, summed (scaled by the
+    greatest value alone, to fit half floats); a density the weights summed, 1 at a lone point.
+    Their ramp runs by default from 0 (or a sum's least, below 0) to the greatest at a point
+    (`GeoValuePointIndex.fieldRange`). Both filter linearly, as a mean does.
+  - `'min'`, `'max'`, `'median'` and `'percentile'` (`percentile`, 0–100, the statistical way:
+    the value with that share of the weight at or below it) rank the values of the points in
+    the kernel's core — weighing at least e⁻² (`GEO_POINTS_CORE`), a Gaussian's 2σ — each at the
+    middle of its own weight, linear between them. Farther, a point that barely counts would set
+    a place's least or greatest value. Where no point is in the core, the nearest one's value.
+  - `'nearest'`: the nearest point's value (a Voronoi map, faded as the others).
+
+  These five are stored as a mean is (the value times the weights summed), so they fade alike.
+  Unlike a mean they do not filter linearly between texels: up close a little blocky, a step
+  where a point enters the core, and approximate in coarse tiles.
 
 Half floats keep about 1/2000 of the data's range: values are normalised before they are
 stored, so units of any size (metres, pascals) fit.

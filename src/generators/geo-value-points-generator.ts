@@ -2,7 +2,8 @@ import { transfer } from 'comlink';
 import type { ReadonlyStore } from '../sdk';
 import {
   geoPointsTile,
-  type GeoPointsKernel,
+  type GeoPointsAggregate,
+  type GeoPointsKernelShape,
   type GeoValueTile,
 } from '../sdk/layers/geo-value-tiles';
 
@@ -15,9 +16,11 @@ import {
  * @param key the tile (see `geoTileKeyAt`)
  * @param size texels along its side, its border aside
  * @param radius the kernel's width (σ), metres
- * @param mode `'mean'` or `'density'`
- * @param low the least value, mapped to 0 (`'mean'`)
- * @param high the greatest, mapped to 1
+ * @param aggregate what each place takes of the points about it (`GeoPointsAggregate`)
+ * @param shape the kernel's shape (`GeoPointsKernelShape`)
+ * @param percentile with `'percentile'`, which: 0–100
+ * @param low the value mapped to 0
+ * @param high the value mapped to 1
  */
 export async function generateGeoValuePoints(
   this: ReadonlyStore,
@@ -25,10 +28,18 @@ export async function generateGeoValuePoints(
   key: number,
   size: number,
   radius: number,
-  mode: GeoPointsKernel['mode'],
+  aggregate: GeoPointsAggregate,
+  shape: GeoPointsKernelShape,
+  percentile: number,
   low: number,
   high: number,
 ): Promise<GeoValueTile> {
-  const tile = geoPointsTile(points, key, size, { radius, mode }, [low, high]);
+  const tile = geoPointsTile(
+    points,
+    key,
+    size,
+    { radius, aggregate, shape, percentile },
+    [low, high],
+  );
   return transfer(tile, [tile.data.buffer as ArrayBuffer]);
 }

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { DataUtils } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
+  GEO_POINTS_CORE,
   GEO_POINTS_REACH,
   GeoValuePointIndex,
   geoGridCovers,
@@ -10,12 +11,15 @@ import {
   geoGridTile,
   geoPointsLeaf,
   geoPointsMinDepth,
+  geoPointsReach,
   geoPointsTile,
+  geoPointsWeight,
   geoValueContourStep,
   geoValueKey,
   geoValueTileNodes,
   packGeoValuePoints,
   type GeoGrid,
+  type GeoPointsKernelShape,
 } from '../src/sdk/layers/geo-value-tiles';
 import { geoTileKeyAt, geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
 import { tileKey } from '../src/sdk/tiles/tile-keys';
@@ -199,7 +203,7 @@ describe('geoPointsTile', () => {
       points,
       key,
       SIZE,
-      { radius, mode: 'mean' },
+      { radius, aggregate: 'mean' },
       [10, 150],
     );
     const [sum, weight] = texel(data, 9, 9);
@@ -216,7 +220,7 @@ describe('geoPointsTile', () => {
       points,
       key,
       SIZE,
-      { radius, mode: 'mean' },
+      { radius, aggregate: 'mean' },
       [0, 100],
     );
     const [sum, weight] = texel(data, 9, 9);
@@ -231,13 +235,122 @@ describe('geoPointsTile', () => {
       { longitude: lon, latitude: lat, value: 1 },
       { longitude: lon, latitude: lat, value: 5 },
     ]);
-    const kernel = { radius, mode: 'density' } as const;
+    const kernel = { radius, aggregate: 'density' } as const;
     expect(
       texel(geoPointsTile(one, key, SIZE, kernel, [0, 1]).data, 9, 9),
-    ).toEqual([expect.closeTo(1, 3), 1]);
+    ).toEqual([expect.closeTo(1, 3), expect.closeTo(1, 3)]);
     expect(
       texel(geoPointsTile(two, key, SIZE, kernel, [0, 1]).data, 9, 9)[0],
     ).toBeCloseTo(2, 2);
+  });
+
+  it("in 'sum', the values times their weights, over a scale alone", () => {
+    const two = packGeoValuePoints([
+      { longitude: lon, latitude: lat, value: 3 },
+      { longitude: lon, latitude: lat, value: 5 },
+    ]);
+    const [first, weight] = texel(
+      geoPointsTile(two, key, SIZE, { radius, aggregate: 'sum' }, [0, 5]).data,
+      9,
+      9,
+    );
+    expect(5 * first).toBeCloseTo(8, 2);
+    expect(weight).toBeCloseTo(2, 2);
+  });
+
+  // Three points on texel (9, 9), and one 3σ off (weighing under the core's least).
+  const ranked = packGeoValuePoints([
+    { longitude: lon, latitude: lat, value: 10 },
+    { longitude: lon, latitude: lat, value: 20 },
+    { longitude: lon, latitude: lat, value: 60 },
+    {
+      longitude:
+        lon + (3 * radius) / (111194.93 * Math.cos((lat * Math.PI) / 180)),
+      latitude: lat,
+      value: 100,
+    },
+  ]);
+  const rankedAt = (
+    aggregate: 'min' | 'max' | 'median' | 'percentile',
+    percentile?: number,
+  ) => {
+    const [first, weight] = texel(
+      geoPointsTile(
+        ranked,
+        key,
+        SIZE,
+        { radius, aggregate, percentile },
+        [0, 100],
+      ).data,
+      9,
+      9,
+    );
+    return (100 * first) / weight;
+  };
+
+  it('ranks the values of the points in the kernel\u2019s core: least, greatest, median', () => {
+    expect(geoPointsWeight('gaussian', radius, 3 * radius)).toBeLessThan(
+      GEO_POINTS_CORE,
+    );
+    expect(rankedAt('min')).toBeCloseTo(10, 0);
+    // The point 3σ off, though its value is the greatest, is not in the core.
+    expect(rankedAt('max')).toBeCloseTo(60, 0);
+    expect(rankedAt('median')).toBeCloseTo(20, 0);
+  });
+
+  it('takes a percentile between the ranked values, each at the middle of its weight', () => {
+    // Equal weights: 10, 20 and 60 at 1/6, 1/2 and 5/6 of it; the 75th three quarters of the
+    // way from 20 to 60.
+    expect(rankedAt('percentile', 75)).toBeCloseTo(50, 0);
+    expect(rankedAt('percentile', 0)).toBeCloseTo(10, 0);
+    expect(rankedAt('percentile', 100)).toBeCloseTo(60, 0);
+  });
+
+  it("in 'nearest', the nearest point's value", () => {
+    const points = packGeoValuePoints([
+      { longitude: lon + 0.05, latitude: lat, value: 30 },
+      { longitude: lon - 0.2, latitude: lat, value: 90 },
+    ]);
+    const [first, weight] = texel(
+      geoPointsTile(
+        points,
+        key,
+        SIZE,
+        { radius, aggregate: 'nearest' },
+        [0, 100],
+      ).data,
+      9,
+      9,
+    );
+    expect((100 * first) / weight).toBeCloseTo(30, 0);
+  });
+
+  it('has kernels as wide as the Gaussian as drawn, each 1 at the point and none past its reach', () => {
+    // A radial kernel's spread along one axis: half its mean squared distance, over the plane.
+    const spread = (shape: GeoPointsKernelShape) => {
+      const reach = geoPointsReach(radius, shape);
+      let mass = 0;
+      let second = 0;
+      for (let k = 0; k < 4000; k++) {
+        const r = ((k + 0.5) / 4000) * reach;
+        const w = geoPointsWeight(shape, radius, r) * r;
+        mass += w;
+        second += w * r * r;
+      }
+      return Math.sqrt(second / mass / 2);
+    };
+    const gaussian = spread('gaussian');
+    for (const shape of [
+      'epanechnikov',
+      'triangular',
+      'uniform',
+    ] as GeoPointsKernelShape[]) {
+      expect(geoPointsWeight(shape, radius, 0)).toBe(1);
+      expect(
+        geoPointsWeight(shape, radius, geoPointsReach(radius, shape) * 1.001),
+      ).toBe(0);
+      expect(spread(shape) / gaussian).toBeCloseTo(1, 2);
+    }
   });
 
   it('still weighs a point 4 σ off: a mean has no crease where a nearer reach ended', () => {
@@ -246,7 +359,7 @@ describe('geoPointsTile', () => {
     const points = packGeoValuePoints([
       { longitude: lon + east, latitude: lat, value: 1 },
     ]);
-    const kernel = { radius, mode: 'density' } as const;
+    const kernel = { radius, aggregate: 'density' } as const;
     const [weight] = texel(
       geoPointsTile(points, key, SIZE, kernel, [0, 1]).data,
       9,
@@ -273,7 +386,12 @@ describe('geoPointsTile', () => {
       points,
       key,
       SIZE,
-      { radius, mode: 'mean' },
+      {
+        radius,
+        aggregate: 'percentile',
+        shape: 'epanechnikov',
+        percentile: 75,
+      },
       [10, 150],
     );
     const there = await generateGeoValuePoints.call(
@@ -282,7 +400,9 @@ describe('geoPointsTile', () => {
       key,
       SIZE,
       radius,
-      'mean',
+      'percentile',
+      'epanechnikov',
+      75,
       10,
       150,
     );
@@ -336,7 +456,7 @@ describe('GeoValuePointIndex', () => {
     }
   });
 
-  it('gives the most points about any one as its density', () => {
+  it('gives the most points about any one as its density, and a sum its range', () => {
     const lone = new GeoValuePointIndex(
       packGeoValuePoints([
         { longitude: 3, latitude: 60, value: 1 },
@@ -345,7 +465,9 @@ describe('GeoValuePointIndex', () => {
       ]),
       radius,
     );
-    expect(lone.densityMax()).toBeCloseTo(2, 6);
+    expect(lone.fieldRange('density')).toEqual([0, expect.closeTo(2, 6)]);
+    expect(lone.fieldRange('sum')).toEqual([0, expect.closeTo(3, 6)]);
+    expect(lone.fieldRange('mean')).toEqual([1, 3]);
   });
 });
 

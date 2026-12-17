@@ -3,7 +3,8 @@
 // the data interpolated — never its colours — and the weight how much data there is. The value
 // back in its units, through a colour ramp whose ends are uniforms: they move with nothing made
 // again. Faded where the weight falls under uGeoValueMinWeight (a grid's edge and holes, points
-// far apart). With a density (uGeoValueDensity 1), the first part is the value and the weight.
+// far apart). With an absolute aggregate (uGeoValueAbsolute 1: a sum, a density), the first part
+// is the value itself, not divided by the weight.
 // Contour lines over the values, as the relief draws its own (contours.glsl).
 
 #include ../../../sdk/materials/shaderLib/color-ramp.glsl
@@ -14,7 +15,7 @@ uniform sampler2D uGeoValueRamps;
 uniform vec4 uGeoValueRamp;
 // The value at 0 in the tiles, and how much 1 adds: the data's range, as the tiles were made.
 uniform vec2 uGeoValueDecode;
-uniform float uGeoValueDensity;
+uniform float uGeoValueAbsolute;
 uniform float uGeoValueMinWeight;
 // A debug view (GeoValueDebug): 0 none; 1 each tile tinted by its depth, its edges outlined;
 // 2 the weight, grey (1 white); 3 the data with no fade, opaque wherever there is any.
@@ -55,12 +56,12 @@ vec4 geoTileSample(float slot, vec2 uv, float texelMetres) {
     return vec4(mix(hue, vec3(1.0), edge), 1.0);
   }
   if(uGeoValueDebug == 2) {
-    float shown = clamp(mix(texel.y, texel.x, uGeoValueDensity), 0.0, 1.0);
+    float shown = clamp(texel.y, 0.0, 1.0);
     return vec4(vec3(shown), 1.0);
   }
-  float weight = mix(texel.y, texel.x, uGeoValueDensity);
+  float weight = texel.y;
   float alpha = uGeoValueDebug == 3 ? step(1e-6, weight) : clamp(weight / uGeoValueMinWeight, 0.0, 1.0);
-  float ratio = texel.x / max(mix(texel.y, 1.0, uGeoValueDensity), 1e-6);
+  float ratio = texel.x / max(mix(texel.y, 1.0, uGeoValueAbsolute), 1e-6);
   float value = uGeoValueDecode.x + uGeoValueDecode.y * ratio;
   // The value's change over a pixel for its contours, before any pixel leaves (the branches
   // above are the same over a draw).

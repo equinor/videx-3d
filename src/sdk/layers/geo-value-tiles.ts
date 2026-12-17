@@ -44,8 +44,8 @@ export type GeoGrid = {
  * from the north-west, a border of one all round, two half floats each (`HalfFloatType` bits):
  * the value — mapped to 0…1 over the data's range — times its weight, and the weight. Filtered,
  * each part is interpolated alike, so their ratio is the weighted mean of the values about a
- * pixel and the weight how much data there is there. With a density (`geoPointsTile`, mode
- * `'density'`) the first is the density itself and the second 1.
+ * pixel and the weight how much data there is there. With an absolute aggregate (`'sum'`,
+ * `'density'`: `geoPointsAbsolute`) the first is the value itself (scaled), the second the weight.
  *
  * @group Layers
  */
@@ -269,19 +269,76 @@ export function packGeoValuePoints(
 }
 
 /**
- * How a value layer's tiles are made from points: in `'mean'`, the values averaged with a
- * Gaussian `radius` metres wide (its σ) about each place, weighted by how near each point is;
- * in `'density'`, how many points lie about it — the kernels summed, 1 at a lone point.
+ * What each place gets from the points about it, each weighed by its kernel
+ * ({@link GeoPointsKernelShape}):
+ *
+ * - `'mean'`: their values averaged by weight — a field of the value measured (a heat flow).
+ * - `'sum'`: their values times their weights, summed (a production about each place).
+ * - `'density'`: their weights summed, 1 at a lone point: how densely they lie.
+ * - `'min'`, `'max'`, `'median'`, `'percentile'` (with `percentile`): of the values of the
+ *   points in the kernel's core (weighing at least {@link GEO_POINTS_CORE}), weighted by it.
+ * - `'nearest'`: the nearest point's value.
+ *
+ * `'mean'`, `'sum'` and `'density'` filter linearly between texels; the others are approximate
+ * at a texel's scale, a little blocky up close, and a site entering the core steps them.
+ *
+ * @group Layers
+ */
+export type GeoPointsAggregate =
+  | 'mean'
+  | 'sum'
+  | 'density'
+  | 'min'
+  | 'max'
+  | 'median'
+  | 'percentile'
+  | 'nearest';
+
+/**
+ * How a point's weight falls off with distance, 1 at the point. Each as wide as the Gaussian of
+ * σ = `radius` as drawn (the same variance along an axis: tapered to 5σ, that is 0.918σ), so a
+ * change of shape keeps the spread:
+ *
+ * - `'gaussian'`: smooth, reaching on to 5σ, tapered to 0 there ({@link GEO_POINTS_REACH}).
+ * - `'epanechnikov'`: 1 − d²/h², to h = 2.25σ.
+ * - `'triangular'`: 1 − d/h, to h = 2.37σ.
+ * - `'uniform'`: 1 to h = 1.84σ, none past it: a `'density'` counts the points within it.
+ *
+ * @group Layers
+ */
+export type GeoPointsKernelShape =
+  | 'gaussian'
+  | 'epanechnikov'
+  | 'triangular'
+  | 'uniform';
+
+/**
+ * How a value layer's tiles are made from points: the kernel's `radius` (metres, its σ: see
+ * {@link GeoPointsKernelShape}), its `shape` (default `'gaussian'`), the `aggregate` each place
+ * takes, and with `'percentile'` which (0–100: the value with that share of the weight at or
+ * below it; default 50).
  *
  * @group Layers
  */
 export type GeoPointsKernel = {
   radius: number;
-  mode: 'mean' | 'density';
+  aggregate: GeoPointsAggregate;
+  shape?: GeoPointsKernelShape;
+  percentile?: number;
 };
 
 /**
- * How far a point reaches, in kernel widths: its weight falls to 0 there (`geoPointsTile`). Far
+ * Whether an aggregate's tiles hold the value itself (`'sum'`, `'density'`) rather than the
+ * value times its weight (the others, a ratio the shader divides): a value layer decodes them so.
+ *
+ * @group Layers
+ */
+export function geoPointsAbsolute(aggregate: GeoPointsAggregate): boolean {
+  return aggregate === 'sum' || aggregate === 'density';
+}
+
+/**
+ * How far a Gaussian point reaches, in kernel widths: its weight falls to 0 there (`geoPointsTile`). Far
  * enough that its share of a mean is nothing by then, wherever the mean is drawn: a mean is a
  * ratio, and where every point's weight is small a point's share fell to 0 over a few kilometres
  * at 3σ — a crease or a ridge in the field along its reach, a site's value against its
@@ -291,17 +348,85 @@ export type GeoPointsKernel = {
  */
 export const GEO_POINTS_REACH = 5;
 
-// A point's weight at `d2` (squared metres), its kernel's `inverse` −1 / 2σ²: the Gaussian,
-// tapered by (1 − d²/R²)² to 0 at R = GEO_POINTS_REACH σ, its slope 0 there too. Cut, it stepped
-// to 0 there; taken down to 0 but not flat there, the mean's slope kinked.
-function kernelWeight(d2: number, inverse: number): number {
+/**
+ * The least weight a point has in the kernel's core, which `'min'`, `'max'`, `'median'` and
+ * `'percentile'` take their values from: e⁻², a Gaussian's 2σ (1.9–2.1σ for the others).
+ * Farther, a point would set a place's least or greatest value while it barely counts; where no
+ * point is in the core, the nearest point's value.
+ *
+ * @group Layers
+ */
+export const GEO_POINTS_CORE = Math.exp(-2);
+
+// How far each shape reaches, in σ: where its weight is 0. Each with the spread of the Gaussian
+// as drawn, tapered to 5σ (0.9178σ along an axis): √6, √(20/3) and 2 times that.
+const GAUSSIAN_SPREAD = 0.9178238;
+const SHAPE_REACH: Record<GeoPointsKernelShape, number> = {
+  gaussian: GEO_POINTS_REACH,
+  epanechnikov: Math.sqrt(6) * GAUSSIAN_SPREAD,
+  triangular: Math.sqrt(20 / 3) * GAUSSIAN_SPREAD,
+  uniform: 2 * GAUSSIAN_SPREAD,
+};
+
+/**
+ * How far a point reaches with a kernel `radius` metres wide of `shape`, metres: its weight is 0
+ * past it.
+ *
+ * @group Layers
+ */
+export function geoPointsReach(
+  radius: number,
+  shape: GeoPointsKernelShape = 'gaussian',
+): number {
+  return SHAPE_REACH[shape] * radius;
+}
+
+// A Gaussian point's weight at `d2` (squared metres), its kernel's `inverse` −1 / 2σ²: tapered
+// by (1 − d²/R²)² to 0 at R = GEO_POINTS_REACH σ, its slope 0 there too. Cut, it stepped to 0
+// there; taken down to 0 but not flat there, the mean's slope kinked.
+function gaussianWeight(d2: number, inverse: number): number {
   // −1 / 2σ² · R² = −GEO_POINTS_REACH² / 2: d²/R² from d² · inverse.
   const t = 1 - (d2 * inverse) / (-(GEO_POINTS_REACH * GEO_POINTS_REACH) / 2);
   return t > 0 ? Math.exp(d2 * inverse) * t * t : 0;
 }
-// Where it reaches each way at latitude `latitude`, in degrees of latitude and of longitude.
-function reachDegrees(radius: number, latitude: number): [number, number] {
-  const along = (GEO_POINTS_REACH * radius) / METRES_PER_DEGREE;
+
+// A point's weight at `d2` squared metres off, for a kernel `radius` wide of `shape`.
+function kernelWeightOf(
+  shape: GeoPointsKernelShape,
+  radius: number,
+): (d2: number) => number {
+  const reach2 = geoPointsReach(radius, shape) ** 2;
+  switch (shape) {
+    case 'epanechnikov':
+      return d2 => (d2 < reach2 ? 1 - d2 / reach2 : 0);
+    case 'triangular':
+      return d2 => (d2 < reach2 ? 1 - Math.sqrt(d2 / reach2) : 0);
+    case 'uniform':
+      return d2 => (d2 < reach2 ? 1 : 0);
+    default: {
+      const inverse = -1 / (2 * radius * radius);
+      return d2 => gaussianWeight(d2, inverse);
+    }
+  }
+}
+
+/**
+ * A point's weight `distance` metres off, for a kernel `radius` metres wide of `shape`: 1 at the
+ * point, 0 past {@link geoPointsReach}.
+ *
+ * @group Layers
+ */
+export function geoPointsWeight(
+  shape: GeoPointsKernelShape,
+  radius: number,
+  distance: number,
+): number {
+  return kernelWeightOf(shape, radius)(distance * distance);
+}
+
+// Where `reach` metres reach each way at latitude `latitude`, in degrees of latitude and of longitude.
+function reachDegrees(reach: number, latitude: number): [number, number] {
+  const along = reach / METRES_PER_DEGREE;
   const cos = Math.max(
     Math.cos((Math.min(Math.abs(latitude), 89) * Math.PI) / 180),
     1e-3,
@@ -311,22 +436,34 @@ function reachDegrees(radius: number, latitude: number): [number, number] {
 
 /**
  * Points, for finding those near a geographic tile: in cells of a degree, each tile's points
- * found once and kept (the last 4096).
+ * within reach of a kernel `radius` metres wide of `shape` (default `'gaussian'`) found once and
+ * kept (the last 4096).
  *
  * @group Layers
  */
 export class GeoValuePointIndex {
   /** the points: longitude, latitude and value each (`packGeoValuePoints`) */
   readonly points: Float64Array;
-  /** how wide a point's kernel is, metres */
+  /** how wide a point's kernel is, metres (its σ) */
   readonly radius: number;
+  /** its kernel's shape */
+  readonly shape: GeoPointsKernelShape;
+  /** how far a point reaches, metres ({@link geoPointsReach}) */
+  readonly reach: number;
   private readonly cells = new Map<number, number[]>();
   private readonly found = new Map<number, Float64Array>();
-  private density = -1;
+  // At each point, the weights summed and the values times their weights summed (fieldRange).
+  private sums: { density: number; low: number; high: number } | null = null;
 
-  constructor(points: Float64Array, radius: number) {
+  constructor(
+    points: Float64Array,
+    radius: number,
+    shape: GeoPointsKernelShape = 'gaussian',
+  ) {
     this.points = points;
     this.radius = radius;
+    this.shape = shape;
+    this.reach = geoPointsReach(radius, shape);
     for (let p = 0; p < points.length / 3; p++) {
       const cell = cellOf(points[3 * p], points[3 * p + 1]);
       const list = this.cells.get(cell);
@@ -346,7 +483,7 @@ export class GeoValuePointIndex {
     const [west, north, span] = geoTileRegionInto(key, region);
     const south = north - span;
     const [dLat, dLon] = reachDegrees(
-      this.radius,
+      this.reach,
       Math.max(Math.abs(north), Math.abs(south)),
     );
     const { points } = this;
@@ -390,19 +527,32 @@ export class GeoValuePointIndex {
   }
 
   /**
-   * The greatest density (`geoPointsTile`'s `'density'`): the kernels summed at each point, the
-   * most of them. A density ramp's top, by default. Found once.
+   * The range a ramp spans by default for `aggregate`: a `'density'`'s from 0 to the densest
+   * point's (the kernels summed at each point, the most of them), a `'sum'`'s from 0 (or below)
+   * to the greatest at a point, the others' the points' least and greatest value
+   * ({@link geoPointsRange}). Found once. Returns a new tuple.
    */
-  densityMax(): number {
-    if (this.density >= 0) return this.density;
-    const { points, radius } = this;
-    const reach2 = (GEO_POINTS_REACH * radius) ** 2;
-    const inverse = -1 / (2 * radius * radius);
-    let most = 0;
+  fieldRange(aggregate: GeoPointsAggregate): [number, number] {
+    if (!geoPointsAbsolute(aggregate)) return geoPointsRange(this.points);
+    const sums = (this.sums ??= this.sumsAtPoints());
+    return aggregate === 'density'
+      ? [0, sums.density]
+      : [Math.min(sums.low, 0), Math.max(sums.high, 0)];
+  }
+
+  // At each point, the kernels summed (the most of them), and the values times them summed (the
+  // least and greatest).
+  private sumsAtPoints() {
+    const { points, reach } = this;
+    const reach2 = reach * reach;
+    const weightAt = kernelWeightOf(this.shape, this.radius);
+    let density = 0;
+    let low = Infinity;
+    let high = -Infinity;
     for (let p = 0; p < this.count; p++) {
       const longitude = points[3 * p];
       const latitude = points[3 * p + 1];
-      const [dLat, dLon] = reachDegrees(radius, latitude);
+      const [dLat, dLon] = reachDegrees(reach, latitude);
       const metresEast =
         METRES_PER_DEGREE * Math.cos((latitude * Math.PI) / 180);
       // Each cell of a degree within reach once: rows clamped at the poles, columns round.
@@ -410,6 +560,7 @@ export class GeoValuePointIndex {
       const row1 = Math.min(Math.floor(latitude + dLat) + 90, 180);
       const column0 = Math.floor(longitude - dLon);
       const columns = Math.min(Math.floor(longitude + dLon) - column0 + 1, 360);
+      let weight = 0;
       let sum = 0;
       for (let row = row0; row <= row1; row++)
         for (let c = 0; c < columns; c++) {
@@ -420,13 +571,17 @@ export class GeoValuePointIndex {
             const dy = (points[3 * q + 1] - latitude) * METRES_PER_DEGREE;
             const dx = eastOf(points[3 * q], longitude, 0) * metresEast;
             const d2 = dx * dx + dy * dy;
-            if (d2 <= reach2) sum += kernelWeight(d2, inverse);
+            if (d2 > reach2) continue;
+            const w = weightAt(d2);
+            weight += w;
+            sum += w * points[3 * q + 2];
           }
         }
-      most = Math.max(most, sum);
+      density = Math.max(density, weight);
+      low = Math.min(low, sum);
+      high = Math.max(high, sum);
     }
-    this.density = most;
-    return most;
+    return low <= high ? { density, low, high } : { density, low: 0, high: 0 };
   }
 }
 // The cell of a degree a point lies in.
@@ -465,10 +620,13 @@ export function geoPointsLeaf(
 
 /**
  * The points near the tile `key` (`GeoValuePointIndex.near`) as its texels, `size` a side and a
- * border all round: in `'mean'` each place's points' values, mapped to 0…1 over `range`, times
- * their Gaussian weights summed, and the weights summed; in `'density'` the weights summed, and
- * 1. Distances along the sphere's surface, flattened about each texel (east by the cosine of its
- * latitude).
+ * border all round, each place taking its `kernel.aggregate` of the points about it (see
+ * {@link GeoPointsAggregate}), each weighed by its kernel: values mapped to 0…1 over `range`.
+ * Ratios (`'mean'`, and the core's `'min'`, `'max'`, `'median'`, `'percentile'` and the
+ * `'nearest'` point's) as the value times the weights summed, and the weights summed; `'sum'` as
+ * the values (over `range`: give it [0, a scale]) times their weights summed, and `'density'` as
+ * the weights summed, each with the weights summed (`geoPointsAbsolute`). Distances along the
+ * sphere's surface, flattened about each texel (east by the cosine of its latitude).
  *
  * @group Layers
  */
@@ -480,21 +638,39 @@ export function geoPointsTile(
   range: readonly [number, number],
 ): GeoValueTile {
   const [west, north, span] = geoTileRegionInto(key, region);
-  const { radius, mode } = kernel;
-  const density = mode === 'density';
+  const { radius, aggregate, shape = 'gaussian', percentile = 50 } = kernel;
+  const density = aggregate === 'density';
+  const summed = aggregate === 'sum' || aggregate === 'mean';
+  // Of the core's values ranked by weight, the share at or below the one taken.
+  const share =
+    aggregate === 'min'
+      ? 0
+      : aggregate === 'max'
+        ? 1
+        : aggregate === 'median'
+          ? 0.5
+          : Math.min(Math.max(percentile / 100, 0), 1);
+  const ranked = !summed && !density && aggregate !== 'nearest';
   const low = range[0];
   const scale = range[1] > range[0] ? 1 / (range[1] - range[0]) : 1;
   const count = points.length / 3;
-  const reach = GEO_POINTS_REACH * radius;
+  const reach = geoPointsReach(radius, shape);
   const reach2 = reach * reach;
-  const inverse = -1 / (2 * radius * radius);
-  // Each point's offset east of the tile's west and its normalised value, found once.
+  const weightAt = kernelWeightOf(shape, radius);
+  // Each point's offset east of the tile's west and its normalised value, found once; ranked,
+  // the points in order of value, and each one's weight at the texel.
   const east = new Float64Array(count);
   const value = new Float64Array(count);
   for (let p = 0; p < count; p++) {
     east[p] = eastOf(points[3 * p], west, span);
     value[p] = (points[3 * p + 2] - low) * scale;
   }
+  const byValue = ranked
+    ? Array.from({ length: count }, (_, p) => p).sort(
+        (a, b) => value[a] - value[b],
+      )
+    : null;
+  const weights = ranked ? new Float64Array(count) : null;
   const n = size + 2;
   const data = new Uint16Array(n * n * 2);
   let any = false;
@@ -505,20 +681,42 @@ export function geoPointsTile(
       const x = (span * (i - 0.5)) / size;
       let sum = 0;
       let weight = 0;
+      let core = 0;
+      let nearest = -1;
+      let nearest2 = Infinity;
       for (let p = 0; p < count; p++) {
+        if (weights) weights[p] = 0;
         const dy = (points[3 * p + 1] - latitude) * METRES_PER_DEGREE;
         if (dy > reach || dy < -reach) continue;
         const dx = (east[p] - x) * metresEast;
         const d2 = dx * dx + dy * dy;
         if (d2 > reach2) continue;
-        const w = kernelWeight(d2, inverse);
+        const w = weightAt(d2);
+        if (w <= 0) continue;
         weight += w;
         sum += w * value[p];
+        if (d2 < nearest2) {
+          nearest2 = d2;
+          nearest = p;
+        }
+        if (weights) {
+          weights[p] = w;
+          if (w >= GEO_POINTS_CORE) core += w;
+        }
       }
       if (weight > 1e-4) any = true;
+      // The place's value as stored: a ratio's times the weights summed.
+      let first = sum;
+      if (density) first = weight;
+      else if (nearest >= 0 && !summed)
+        first =
+          weight *
+          (byValue && weights && core > 0
+            ? rankedValue(byValue, weights, value, core, share)
+            : value[nearest]);
       const at = 2 * (j * n + i);
-      data[at] = toHalfFloatBits(density ? weight : sum);
-      data[at + 1] = toHalfFloatBits(density ? 1 : weight);
+      data[at] = toHalfFloatBits(first);
+      data[at + 1] = toHalfFloatBits(weight);
     }
   }
   return {
@@ -527,6 +725,34 @@ export function geoPointsTile(
     leaf: geoPointsLeaf(key, size, radius),
     empty: !any,
   };
+}
+
+// Of the points in the kernel's core (`weights` at least GEO_POINTS_CORE, `core` of them summed),
+// ranked by value (`byValue`), the value with `share` of their weight at or below it: each point
+// at the middle of its own weight, linear between them, the least and greatest at the ends.
+function rankedValue(
+  byValue: readonly number[],
+  weights: Float64Array,
+  value: Float64Array,
+  core: number,
+  share: number,
+): number {
+  let below = 0;
+  let lastAt = -1;
+  let last = 0;
+  for (const p of byValue) {
+    const w = weights[p];
+    if (w < GEO_POINTS_CORE) continue;
+    const at = (below + w / 2) / core;
+    below += w;
+    if (at >= share)
+      return lastAt < 0
+        ? value[p]
+        : last + ((value[p] - last) * (share - lastAt)) / (at - lastAt);
+    lastAt = at;
+    last = value[p];
+  }
+  return last;
 }
 
 /**
@@ -549,7 +775,8 @@ export function geoPointsRange(points: Float64Array): [number, number] {
  * A value tile's values on its texels' middles (`GeoValueTile`, `(size + 2)²` of them, its
  * border counted, row by row from the north), as contour labels read a tile's heights: the
  * value back in its units — `decode` its value at 0 in the tiles and what 1 adds (the range
- * they were made over), a density's as it is — and `shown`, 1 where the weight is at least
+ * they were made over), divided by the weight unless `absolute` (`geoPointsAbsolute`) — and
+ * `shown`, 1 where the weight is at least
  * `minWeight` (where the layer is drawn whole), 0 where it fades or has none. `low` and `high`
  * are the least and greatest value shown, NaN for none.
  *
@@ -559,7 +786,7 @@ export function geoValueTileNodes(
   data: Uint16Array,
   size: number,
   decode: readonly [number, number],
-  density: boolean,
+  absolute: boolean,
   minWeight: number,
 ): { values: Float32Array; shown: Uint8Array; low: number; high: number } {
   const count = (size + 2) * (size + 2);
@@ -569,9 +796,8 @@ export function geoValueTileNodes(
   let high = -Infinity;
   for (let i = 0; i < count; i++) {
     const first = fromHalfFloatBits(data[2 * i]);
-    const second = fromHalfFloatBits(data[2 * i + 1]);
-    const weight = density ? first : second;
-    const ratio = density ? first : first / Math.max(second, 1e-6);
+    const weight = fromHalfFloatBits(data[2 * i + 1]);
+    const ratio = absolute ? first : first / Math.max(weight, 1e-6);
     const value = decode[0] + decode[1] * ratio;
     values[i] = Number.isFinite(value) ? value : decode[0];
     if (weight >= minWeight && Number.isFinite(value)) {

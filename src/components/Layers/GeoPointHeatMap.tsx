@@ -3,12 +3,14 @@ import { useGenerator } from '../../hooks/useGenerator';
 import {
   GEO_VALUE_TILE_SIZE,
   GeoValuePointIndex,
+  geoPointsAbsolute,
   geoPointsMinDepth,
   geoPointsRange,
   geoPointsTile,
   geoValueKey,
   packGeoValuePoints,
-  type GeoPointsKernel,
+  type GeoPointsAggregate,
+  type GeoPointsKernelShape,
   type GeoValuePoint,
   type GeoValueTile,
 } from '../../sdk/layers/geo-value-tiles';
@@ -30,12 +32,25 @@ export type GeoPointHeatMapProps = GeoTileLayerOptions &
     /** the points, each a value where it was measured. Null draws nothing. A new one makes every tile again: keep it stable */
     points: readonly GeoValuePoint[] | null;
     /**
-     * `'mean'`: the values about each place, averaged by how near each point is — a field of
-     * the value measured (a heat flow, say); `'density'`: how many points lie about it, 1 at a
-     * lone point. Default `'mean'`
+     * what each place takes of the points about it (see {@link GeoPointsAggregate}): `'mean'`
+     * a field of the value measured (a heat flow, say); `'sum'` the values times their weights;
+     * `'density'` how densely the points lie, 1 at a lone point; `'min'`, `'max'`, `'median'`,
+     * `'percentile'` of the kernel's core; `'nearest'` the nearest point's value. A change makes
+     * the tiles again. Default `'mean'`
      */
-    mode?: GeoPointsKernel['mode'];
-    /** how far a point reaches, metres: its Gaussian kernel's σ (it is left out past 3σ). Default 20 000 */
+    aggregate?: GeoPointsAggregate;
+    /** with `'percentile'`, which: 0–100, the value with that share of the weight at or below it. Default 50 */
+    percentile?: number;
+    /**
+     * how a point's weight falls off (see {@link GeoPointsKernelShape}): `'gaussian'`,
+     * `'epanechnikov'`, `'triangular'` or `'uniform'`, each as wide as the Gaussian of σ
+     * `radius`. Default `'gaussian'`
+     */
+    kernel?: GeoPointsKernelShape;
+    /**
+     * how far a point reaches, metres: its kernel's σ — a Gaussian reaching on to 5σ, the
+     * others to 1.8–2.4σ (`geoPointsReach`). Default 20 000
+     */
     radius?: number;
     /**
      * the weight — the kernels summed, 1 at a lone point (a density: the density) — under which
@@ -45,19 +60,21 @@ export type GeoPointHeatMapProps = GeoTileLayerOptions &
   };
 
 /**
- * Values measured at scattered points — heat flow at wells, say — or how densely the points lie
- * (`mode`), as a field coloured through a colour ramp over the Earth: on the relief by default
- * (`drape`), or flat at a height. A {@link GeoTileLayer}: placed on the globe by the points'
- * longitudes and latitudes, no relief needed.
+ * Values measured at scattered points — heat flow at wells, say — as a field, or how densely the
+ * points lie (`aggregate`), coloured through a colour ramp over the Earth: on the relief by
+ * default (`drape`), or flat at a height. A {@link GeoTileLayer}: placed on the globe by the
+ * points' longitudes and latitudes, no relief needed.
  *
- * Each place gets the points about it, weighted by a Gaussian `radius` metres wide
- * (`geoPointsTile`): in `'mean'` their weighted mean, in `'density'` the weights summed. Its
- * tiles hold the data, not colours, so the ramp (`colorRamp`, `rampMin`, `rampMax`,
- * `reverseRamp`) and `minWeight` change the look at once; a new `radius` or `mode` makes them
- * again. It fades out where the weight falls under `minWeight`. Its tiles are drawn with texels
- * of at most a fifth of the radius (`geoPointsMinDepth`: coarser, where tiles of two levels meet
- * their linear filtering differs enough to show a line; `minDepth` only deepens it), and split
- * down to a tenth. Zoomed out over many points, that is many tiles.
+ * Each place takes the points about it, each weighed by its `kernel`, `radius` metres wide
+ * (`geoPointsTile`), and gets their `aggregate`: their weighted mean, a sum, their density, the
+ * least, greatest, median or a `percentile` of those in the kernel's core, or the nearest one's
+ * value. Its tiles hold the data, not colours, so the ramp (`colorRamp`, `rampMin`, `rampMax`,
+ * `reverseRamp`) and `minWeight` change the look at once; a new `radius`, `kernel`, `aggregate`
+ * or `percentile` makes them again. It fades out where the weight falls under `minWeight`. Its
+ * tiles are drawn with texels of at most a fifth of the radius (`geoPointsMinDepth`: coarser,
+ * where tiles of two levels meet their linear filtering differs enough to show a line;
+ * `minDepth` only deepens it), and split down to a tenth. Zoomed out over many points, that is
+ * many tiles.
  *
  * Its tiles are made by the `geoValuePoints` generator where one is registered
  * (`generateGeoValuePoints`), else on the main thread, from the points within reach of each
@@ -66,14 +83,16 @@ export type GeoPointHeatMapProps = GeoTileLayerOptions &
  *
  * @example
  * <World frame={frame}>
- *   <GeoPointHeatMap points={heatFlow} radius={25000} colorRamp="plasma" />
+ *   <GeoPointHeatMap points={heatFlow} radius={50000} colorRamp="plasma" />
  * </World>
  *
  * @group Components
  */
 export const GeoPointHeatMap = ({
   points,
-  mode = 'mean',
+  aggregate = 'mean',
+  percentile = 50,
+  kernel = 'gaussian',
   radius = 20000,
   minWeight = 0.5,
   colorRamp,
@@ -87,28 +106,35 @@ export const GeoPointHeatMap = ({
   minDepth = 0,
   ...options
 }: GeoPointHeatMapProps) => {
-  const density = mode === 'density';
+  const absolute = geoPointsAbsolute(aggregate);
+  // Only a percentile's own makes the tiles again.
+  const share = aggregate === 'percentile' ? percentile : 50;
   const packed = useMemo(
     () => (points ? packGeoValuePoints(points) : null),
     [points],
   );
   const index = useMemo(
-    () => (packed ? new GeoValuePointIndex(packed, radius) : null),
-    [packed, radius],
+    () => (packed ? new GeoValuePointIndex(packed, radius, kernel) : null),
+    [packed, radius, kernel],
   );
-  // The values' range, the tiles map them over; a density's ramp up to the densest place's.
-  const range = useMemo<[number, number]>(
-    () => (density || !packed ? [0, 1] : geoPointsRange(packed)),
-    [packed, density],
-  );
-  const rampRange = useMemo<[number, number]>(
-    () => (density ? [0, index?.densityMax() || 1] : range),
-    [density, index, range],
-  );
+  // The values' range, the tiles map them over: a density's 0 to 1 (as it is), a sum's scaled by
+  // the greatest value alone; the ramp's by default the field's (`fieldRange`).
+  const range = useMemo<[number, number]>(() => {
+    if (aggregate === 'density' || !packed) return [0, 1];
+    const [low, high] = geoPointsRange(packed);
+    if (aggregate === 'sum')
+      return [0, Math.max(Math.abs(low), Math.abs(high)) || 1];
+    return [low, high];
+  }, [packed, aggregate]);
+  const rampRange = useMemo<[number, number]>(() => {
+    if (!index || !absolute) return range;
+    const [low, high] = index.fieldRange(aggregate);
+    return high > low ? [low, high] : [0, 1];
+  }, [index, absolute, aggregate, range]);
   const { shader, contours: contourLook } = useGeoValueShader(
     { colorRamp, rampMin, rampMax, reverseRamp, contours, debug },
     range,
-    density,
+    absolute,
     minWeight,
     rampRange,
   );
@@ -120,7 +146,7 @@ export const GeoPointHeatMap = ({
     const [low, high] = range;
     let worker = true;
     return {
-      key: `geo-points:${geoValueKey(packed)}:${radius}:${mode}`,
+      key: `geo-points:${geoValueKey(packed)}:${radius}:${kernel}:${aggregate}:${share}`,
       size: GEO_VALUE_TILE_SIZE,
       format: geoValueFormat(true),
       covers: key => index.covers(key),
@@ -133,7 +159,9 @@ export const GeoPointHeatMap = ({
               key,
               GEO_VALUE_TILE_SIZE,
               radius,
-              mode,
+              aggregate,
+              kernel,
+              share,
               low,
               high,
             );
@@ -147,12 +175,12 @@ export const GeoPointHeatMap = ({
           near,
           key,
           GEO_VALUE_TILE_SIZE,
-          { radius, mode },
+          { radius, aggregate, shape: kernel, percentile: share },
           range,
         );
       },
     };
-  }, [packed, index, range, radius, mode, generate]);
+  }, [packed, index, range, radius, kernel, aggregate, share, generate]);
 
   return (
     <GeoValueTileLayer
@@ -167,7 +195,7 @@ export const GeoPointHeatMap = ({
       {...options}
       contours={contourLook}
       range={range}
-      density={density}
+      absolute={absolute}
       minWeight={minWeight}
     />
   );

@@ -2,7 +2,10 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useMemo } from 'react';
 import {
   GeoValuePointIndex,
+  geoPointsAbsolute,
   packGeoValuePoints,
+  type GeoPointsAggregate,
+  type GeoPointsKernelShape,
 } from '../../sdk/layers/geo-value-tiles';
 import {
   useDemoHeatFlow,
@@ -56,6 +59,17 @@ const RAMPS = [
   'spectrum',
   'gray',
 ];
+// The legend's title for each aggregate (a percentile's by which).
+const AGGREGATE_TITLES: Record<GeoPointsAggregate, (p: number) => string> = {
+  mean: () => 'mean',
+  sum: () => 'sum',
+  density: () => 'density',
+  min: () => 'least',
+  max: () => 'greatest',
+  median: () => 'median',
+  percentile: p => `P${p ?? 50} (percentile)`,
+  nearest: () => 'nearest',
+};
 
 type HeatMapArgs = {
   scenery: boolean;
@@ -72,7 +86,9 @@ type HeatMapArgs = {
   sedimentsOpacity: number;
   sedimentsSeabedOnly: boolean;
   heatFlow: boolean;
-  heatFlowMode: 'mean' | 'density';
+  heatFlowAggregate: GeoPointsAggregate;
+  heatFlowPercentile: number;
+  heatFlowKernel: GeoPointsKernelShape;
   heatFlowRadius: number;
   heatFlowMinWeight: number;
   heatFlowRamp: string;
@@ -90,7 +106,9 @@ const HeatMapStory = (args: HeatMapArgs) => {
   const sediments = useDemoSediments(args.sediments);
   const heatFlow = useDemoHeatFlow(args.heatFlow);
   const kriged = useDemoKrigedHeatFlow(args.heatFlowKriged);
-  const density = args.heatFlowMode === 'density';
+  const aggregate = args.heatFlowAggregate;
+  // A sum's and a density's ramp over the field's own range, as the layer's default.
+  const absolute = geoPointsAbsolute(aggregate);
   // Every layer's contours alike; an interval of 0 takes the default (about ten over the ramp).
   const contours =
     args.contours === 'off'
@@ -100,19 +118,19 @@ const HeatMapStory = (args: HeatMapArgs) => {
           labels: args.contours === 'labels',
         };
   const radius = args.heatFlowRadius * 1000;
-  // A density's ramp: up to the densest place's, as the layer's own default.
-  const densest = useMemo(
+  const fieldRange = useMemo(
     () =>
-      heatFlow && density
+      heatFlow && absolute
         ? new GeoValuePointIndex(
             packGeoValuePoints(heatFlow.data),
             radius,
-          ).densityMax()
-        : 1,
-    [heatFlow, density, radius],
+            args.heatFlowKernel,
+          ).fieldRange(aggregate)
+        : ([0, 1] as [number, number]),
+    [heatFlow, absolute, radius, args.heatFlowKernel, aggregate],
   );
-  const heatFlowLow = density ? 0 : args.heatFlowMin;
-  const heatFlowHigh = density ? densest : args.heatFlowMax;
+  const heatFlowLow = absolute ? fieldRange[0] : args.heatFlowMin;
+  const heatFlowHigh = absolute ? fieldRange[1] : args.heatFlowMax;
 
   const rows = useMemo(() => {
     const list: ValueLegendRow[] = [];
@@ -128,8 +146,13 @@ const HeatMapStory = (args: HeatMapArgs) => {
       });
     if (heatFlow)
       list.push({
-        title: density ? 'Heat flow sites, density' : 'Heat flow',
-        units: density ? 'sites' : heatFlow.units,
+        title: `Heat flow sites, ${AGGREGATE_TITLES[aggregate](args.heatFlowPercentile)}`,
+        units:
+          aggregate === 'density'
+            ? 'sites'
+            : aggregate === 'sum'
+              ? `${heatFlow.units} \u00d7 sites`
+              : heatFlow.units,
         colorRamp: args.heatFlowRamp,
         min: heatFlowLow,
         max: heatFlowHigh,
@@ -155,7 +178,8 @@ const HeatMapStory = (args: HeatMapArgs) => {
     kriged,
     args.heatFlowMin,
     args.heatFlowMax,
-    density,
+    aggregate,
+    args.heatFlowPercentile,
     args.sedimentsRamp,
     args.sedimentsMin,
     args.sedimentsMax,
@@ -202,12 +226,14 @@ const HeatMapStory = (args: HeatMapArgs) => {
         {args.heatFlow && (
           <GeoPointHeatMap
             points={heatFlow?.data ?? null}
-            mode={args.heatFlowMode}
+            aggregate={aggregate}
+            percentile={args.heatFlowPercentile}
+            kernel={args.heatFlowKernel}
             radius={radius}
             minWeight={args.heatFlowMinWeight}
             colorRamp={args.heatFlowRamp}
-            rampMin={density ? undefined : args.heatFlowMin}
-            rampMax={density ? undefined : args.heatFlowMax}
+            rampMin={absolute ? undefined : args.heatFlowMin}
+            rampMax={absolute ? undefined : args.heatFlowMax}
             reverseRamp={args.heatFlowReverse}
             opacity={args.heatFlowOpacity}
             contours={contours}
@@ -252,10 +278,10 @@ const ramp = (category: string) => ({
  *
  * - `GeoGridLayer` draws values on a grid of longitude and latitude: here GlobSed\u2019s total
  *   sediment thickness (NOAA NCEI, CC0), 5 arc-minutes, with none on land.
- * - `GeoPointHeatMap` draws values measured at scattered points as a field, each place the
- *   points about it averaged by how near they are (`'mean'`), or how densely they lie
- *   (`'density'`): here the heat flow at the Global Heat Flow Database\u2019s sites (Release
- *   2024, GFZ Data Services, CC BY 4.0).
+ * - `GeoPointHeatMap` draws values measured at scattered points as a field, each place taking
+ *   an aggregate of the points about it, each weighed by its kernel: their mean, a sum, how
+ *   densely they lie, a percentile, the nearest one\u2019s: here the heat flow at the Global Heat
+ *   Flow Database\u2019s sites (Release 2024, GFZ Data Services, CC BY 4.0).
  *
  * Both lie on the relief (`drape`) or flat at a height, and need neither a relief nor a
  * `Scenery`. Data: `public/data/heat/NOTICE.md`.
@@ -295,9 +321,11 @@ const meta = {
         sedimentsOpacity: 0.85,
         sedimentsSeabedOnly: true,
         heatFlow: false,
-        heatFlowMode: 'mean',
-        heatFlowRadius: 25,
-        heatFlowMinWeight: 0.5,
+        heatFlowAggregate: 'mean',
+        heatFlowPercentile: 50,
+        heatFlowKernel: 'gaussian',
+        heatFlowRadius: 50,
+        heatFlowMinWeight: 1.5,
         heatFlowRamp: 'rainbow',
         heatFlowMin: 30,
         heatFlowMax: 110,
@@ -380,37 +408,59 @@ const meta = {
             'The heat flow at 346 sites of the Global Heat Flow Database (`GeoPointHeatMap`), 11 to 142 mW/m\u00b2.',
           table: { category: 'Heat flow (points)' },
         },
-        heatFlowMode: {
-          control: { type: 'inline-radio' },
-          options: ['mean', 'density'],
+        heatFlowAggregate: {
+          control: { type: 'select' },
+          options: [
+            'mean',
+            'sum',
+            'density',
+            'min',
+            'max',
+            'median',
+            'percentile',
+            'nearest',
+          ],
           description:
-            '`mean`: the values about each place averaged by how near each site is; `density`: how densely the sites lie (1 at a lone site), its ramp up to the densest place\u2019s.',
+            'What each place takes of the sites about it (`aggregate`): MEAN their values averaged by weight; SUM the values times their weights; DENSITY how densely they lie (1 at a lone site), its ramp up to the densest place\u2019s; MIN, MAX, MEDIAN and PERCENTILE of the sites in the kernel\u2019s core (about 2\u03c3); NEAREST the nearest site\u2019s value. A change makes the tiles again.',
+          table: { category: 'Heat flow (points)' },
+        },
+        heatFlowPercentile: {
+          control: { type: 'range', min: 0, max: 100, step: 5 },
+          description:
+            'Which percentile (`percentile`): the value with that share of the core\u2019s weight at or below it, the statistical way \u2014 90 high (P90 as a petroleum exceedance is 10 here).',
+          if: { arg: 'heatFlowAggregate', eq: 'percentile' },
+          table: { category: 'Heat flow (points)' },
+        },
+        heatFlowKernel: {
+          control: { type: 'inline-radio' },
+          options: ['gaussian', 'epanechnikov', 'triangular', 'uniform'],
+          description:
+            'How a site\u2019s weight falls off (`kernel`), each as wide as the Gaussian of \u03c3 `radius`: GAUSSIAN smooth, reaching 5\u03c3; EPANECHNIKOV to 2.25\u03c3; TRIANGULAR to 2.37\u03c3; UNIFORM 1 out to 1.84\u03c3 (a density counts the sites there).',
           table: { category: 'Heat flow (points)' },
         },
         heatFlowRadius: {
-          control: { type: 'range', min: 2, max: 100, step: 1 },
+          control: { type: 'range', min: 2, max: 150, step: 1 },
           description:
-            'How far a site reaches, km: its Gaussian kernel\u2019s \u03c3 (`radius`). A change makes the tiles again.',
+            'How far a site reaches, km: its kernel\u2019s \u03c3 (`radius`). The sites lie in clusters about 8 km apart, the clusters often 50 km and more: at 50 they merge into a regional field, at 25 each is a disc of its own. A change makes the tiles again.',
           table: { category: 'Heat flow (points)' },
         },
         heatFlowMinWeight: {
-          control: { type: 'range', min: 0.05, max: 3, step: 0.05 },
+          control: { type: 'range', min: 0.05, max: 5, step: 0.05 },
           description:
-            'Faded out where the kernels summed fall under it (`minWeight`): higher shows only where sites lie close.',
+            'Faded out where the kernels summed fall under it (`minWeight`): higher shows only where sites lie close. Over 1, a lone site does not show.',
           table: { category: 'Heat flow (points)' },
         },
         heatFlowRamp: ramp('Heat flow (points)'),
         heatFlowMin: {
           control: { type: 'range', min: 0, max: 150, step: 1 },
           description:
-            'mW/m\u00b2 at the ramp\u2019s low end (`rampMin`; `mean`).',
-          if: { arg: 'heatFlowMode', eq: 'mean' },
+            'mW/m\u00b2 at the ramp\u2019s low end (`rampMin`): the kriged grid\u2019s, and the sites\u2019 but for a sum or a density (their ramp runs over their own range).',
           table: { category: 'Heat flow (points)' },
         },
         heatFlowMax: {
           control: { type: 'range', min: 0, max: 150, step: 1 },
-          description: 'mW/m\u00b2 at its high end (`rampMax`; `mean`).',
-          if: { arg: 'heatFlowMode', eq: 'mean' },
+          description:
+            'mW/m\u00b2 at its high end (`rampMax`), as `heatFlowMin`.',
           table: { category: 'Heat flow (points)' },
         },
         heatFlowReverse: {
@@ -459,11 +509,17 @@ export const SedimentThickness: Story = {};
 
 /**
  * The heat flow measured at the Global Heat Flow Database\u2019s sites, as a field averaged about
- * each place (`mean`), faded out where sites are few. Try `density` to see where they lie, and
- * the `radius`.
+ * each place (`mean`) over 50 km, faded out where fewer than about two sites count, on a ramp
+ * over most of the sites\u2019 values (35\u201385 mW/m\u00b2). Try `density` to see where they lie,
+ * a `percentile`, another `kernel`, or the `radius`.
  */
 export const HeatFlow: Story = {
-  args: { sediments: false, heatFlow: true },
+  args: {
+    sediments: false,
+    heatFlow: true,
+    heatFlowMin: 35,
+    heatFlowMax: 85,
+  },
 };
 
 /**

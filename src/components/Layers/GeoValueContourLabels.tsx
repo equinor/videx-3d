@@ -59,9 +59,9 @@ type GeoValueContourLabelsProps = {
   };
   globe: Globe;
   look: ContourLabelLook;
-  /** the tiles' value at 0 and what 1 adds (the range they were made over), and a density's */
+  /** the tiles' value at 0 and what 1 adds (the range they were made over), and whether they hold the value itself (`geoPointsAbsolute`) */
   decode: readonly [number, number];
-  density: boolean;
+  absolute: boolean;
   /** where it fades: no labels under it */
   minWeight: number;
   /** draped: the relief's heights, where the labels lie on it; else flat at `height` */
@@ -87,7 +87,7 @@ export const GeoValueContourLabels = ({
   globe,
   look,
   decode,
-  density,
+  absolute,
   minWeight,
   ground,
   height,
@@ -105,7 +105,7 @@ export const GeoValueContourLabels = ({
         content.data,
         GEO_VALUE_TILE_SIZE,
         decode,
-        density,
+        absolute,
         minWeight,
       );
       if (!(low <= high)) return null;
@@ -113,7 +113,7 @@ export const GeoValueContourLabels = ({
       for (let i = 0; i < shown.length; i++) marks[i] = shown[i] ? 0 : 1;
       return { cells: CELLS, heights: values, looks: marks, low, high };
     },
-    [decode, density, minWeight],
+    [decode, absolute, minWeight],
   );
 
   // The ground under a place, metres over the sea.
@@ -252,7 +252,7 @@ export const GeoValueContourLabels = ({
       source={source}
       place={place}
       shownAt={shownAt}
-      refresh={[globe.location, ground?.version, height, decode, density]}
+      refresh={[globe.location, ground?.version, height, decode, absolute]}
     />
   );
 };
@@ -260,20 +260,20 @@ export const GeoValueContourLabels = ({
 /**
  * A value layer's tiles (`GeoTileLayer`) and its contour labels (`GeoValueContourLabels`), as
  * `GeoGridLayer` and `GeoPointHeatMap` draw them: the labels from what the layer draws, with
- * the tiles' decoding (`range`, `density`) and fade (`minWeight`).
+ * the tiles' decoding (`range`, `absolute`) and fade (`minWeight`).
  *
  * @internal
  */
 export const GeoValueTileLayer = ({
   contours,
   range,
-  density,
+  absolute,
   minWeight,
   ...props
 }: Omit<GeoTileLayerProps, 'onSelection'> & {
   contours: GeoValueContourLook;
   range: readonly [number, number];
-  density: boolean;
+  absolute: boolean;
   minWeight: number;
 }) => {
   const [drawn, setDrawn] = useState<
@@ -305,7 +305,7 @@ export const GeoValueTileLayer = ({
           globe={placed.globe}
           look={contours.labels!}
           decode={decode}
-          density={density}
+          absolute={absolute}
           minWeight={minWeight}
           ground={ground}
           height={props.height ?? 0}

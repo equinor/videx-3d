@@ -319,7 +319,7 @@ const StoryHeatMap = ({
   ) : (
     <GeoPointHeatMap
       points={heatFlow?.data ?? null}
-      mode={show === 'heatFlow' ? 'mean' : 'density'}
+      aggregate={show === 'heatFlow' ? 'mean' : 'density'}
       radius={25000}
       colorRamp="rainbow"
       rampMin={show === 'heatFlow' ? 30 : undefined}

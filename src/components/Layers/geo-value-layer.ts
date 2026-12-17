@@ -43,7 +43,7 @@ export type GeoValueRampProps = {
   colorRamp?: ColorRampRef;
   /** the value at the ramp's low end, the palette's first colour. Default the data's least (a density: 0) */
   rampMin?: number;
-  /** the value at its high end. Default the data's greatest (a density: the densest place's) */
+  /** the value at its high end. Default the data's greatest (a density, a sum: the greatest at a point) */
   rampMax?: number;
   /** run it the other way: the palette's first colour at the high end */
   reverseRamp?: boolean;
@@ -118,9 +118,9 @@ const lineColor = new Color();
 
 /**
  * A value layer's shader (geo-value-sample.glsl), its uniforms kept and set as the props change:
- * the tiles' values back over `range` (the data's, as they were made), `density` for a
- * density's tiles, faded under `minWeight`, `bilinear` for linearly filtered tiles; and its contours
- * resolved (for its labels).
+ * the tiles' values back over `range` (the data's, as they were made), `absolute` for tiles that
+ * hold the value itself (`geoPointsAbsolute`: a sum, a density), faded under `minWeight`,
+ * `bilinear` for linearly filtered tiles; and its contours resolved (for its labels).
  */
 export function useGeoValueShader(
   {
@@ -132,7 +132,7 @@ export function useGeoValueShader(
     debug,
   }: GeoValueRampProps,
   range: readonly [number, number],
-  density: boolean,
+  absolute: boolean,
   minWeight: number,
   rampRange: readonly [number, number] = range,
   bilinear = true,
@@ -143,7 +143,7 @@ export function useGeoValueShader(
       uGeoValueRamps: new Uniform(colorRampTexture),
       uGeoValueRamp: new Uniform(new Vector4()),
       uGeoValueDecode: new Uniform(new Vector2()),
-      uGeoValueDensity: new Uniform(0),
+      uGeoValueAbsolute: new Uniform(0),
       uGeoValueMinWeight: new Uniform(0.5),
       uGeoValueDebug: new Uniform(0),
       uGeoValueContours: new Uniform(new Vector4()),
@@ -181,7 +181,7 @@ export function useGeoValueShader(
   useLayoutEffect(() => {
     uniforms.uGeoValueRamp.value.fromArray(ramp);
     uniforms.uGeoValueDecode.value.set(low, high > low ? high - low : 1);
-    uniforms.uGeoValueDensity.value = density ? 1 : 0;
+    uniforms.uGeoValueAbsolute.value = absolute ? 1 : 0;
     uniforms.uGeoValueMinWeight.value = Math.max(minWeight, 1e-6);
     uniforms.uGeoValueDebug.value = debug ? DEBUG_VIEWS[debug] : 0;
     uniforms.uGeoValueBilinear.value = bilinear ? 1 : 0;
@@ -201,7 +201,7 @@ export function useGeoValueShader(
         lines.colorMode,
       );
     } else uniforms.uGeoValueContours.value.set(0, 0, 0, 0);
-  }, [debug, uniforms, ramp, low, high, density, minWeight, look, bilinear]);
+  }, [debug, uniforms, ramp, low, high, absolute, minWeight, look, bilinear]);
   const shader = useMemo(() => ({ sample, uniforms }), [uniforms]);
   return { shader, contours: look };
 }
