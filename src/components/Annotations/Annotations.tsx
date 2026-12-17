@@ -2,7 +2,7 @@ import { useThree } from '@react-three/fiber';
 import { ReactNode, useEffect, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useAnnotationsState } from './annotations-state';
-import { AnnotationsHTML } from './AnnotationsHMTL';
+import { AnnotationsHTML } from './AnnotationsHTML';
 import { AutoUpdate } from './AutoUpdate';
 
 /**
