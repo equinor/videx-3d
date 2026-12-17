@@ -595,8 +595,12 @@ from the sky. `water: false` leaves the seabed dry.
 
 The seabed is the `World`'s `<GeoRelief>` (see [Relief](./relief.md)): its ground where its
 layers have data, and flat at the sea's `depth` where they have none. A `<GeoRelief />` with
-no layers is the flat seabed alone, which the sky and a stage draw themselves, no tiles
-loaded. Without one, or with it hidden (`visible={false}`), there is no seabed: the subsurface
+no layers is the flat seabed alone, drawn from tiles as any relief is (flat, reading nothing,
+never split), so layers draped on it lie on the seabed (until 2026-12-17 the sky and a stage
+drew it themselves, with no tiles). Until a relief's base level is in, the sky's sea draws its
+own flat seabed at its `depth`, a stage stepping aside meanwhile (claiming and drawing nothing),
+so the ground is never missing while it loads.
+Without one, or with it hidden (`visible={false}`), there is no seabed: the subsurface
 lies below the water, seen through it from above, while from the subsurface its lid is still a
 roof, as under a seabed (see [The subsurface](#the-subsurface-scenerysubsurface)).
 
@@ -751,10 +755,9 @@ is handed no ground. `occupants` claim parts of it — typically field
 columns. The sky's sea is
 global: its `water`, its seabed and their opacities hold over the occupants as everywhere else.
 
-With a `GeoRelief` of no layers in the `World` the stage's seabed is flat, at the sea's depth,
-over everything: the occupants draw their own seabeds, and the flat one lies under them too.
-With layers, the relief is the seabed everywhere, the occupants' ground included (see
-[Relief](./relief.md)), and the bridge to a `ZoneStack` comes in three parts
+The `World`'s `GeoRelief` is the seabed everywhere, the occupants' ground included, with layers
+or none (none: flat at its `depth`, the sea's by default; see [Relief](./relief.md)), and the
+bridge to a `ZoneStack` comes in three parts
 ([tiles.md](./tiles.md)): the stack builds its sea bed on the relief (`relief`, from
 `reliefSource`, derived from the very props the relief is given), ends its faces where the
 relief is drawn (`clip`, from the occupant's `onGround`), and answers what is placed on
@@ -783,8 +786,10 @@ Each occupant:
   and fields in other frames are in [world.md](./world.md).
 - `onStage({ seabed, seabedOpacity, water })` tells the occupant what the stage does for
   it, whenever that changes:
-  - `seabed`: the stage draws its seabed — with a relief of layers, once the sky has
-    compiled, while the sky is drawn (`background`), and while the sea has a seabed. Until
+  - `seabed`: the stage draws its seabed — with a relief drawn from tiles (with layers or
+    none), once the sky has
+    compiled and the relief's base level is in, while the sky is drawn (`background`), and
+    while the sea has a seabed. Until
     then the occupant draws its own — a zone layer's `drawCap` — so one of the two always
     draws it, give or take the frame a change takes to reach the occupant.
   - `seabedOpacity`: the opacity the stage draws it at, the relief's `fieldOpacity`. Below
@@ -795,8 +800,8 @@ Each occupant:
 
   All three reset (`false`, 1, `false`) once the stage is gone.
 
-⚠️ With a relief of no layers the stage's flat seabed lies at one depth under the
-occupants: where an occupant's own top lies deeper, the flat seabed hides it unless the
+⚠️ A relief of no layers lies flat at one depth under the occupants: where an occupant's
+own top lies deeper, the flat seabed hides it unless the
 cutaway or `fieldOpacity` opens it. For a seabed that meets a field column, give the relief
 the column's sea bed as its finest layer (a store surface baked into a relief layer).
 Without a relief there is no seabed about the column: its own sea bed is the floor.
@@ -1373,8 +1378,9 @@ the shared preset out.
   (`boundaryBox`) as a 5 × 5 grid, then rings
   each about twice as wide as the one inside, out to the far plane. The flat parts are
   shaded at the ray's exact hit, so their triangles only need to grow with their distance
-  from the scene: ~1000 km triangles crack where the GPU clips them. With a relief of no
-  layers the flat seabed lies on the same mesh; with layers, the relief's tiles are the seabed.
+  from the scene: ~1000 km triangles crack where the GPU clips them. Without relief tiles (a
+  `GeoRelief` with no `GeneratorsProvider`) the flat seabed lies on the same mesh; otherwise the
+  relief's tiles are the seabed.
 - ⚠️ The grid and the rings have an ODD number of segments a side (`RING_SEGMENTS`), so no
   edge runs through the stage's centre. A camera exactly over an edge and looking along
   it draws that edge down a column of pixel centres; where the triangles on both sides

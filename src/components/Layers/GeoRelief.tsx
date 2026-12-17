@@ -124,14 +124,15 @@ export type GeoReliefProps = {
    * unless a layer's `priority` ranks it higher (`ReliefLayer.priority`). Merged onto tiles
    * by the `dataTile` and `dataTileMeshes` generators, so it needs a `GeneratorsProvider`; any
    * number, of any size: only the tiles in view are read. None (the default): the flat seabed at
-   * `depth` alone, which a `Scenery` draws itself, with no tiles.
+   * `depth` alone, drawn from tiles that read nothing and are never split (cheap), so what is
+   * draped on it lies on the seabed as on any relief.
    */
   layers?: ReliefLayer[];
   /**
    * the flat seabed its tiles lie on where no layer has data, metres below the sea. Default
    * the sea's depth: the last a `Scenery` gave, `sceneryDefaults.sea.depth` until one does. A
    * change loads every tile again: give it to keep them as a `Scenery` with another depth
-   * comes in. With no layers under a `Scenery`, the sea's own depth is the flat seabed's
+   * comes in
    */
   depth?: number;
   /** The most a tile's mesh may lie off its data on screen, at its nearest point, in pixels. Default 2 */
@@ -303,8 +304,8 @@ export type GeoReliefProps = {
  * its sea it is drawn with the sky: land where it rises above the sea, lit and fading into the
  * air as the far sea does, and seabed below it, seen through the water; from under it, the
  * subsurface's lid; past the camera's far plane, out to the horizon, flat on the sea (the
- * overview: the same tiles, read per pixel). With no layers the sky and a `SceneryStage` draw the
- * flat seabed themselves, no tiles loaded. Without a `Scenery` it is drawn plainly: its looks lit
+ * overview: the same tiles, read per pixel). With no layers it is the flat seabed alone, from
+ * tiles that read nothing and are never split. Without a `Scenery` it is drawn plainly: its looks lit
  * by the scene's lights, out to the far plane, nothing of it from under the ground. Its tiles
  * stay in as the `Scenery` comes and goes.
  *
@@ -368,7 +369,6 @@ export const GeoRelief = ({
   const gl = useThree(state => state.gl);
   const camera = useThree(state => state.camera) as PerspectiveCamera;
   const globe = world?.globe ?? null;
-  const hasLayers = layers.length > 0;
 
   useEffect(() => {
     if (!world)
@@ -422,14 +422,14 @@ export const GeoRelief = ({
   const labelled = contourLabels.some(Boolean);
 
   // The World knows it draws tiles: a stage draws no seabed of its own then, and lies on it.
-  // Tiles with layers; with none, only without a Scenery, which draws the flat seabed itself.
+  // With no layers too: flat at its depth, never split (nothing finer under it), so the layers
+  // draped on it lie on the seabed, out to the horizon, as on any relief.
   const scenery = relief?.scenery ?? null;
   // What a stage asks of it: see-through over its area, its occupants' outlines and cut.
   const stage = relief?.stage ?? null;
   // The fields loaded in the World: it is see-through over each, as over the stage's area.
   const fields = useWorldFields()?.fields;
-  const mounted =
-    !!world && !!relief && !!registry && provided && (hasLayers || !scenery);
+  const mounted = !!world && !!relief && !!registry && provided;
   const addRelief = relief?.addRelief;
   useLayoutEffect(
     () => (mounted ? addRelief?.() : undefined),
@@ -763,10 +763,12 @@ export const GeoRelief = ({
     view?.setRegions(regions);
     return () => view?.setRegions(null);
   }, [view, regions]);
-  // Where the tiles draw the seabed, the sea hides what lies below it (scenerySeaCover).
+  // Where the tiles draw the seabed, the sea hides what lies below it (scenerySeaCover); none
+  // while its base level loads, when the sea's own seabed stands in.
+  const groundPending = !!relief?.groundPending;
   useEffect(() => {
     if (!sceneryMaterial || !material) return;
-    sceneryMaterial.seaReliefReach = visible ? reach : 0;
+    sceneryMaterial.seaReliefReach = visible && !groundPending ? reach : 0;
     sceneryMaterial.seaReliefLooks = looks.texture;
     // Its draped layers, where it leaves the seabed to the sea (relief-drape.glsl).
     sceneryMaterial.seaDrape = view?.overlay.uniforms ?? null;
@@ -775,12 +777,28 @@ export const GeoRelief = ({
       sceneryMaterial.seaReliefLooks = null;
       sceneryMaterial.seaDrape = null;
     };
-  }, [sceneryMaterial, material, reach, visible, looks, view]);
+  }, [sceneryMaterial, material, reach, visible, groundPending, looks, view]);
 
   // With a sky, drawn only where the sea has a seabed (without one the subsurface lies below the
   // water), and chosen and loaded only while the sky is drawn (its `background`).
   const shown = scenery ? scenery.seabed : true;
   const active = visible && shown && (!scenery || scenery.visible);
+
+  // Its ground still to come while it is shown: its base level loading. A `Scenery`'s sea draws
+  // its own flat seabed meanwhile, the stage's area too (`WorldReliefState.groundPending`). Said
+  // from mounting, before its view is made, and again by its unit as the base level comes in.
+  const reportGroundPending = relief?.reportGroundPending;
+  const pendingSaid = useRef<boolean | null>(null);
+  useLayoutEffect(() => {
+    if (!mounted || !reportGroundPending) return;
+    const pending = active && !tiles?.store.baseReady;
+    pendingSaid.current = pending;
+    reportGroundPending(pending);
+    return () => {
+      pendingSaid.current = null;
+      reportGroundPending(false);
+    };
+  }, [mounted, active, tiles, reportGroundPending]);
 
   // How its tiles load, for a progress display: the base level, then what the view wants where
   // what is drawn is two levels coarser or more (`dataTileLoading`), counted from what the
@@ -1104,6 +1122,14 @@ export const GeoRelief = ({
               clip.setLive(groundLive && active);
             }
           countLoading();
+          // Its base level come in (or gone again): told once, as it changes.
+          if (pendingSaid.current !== null) {
+            const pending = active && !tiles?.store.baseReady;
+            if (pending !== pendingSaid.current) {
+              pendingSaid.current = pending;
+              reportGroundPending?.(pending);
+            }
+          }
           if (onStats && view.stats && frames.current++ % 10 === 0)
             onStats(view.stats);
         }

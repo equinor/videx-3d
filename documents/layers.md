@@ -260,6 +260,12 @@ seabed (`maxGround`): its fragments read the relief tile's height texels under t
 relief tells land from sea, so coasts and skerries are the relief's, not the layer data's.
 The layer is drawn into the relief's overlay, never against the relief's depth: see "Composited
 by the relief" below.
+
+With no `GeoRelief` in the `World` there is nothing to drape on: the layer lies flat at its
+`height`, out to the horizon (as `reach` `'horizon'`), not only to the far plane. A `GeoRelief`
+with no layers is a relief: flat at its `depth`, from tiles that read nothing, and the layer drapes
+on it as on any (until 2026-12-17, under a `Scenery`, it drew no tiles, and a draped layer lay flat
+to the far plane only, its far parts missing).
 Only cuts inside a relief square discard: along the square's own edges the part is left open
 (its triangles end there anyway). With MSAA a pixel the edge passes through is shaded at its
 centre, off the triangle, its place across the square extrapolated just past it, so a cut there

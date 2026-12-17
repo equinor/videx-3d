@@ -50,8 +50,14 @@ export type WorldReliefGround = {
 export type WorldReliefState = {
   /** the relief's heights where its tiles are in, for what reads the ground (see `WorldReliefHeights`). Stable */
   heights: WorldReliefHeights;
-  /** a `GeoRelief` draws tiles in the world: it has layers, or no `Scenery` draws its flat seabed */
+  /** a `GeoRelief` draws tiles in the world (it has a `GeneratorsProvider` to make them with) */
   present: boolean;
+  /**
+   * a shown `GeoRelief`'s base level is still loading: there is no ground to draw yet, and a
+   * `Scenery`'s sea draws its own flat seabed meanwhile, its stage stepping aside (claiming and
+   * drawing nothing) so the sea covers its area too
+   */
+  groundPending: boolean;
   /** the ground of the world's `GeoRelief` while it is shown, null without one */
   ground: WorldReliefGround | null;
   /** the sky that shades it, a `Scenery`'s ocean: null without one */
@@ -60,6 +66,8 @@ export type WorldReliefState = {
   stage: WorldReliefStage | null;
   /** A `GeoRelief` that draws tiles tells it is there; returns the release. */
   addRelief: () => () => void;
+  /** A `GeoRelief` tells whether its ground is still to come (shown, its base level loading). */
+  reportGroundPending: (pending: boolean) => void;
   /** A shown `GeoRelief` hands over its ground; again whenever it changes. Returns the release. */
   provideGround: (ground: WorldReliefGround) => () => void;
   /** A `Scenery` with a sea offers it to shade the relief with; returns the release. */

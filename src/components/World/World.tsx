@@ -276,6 +276,7 @@ export const World = ({
     return registerSceneWorld(scene, { globe, heights });
   }, [fiber, globe, heights]);
   const [reliefs, setReliefs] = useState(0);
+  const [groundPending, setGroundPending] = useState(false);
   const [ground, setGround] = useState<WorldReliefGround | null>(null);
   const [scenery, setScenery] = useState<ScenerySeaState | null>(null);
   const [stage, setStage] = useState<WorldReliefStage | null>(null);
@@ -283,6 +284,10 @@ export const World = ({
     setReliefs(count => count + 1);
     return () => setReliefs(count => count - 1);
   }, []);
+  const reportGroundPending = useCallback(
+    (pending: boolean) => setGroundPending(pending),
+    [],
+  );
   const provideGround = useCallback((handed: WorldReliefGround) => {
     setGround(handed);
     return () => setGround(current => (current === handed ? null : current));
@@ -299,10 +304,12 @@ export const World = ({
     () => ({
       heights,
       present: reliefs > 0,
+      groundPending,
       ground,
       scenery,
       stage,
       addRelief,
+      reportGroundPending,
       provideGround,
       provideScenery,
       provideStage,
@@ -310,10 +317,12 @@ export const World = ({
     [
       heights,
       reliefs,
+      groundPending,
       ground,
       scenery,
       stage,
       addRelief,
+      reportGroundPending,
       provideGround,
       provideScenery,
       provideStage,

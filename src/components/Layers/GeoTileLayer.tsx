@@ -306,7 +306,9 @@ export type GeoTileLayerOptions = LayerVisibility & {
   /**
    * how far tiles are chosen: `'far'`, no farther than the camera's far plane; `'horizon'`,
    * out to the globe's horizon past it, drawn at the far plane's depth there (as `GeoTubes`
-   * and `GeoSymbols` are), over the background. Default 'far'
+   * and `GeoSymbols` are), over the background. Draped, in the relief's overlay, it follows the
+   * relief out to the horizon; draped with no `GeoRelief` in the `World`, flat, it reaches the
+   * horizon too. Default 'far'
    */
   reach?: 'far' | 'horizon';
   /**
@@ -1330,9 +1332,12 @@ export const GeoTileLayer = ({
       setFrustumFromMatrix(view.frustum, view.matrix, camera);
       // Reaching for the horizon: past the far plane too.
       // Drawn into the relief's overlay and following its squares, the overview's too: the overview
-      // composites them past the far plane.
+      // composites them past the far plane. Draped with no relief in the World (no `GeoRelief`):
+      // flat, but over all the ground in view, as it would be draped.
       const pastFar =
-        (reach === 'horizon' || (overlaid && !!following?.overview?.length)) &&
+        (reach === 'horizon' ||
+          (overlaid && !!following?.overview?.length) ||
+          (drape && !dataTiles)) &&
         globe.enabled;
       if (pastFar) frustumPastFar(view.frustum);
       const layout = view.layout;

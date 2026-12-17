@@ -224,6 +224,12 @@ void main() {
     #else
   gl_FragColor = vec4(color, 1.0);
     #endif
+  // With no water over it, from high up through the air, as the background's seabed
+  // (scenerySeaDryFromSpace); under water the surface carries the air.
+  if(fromAbove && !(altitude > 0.0 && !dry)) {
+    vec4 seen = scenerySeaDryFromSpace(vec4(gl_FragColor.rgb * gl_FragColor.a, gl_FragColor.a), cameraPosition, dir, dist);
+    gl_FragColor = vec4(seen.rgb / max(seen.a, 1e-4), seen.a);
+  }
   if(backgroundDraws || overCurve || fromBehind)
     discard;
   #endif

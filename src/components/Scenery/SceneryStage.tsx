@@ -288,6 +288,9 @@ export const SceneryStage = ({
   const worldRelief = useWorldRelief();
   const cameraSite = useCameraSite();
   const tiled = !!worldRelief?.present && hasBed;
+  // Until the relief's base level is in the stage steps aside: it claims nothing and draws
+  // nothing, and the sky's sea, water and seabed, covers its area as everywhere else.
+  const aside = tiled && !!worldRelief?.groundPending;
 
   const materials = useMemo(
     () =>
@@ -399,22 +402,25 @@ export const SceneryStage = ({
   );
 
   useLayoutEffect(() => {
-    if (!scenery) return;
+    if (!scenery || aside) return;
     // Out to the far plane (stage-vertex keeps its vertices inside), as far as STAGE_REACH:
     // any shorter, and the scene between would show through the sky's sea, drawn on the far
     // plane. On the globe it claims nothing while the camera is off its rectangle, or on the
     // far half of the Earth (SceneryMaterial's claimStage).
     scenery.setSeaStage(extent, reach);
+    return () => scenery.setSeaStage(null);
+  }, [scenery, extent, reach, aside]);
+  useLayoutEffect(() => {
+    if (!scenery) return;
     // Flat over the disc that holds the stage's area, so the scene and the ground about it
     // meet level: the globe's disc, unless the World holds it.
     scenery.setFlatSea(boundary);
     if (setsWorldDisc) scenery.globe.setDisc(boundary);
     return () => {
-      scenery.setSeaStage(null);
       scenery.setFlatSea(null);
       if (setsWorldDisc) scenery.globe.setDisc(null);
     };
-  }, [scenery, extent, reach, boundary, setsWorldDisc]);
+  }, [scenery, boundary, setsWorldDisc]);
 
   // The cutaway's size, from the first occupant's footprint.
   const radiusOutline = outlines.find(o => o) ?? null;
@@ -482,7 +488,8 @@ export const SceneryStage = ({
 
   // Told on every change: the occupant draws its own seabed whenever the stage does not,
   // and its own water only while the stage does not own it. The relief is the occupant's seabed.
-  const seabedDrawn = tiled && !!scenerySea?.visible && !!scenerySea.ready;
+  const seabedDrawn =
+    tiled && !aside && !!scenerySea?.visible && !!scenerySea.ready;
   const ownsWater = !!scenerySea?.visible;
   const listeners = useStableList(claims.map(claim => claim.onStage ?? null));
   const onStage = useRef(listeners);
@@ -671,7 +678,10 @@ export const SceneryStage = ({
   }
 
   return (
-    <group ref={root} visible={scenerySea.visible && scenerySea.ready}>
+    <group
+      ref={root}
+      visible={scenerySea.visible && scenerySea.ready && !aside}
+    >
       {parts.map(part => (
         <mesh
           key={part.key}

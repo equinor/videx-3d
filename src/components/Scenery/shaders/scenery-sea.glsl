@@ -182,6 +182,20 @@ vec4 scenerySeaThroughAir(vec4 surface, vec3 origin, vec3 dir, float dist) {
   return scenerySeaThroughAirOver(surface, origin, dir, dist, false);
 }
 
+// A seabed seen with no water over it, `seen` premultiplied, `dist` along `dir` from `origin`:
+// from high up, through the air and as space sees it, as the relief's ground past which it
+// shows. Eased in by the same share, so nothing changes in the air. Over an opaque surface the
+// air's light is what it adds to the share of it that it keeps. The background's seabed and a
+// stage's both take it, so they meet without a seam.
+vec4 scenerySeaDryFromSpace(vec4 seen, vec3 origin, vec3 dir, float dist) {
+  float space = skyFromSpace();
+  if(space <= 0.0)
+    return seen;
+  float keep;
+  vec3 air = scenerySeaThroughAirOver(vec4(vec3(0.0), 1.0), origin, dir, dist, true, keep).rgb;
+  return mix(seen, vec4(keep * seen.rgb + air, 1.0 - keep * (1.0 - seen.a)), space);
+}
+
 // How much of the water the cutaway takes at `p` on the surface: 1 inside its cut, 0 outside,
 // easing over its edge.
 float scenerySeaCutawayCovered(vec3 p) {
@@ -751,15 +765,8 @@ vec4 scenerySeaFromAir(vec3 dir, vec3 origin, float blend, vec3 reach, vec3 bed,
   vec3 bedPoint = origin + dir * reach.x;
   float cutaway = scenerySeaCutawayAlong(origin, bedPoint);
   vec4 seen = scenerySeaFloorOver(bed, cutaway, bedPoint);
-  // Dry, from high up: through the air and as space sees it, as the relief's ground past
-  // which it shows. Eased in by the same share, so nothing changes in the air. Over an opaque
-  // surface the air's light is what it adds to the share of it that it keeps.
-  float space = skyFromSpace();
-  if(!wet && space > 0.0) {
-    float keep;
-    vec3 air = scenerySeaThroughAirOver(vec4(vec3(0.0), 1.0), origin, dir, reach.x, true, keep).rgb;
-    seen = mix(seen, vec4(keep * seen.rgb + air, 1.0 - keep * (1.0 - seen.a)), space);
-  }
+  if(!wet)
+    seen = scenerySeaDryFromSpace(seen, origin, dir, reach.x);
 
   reached = surface.y < 0.5;
   return reached ? seen : vec4(0.0);

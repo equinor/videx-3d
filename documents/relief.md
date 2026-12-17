@@ -42,11 +42,12 @@ scene's lights, at an `opacity` of its own (and a `fieldOpacity` over the fields
 </World>
 ```
 
-With no layers, the stage draws the flat seabed at the sea's depth itself, and its occupants
-draw their own. With layers, the relief is the ground over the occupants too: a `ZoneStack`
-builds its column's top on it, ends its faces where it is drawn and places what stands on it
-by its sampler. See [tiles.md](./tiles.md) for the design and the bridge to the zones. One
-`GeoRelief` to a `World`.
+With layers or none, the relief is the ground over the stage and its occupants: with none it
+lies flat at its `depth`, drawn from tiles that read nothing and are never split (until
+2026-12-17 the stage drew that flat seabed itself, with no tiles, and layers draped on it had
+nothing to lie on). A `ZoneStack` builds its column's top on it, ends its faces where it is
+drawn and places what stands on it by its sampler. See [tiles.md](./tiles.md) for the design
+and the bridge to the zones. One `GeoRelief` to a `World`.
 
 ## Data
 
@@ -479,7 +480,9 @@ it, and draws at its own detail from every height, while a flat seabed stays coa
 (default 20) is the deepest tile.
 
 - **The base level** (`baseDepth`, default 3) is loaded first and kept: nothing is drawn before
-  all of it is in, and from then on the ground is never missing. A square whose own tile is not in
+  all of it is in, and from then on the ground is never missing. Under a `Scenery` its sea draws
+  its own flat seabed until then, over a stage's area too, the stage stepping aside
+  (`WorldReliefState.groundPending`). A square whose own tile is not in
   yet is drawn from the deepest tile in over it, cut to the square; each drawn tile's parent and
   its siblings are loaded ahead, so a zoom-out or a turn draws from a level coarser at most.
 - **A finer tile is swapped in as soon as it is in:** its vertices move from the ground drawn there
