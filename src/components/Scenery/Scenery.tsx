@@ -979,17 +979,23 @@ export const Scenery = ({
   useLayoutEffect(() => {
     material.voidRock = voidRockBaked;
   }, [material, voidRockBaked]);
-  // Stages hand over their parts, compiled with the sky's own (see ScenerySeaState.stage).
-  const stages = useRef(new Set<Object3D>());
+  // Stages hand over their parts, compiled with the sky's own (see ScenerySeaState.stage), and
+  // are told when theirs are: the sky is drawn without waiting for them.
+  const stages = useRef(
+    new Map<Object3D, ((compiled: boolean) => void) | undefined>(),
+  );
   const [stageVersion, setStageVersion] = useState(0);
-  const addStage = useCallback((object: Object3D) => {
-    stages.current.add(object);
-    setStageVersion(version => version + 1);
-    return () => {
-      stages.current.delete(object);
+  const addStage = useCallback(
+    (object: Object3D, onCompiled?: (compiled: boolean) => void) => {
+      stages.current.set(object, onCompiled);
       setStageVersion(version => version + 1);
-    };
-  }, []);
+      return () => {
+        stages.current.delete(object);
+        setStageVersion(version => version + 1);
+      };
+    },
+    [],
+  );
 
   // The relief's heights where its tiles are in, for what reads the ground: the World's; outside
   // one there is no relief, and none answers.
@@ -1534,22 +1540,31 @@ export const Scenery = ({
         | undefined;
       return layer === undefined || now[layer];
     };
-    const shown = [...group.children, ...stages.current]
-      .map(root =>
-        precompile(gl, root, sceneCamera, scene, 'scene', {
-          priority: soon(root)
-            ? PRECOMPILE_PRIORITY.background
-            : PRECOMPILE_PRIORITY.later,
-          onProgress: progress.compiles.track(),
-        }),
-      )
-      .filter(wait => wait !== null);
+    const compileRoot = (root: Object3D) =>
+      precompile(gl, root, sceneCamera, scene, 'scene', {
+        priority: soon(root)
+          ? PRECOMPILE_PRIORITY.background
+          : PRECOMPILE_PRIORITY.later,
+        onProgress: progress.compiles.track(),
+      });
+    const shown = group.children.map(compileRoot).filter(wait => wait !== null);
     if (airWait) shown.push(airWait);
     setReady(shown.length === 0);
     if (shown.length > 0)
       Promise.all(shown).then(() => {
         if (compiling.current === key) setReady(true);
       });
+    // Each stage's parts on their own: one that needs a new program (a relief's, as its layers
+    // change) is not drawn until it has it, while the sky goes on being drawn (until
+    // 2026-12-17 it went dark meanwhile, 13 s for a relief's).
+    for (const [root, onCompiled] of stages.current) {
+      const wait = compileRoot(root);
+      onCompiled?.(wait === null);
+      if (wait)
+        wait.then(() => {
+          if (compiling.current === key) onCompiled?.(true);
+        });
+    }
     // The defines are read from the material: the props that set them are deps too.
   }, [
     gl,

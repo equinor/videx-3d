@@ -789,9 +789,9 @@ Each occupant:
 - `onStage({ seabed, seabedOpacity, water })` tells the occupant what the stage does for
   it, whenever that changes:
   - `seabed`: the stage draws its seabed — with a relief drawn from tiles (with layers or
-    none), once the sky has
-    compiled and the relief's base level is in, while the sky is drawn (`background`), and
-    while the sea has a seabed. Until
+    none), once the sky and the stage have
+    compiled and the relief's ground is in (its base level, and its program compiled), while
+    the sky is drawn (`background`), and while the sea has a seabed. Until
     then the occupant draws its own — a zone layer's `drawCap` — so one of the two always
     draws it, give or take the frame a change takes to reach the occupant.
   - `seabedOpacity`: the opacity the stage draws it at, the relief's `fieldOpacity`. Below
@@ -1223,7 +1223,11 @@ ShaderChunk.logdepthbuf_pars_fragment = ShaderChunk.logdepthbuf_pars_fragment.re
   sea's layers and its stages; and a stage recompiles
   when the relief's `fieldOpacity` crosses 1 (its seabed turns see-through, `STAGE_SEE_THROUGH`).
   Every other option only changes uniforms. While a layer compiles none of the background is
-  drawn (the scene's own background shows), for that layer's compile alone.
+  drawn (the scene's own background shows), for that layer's compile alone. A stage's parts and
+  the relief's compile on their own: while theirs do, only they wait (the relief's ground counts
+  as pending, so the sea's flat seabed shows in its place), and the sky goes on being drawn —
+  until 2026-12-17 the whole background went dark meanwhile, 13 s for the relief's new program
+  as its layers were switched.
 - The bakes run only when the sky changes, never as the camera moves, and swap
   per zone at a level crossing.
 - Shimmering rays, the waves and the cutaway are uniforms updated per frame.

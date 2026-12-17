@@ -481,7 +481,8 @@ it, and draws at its own detail from every height, while a flat seabed stays coa
 
 - **The base level** (`baseDepth`, default 3) is loaded first and kept: nothing is drawn before
   all of it is in, and from then on the ground is never missing. Under a `Scenery` its sea draws
-  its own flat seabed until then, over a stage's area too, the stage stepping aside
+  its own flat seabed until then, and while the relief's program compiles (as its layers are
+  switched), over a stage's area too, the stage stepping aside
   (`WorldReliefState.groundPending`). A square whose own tile is not in
   yet is drawn from the deepest tile in over it, cut to the square; each drawn tile's parent and
   its siblings are loaded ahead, so a zoom-out or a turn draws from a level coarser at most.

@@ -784,21 +784,27 @@ export const GeoRelief = ({
   const shown = scenery ? scenery.seabed : true;
   const active = visible && shown && (!scenery || scenery.visible);
 
-  // Its ground still to come while it is shown: its base level loading. A `Scenery`'s sea draws
-  // its own flat seabed meanwhile, the stage's area too (`WorldReliefState.groundPending`). Said
-  // from mounting, before its view is made, and again by its unit as the base level comes in.
+  // Its ground still to come while it is shown: its base level loading, or under a `Scenery` its
+  // program compiling (its parts are compiled with the sky's, `ScenerySeaState.stage`: a new one
+  // as its layers change). A `Scenery`'s sea draws its own flat seabed meanwhile, the stage's
+  // area too (`WorldReliefState.groundPending`). Said from mounting, before its view is made,
+  // and again by its unit as the base level comes in.
+  const [compiled, setCompiled] = useState(false);
+  const compiling = !!scenery?.stage && !compiled;
+  const compilingNow = useRef(compiling);
   const reportGroundPending = relief?.reportGroundPending;
   const pendingSaid = useRef<boolean | null>(null);
   useLayoutEffect(() => {
+    compilingNow.current = compiling;
     if (!mounted || !reportGroundPending) return;
-    const pending = active && !tiles?.store.baseReady;
+    const pending = active && (!tiles?.store.baseReady || compiling);
     pendingSaid.current = pending;
     reportGroundPending(pending);
     return () => {
       pendingSaid.current = null;
       reportGroundPending(false);
     };
-  }, [mounted, active, tiles, reportGroundPending]);
+  }, [mounted, active, tiles, compiling, reportGroundPending]);
 
   // How its tiles load, for a progress display: the base level, then what the view wants where
   // what is drawn is two levels coarser or more (`dataTileLoading`), counted from what the
@@ -876,12 +882,12 @@ export const GeoRelief = ({
     CAMERA_PROBE_ORDER.ground,
   );
 
-  // Compiled with the sky's own; again when its parts may have changed.
+  // Compiled with the sky's own, and told when it is; again when its parts may have changed.
   const root = useRef<Group>(null);
   const register = scenery?.stage;
   useLayoutEffect(() => {
     if (!register || !root.current || !material) return;
-    return register(root.current);
+    return register(root.current, setCompiled);
   }, [
     register,
     material,
@@ -1124,7 +1130,8 @@ export const GeoRelief = ({
           countLoading();
           // Its base level come in (or gone again): told once, as it changes.
           if (pendingSaid.current !== null) {
-            const pending = active && !tiles?.store.baseReady;
+            const pending =
+              active && (!tiles?.store.baseReady || compilingNow.current);
             if (pending !== pendingSaid.current) {
               pendingSaid.current = pending;
               reportGroundPending?.(pending);
@@ -1140,7 +1147,7 @@ export const GeoRelief = ({
   return (
     <group
       ref={root}
-      visible={scenery ? scenery.visible && scenery.ready : true}
+      visible={scenery ? scenery.visible && scenery.ready && compiled : true}
     >
       <primitive object={view.group} />
       {/* Past the camera's far plane under a sky: the ground flat on the sea, out to the horizon,
@@ -1168,7 +1175,7 @@ export const GeoRelief = ({
           visible={
             visible &&
             shown &&
-            (scenery ? scenery.visible && scenery.ready : true)
+            (scenery ? scenery.visible && scenery.ready && compiled : true)
           }
           // On screen, a tile's rows (its own nodes') are at most this tall.
           cellPixels={cellPixels}

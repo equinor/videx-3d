@@ -60,13 +60,21 @@ export type ScenerySeaState = {
   depth: number;
   /** the sky is drawn (its `background`): a stage is drawn with it */
   visible: boolean;
-  /** the sky's shaders, and its stages', are compiled: until then a stage draws nothing */
+  /**
+   * the sky's own shaders are compiled: until then none of it is drawn, nor a stage. A stage's
+   * own parts wait on theirs too (`stage`'s `onCompiled`)
+   */
   ready: boolean;
   /**
-   * Hand the sky a stage's parts (no lights among them), compiled with its own before
-   * either is drawn; again whenever they change. Returns the release.
+   * Hand the sky a stage's parts (no lights among them), compiled with its own; again whenever
+   * they change. `onCompiled` is told, on each compile, whether they are (false while a new
+   * program compiles, true once it has): until they are, the stage draws nothing, and the sky
+   * is drawn without waiting for it. Returns the release.
    */
-  stage: (parts: Object3D) => () => void;
+  stage: (
+    parts: Object3D,
+    onCompiled?: (compiled: boolean) => void,
+  ) => () => void;
   /**
    * the relief's heights where its tiles are in, for what reads the ground (see
    * `WorldReliefHeights`) — inside a `World`, the World's (`WorldReliefState.heights`). Stable.

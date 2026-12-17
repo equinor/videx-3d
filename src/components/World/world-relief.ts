@@ -53,7 +53,8 @@ export type WorldReliefState = {
   /** a `GeoRelief` draws tiles in the world (it has a `GeneratorsProvider` to make them with) */
   present: boolean;
   /**
-   * a shown `GeoRelief`'s base level is still loading: there is no ground to draw yet, and a
+   * a shown `GeoRelief`'s ground is still to come — its base level loading, or under a `Scenery`
+   * its program compiling: there is no ground to draw yet, and a
    * `Scenery`'s sea draws its own flat seabed meanwhile, its stage stepping aside (claiming and
    * drawing nothing) so the sea covers its area too
    */

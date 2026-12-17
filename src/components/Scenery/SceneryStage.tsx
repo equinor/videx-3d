@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from 'react';
 import {
   BufferGeometry,
@@ -288,13 +289,15 @@ export const SceneryStage = ({
   const worldRelief = useWorldRelief();
   const cameraSite = useCameraSite();
   const tiled = !!worldRelief?.present && hasBed;
+  // Its parts compiled (ScenerySeaState.stage): until then it draws and claims nothing.
+  const [compiled, setCompiled] = useState(false);
   // Until the relief's base level is in the stage steps aside, drawing nothing, so the sky's sea,
   // water and seabed, covers its area as everywhere else.
   const aside = tiled && !!worldRelief?.groundPending;
   // It claims the sky's sea only while it draws some of it: its water, or its own seabed (no
   // relief). Over a dry sea under a relief it draws nothing, and the sky's sea shows wherever
   // nothing else draws, rather than nothing at all.
-  const claiming = !aside && (wet || (hasBed && !tiled));
+  const claiming = compiled && !aside && (wet || (hasBed && !tiled));
 
   const materials = useMemo(
     () =>
@@ -493,7 +496,7 @@ export const SceneryStage = ({
   // Told on every change: the occupant draws its own seabed whenever the stage does not,
   // and its own water only while the stage does not own it. The relief is the occupant's seabed.
   const seabedDrawn =
-    tiled && !aside && !!scenerySea?.visible && !!scenerySea.ready;
+    tiled && !aside && compiled && !!scenerySea?.visible && !!scenerySea.ready;
   const ownsWater = !!scenerySea?.visible;
   const listeners = useStableList(claims.map(claim => claim.onStage ?? null));
   const onStage = useRef(listeners);
@@ -624,12 +627,12 @@ export const SceneryStage = ({
 
   const shown = (layer: SceneryStageLayer) => !debug?.hide?.includes(layer);
 
-  // Compiled with the sky before either is drawn; again when the parts may have changed.
+  // Compiled with the sky's own, and told when it is; again when the parts may have changed.
   const root = useRef<Group>(null);
   const register = scenerySea?.stage;
   useLayoutEffect(() => {
     if (!register || !root.current) return;
-    return register(root.current);
+    return register(root.current, setCompiled);
   }, [
     register,
     materials,
@@ -684,7 +687,7 @@ export const SceneryStage = ({
   return (
     <group
       ref={root}
-      visible={scenerySea.visible && scenerySea.ready && !aside}
+      visible={scenerySea.visible && scenerySea.ready && compiled && !aside}
     >
       {parts.map(part => (
         <mesh
