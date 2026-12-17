@@ -331,7 +331,10 @@ land and skerries, and copied its rules (`GEO_TILE_LAND_TIE`) without matching t
   the mirror's draws on the squares the relief draws across the far plane, which the tiles cut off
   there, and the layer's squares past every relief draw. Those are drawn flat at the sea's level
   into the overlay as well (`overlay` on a flat material: no lift), not over the scene, and the layer
-  follows the relief's overview squares as well as its draws while there are any. Lit and lined as
+  follows the relief's overview squares as well as its draws while there are any. A layer that
+  chooses its own tiles (a value layer: `GeoGridLayer`, `GeoPointHeatMap`) chooses them past the far
+  plane too while the overview draws: until 2026-12-17 it stopped at the far plane, and from afar was
+  gone from the overview. Lit and lined as
   the tiles' layers are, from the overview's own normals. Until 2026-12-16 the overview drew no layer:
   past the far plane a draped layer showed only on squares wholly past it (drawn flat over the scene),
   and a band without it lay between, on the squares across the far plane. The flat squares in the

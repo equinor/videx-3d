@@ -306,8 +306,9 @@ export type GeoTileLayerOptions = LayerVisibility & {
   /**
    * how far tiles are chosen: `'far'`, no farther than the camera's far plane; `'horizon'`,
    * out to the globe's horizon past it, drawn at the far plane's depth there (as `GeoTubes`
-   * and `GeoSymbols` are), over the background. Draped, in the relief's overlay, it follows the
-   * relief out to the horizon; draped with no `GeoRelief` in the `World`, flat, it reaches the
+   * and `GeoSymbols` are), over the background. Draped, in the relief's overlay, it reaches the
+   * horizon wherever the relief's overview draws past the far plane, following its squares or
+   * choosing its own tiles; draped with no `GeoRelief` in the `World`, flat, it reaches the
    * horizon too. Default 'far'
    */
   reach?: 'far' | 'horizon';
@@ -1331,12 +1332,15 @@ export const GeoTileLayer = ({
       );
       setFrustumFromMatrix(view.frustum, view.matrix, camera);
       // Reaching for the horizon: past the far plane too.
-      // Drawn into the relief's overlay and following its squares, the overview's too: the overview
-      // composites them past the far plane. Draped with no relief in the World (no `GeoRelief`):
-      // flat, but over all the ground in view, as it would be draped.
+      // Drawn into the relief's overlay: out to the horizon wherever the relief's overview draws, as
+      // it composites the overlay past the far plane — whether the layer follows the relief's
+      // squares or chooses its own tiles (a value layer: until 2026-12-17 those stopped at the far
+      // plane, gone from the overview). Draped with no relief in the World (no `GeoRelief`): flat,
+      // but over all the ground in view, as it would be draped.
       const pastFar =
         (reach === 'horizon' ||
-          (overlaid && !!following?.overview?.length) ||
+          (overlaid &&
+            (!!following?.overview?.length || !!dataTiles?.overview?.length)) ||
           (drape && !dataTiles)) &&
         globe.enabled;
       if (pastFar) frustumPastFar(view.frustum);
