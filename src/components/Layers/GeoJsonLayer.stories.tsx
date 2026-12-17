@@ -413,7 +413,7 @@ const meta = {
         relief: true,
         sea: true,
         sky: true,
-        hideNightSideFromSpace: false,
+        hideNightSideFromSpace: true,
         ...sceneryReliefBaseArgs,
         drape: true,
         drapeShade: 'off',
