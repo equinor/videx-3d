@@ -491,11 +491,19 @@ geographic square (`GeoTileLayerSource.perSquare`), `water` `'clear'` by default
 - **Far off, many polygons in a cell**: a cell over the shader's 32 polygons takes a grid twice
   as fine, up to 32 × 32; past it the cell keeps its 32 largest (still in order). Edges that do
   not fit a slot simplify the rings further, to 2 pixels at most; past that the smallest
-  polygons over the square are left out. A polygon smaller than the tolerance is a dot of about
-  1.5 pixels, whatever the tolerance, so none is lost from afar and none grows. (A dot sized
-  from the tolerance once filled whole squares north of Norway, 2026-12-15.) The coarsest squares
-  over the shelf (depths 0 to 5, 385 to 598 discoveries) build in 50–230 ms on the worker, the
-  field's in under 5 ms.
+  polygons over the square are left out, and its cells say so (`overflow`). A polygon smaller than
+  the tolerance is a dot of about 1.5 pixels, whatever the tolerance, so none is lost from afar
+  and none grows. (A dot sized from the tolerance once filled whole squares north of Norway,
+  2026-12-15.) The coarsest squares over the shelf (depths 0 to 5, 385 to 598 discoveries) build
+  in 50–230 ms on the worker, the field's in under 5 ms.
+- **Too much for one square** (`overflow`): draped, such a square is drawn as its four children
+  instead, each built and drawn from it until it is, theirs in turn, down to 4 levels deeper
+  (`SquareContents.refineInto`, the source's `split`; `GeoTileContent.overflow`). Until
+  2026-12-17 its smallest features were simply missing: from afar, where the layer follows the
+  relief's overview's coarse squares, every country of Europe but Russia, the rest coming and
+  going with the zoom. Natural Earth's world (1 955 features) fits at 5.6° squares over Europe,
+  depth 5; from 14 000 to 30 000 km the layer then draws 75–79 squares, depths 2 to 5, in 171–175
+  slots.
 - **Draped** (`drape`, on a relief, following nothing given): drawn on the relief's own squares,
   a draw each, as the graticule is ([On the relief](#on-the-relief-drape)): each square's cells
   built as it is first drawn, nearest first, a few at a time, and kept per square
@@ -503,7 +511,8 @@ geographic square (`GeoTileLayerSource.perSquare`), `water` `'clear'` by default
   at its place in it, so nothing is missing as the view moves. No tiles of its own are chosen,
   stored or swapped (`texelPixels`, `fallbackPixels` and `transition` are not used). The cells
   of every such layer in a renderer share one texture array of slots (384, 24 MB), each layer's
-  squares in slots of their own, the least recently drawn let go.
+  squares in slots of their own, the least recently drawn let go; a square refused one (all drawn
+  this frame or the last) is left out of the frame, and the layer warns once.
 - **Flat** (at `height`, or where no relief is drawn): on tiles of its own, chosen where there
   are polygons (`GeoFeatureIndex`, by their bounds) and split while a tile spans more than about
   512 pixels (`texelPixels` 8, a pixel per 8 of its 64 texels), with the same cells; stored and

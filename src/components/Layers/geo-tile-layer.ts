@@ -84,6 +84,11 @@ export type GeoTileContent = {
   leaf: boolean;
   /** nothing is drawn on it: it holds no slot */
   empty: boolean;
+  /**
+   * some of what lies over it was left out, too much for one tile. Made per square (`perSquare`),
+   * its four children are drawn instead, each made and drawn from this until it is
+   */
+  overflow?: boolean;
 };
 
 /** Bytes a geographic tile layer's tile of `size` texels a side (its border aside) holds in `format`. */

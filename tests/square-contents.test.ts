@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { SquareContents } from '../src/sdk/tiles/square-contents';
 import { tileChildren, tileKey } from '../src/sdk/tiles/tile-keys';
 
-// A source whose builds resolve when told: each square's content its key, 100 bytes.
+// A source whose builds resolve when told: each square's content its key, 100 bytes; those in
+// `overflowing` too much for one square.
 function deferred(
   covered = (_: number) => true,
   nothing = new Set<number>(),
   budget = 250,
+  overflowing = new Set<number>(),
 ) {
   const pending = new Map<number, () => void>();
   const asked: number[] = [];
@@ -20,6 +22,7 @@ function deferred(
           pending.set(key, () => resolve(nothing.has(key) ? null : key));
         }),
       bytes: () => 100,
+      split: content => overflowing.has(content),
     },
     { budget, concurrency: 2 },
   );
@@ -34,7 +37,36 @@ function deferred(
 
 describe('SquareContents', () => {
   const parent = tileKey(4, 3, 5);
-  const [a, b, c] = tileChildren(parent);
+  const [a, b, c, d] = tileChildren(parent);
+
+  it('draws a square whose content holds too much as its children, down to the levels given', async () => {
+    const { contents, finish } = deferred(
+      key => key !== d,
+      undefined,
+      1000,
+      new Set([parent, a]),
+    );
+    const out: number[] = [];
+    // Not built yet: drawn as itself.
+    expect(contents.refineInto([parent], 2, 30, out)).toEqual([parent]);
+    contents.want(parent, 1);
+    contents.update();
+    await finish(parent);
+    // Its children nothing lies over left out; each drawn from it until built.
+    expect(contents.refineInto([parent], 2, 30, out)).toEqual([a, b, c]);
+    expect(contents.find(a)).toBe(parent);
+    contents.want(a, 1);
+    contents.update();
+    await finish(a);
+    expect(contents.refineInto([parent], 2, 30, out)).toEqual([
+      ...tileChildren(a),
+      b,
+      c,
+    ]);
+    // Never deeper than the levels given, nor `maxDepth`.
+    expect(contents.refineInto([parent], 1, 30, out)).toEqual([a, b, c]);
+    expect(contents.refineInto([parent], 2, 5, out)).toEqual([a, b, c]);
+  });
 
   it('builds the most wanted first, a few at a time, and keeps the rest wanted', async () => {
     const { contents, asked, finish } = deferred();

@@ -1,4 +1,4 @@
-import { tileDepth, tileParent } from './tile-keys';
+import { tileChild, tileDepth, tileParent } from './tile-keys';
 
 /**
  * What a {@link SquareContents} holds per square, and how it is made.
@@ -14,6 +14,11 @@ export type SquareContentsSource<C> = {
   build(key: number): Promise<C | null>;
   /** what a content holds, for the budget */
   bytes(content: C): number;
+  /**
+   * whether a built content holds too much for one square (some of what lies over it left out):
+   * the square is drawn as its children instead ({@link SquareContents.refineInto}). None: never
+   */
+  split?(content: C): boolean;
 };
 
 type Built<C> = { content: C | null; used: number; bytes: number };
@@ -22,9 +27,10 @@ type Built<C> = { content: C | null; used: number; bytes: number };
  * Contents made per geographic square — of the relief's squares, say: built as they are wanted,
  * the most wanted first and a few at a time, kept within a budget of bytes, the least recently
  * used let go. While a square builds it is drawn from its nearest ancestor built
- * ({@link find}), at its place in it, so nothing is missing as the view moves on. The cache of a
- * draped vector layer's cells (documents/tiles-redesign.md, "Draped vector layers, per pixel"),
- * and of any content made per square.
+ * ({@link find}), at its place in it, so nothing is missing as the view moves on. A square whose
+ * content holds too much for one (`split`) is drawn as its children ({@link refineInto}). The
+ * cache of a draped vector layer's cells (documents/tiles-redesign.md, "Draped vector layers, per
+ * pixel"), and of any content made per square.
  *
  * Once a frame: {@link want} the squares to build (after {@link clearWants}, when chosen), then
  * {@link update}; {@link touch} what is drawn. Nothing allocated a frame.
@@ -40,6 +46,8 @@ export class SquareContents<C> {
   private readonly wantKeys: number[] = [];
   private readonly wantPriorities: number[] = [];
   private readonly order: number[] = [];
+  // refineInto's squares still to look at: key, then levels left, in pairs.
+  private readonly refining: number[] = [];
   private readonly byPriority = (a: number, b: number) =>
     this.wantPriorities[b] - this.wantPriorities[a];
   private readonly budget: number;
@@ -104,6 +112,42 @@ export class SquareContents<C> {
   clearWants() {
     this.wantKeys.length = 0;
     this.wantPriorities.length = 0;
+  }
+
+  /**
+   * The squares to draw for `keys`, into `out` (cleared first, and returned): each as itself, or,
+   * where its content is built and holds too much for one square (the source's `split`), as its
+   * children — theirs in turn — down to `levels` deeper and never past `maxDepth`; a child nothing
+   * lies over is left out. A child not built yet is drawn from its parent meanwhile
+   * ({@link find}): want them. Nothing allocated.
+   */
+  refineInto(
+    keys: readonly number[],
+    levels: number,
+    maxDepth: number,
+    out: number[],
+  ): number[] {
+    out.length = 0;
+    const split = this.source.split;
+    const stack = this.refining;
+    for (let i = 0; i < keys.length; i++) {
+      stack.length = 0;
+      stack.push(keys[i], levels);
+      while (stack.length) {
+        const left = stack.pop()!;
+        const key = stack.pop()!;
+        const content = split && left > 0 ? this.built.get(key)?.content : null;
+        if (!content || tileDepth(key) >= maxDepth || !split!(content)) {
+          out.push(key);
+          continue;
+        }
+        for (let c = 3; c >= 0; c--) {
+          const child = tileChild(key, c);
+          if (this.source.covers(child)) stack.push(child, left - 1);
+        }
+      }
+    }
+    return out;
   }
 
   /** Build the square, if it is not known (and covered), with this priority (higher first). */

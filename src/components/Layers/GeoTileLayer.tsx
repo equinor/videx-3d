@@ -112,6 +112,10 @@ const NO_SQUARES: ReadonlySet<number> = new Set();
 // format: some 320 relief squares drawn and their stand-ins (at 62 texels a side in floats,
 // 64 KB each: 24 MB).
 const SQUARE_SLOTS = 384;
+// Made per square: how many levels deeper than a square followed its content is made again, where
+// it holds too much for one square (GeoTileContent's `overflow`): Natural Earth's countries over
+// Europe fit at 5.6° squares, four levels under the 90° ones the overview draws from 30 000 km.
+const SPLIT_LEVELS = 4;
 const footAt = { latitude: 0, longitude: 0 };
 
 // `parts[at]` set to `value`: whether it was another (or not set yet).
@@ -603,6 +607,7 @@ export const GeoTileLayer = ({
             covers: source.covers,
             build: source.load,
             bytes: content => Math.max(content.data.byteLength, 64),
+            split: content => !!content.overflow,
           })
         : null,
     [squareBuilt, source],
@@ -775,14 +780,22 @@ export const GeoTileLayer = ({
     if (!source) return null;
     if (squareBuilt) {
       if (!squareContents || !squareSlots) return null;
+      // Said once: a square refused a slot is left out of the frame.
+      let full = false;
       return {
         store: null,
         own: false,
         slotIn: (key: number) => {
           const content = squareContents.get(key);
-          return content && !content.empty
-            ? squareSlots.slotOf(squareContents, key, content)
-            : -1;
+          if (!content || content.empty) return -1;
+          const slot = squareSlots.slotOf(squareContents, key, content);
+          if (slot < 0 && !full) {
+            full = true;
+            console.warn(
+              `GeoTileLayer: all ${squareSlots.textures.slots} slots for contents made per square are drawn; squares are left out (too many such layers or squares at once)`,
+            );
+          }
+          return slot;
         },
         split: new Set<number>(),
       };
@@ -853,6 +866,9 @@ export const GeoTileLayer = ({
       // Kept between frames: the following branch's tiles and wants, the own choice's list held.
       followed: [] as number[],
       followedFound: new Set<number>(),
+      // Made per square: the followed squares, those whose content holds too much as their
+      // children (SquareContents.refineInto).
+      refined: [] as number[],
       followedWants: [] as { key: number; priority: number }[],
       wantPool: [] as { key: number; priority: number }[],
       ownUsed: [] as number[],
@@ -1349,7 +1365,7 @@ export const GeoTileLayer = ({
         for (const { key } of following.draws) squares.push(key);
         if (following.overview)
           for (const { key } of following.overview) squares.push(key);
-        const targets = followedTilesInto(
+        const squaresFollowed = followedTilesInto(
           squares,
           Math.round(followLevels),
           source.covers,
@@ -1358,6 +1374,16 @@ export const GeoTileLayer = ({
           view.chosen.followed,
           view.chosen.followedFound,
         );
+        // Made per square: a square whose content holds too much (some of what lies over it left
+        // out) drawn as its children, each made and drawn from it until it is.
+        const targets = squareContents
+          ? squareContents.refineInto(
+              squaresFollowed,
+              SPLIT_LEVELS,
+              maxDepth,
+              view.chosen.refined,
+            )
+          : squaresFollowed;
         let kept = 0;
         for (let i = 0; i < targets.length; i++)
           if (view.tiles.shows(targets[i])) targets[kept++] = targets[i];
