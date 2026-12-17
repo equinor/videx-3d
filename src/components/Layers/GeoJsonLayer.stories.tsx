@@ -112,7 +112,11 @@ const MAP_COLORS = [
 type JsonArgs = {
   relief: boolean;
   sea: boolean;
+  sky: boolean;
+  hideNightSideFromSpace: boolean;
   drape: boolean;
+  drapeShade: 'off' | 'hillshade' | 'scene';
+  drapeShadeStrength: number;
   height: number;
   side: GeoTileSide;
   opacity: number;
@@ -309,8 +313,12 @@ const NaturalEarthLayer = ({
 const JsonStory = ({
   relief,
   sea,
+  sky,
+  hideNightSideFromSpace,
   reliefBaseDepth,
   drape,
+  drapeShade,
+  drapeShadeStrength,
   height,
   side,
   opacity,
@@ -329,7 +337,7 @@ const JsonStory = ({
   return (
     <World frame={demoFrame}>
       <SceneryGenerators>
-        <Scenery>
+        <Scenery sky={sky} hideNightSideFromSpace={hideNightSideFromSpace}>
           <ScenerySea level={LEVEL} depth={DEPTH} water={sea} />
           <SceneryStage boundary={STAGE_BOUNDS} />
           <GeoRelief
@@ -337,6 +345,12 @@ const JsonStory = ({
             depth={DEPTH}
             color={{ ramp: 'terrain' }}
             baseDepth={reliefBaseDepth}
+            drape={{
+              shade:
+                drapeShade === 'off'
+                  ? false
+                  : { light: drapeShade, strength: drapeShadeStrength },
+            }}
             onProgress={reportReliefProgress}
           />
           {dataset === 'sodir' ? (
@@ -398,8 +412,12 @@ const meta = {
       args: {
         relief: true,
         sea: true,
+        sky: true,
+        hideNightSideFromSpace: false,
         ...sceneryReliefBaseArgs,
         drape: true,
+        drapeShade: 'off',
+        drapeShadeStrength: 0.5,
         height: 0,
         side: 'front',
         opacity: 1,
@@ -422,6 +440,16 @@ const meta = {
           description: 'The sea\u2019s water (`ScenerySea`\u2019s `water`).',
           table: { category: 'Scene' },
         },
+        sky: {
+          description:
+            'The sky (`Scenery`\u2019s `sky`): off, the scene is lit as for data, by a steady sun, and what is behind the scene shows in its place.',
+          table: { category: 'Scene' },
+        },
+        hideNightSideFromSpace: {
+          description:
+            'From space, the Earth lit all round, with no night side (`Scenery`\u2019s `hideNightSideFromSpace`): from 100 km up, more of it the higher. With the sky on or off.',
+          table: { category: 'Scene' },
+        },
         reliefBaseDepth: {
           ...sceneryReliefBaseArgTypes('relief').reliefBaseDepth,
           table: { category: 'Scene' },
@@ -430,6 +458,21 @@ const meta = {
           description:
             'On the relief (`drape`), composited into its colour; off, flat at `height`.',
           table: { category: 'Layers' },
+        },
+        drapeShade: {
+          control: { type: 'inline-radio' },
+          options: ['off', 'hillshade', 'scene'],
+          description:
+            'Shade the draped layers as the ground under them (`GeoRelief`\u2019s `drape.shade`): HILLSHADE by a light of its own from the north-west on the relief\u2019s normals, level ground keeping the layers\u2019 colours; SCENE lit by the scene\u2019s lights as the ground is.',
+          table: { category: 'Layers' },
+          if: { arg: 'drape' },
+        },
+        drapeShadeStrength: {
+          control: { type: 'range', min: 0, max: 1, step: 0.05 },
+          description:
+            'How much the draped layers are shaded (`drape.shade.strength`).',
+          table: { category: 'Layers' },
+          if: { arg: 'drapeShade', neq: 'off' },
         },
         height: {
           control: { type: 'range', min: -4000, max: 2000, step: 10 },
