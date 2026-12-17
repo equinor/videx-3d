@@ -138,6 +138,12 @@ export class WaterVolumeMaterial extends ShaderMaterial {
       this.defines.SEA_LAYERS = layers;
       this.needsUpdate = true;
     }
+    // A basic sea is flat: its top ring stays level (its layers are never baked).
+    if (surface.basic !== 'WATER_BASIC' in this.defines) {
+      if (surface.basic) this.defines.WATER_BASIC = '';
+      else delete this.defines.WATER_BASIC;
+      this.needsUpdate = true;
+    }
   }
 
   get time(): number {

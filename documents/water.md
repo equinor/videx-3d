@@ -52,7 +52,7 @@ over it) or else `waterOpacity`, taken as the share of the light the water hides
 <Water geometry={surface} optics={{ color: '#0f3a3a', clarity: 25 }} />
 ```
 
-`quality` (`'low' | 'medium' | 'high' | 'ultra'`, default `'medium'`, `WATER_QUALITY`) is how
+`quality` (`'basic' | 'low' | 'medium' | 'high' | 'ultra'`, default `'medium'`, `WATER_QUALITY`) is how
 much of the sea state is drawn: `medium`, sized for a mid-range laptop's integrated GPU, four
 layers (tiles of 2011, 307, 47 and 7.3 m, waves down to 0.23 m); `high` adds the finest
 layer's texture read again 6.4× smaller below that, for close up; `low` three coarse layers
@@ -68,7 +68,21 @@ the light through the crests and, in a `<Scenery>`'s sea, the sky's twilight and
 halo in the reflection (its gradient alone, in the daylight where the camera is). Measured on
 the `Scenery`'s stage surface (2026-11-18, A1000), those three take it to 0.74 of `medium`'s
 (the gusts 0.85, the sky 0.96, the crests 0.98–0.99). The `<Scenery>`'s sea (`ScenerySea`)
-takes the same `quality`. The short waves, from about a metre down, grow with the wind (Elfouhaily et al.
+takes the same `quality`.
+
+`basic` (added 2026-12-17) draws no waves: the sea as seen from space, a flat surface as every
+quality draws the sea far off (past `uDetailFade`): the sky's reflection by Fresnel (in full,
+not `low`'s gradient) and the sun's glint, as broad as the sea state's mean slope variance
+makes it (the sunglint widens with the wind), over its water, whose look (`optics`) is all
+else there is to it. Compiled with `WATER_BASIC` (and `low`'s `WATER_NO_GUSTS`,
+`WATER_NO_CREST_LIGHT`), `waterWaves` takes its flat return everywhere and reads no layer; no
+foam of any kind (whitecaps, surf, contact foam, the foam's life), no glitter, no
+displacement (the volume's walls stay level too). `renderWaves` bakes nothing, taking only
+the sea state's statistics (CPU) for the roughness; floating objects ride it level
+(`WaterMaterial.waveHeightAt` gives 0). Its layers are `low`'s, never baked nor read. See the
+Scenery story *Basic Sea*.
+
+The short waves, from about a metre down, grow with the wind (Elfouhaily et al.
 1997): a light air leaves them faint, a gale sharp. `steepness` (default 1) scales the slopes
 for show; 1 is as the spectrum gives them. Whitecaps (`foamAmount`, default 0.5) cover the
 share of the sea measured at sea for the wind (about 1 % at 10 m/s, 10 % at 20 m/s) on the

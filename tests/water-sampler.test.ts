@@ -37,6 +37,19 @@ describe('WaterMaterial spectrum', () => {
 });
 
 describe('createWaterSampler', () => {
+  it('reads a basic sea level, whatever the wind', () => {
+    const m = new WaterMaterial({ quality: 'basic' });
+    m.windSpeed = 20;
+    const sampler = createWaterSampler(m, 5);
+    for (const [x, z] of [
+      [0, 0],
+      [37, -120],
+      [900, 450],
+    ])
+      expect(sampler.getHeightAt(x, z)).toBe(5);
+    m.dispose();
+  });
+
   it('exposes the material significant wave height', () => {
     const m = new WaterMaterial();
     m.windSpeed = 12;

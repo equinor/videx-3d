@@ -162,7 +162,8 @@ void main() {
   // --- How squarely the waves meet the shore here -------------------------------
   // Drives the swash and, as exposure, how much surf a stretch of coast gets. A bathymetry
   // grid's slope is stepped across it; any other depth's (the scene's ground, a flat floor) is
-  // taken from its screen derivatives.
+  // taken from its screen derivatives. None on a basic sea (WATER_BASIC), which has no surf.
+  #ifndef WATER_BASIC
   vec2 bedSlope;
   #ifdef WATER_BATHYMETRY
   {
@@ -177,6 +178,7 @@ void main() {
   #endif
   float shoreAlign = waterShoreAlign(bedSlope);
   float shoreDepth = waterShoreDepth(depth, shoreAlign);
+  #endif
 
   // --- The surface ----------------------------------------------------------
   // From above, the sky it reflects and the sun's glint, covering Fresnel of what lies under
@@ -214,7 +216,10 @@ void main() {
 
   // Foam: wind-driven whitecaps, then the foam the contacts and the shore add.
   // Where the foam's life holds, a share of the whitecaps breaks afresh: the rest is the foam
-  // it holds, laid over below.
+  // it holds, laid over below. None on a basic sea (WATER_BASIC).
+  #ifdef WATER_BASIC
+  float foamBlend = 0.0;
+  #else
   #ifdef WATER_FOAM_LIFE
   vec3 foamLife = waterFoamLifeAt(worldXZ);
   float foamCoverage = waterWindFoamWithLife(foamLife.z);
@@ -265,6 +270,7 @@ void main() {
   // toward its normal, all round (a second look at the sky, so only where there is foam).
   if(!underside && foamOpacity > 0.001)
     layer = waterFoamOver(layer, uFoamColor, N, foamOpacity, waterSky(N, 1.0, skyOver), uSunColor);
+  #endif
 
   vec4 straight = waterStraight(layer);
   vec3 color = straight.rgb;

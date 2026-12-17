@@ -104,6 +104,23 @@ describe('sceneryLayerDefines', () => {
     for (const name of WATER_QUALITY_DEFINES.low)
       expect(sceneryLayerDefines(scenery, 'sea')).not.toHaveProperty(name);
   });
+
+  it('draws a basic sea flat, without glitter or the foam’s life even when asked', () => {
+    const scenery = new SceneryMaterial();
+    scenery.sea = true;
+    const water = new WaterMaterial({ quality: 'basic' });
+    water.sparkle = 1;
+    water.foamLife = true;
+    scenery.linkWater(water);
+    const sea = sceneryLayerDefines(scenery, 'sea');
+    expect(sea).toHaveProperty('WATER_BASIC');
+    expect(sea).not.toHaveProperty('WATER_SPARKLE');
+    expect(sea).not.toHaveProperty('WATER_FOAM_LIFE');
+    scenery.linkWater(new WaterMaterial({ quality: 'medium' }));
+    expect(sceneryLayerDefines(scenery, 'sea')).not.toHaveProperty(
+      'WATER_BASIC',
+    );
+  });
 });
 
 describe('sceneryLayersShown', () => {

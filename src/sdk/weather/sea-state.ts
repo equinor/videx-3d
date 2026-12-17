@@ -57,14 +57,16 @@ const SEA_LAYERS_MEDIUM: readonly SeaLayerSpec[] = [
 ];
 
 /**
- * How much a sea draws of its waves: `low` its long layers on coarser tiles and no ripples,
+ * How much a sea draws of its waves: `basic` none, the sea as seen from space (a flat surface
+ * reflecting the sky and the sun, roughened by the wind's waves as the presets are far off,
+ * over its water: no waves, no foam), `low` its long layers on coarser tiles and no ripples,
  * `medium` down to waves a quarter of a metre long, `high` the detail octave below that, for
  * close up (to some 4 cm), `ultra` three times the waves a layer, each band drawn fuller.
  * `medium` is sized for a mid-range laptop's integrated GPU.
  *
  * @group Weather
  */
-export type WaterQuality = 'low' | 'medium' | 'high' | 'ultra';
+export type WaterQuality = 'basic' | 'low' | 'medium' | 'high' | 'ultra';
 
 /** What a {@link WaterQuality} draws: its layers, and whether the detail octave below them. */
 export type WaterQualitySpec = {
@@ -79,16 +81,17 @@ export type WaterQualitySpec = {
   anisotropy?: number;
 };
 
+// The long layers on coarser tiles: `low`'s.
+const SEA_LAYERS_COARSE: readonly SeaLayerSpec[] = SEA_LAYERS_LONG.map(
+  ({ size }) => ({ size, texels: 64, waves: 128 }),
+);
+
 /** What each {@link WaterQuality} draws. */
 export const WATER_QUALITY: Readonly<Record<WaterQuality, WaterQualitySpec>> = {
-  low: {
-    layers: SEA_LAYERS_LONG.map(({ size }) => ({
-      size,
-      texels: 64,
-      waves: 128,
-    })),
-    detail: false,
-  },
+  // Never baked nor read: its layers only give the slope variance its flat surface is
+  // roughened by (`WATER_BASIC`).
+  basic: { layers: SEA_LAYERS_COARSE, detail: false },
+  low: { layers: SEA_LAYERS_COARSE, detail: false },
   medium: { layers: SEA_LAYERS_MEDIUM, detail: false },
   high: { layers: SEA_LAYERS_MEDIUM, detail: true, anisotropy: 4 },
   // High's bands with three times the waves: a band's spectrum sampled more finely. Its tiles

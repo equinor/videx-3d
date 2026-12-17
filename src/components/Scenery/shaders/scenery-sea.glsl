@@ -507,9 +507,16 @@ ScenerySeaWave scenerySeaWave(vec3 delta, vec3 up, float texel, float dist) {
   wave.depth = scenerySeaDepthAt(cameraPosition + delta);
   vec3 n = waterWaves(wave.p, 1.0 - (1.0 - wave.flatness) * chart.keep, wave.depth, wave.slope, wave.height, wave.crest, wave.rough);
   // The scene's ground has no grid to step across: the bed's slope from the depth's derivatives.
+  // None on a basic sea (WATER_BASIC), which has no surf.
+  #ifdef WATER_BASIC
+  wave.shoreAlign = 0.0;
+  wave.shoreDepth = 0.0;
+  wave.shoreWidth = 0.0;
+  #else
   wave.shoreAlign = waterShoreAlign(waterDepthSlope(wave.depth, wave.p));
   wave.shoreDepth = waterShoreDepth(wave.depth, wave.shoreAlign);
   wave.shoreWidth = fwidth(wave.shoreDepth);
+  #endif
   wave.normal = waterChartNormal(chart.index, n, up);
   return wave;
 }
@@ -618,6 +625,10 @@ vec4 scenerySeaSurfaceOf(ScenerySeaWave wave, vec2 p, float texel, vec3 dir, flo
   if(uScenerySeaWater > 0.5)
     surface.rgb += waterCrestLight(normal, V, wave.height, wave.flatness, fresnel, uScenerySeaExtinction, uScenerySeaWaterColor, uSunColor * glint, wave.up);
 
+  // None on a basic sea (WATER_BASIC).
+  #ifdef WATER_BASIC
+  float foamBlend = 0.0;
+  #else
   float foamFar;
   // The surf where the waves break on a shore (waterShoreFoam), as the Water's.
   float shoreFoam = waterShoreFoam(wave.shoreDepth, wave.shoreWidth, wave.shoreAlign, p, texel);
@@ -648,6 +659,7 @@ vec4 scenerySeaSurfaceOf(ScenerySeaWave wave, vec2 p, float texel, vec3 dir, flo
     #endif
   }
   surface = waterFoamOver(surface, uFoamColor * mix(night, 1.0, uFoamLook.z), normal, foamOpacity, foamSky, uSunColor * glint);
+  #endif
   // Lit as the sky the camera sees is (its daylight, its reflection): far round the Earth,
   // where the sun has set, dark as by night (skyDayFrom).
   surface.rgb *= skyDayFrom(globeCameraLook(), wave.up);

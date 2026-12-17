@@ -177,6 +177,40 @@ const StageStory = ({
   </World>
 );
 
+type BasicSeaArgs = {
+  opticsColor: string;
+  opticsClarity: number;
+  windSpeed: number;
+  sunAzimuth: number;
+  sunElevation: number;
+} & SceneryReliefBaseArgs &
+  ProgressArgs;
+
+const BasicSeaStory = ({
+  opticsColor,
+  opticsClarity,
+  windSpeed,
+  sunAzimuth,
+  sunElevation,
+  reliefBaseDepth,
+}: BasicSeaArgs) => (
+  <World frame={demoFrame}>
+    <Scenery
+      sun={{ azimuth: sunAzimuth, elevation: sunElevation }}
+      onProgress={reportSceneryProgress}
+    >
+      <ScenerySea
+        level={0}
+        depth={DEPTH}
+        quality="basic"
+        optics={waterOpticsFromArgs(opticsColor, opticsClarity)}
+        windSpeed={windSpeed}
+      />
+    </Scenery>
+    <SceneryGlobalRelief depth={DEPTH} baseDepth={reliefBaseDepth} />
+  </World>
+);
+
 type TimelapseArgs = {
   playing: boolean;
   speed: number;
@@ -409,6 +443,60 @@ export const Stage: StoryObj<StageArgs> = {
       if: { arg: 'relief' },
     },
     ...sceneryReliefBaseArgTypes('relief'),
+  },
+};
+
+/**
+ * The sea as seen from space (`<ScenerySea quality="basic">`): no waves, no foam, nothing
+ * baked a frame. A flat surface reflects the sky and the sun, its glint (the sunglint) as broad
+ * as the wind's waves make it, over the water down to the seabed, which the water's look
+ * (`opticsColor`, `opticsClarity`) shows through in the shallows. The whole Earth from some
+ * 20 000 km, over the global demo relief: zoom in to fly down to the field. Move the sun
+ * (`sunAzimuth`, `sunElevation`) to move its glint, and raise `windSpeed` to widen it.
+ */
+export const BasicSea: StoryObj<BasicSeaArgs> = {
+  render: args => <BasicSeaStory {...args} />,
+  parameters: {
+    far: 50000000,
+    cameraPosition: [0, 14000000, 14000000],
+    // The Earth's centre, so the globe sits in the middle and the controls orbit it.
+    cameraTarget: [0, -6371000, 0],
+  },
+  args: {
+    ...sceneryProgressArgs,
+    opticsColor: waterOpticsArgsOf('realistic').color,
+    opticsClarity: waterOpticsArgsOf('realistic').clarity,
+    windSpeed: DEFAULT_WATER_WIND_SPEED,
+    sunAzimuth: 180,
+    sunElevation: 40,
+    ...sceneryReliefBaseArgs,
+  },
+  argTypes: {
+    ...sceneryHiddenArgTypes(sceneryProgressArgs),
+    opticsColor: waterColorArgType('Sea'),
+    opticsClarity: waterClarityArgType('Sea'),
+    windSpeed: range(
+      0,
+      25,
+      0.5,
+      'Sea',
+      'The wind, in m/s (`windSpeed`): no waves are drawn, but the rougher sea it raises widens the sun\u2019s glint.',
+    ),
+    sunAzimuth: range(
+      0,
+      360,
+      1,
+      'Sun',
+      'Compass bearing of the sun over the field, in degrees (`sun.azimuth`): 180 is due south.',
+    ),
+    sunElevation: range(
+      -30,
+      90,
+      0.5,
+      'Sun',
+      'Degrees above the horizon over the field (`sun.elevation`).',
+    ),
+    ...sceneryReliefBaseArgTypes(),
   },
 };
 

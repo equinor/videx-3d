@@ -61,6 +61,8 @@ void main() {
   vec4 worldPos = modelMatrix * vec4(position, 1.0);
   vSurfaceXZ = worldPos.xz; // capture before displacement
 
+  // None on a basic sea (WATER_BASIC): it is drawn flat, its layers never baked.
+  #ifndef WATER_BASIC
   if(uDisplacement > 0.0) {
     // Each layer by its share left in the still water's depth here (seaShallowFactors), as the
     // fragments read the waves and floating objects ride them: they die out toward a shore,
@@ -70,6 +72,7 @@ void main() {
     vec4 shallow = seaShallowFactors(waterBodyFloorAt(vec3(worldPos.x, uWaterBody.w, worldPos.z)), limit);
     worldPos.y += uDisplacement * seaHeight(worldPos.xz, SEA_DISPLACE_LAST, shallow);
   }
+  #endif
 
   vWorldPosition = worldPos.xyz;
 

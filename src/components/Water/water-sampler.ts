@@ -136,10 +136,7 @@ export function createWaterSampler(
         x = at.x;
         z = at.z;
       }
-      return (
-        level +
-        material.seaState.heightAtDepth(x, z, depth, material.shoreBreakDepth)
-      );
+      return level + material.waveHeightAt(x, z, depth);
     },
     get significantHeight(): number {
       return material.significantHeight;

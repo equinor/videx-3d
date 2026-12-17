@@ -24,7 +24,8 @@ GPU. The `Water`, the `Scenery`'s sea and a `ZoneStack`'s water draw it
 - **The layers**: `medium` tiles of 2011, 307, 47 and 7.3 m (`SEA_LAYERS_MEDIUM`), each turned
   by the golden angle, each holding the waves on its own grid, k = R·(2π/size)·(n, m), in its
   band of wavenumbers, up to 4 texels a wavelength of a 128² tile. A layer tiles exactly.
-  `WATER_QUALITY` (`WaterQualitySpec`): `low` the three long layers at 64², `high` `medium` and the
+  `WATER_QUALITY` (`WaterQualitySpec`): `basic` `low`'s layers, never baked nor read (only
+  their statistics, for the flat surface's roughness: see water.md), `low` the three long layers at 64², `high` `medium` and the
   detail octave, `ultra` `high` with 768 waves a layer (its 256² tiles with 384 waves until
   2026-11-18 widened each band fourfold for 1.5 times the waves: a missing octave between the
   layers, fewer and stronger waves, a smoother and more regular sea than `high`'s). `high` and

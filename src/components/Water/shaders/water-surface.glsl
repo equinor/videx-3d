@@ -284,13 +284,18 @@ vec3 waterWaves(vec2 p, float flatness, float depth, out vec2 slope, out float h
   #endif
   total += detailGain2 * limit * limit * uSeaLayerStats[SEA_FINEST].x;
   float detail = 1.0 - flatness;
+  // A basic sea (WATER_BASIC) is drawn everywhere as every sea is far off: flat, all its slopes
+  // the roughness. Its layers are neither baked nor read.
+  #ifndef WATER_BASIC
   if(detail <= 0.001) {
+  #endif
     slope = vec2(0.0);
     height = 0.0;
     crest = vec2(0.5);
     rough = total * s2 + uSeaResidual;
     waterRoughMean = rough;
     return vec3(0.0, 1.0, 0.0);
+  #ifndef WATER_BASIC
   }
   vec2 wind = uWindDirection / max(length(uWindDirection), 1e-6);
   // The weather's gusts and slicks roughen and calm the short waves: what no layer draws by
@@ -420,6 +425,7 @@ vec3 waterWaves(vec2 p, float flatness, float depth, out vec2 slope, out float h
   waterCrestUnresolved = sqrt(clamp(1.0 - keptZ * keptFade, 0.0, 1.0));
   crest = clamp(0.5 + vec2(zCrest, zDetail) / (2.0 * WATER_CREST_SPAN), 0.0, 1.0);
   return normalize(vec3(-slope.x, 1.0, -slope.y));
+  #endif
 }
 
 // The share of light water reflects at `c`, the cosine of the angle of incidence on the air

@@ -531,9 +531,9 @@ const meta = {
     waterLevel: { ...range(-500, 500, 10), table: { category: 'Surface' } },
     quality: {
       control: { type: 'select' },
-      options: ['low', 'medium', 'high', 'ultra'],
+      options: ['basic', 'low', 'medium', 'high', 'ultra'],
       description:
-        'How much of the sea state’s waves it draws (`WATER_QUALITY`); `medium` for a mid-range laptop.',
+        'How much of the sea state’s waves it draws (`WATER_QUALITY`); `medium` for a mid-range laptop, `basic` none: a flat sea, as seen from space (the sky’s reflection and the sun’s glint over its water, no waves, no foam).',
       table: { category: 'Surface' },
     },
     detailOctaves: { ...range(1, 8, 1), table: { category: 'Surface' } },

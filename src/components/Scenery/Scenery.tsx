@@ -1026,8 +1026,7 @@ export const Scenery = ({
       chartedSeaHeights({
         globe: material.globe,
         charts: material.seaCharts,
-        heightAt: (x, z, depth) =>
-          water.seaState.heightAtDepth(x, z, depth, water.shoreBreakDepth),
+        heightAt: (x, z, depth) => water.waveHeightAt(x, z, depth),
         depthAt: depthUnder,
       }),
     );

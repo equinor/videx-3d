@@ -77,11 +77,14 @@ export type WaterProps = CommonComponentProps &
      */
     bedGeometry?: BufferGeometry;
     /**
-     * How much of the sea it draws: `low` three coarse layers, the mean's roughness everywhere
-     * (no gusts or slicks) and no light through the crests; `medium` (the default, sized for a
-     * mid-range laptop) four layers; `high` the detail octave below them, the sun's glitter,
-     * the whitecaps' life and the waves filtered along the view (sharper toward the horizon);
-     * `ultra` three times the waves a layer (`WATER_QUALITY`, `WATER_QUALITY_DEFINES`).
+     * How much of the sea it draws: `basic` no waves, the sea as seen from space (flat, the
+     * sky's reflection and the sun's glint over its water: no foam, no displacement, floating
+     * objects ride it level, nothing baked a frame); `low` three coarse layers, the mean's
+     * roughness everywhere (no gusts or slicks) and no light through the crests; `medium` (the
+     * default, sized for a mid-range laptop) four layers; `high` the detail octave below them,
+     * the sun's glitter, the whitecaps' life and the waves filtered along the view (sharper
+     * toward the horizon); `ultra` three times the waves a layer (`WATER_QUALITY`,
+     * `WATER_QUALITY_DEFINES`).
      * ⚠️ Compile-time: another quality is another material.
      */
     quality?: WaterQuality;

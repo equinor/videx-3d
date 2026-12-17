@@ -112,7 +112,8 @@ const DEFAULT_WATER_SHORE_FOAM_FADE = 0.3;
 
 export type WaterMaterialParameters = ShaderMaterialParameters & {
   /**
-   * How much of the sea's waves it draws ({@link WaterQuality}). Default `'medium'`.
+   * How much of the sea's waves it draws ({@link WaterQuality}). Default `'medium'`; `'basic'`
+   * none, the sea as from space.
    * ⚠️ Read at construction: another quality is another material.
    */
   quality?: WaterQuality;
@@ -381,9 +382,11 @@ const WATER_SUN_COLOR = new Color('#fff6e0');
 
 /**
  * How much of the sun's glitter each quality draws by default ({@link WaterMaterial.sparkle}):
- * none on low and medium, where its cost (about 5 % of the sea) is not spent unasked.
+ * none on low and medium, where its cost (about 5 % of the sea) is not spent unasked. Never on
+ * basic, which draws no waves.
  */
 export const WATER_SPARKLE_DEFAULT: Record<WaterQuality, number> = {
+  basic: 0,
   low: 0,
   medium: 0,
   high: 1,
@@ -392,9 +395,11 @@ export const WATER_SPARKLE_DEFAULT: Record<WaterQuality, number> = {
 
 /**
  * Whether each quality draws the whitecaps' life by default ({@link WaterMaterial.foamLife}):
- * from high up, where its pass (the waves read over a square about the camera) is spent.
+ * from high up, where its pass (the waves read over a square about the camera) is spent. Never
+ * on basic, which draws no foam.
  */
 export const WATER_FOAM_LIFE_DEFAULT: Record<WaterQuality, boolean> = {
+  basic: false,
   low: false,
   medium: false,
   high: true,
@@ -406,9 +411,13 @@ export const WATER_FOAM_LIFE_DEFAULT: Record<WaterQuality, boolean> = {
  * gusts and slicks (an even roughness, the mean's: {@link WaterMaterial.gusts} is not drawn),
  * the light through the crests ({@link WaterMaterial.crestLight}) and, in a `Scenery`'s sea,
  * the sky's twilight and the sun's halo in its reflection (the sky's gradient alone, in the
- * daylight where the camera is).
+ * daylight where the camera is). `basic` (`WATER_BASIC`): the waves themselves, as every
+ * quality draws the sea far off: a flat surface reflecting the sky (in full) and the sun's
+ * glint, widened by the waves' mean slope variance, over its water; no foam of any kind, no
+ * displacement, and neither gusts nor crest light.
  */
 export const WATER_QUALITY_DEFINES: Record<WaterQuality, readonly string[]> = {
+  basic: ['WATER_BASIC', 'WATER_NO_GUSTS', 'WATER_NO_CREST_LIGHT'],
   low: ['WATER_NO_GUSTS', 'WATER_NO_CREST_LIGHT', 'WATER_PLAIN_SKY'],
   medium: [],
   high: [],
@@ -441,6 +450,7 @@ export const WATER_SHADING_DEFINES = [
   'WATER_NO_GUSTS',
   'WATER_NO_CREST_LIGHT',
   'WATER_PLAIN_SKY',
+  'WATER_BASIC',
 ] as const;
 // The defines the scene's sky sets (setSky).
 const WATER_SKY_DEFINES = [
@@ -753,6 +763,24 @@ export class WaterMaterial extends ShaderMaterial {
   }
 
   /**
+   * Whether it draws the sea flat, as from space (`quality` `'basic'`): no waves, no foam, its
+   * layers never baked; floating objects ride it level ({@link waveHeightAt}).
+   */
+  get basic(): boolean {
+    return this.quality === 'basic';
+  }
+
+  /**
+   * The waves' height at `x`, `z` of the wave plane over still water `depth` deep
+   * (`SeaState.heightAtDepth`, cut by {@link shoreBreakDepth}): what floating objects ride.
+   * 0 on a {@link basic} sea, which is drawn flat.
+   */
+  waveHeightAt(x: number, z: number, depth: number): number {
+    if (this.basic) return 0;
+    return this.seaState.heightAtDepth(x, z, depth, this.shoreBreakDepth);
+  }
+
+  /**
    * The weather's sea (`WeatherSea`, `useWeatherSea`) to draw instead of its own, or null for
    * its own: all the seas under a weather that take its wind and swells draw one sea, on its
    * clock, baked once a frame. Its own wind, swells and wave height are then not the sea's:
@@ -912,6 +940,9 @@ export class WaterMaterial extends ShaderMaterial {
    * a `Scenery`), runs it a step about there, ahead of it the way it looks (`ahead`, in the wave
    * plane, as long as the look is level: `SeaFoamStep.ahead`); without it (or a camera) it is
    * not drawn.
+   *
+   * A {@link basic} sea bakes nothing: only its waves' statistics, which roughen its flat
+   * surface, are taken.
    */
   renderWaves(
     renderer: WebGLRenderer,
@@ -920,23 +951,26 @@ export class WaterMaterial extends ShaderMaterial {
     at?: { x: number; y: number } | null,
     ahead?: { x: number; y: number } | null,
   ): void {
-    const pixel =
-      camera && distance !== undefined
-        ? pixelSpan(renderer, camera, Math.abs(distance)) *
-          SEA_BAKE_PIXEL_MARGIN
-        : 0;
     this.syncSea();
-    const layers = this.seaState.layers;
-    const drawn = pixel > 0 ? (i: number) => layers[i].size > pixel : undefined;
     const shared = this._drawsShared ? this._sea : null;
-    if (shared) {
-      // Baked once a frame for every sea drawing it; its input is the weather's.
-      shared.bake(renderer, this.quality, drawn);
-      if (this._seaRevision !== shared.revision) {
-        this._seaRevision = shared.revision;
-        this.updateSeaRatios();
-      }
-    } else this._ownBake.update(renderer, this._ownState.layerTables(), drawn);
+    // A basic sea is drawn flat: its layers are never read, so never baked.
+    if (!this.basic) {
+      const pixel =
+        camera && distance !== undefined
+          ? pixelSpan(renderer, camera, Math.abs(distance)) *
+            SEA_BAKE_PIXEL_MARGIN
+          : 0;
+      const layers = this.seaState.layers;
+      const drawn =
+        pixel > 0 ? (i: number) => layers[i].size > pixel : undefined;
+      // Shared, baked once a frame for every sea drawing it; its input is the weather's.
+      if (shared) shared.bake(renderer, this.quality, drawn);
+      else this._ownBake.update(renderer, this._ownState.layerTables(), drawn);
+    }
+    if (shared && this._seaRevision !== shared.revision) {
+      this._seaRevision = shared.revision;
+      this.updateSeaRatios();
+    }
     const stats = this.seaState.stats();
     const ripples = Math.max(this._waveTuning.ripples ?? 1, 0);
     const layerStats = this.uniforms.uSeaLayerStats.value as Vector2[];
@@ -989,13 +1023,14 @@ export class WaterMaterial extends ShaderMaterial {
    * downwind and fading, the old foam gathered by the wind into streaks, in a square about the
    * camera run a step each frame ({@link renderWaves}, `SeaFoamLife`). A pass reading the waves
    * over 512² texels, so null takes its quality's ({@link WATER_FOAM_LIFE_DEFAULT}: high and
-   * ultra). Turning it on or off compiles it again.
+   * ultra). Never on a {@link basic} sea. Turning it on or off compiles it again.
    */
   get foamLife(): boolean {
     return 'WATER_FOAM_LIFE' in this.defines;
   }
   set foamLife(value: boolean | null) {
-    const on = value ?? WATER_FOAM_LIFE_DEFAULT[this.quality] ?? false;
+    const on =
+      !this.basic && (value ?? WATER_FOAM_LIFE_DEFAULT[this.quality] ?? false);
     if (on === this.foamLife) return;
     if (on) this.defines.WATER_FOAM_LIFE = '';
     else {
@@ -1496,16 +1531,15 @@ export class WaterMaterial extends ShaderMaterial {
    * small to draw, where a pixel holds few of them (the same mean). 0 for none, which compiles
    * it out (about 5 % of the sea where it is drawn); 1 as modelled; more for more of it. Null
    * for its quality's ({@link WATER_SPARKLE_DEFAULT}: none on low and medium, 1 on high and
-   * ultra). Turning it on or off compiles it again.
+   * ultra). Never on a {@link basic} sea. Turning it on or off compiles it again.
    */
   get sparkle(): number {
     return this.uniforms.uSparkle.value;
   }
   set sparkle(value: number | null) {
-    const amount = Math.max(
-      value ?? WATER_SPARKLE_DEFAULT[this.quality] ?? 0,
-      0,
-    );
+    const amount = this.basic
+      ? 0
+      : Math.max(value ?? WATER_SPARKLE_DEFAULT[this.quality] ?? 0, 0);
     this.uniforms.uSparkle.value = amount;
     const on = amount > 0;
     if (on === 'WATER_SPARKLE' in this.defines) return;

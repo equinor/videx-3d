@@ -70,11 +70,14 @@ void main() {
   // to the anchored sea bed (0). Uses the SAME height as the surface shader
   // (seaHeight in sea-layers.glsl, by the same depth's factors) so the wall top
   // resolves to the identical world position as the surface edge — keeping the rim sealed.
+  // Level on a basic sea (WATER_BASIC), as its surface is.
+  #ifndef WATER_BASIC
   if(uDisplacement > 0.0 && wallHeight > 0.0) {
     float limit;
     vec4 shallow = seaShallowFactors(waterBodyFloorAt(vec3(worldPos.x, uWaterBody.w, worldPos.z)), limit);
     worldPos.y += uDisplacement * seaHeight(worldPos.xz, SEA_DISPLACE_LAST, shallow) * wallHeight;
   }
+  #endif
 
   vWorldPosition = worldPos.xyz;
 

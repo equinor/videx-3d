@@ -637,9 +637,9 @@ const meta = {
     quality: {
       table: { category: 'Bench' },
       control: { type: 'inline-radio' },
-      options: ['low', 'medium', 'high', 'ultra'],
+      options: ['basic', 'low', 'medium', 'high', 'ultra'],
       description:
-        'The sea’s `quality` (`WATER_QUALITY`, `WATER_QUALITY_DEFINES`): LOW three coarse layers, no gusts or slicks, no crest light, the sky’s gradient alone in the reflection; MEDIUM four layers, down to 0.23 m waves; HIGH ripples below that, to about 4 cm, the sun’s glitter, the whitecaps’ life and the waves filtered along the view (4×); ULTRA three times the waves a layer, filtered 8×.',
+        'The sea’s `quality` (`WATER_QUALITY`, `WATER_QUALITY_DEFINES`): BASIC no waves, the sea as from space, flat, the sky’s reflection and the sun’s glint (widened by the waves’ mean roughness) over its water, no foam, nothing baked; LOW three coarse layers, no gusts or slicks, no crest light, the sky’s gradient alone in the reflection; MEDIUM four layers, down to 0.23 m waves; HIGH ripples below that, to about 4 cm, the sun’s glitter, the whitecaps’ life and the waves filtered along the view (4×); ULTRA three times the waves a layer, filtered 8×.',
     },
     opticsColor: waterColorArgType('Bench'),
     opticsClarity: waterClarityArgType('Bench'),

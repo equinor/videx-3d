@@ -468,8 +468,10 @@ export type ScenerySeaProps = ScenerySeaWater & {
   /**
    * How much of the sea it draws, as `Water`'s `quality` (`WATER_QUALITY`,
    * `WATER_QUALITY_DEFINES`); at `low` its reflection takes the sky's gradient alone, without
-   * the twilight's glow or the sun's halo. Default `'medium'`, sized for a mid-range laptop's
-   * integrated GPU.
+   * the twilight's glow or the sun's halo; at `basic` no waves at all, the sea as seen from
+   * space: flat, the sky's reflection and the sun's glint (as broad as the wind's waves make
+   * it) over its water, no foam, nothing baked a frame. Default `'medium'`, sized for a
+   * mid-range laptop's integrated GPU.
    */
   quality?: WaterQuality;
 };
