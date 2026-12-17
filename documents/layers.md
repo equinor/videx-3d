@@ -498,12 +498,15 @@ geographic square (`GeoTileLayerSource.perSquare`), `water` `'clear'` by default
   in 50–230 ms on the worker, the field's in under 5 ms.
 - **Too much for one square** (`overflow`): draped, such a square is drawn as its four children
   instead, each built and drawn from it until it is, theirs in turn, down to 4 levels deeper
-  (`SquareContents.refineInto`, the source's `split`; `GeoTileContent.overflow`). Until
-  2026-12-17 its smallest features were simply missing: from afar, where the layer follows the
-  relief's overview's coarse squares, every country of Europe but Russia, the rest coming and
-  going with the zoom. Natural Earth's world (1 955 features) fits at 5.6° squares over Europe,
-  depth 5; from 14 000 to 30 000 km the layer then draws 75–79 squares, depths 2 to 5, in 171–175
-  slots.
+  (`SquareContents.refineInto`, the source's `split`; `GeoTileContent.overflow`). Flat, on tiles
+  of its own (no relief under it, or `drape` off), such a tile is split as one whose error shows,
+  drawn until its children are in, while its texels show wider than a sixteenth of `texelPixels`:
+  the same 4 levels deeper than its size on screen asks. Until 2026-12-17 its smallest features
+  were simply missing: from afar, where a draped layer follows the relief's overview's coarse
+  squares, every country of Europe but Russia, the rest coming and going with the zoom; flat, a
+  third of the tiles over Europe from 5 000 km. Natural Earth's world (1 955 features) fits at
+  5.6° squares over Europe, depth 5; from 14 000 to 30 000 km the draped layer then draws 75–79
+  squares, depths 2 to 5, in 171–175 slots.
 - **Draped** (`drape`, on a relief, following nothing given): drawn on the relief's own squares,
   a draw each, as the graticule is ([On the relief](#on-the-relief-drape)): each square's cells
   built as it is first drawn, nearest first, a few at a time, and kept per square

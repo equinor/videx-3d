@@ -86,7 +86,8 @@ export type GeoTileContent = {
   empty: boolean;
   /**
    * some of what lies over it was left out, too much for one tile. Made per square (`perSquare`),
-   * its four children are drawn instead, each made and drawn from this until it is
+   * its four children are drawn instead, each made and drawn from this until it is; on tiles of the
+   * layer's own, it is split as the view would split a finer one
    */
   overflow?: boolean;
 };

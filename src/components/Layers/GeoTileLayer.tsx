@@ -872,11 +872,13 @@ export const GeoTileLayer = ({
       followedWants: [] as { key: number; priority: number }[],
       wantPool: [] as { key: number; priority: number }[],
       ownUsed: [] as number[],
-      // Its own choice's: the tiles' records (`info`, differing in `leaf` alone) and what the
-      // quadtree chooses in.
+      // Its own choice's: the tiles' records (`info`: a tile, a leaf, one always split) and what
+      // the quadtree chooses in.
       infos: {
         inner: { error: 0, minY: 0, maxY: 0, leaf: false },
         leaf: { error: 0, minY: 0, maxY: 0, leaf: true },
+        // Its content holding too much for one tile: an error that always shows, so it is split.
+        overflow: { error: Infinity, minY: 0, maxY: 0, leaf: false },
       },
       quadtree: new QuadtreeScratch(),
     };
@@ -1419,17 +1421,19 @@ export const GeoTileLayer = ({
         } else view.chosen.want = NO_WANTS;
       } else {
         const coarsest = fallbackPixels ?? 4 * texelPixels;
+        // A tile's texels across on screen, in pixels, at its nearest point.
+        const texelShown = (key: number) =>
+          (geoTileWidth(globe, key) / size) *
+          perUnit(view.bounds.distance(key, camera.position));
         // Too coarse to draw: shallower than `minDepth`, or its texels wider on screen than
         // `fallbackPixels`. Such a tile is never waited for: it is passed through as if in,
         // so the choice goes straight to the detail the view needs.
         const tooCoarse = (key: number) =>
-          tileDepth(key) < minDepth ||
-          (geoTileWidth(globe, key) / size) *
-            perUnit(view.bounds.distance(key, camera.position)) >
-            coarsest;
+          tileDepth(key) < minDepth || texelShown(key) > coarsest;
         const infos = view.chosen.infos;
         infos.inner.minY = infos.inner.maxY = y;
         infos.leaf.minY = infos.leaf.maxY = y;
+        infos.overflow.minY = infos.overflow.maxY = y;
         const selection = selectQuadtreeTiles({
           eye: [0, y, 0],
           reach: layout.seen,
@@ -1437,7 +1441,7 @@ export const GeoTileLayer = ({
           pixelError: 1,
           cellPixels: { cells: size, pixels: texelPixels },
           maxDepth,
-          // Two records, kept: they differ in `leaf` alone.
+          // Three records, kept: a leaf, a tile split by its size on screen, and one always split.
           info: key => {
             const deepest = tileDepth(key) >= maxDepth;
             // Drawn from its shader alone: always in, split by its size on screen alone.
@@ -1447,6 +1451,14 @@ export const GeoTileLayer = ({
               if (!tooCoarse(key)) return undefined;
               return deepest ? infos.leaf : infos.inner;
             }
+            // Holding too much for one tile (some of what lies over it left out): split, its
+            // children drawn once in, up to SPLIT_LEVELS deeper than its size on screen asks.
+            if (
+              tile.overflow &&
+              !deepest &&
+              texelShown(key) * 2 ** SPLIT_LEVELS > texelPixels
+            )
+              return infos.overflow;
             return tile.leaf || tile.empty || deepest
               ? infos.leaf
               : infos.inner;
