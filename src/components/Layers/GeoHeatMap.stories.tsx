@@ -18,9 +18,6 @@ import { orderControls } from '../../storybook/components/order-controls';
 import {
   reportReliefProgress,
   SCENERY_DEMO_RELIEF_LAYERS,
-  sceneryReliefBaseArgs,
-  sceneryReliefBaseArgTypes,
-  type SceneryReliefBaseArgs,
 } from '../../storybook/components/scenery-controls';
 import { demoFrame } from '../../storybook/data/demo-crs';
 import { Canvas3dDecorator } from '../../storybook/decorators/canvas-3d-decorator';
@@ -99,10 +96,10 @@ type HeatMapArgs = {
   heatFlowKriged: boolean;
   contours: 'off' | 'lines' | 'labels';
   contourInterval: number;
-} & SceneryReliefBaseArgs;
+};
 
 const HeatMapStory = (args: HeatMapArgs) => {
-  const { scenery, relief, reliefBaseDepth, drape, height } = args;
+  const { scenery, relief, drape, height } = args;
   const sediments = useDemoSediments(args.sediments);
   const heatFlow = useDemoHeatFlow(args.heatFlow);
   const kriged = useDemoKrigedHeatFlow(args.heatFlowKriged);
@@ -205,7 +202,6 @@ const HeatMapStory = (args: HeatMapArgs) => {
             layers={relief ? SCENERY_DEMO_RELIEF_LAYERS : []}
             depth={DEPTH}
             color={{ ramp: 'terrain' }}
-            baseDepth={reliefBaseDepth}
             onProgress={reportReliefProgress}
           />
         )}
@@ -308,7 +304,6 @@ const meta = {
       args: {
         scenery: true,
         relief: true,
-        ...sceneryReliefBaseArgs,
         drape: true,
         height: 0,
         legend: true,
@@ -344,10 +339,6 @@ const meta = {
         relief: {
           description:
             'The relief (`GeoRelief`), which the layers lie on (`drape`).',
-          table: { category: 'Scene' },
-        },
-        reliefBaseDepth: {
-          ...sceneryReliefBaseArgTypes('relief').reliefBaseDepth,
           table: { category: 'Scene' },
         },
         drape: {

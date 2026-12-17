@@ -4,9 +4,6 @@ import type { Anchor } from '../../../common/anchor';
 import {
   reportReliefProgress,
   SCENERY_DEMO_RELIEF_LAYERS,
-  sceneryReliefBaseArgs,
-  sceneryReliefBaseArgTypes,
-  type SceneryReliefBaseArgs,
 } from '../../../storybook/components/scenery-controls';
 import { demoFrame } from '../../../storybook/data/demo-crs';
 import { Canvas3dDecorator } from '../../../storybook/decorators/canvas-3d-decorator';
@@ -113,7 +110,7 @@ type MinimapArgs = Omit<
   readoutAnchor: Anchor;
   controlsAnchor: Anchor;
   controlsDirection: 'row' | 'column';
-} & SceneryReliefBaseArgs;
+};
 
 const zoomIndex = (zoom: MinimapArgs['zoom']): MinimapZoom =>
   zoom === 'auto' ? 'auto' : STORY_ZOOMS.indexOf(parseInt(zoom) * 1000);
@@ -142,7 +139,6 @@ const MinimapStory = ({
   controlsAnchor,
   controlsDirection,
   zoneOutline,
-  reliefBaseDepth,
   ...args
 }: MinimapArgs) => {
   // The buttons, the wheel and the compass change these too: keep them, but follow the controls.
@@ -165,7 +161,6 @@ const MinimapStory = ({
           layers={layers}
           depth={DEPTH}
           color={{ ramp: 'terrain' }}
-          baseDepth={reliefBaseDepth}
           onProgress={reportReliefProgress}
         />
         <Overlay>
@@ -262,7 +257,6 @@ const meta = {
     {
       args: {
         layerIds: LAYERS.map(layer => layer.id),
-        ...sceneryReliefBaseArgs,
         mode: 'shaded',
         orientation: 'north-up',
         center: 'camera',
@@ -306,10 +300,6 @@ const meta = {
           options: LAYERS.map(layer => layer.id),
           description:
             'The reliefs it merges, coarse to fine, as a `GeoRelief` merges its `layers`.',
-          table: { category: 'Data' },
-        },
-        reliefBaseDepth: {
-          ...sceneryReliefBaseArgTypes().reliefBaseDepth,
           table: { category: 'Data' },
         },
         mode: {

@@ -12,9 +12,6 @@ import { orderControls } from '../../storybook/components/order-controls';
 import {
   reportReliefProgress,
   SCENERY_DEMO_RELIEF_LAYERS,
-  sceneryReliefBaseArgs,
-  sceneryReliefBaseArgTypes,
-  type SceneryReliefBaseArgs,
 } from '../../storybook/components/scenery-controls';
 import { demoFrame } from '../../storybook/data/demo-crs';
 import { Canvas3dDecorator } from '../../storybook/decorators/canvas-3d-decorator';
@@ -70,7 +67,7 @@ type VectorArgs = {
   rotation: number;
   spacing: number;
   priority: 'surface first' | 'data order';
-} & SceneryReliefBaseArgs;
+};
 
 // A facility's shape by what it is: onshore and landfalls squares, floaters triangles, subsea
 // structures crosses, templates circles, the rest at the surface diamonds.
@@ -89,7 +86,6 @@ const rankOf = ({ kind, surface }: DemoFacility) =>
 const VectorStory = ({
   relief,
   sea,
-  reliefBaseDepth,
   drape,
   height,
   water,
@@ -180,7 +176,6 @@ const VectorStory = ({
             layers={layers}
             depth={DEPTH}
             color={{ ramp: 'terrain' }}
-            baseDepth={reliefBaseDepth}
             onProgress={reportReliefProgress}
           />
           {lines && (
@@ -237,7 +232,6 @@ const meta = {
       args: {
         relief: true,
         sea: true,
-        ...sceneryReliefBaseArgs,
         drape: true,
         height: 0,
         water: 'clear',
@@ -267,10 +261,6 @@ const meta = {
         sea: {
           description:
             'The sea\u2019s water (`ScenerySea`\u2019s `water`): off, the seabed lies dry and in plain view.',
-          table: { category: 'Scene' },
-        },
-        reliefBaseDepth: {
-          ...sceneryReliefBaseArgTypes('relief').reliefBaseDepth,
           table: { category: 'Scene' },
         },
         drape: {

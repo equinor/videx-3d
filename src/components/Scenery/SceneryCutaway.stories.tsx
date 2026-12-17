@@ -59,7 +59,6 @@ const CutawayStory = ({
   cutawayHandle,
   onCutawayOffset,
   relief,
-  reliefBaseDepth,
 }: CutawayArgs) => (
   <World frame={demoFrame}>
     <Scenery onProgress={reportSceneryProgress}>
@@ -77,11 +76,7 @@ const CutawayStory = ({
         />
       )}
     </Scenery>
-    <SceneryGlobalRelief
-      depth={DEPTH}
-      flat={!relief}
-      baseDepth={reliefBaseDepth}
-    />
+    <SceneryGlobalRelief depth={DEPTH} flat={!relief} />
     <SceneryDemoField reservoir />
   </World>
 );

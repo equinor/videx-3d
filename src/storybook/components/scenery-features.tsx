@@ -96,7 +96,8 @@ const NO_RELIEF_LAYERS: ReliefLayer[] = [];
 /**
  * The global demo relief alone (`SCENERY_GLOBAL_RELIEF`): the seabed of a story's sea, flat at
  * `depth` where it has no data, and the land the world over; with `flat`, the flat seabed alone.
- * Its base level `baseDepth` (`SceneryReliefBaseArgs`). In the story's `World`, inside a
+ * Its base level `baseDepth`, `GeoRelief`'s default unless a debug story sets it
+ * (`SceneryReliefBaseArgs`). In the story's `World`, inside a
  * `GeneratorsProvider` and a `DataProvider`.
  */
 export const SceneryGlobalRelief = ({

@@ -5,12 +5,7 @@ import { Vector3 } from 'three';
 import { anchorStack, anchorStyle } from '../../../common/anchor';
 import { geoFrameLonLat } from '../../../sdk/projection/geo-frame';
 import { readCameraTarget } from '../../../sdk/utils/camera';
-import {
-  SCENERY_DEMO_RELIEF_LAYERS,
-  sceneryReliefBaseArgs,
-  sceneryReliefBaseArgTypes,
-  type SceneryReliefBaseArgs,
-} from '../../../storybook/components/scenery-controls';
+import { SCENERY_DEMO_RELIEF_LAYERS } from '../../../storybook/components/scenery-controls';
 import { demoFrame } from '../../../storybook/data/demo-crs';
 import { Canvas3dDecorator } from '../../../storybook/decorators/canvas-3d-decorator';
 import { DataProviderDecorator } from '../../../storybook/decorators/data-provider-decorator';
@@ -58,15 +53,9 @@ type OverlayArgs = Pick<OverlayProps, 'inset' | 'gap'> & {
   minimap: boolean;
   altitude: boolean;
   wellMap: boolean;
-} & SceneryReliefBaseArgs;
+};
 
-const OverlayStory = ({
-  minimap,
-  altitude,
-  wellMap,
-  reliefBaseDepth,
-  ...args
-}: OverlayArgs) => {
+const OverlayStory = ({ minimap, altitude, wellMap, ...args }: OverlayArgs) => {
   const [fullMap, setFullMap] = useState(false);
   const layers = SCENERY_DEMO_RELIEF_LAYERS;
   return (
@@ -76,12 +65,7 @@ const OverlayStory = ({
           <ScenerySea level={LEVEL} depth={DEPTH} />
           <SceneryStage />
         </Scenery>
-        <GeoRelief
-          layers={layers}
-          depth={DEPTH}
-          color={{ ramp: 'terrain' }}
-          baseDepth={reliefBaseDepth}
-        />
+        <GeoRelief layers={layers} depth={DEPTH} color={{ ramp: 'terrain' }} />
         <Overlay {...args}>
           <OverlayItem anchor="top-right" id="toolbar">
             <OverlayButton
@@ -154,7 +138,6 @@ const OwnLayoutStory = ({
   altitude,
   inset = 10,
   gap = 8,
-  reliefBaseDepth,
 }: OverlayArgs) => {
   const [graticule, setGraticule] = useState(false);
   const layers = SCENERY_DEMO_RELIEF_LAYERS;
@@ -166,12 +149,7 @@ const OwnLayoutStory = ({
           <SceneryStage />
           {graticule && <GeoGraticule latLon labels />}
         </Scenery>
-        <GeoRelief
-          layers={layers}
-          depth={DEPTH}
-          color={{ ramp: 'terrain' }}
-          baseDepth={reliefBaseDepth}
-        />
+        <GeoRelief layers={layers} depth={DEPTH} color={{ ramp: 'terrain' }} />
         <CanvasHtml>
           <div
             style={{
@@ -287,7 +265,6 @@ const meta = {
       control: { type: 'range', min: 0, max: 24, step: 1 },
       description: 'Pixels between the items at one anchor.',
     },
-    ...sceneryReliefBaseArgTypes(),
   },
   args: {
     minimap: true,
@@ -295,7 +272,6 @@ const meta = {
     wellMap: true,
     inset: 10,
     gap: 8,
-    ...sceneryReliefBaseArgs,
   },
 } satisfies Meta<typeof OverlayStory>;
 

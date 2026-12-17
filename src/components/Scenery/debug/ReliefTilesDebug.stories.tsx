@@ -19,6 +19,8 @@ import {
   sceneryReliefArgs,
   SceneryReliefArgs,
   sceneryReliefArgTypes,
+  sceneryReliefBaseArgs,
+  SceneryReliefBaseArgs,
   sceneryReliefBaseArgTypes,
   sceneryReliefFromArgs,
   SCENERY_DEMO_RELIEF_LAYERS,
@@ -209,6 +211,7 @@ type ReliefTilesArgs = {
   panel: boolean;
 } & SceneryArgs &
   SceneryReliefArgs &
+  SceneryReliefBaseArgs &
   ProgressArgs;
 
 // The demo pipelines lying on the relief, as the Pipelines story lays them.
@@ -496,6 +499,7 @@ const meta = {
       args: {
         ...sceneryArgs,
         ...sceneryReliefArgs,
+        ...sceneryReliefBaseArgs,
         ...sceneryProgressArgs,
         reliefLayers: SCENERY_DEMO_RELIEF_LAYERS.map(layer => layer.id),
         reliefColor: 'ramp',

@@ -1539,17 +1539,19 @@ export function sceneryArgTypes({
 }
 
 /** Story args for the relief, a `GeoRelief` (see {@link sceneryReliefFromArgs}). */
-export type SceneryReliefArgs = SceneryReliefLookArgs &
-  SceneryReliefBaseArgs & {
-    /** the relief: the seabed (flat where no layer has data), and the demo reliefs ticked */
-    relief: boolean;
-    /** the demo reliefs merged, by id (see {@link SCENERY_DEMO_RELIEF_LAYERS}) */
-    reliefLayers: string[];
-    /** how much of what lies under the seabed it hides over the fields (`fieldOpacity`) */
-    reliefFieldOpacity: number;
-  };
+export type SceneryReliefArgs = SceneryReliefLookArgs & {
+  /** the relief: the seabed (flat where no layer has data), and the demo reliefs ticked */
+  relief: boolean;
+  /** the demo reliefs merged, by id (see {@link SCENERY_DEMO_RELIEF_LAYERS}) */
+  reliefLayers: string[];
+  /** how much of what lies under the seabed it hides over the fields (`fieldOpacity`) */
+  reliefFieldOpacity: number;
+};
 
-/** Story args for a relief's base level (`GeoRelief`'s `baseDepth`): every story drawing a relief has it. */
+/**
+ * Story args for a relief's base level (`GeoRelief`'s `baseDepth`): a debug story's control
+ * only; every other story draws its relief at `GeoRelief`'s default.
+ */
 export type SceneryReliefBaseArgs = {
   /** the depth every tile is loaded and kept down to: the least detail drawn anywhere */
   reliefBaseDepth: number;
@@ -1871,13 +1873,12 @@ export const SCENERY_GLOBAL_RELIEF: ReliefLayer[] = [
 ];
 
 /** A story's switch for the global relief alone (`SceneryGlobalRelief`): its sea's seabed. */
-export type SceneryGlobalReliefArgs = SceneryReliefBaseArgs & {
+export type SceneryGlobalReliefArgs = {
   relief: boolean;
 };
 
 export const sceneryGlobalReliefArgs: SceneryGlobalReliefArgs = {
   relief: true,
-  ...sceneryReliefBaseArgs,
 };
 
 export const sceneryGlobalReliefArgTypes: ArgTypes<SceneryGlobalReliefArgs> = {
@@ -1885,7 +1886,6 @@ export const sceneryGlobalReliefArgTypes: ArgTypes<SceneryGlobalReliefArgs> = {
     RELIEF,
     'The relief (`<GeoRelief>`), the sea\u2019s seabed: the global demo relief, land and seabed the world over, flat at the sea\u2019s depth where it has no data. Off, the flat seabed alone, at the sea\u2019s depth (a `<GeoRelief>` with no layers).',
   ),
-  ...sceneryReliefBaseArgTypes('relief'),
 };
 
 /** What each demo relief is, by id: the labels of a control of them. */
@@ -1949,7 +1949,6 @@ export const sceneryReliefArgs: SceneryReliefArgs = {
   relief: true,
   reliefLayers: SCENERY_GLOBAL_RELIEF.map(layer => layer.id),
   reliefFieldOpacity: 1,
-  ...sceneryReliefBaseArgs,
   ...sceneryReliefLookArgs,
 };
 
@@ -1983,7 +1982,6 @@ export function sceneryReliefArgTypes(
       ),
       ...(shownIf ? { if: { arg: shownIf } } : {}),
     },
-    ...sceneryReliefBaseArgTypes(shownIf),
     ...sceneryReliefLookArgTypes('relief'),
   };
 }
@@ -2002,10 +2000,11 @@ export const sceneryReliefFrame = (args: Partial<SceneryArgs>): GeoFrame =>
  * A `GeoRelief`'s props from {@link SceneryReliefArgs}: the demo reliefs ticked while `relief`
  * is on, then the story's own `local` layers, finest last (none: the flat seabed alone); its
  * progress reported to the story's progress display. A `Scenery` always has a relief: with
- * `relief` off, the story's own layers alone.
+ * `relief` off, the story's own layers alone. Its base level `GeoRelief`'s default, unless a
+ * debug story gives `reliefBaseDepth` ({@link SceneryReliefBaseArgs}).
  */
 export const sceneryReliefFromArgs = (
-  args: Partial<SceneryReliefArgs>,
+  args: Partial<SceneryReliefArgs & SceneryReliefBaseArgs>,
   local: ReliefLayer[] = [],
 ): GeoReliefProps => {
   const ticked =

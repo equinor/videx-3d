@@ -1412,7 +1412,8 @@ the data tiles brought to parity first behind a switch. Today's relief is kept, 
    limits, at the step taken and over the ground handed out, before the split margin); its
    summary in `onStats` (`picked`). And the base level is the host's (`GeoRelief`'s
    `baseDepth`, 3 by default; on the demo reliefs 42 tiles and 7 MB at 2, 170 and 27 MB at 3,
-   682 and 108 MB at 4), with a control in every relief story (`reliefBaseDepth`); a `Scenery`'s
+   682 and 108 MB at 4), with a control in every relief story (`reliefBaseDepth`; since
+   2026-12-18 in the debug stories only, the others at the default); a `Scenery`'s
    Earth map reads it no deeper than 3, its faces' detail (deeper, its 512 squares and more would
    take every slot at once). A new store starts the companion's frame over (its `init` anew):
    what it knew was the old store's tiles, which with a new base level or `slots` it would have

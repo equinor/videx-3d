@@ -12,12 +12,7 @@ import {
 import { getProjectionDefFromUtmZone } from '../../sdk/projection/crs';
 import { GeoFrame, geoFrameAt } from '../../sdk/projection/geo-frame';
 import { carryCamera } from '../../sdk/utils/camera';
-import {
-  SCENERY_DEMO_RELIEF_LAYERS,
-  sceneryReliefBaseArgs,
-  sceneryReliefBaseArgTypes,
-  type SceneryReliefBaseArgs,
-} from '../../storybook/components/scenery-controls';
+import { SCENERY_DEMO_RELIEF_LAYERS } from '../../storybook/components/scenery-controls';
 import { demoFrame } from '../../storybook/data/demo-crs';
 import { Canvas3dDecorator } from '../../storybook/decorators/canvas-3d-decorator';
 import { DataProviderDecorator } from '../../storybook/decorators/data-provider-decorator';
@@ -176,7 +171,7 @@ type SceneArgs = {
   globe: boolean;
   relief: boolean;
   fieldOpacity: number;
-} & SceneryReliefBaseArgs;
+};
 
 type SceneProps = SceneArgs & {
   anchor: Field;
@@ -191,7 +186,6 @@ const FieldsScene = ({
   globe,
   relief,
   fieldOpacity,
-  reliefBaseDepth,
   onFrameChange,
 }: SceneProps) => (
   <World
@@ -212,7 +206,6 @@ const FieldsScene = ({
         depth={DEPTH}
         color={RELIEF_COLOR}
         fieldOpacity={fieldOpacity}
-        baseDepth={reliefBaseDepth}
       />
     </SceneryGenerators>
     {fields.map(field => (
@@ -276,7 +269,6 @@ const sceneArgs: SceneArgs = {
   globe: true,
   relief: true,
   fieldOpacity: 0.6,
-  ...sceneryReliefBaseArgs,
 };
 
 const sceneArgTypes = {
@@ -296,10 +288,6 @@ const sceneArgTypes = {
     control: { type: 'range', min: 0, max: 1, step: 0.05 },
     description:
       'How much of what lies under the seabed it hides over the fields (`GeoRelief`\u2019s `fieldOpacity`): below 1 the spheres at the reservoir\u2019s depth show through.',
-    table: { category: SCENE },
-  },
-  reliefBaseDepth: {
-    ...sceneryReliefBaseArgTypes('relief').reliefBaseDepth,
     table: { category: SCENE },
   },
 } as const;

@@ -33,6 +33,9 @@ import {
   sceneryReliefArgs,
   SceneryReliefArgs,
   sceneryReliefArgTypes,
+  sceneryReliefBaseArgs,
+  SceneryReliefBaseArgs,
+  sceneryReliefBaseArgTypes,
   sceneryReliefFromArgs,
 } from '../../../storybook/components/scenery-controls';
 import {
@@ -220,6 +223,7 @@ type StageDebugArgs = {
   panel: boolean;
 } & SceneryArgs &
   SceneryReliefArgs &
+  SceneryReliefBaseArgs &
   SceneryMinimapArgs &
   ProgressArgs;
 
@@ -377,6 +381,7 @@ const meta = {
       args: {
         ...sceneryArgs,
         ...sceneryReliefArgs,
+        ...sceneryReliefBaseArgs,
         ...sceneryMinimapArgs,
         ...sceneryProgressArgs,
         longitude: VOLVE.longitude,
@@ -401,6 +406,7 @@ const meta = {
         ...sceneryArgTypes({ debug: true }),
         ...progressArgTypes,
         ...sceneryReliefArgTypes(),
+        ...sceneryReliefBaseArgTypes(),
         ...sceneryMinimapArgTypes,
         longitude: {
           control: { type: 'range', min: -180, max: 180, step: 0.01 },

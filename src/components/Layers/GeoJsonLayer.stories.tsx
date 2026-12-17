@@ -6,9 +6,6 @@ import { orderControls } from '../../storybook/components/order-controls';
 import {
   reportReliefProgress,
   SCENERY_DEMO_RELIEF_LAYERS,
-  sceneryReliefBaseArgs,
-  sceneryReliefBaseArgTypes,
-  type SceneryReliefBaseArgs,
 } from '../../storybook/components/scenery-controls';
 import { demoFrame } from '../../storybook/data/demo-crs';
 import { Canvas3dDecorator } from '../../storybook/decorators/canvas-3d-decorator';
@@ -129,7 +126,7 @@ type JsonArgs = {
   wellbores: boolean;
   pointSpacing: number;
   points: boolean;
-} & SceneryReliefBaseArgs;
+};
 
 const SodirLayers = ({
   structures,
@@ -315,7 +312,6 @@ const JsonStory = ({
   sea,
   sky,
   hideNightSideFromSpace,
-  reliefBaseDepth,
   drape,
   drapeShade,
   drapeShadeStrength,
@@ -344,7 +340,6 @@ const JsonStory = ({
             layers={layers}
             depth={DEPTH}
             color={{ ramp: 'terrain' }}
-            baseDepth={reliefBaseDepth}
             drape={{
               shade:
                 drapeShade === 'off'
@@ -414,7 +409,6 @@ const meta = {
         sea: true,
         sky: true,
         hideNightSideFromSpace: true,
-        ...sceneryReliefBaseArgs,
         drape: true,
         drapeShade: 'off',
         drapeShadeStrength: 0.5,
@@ -448,10 +442,6 @@ const meta = {
         hideNightSideFromSpace: {
           description:
             'From space, the Earth lit all round, with no night side (`Scenery`\u2019s `hideNightSideFromSpace`): from 100 km up, more of it the higher. With the sky on or off.',
-          table: { category: 'Scene' },
-        },
-        reliefBaseDepth: {
-          ...sceneryReliefBaseArgTypes('relief').reliefBaseDepth,
           table: { category: 'Scene' },
         },
         drape: {
