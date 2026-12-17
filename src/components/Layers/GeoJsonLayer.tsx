@@ -42,7 +42,7 @@ const DEFAULT_STYLE = {};
 /**
  * GeoJSON of any kind — polygons, lines and points, each a single or a multi-part geometry, in
  * one collection or not — drawn over the Earth in one layer: at the sea's level or any height over
- * it (seen from both sides, `side`), or on the relief (`drape`). Each kind has a style of its own,
+ * it (seen from above; from below too with `side` 'both'), or on the relief (`drape`). Each kind has a style of its own,
  * one for all or one per feature (`polygons`: `GeoPolygonStyle`, fills, patterns and outlines;
  * `lines`: `GeoLineStyle`, widths, casings, dashes and caps; `points`: `GeoPointStyle`, shapes),
  * and is left out with `false`. A `GeometryCollection`, and a feature with no geometry, is not

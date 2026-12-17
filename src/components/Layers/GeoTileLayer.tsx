@@ -47,7 +47,7 @@ import {
   setFrustumFromMatrix,
 } from '../../sdk/utils/depth-buffer';
 import { pixelsPerUnit } from '../../sdk/utils/lod';
-import { useScenerySea } from '../Scenery/scenery-context';
+import { useScenery, useScenerySea } from '../Scenery/scenery-context';
 import { useCameraSite } from '../../hooks/useCameraSite';
 import { dataTilesViewOf } from '../Scenery/data-tiles-view';
 import { ReliefChoiceGate } from '../Scenery/scenery-relief-gate';
@@ -258,9 +258,10 @@ export type GeoTileLayerOptions = LayerVisibility & {
   water?: 'fog' | 'clear';
   /**
    * flat: which of its faces are drawn: `'front'` seen from above, `'back'` from below, `'both'`
-   * either (from under a layer at a height, from the subsurface under one laid deeper than the
-   * ground). Draped, always its front: from under the ground the relief draws its lid. Default
-   * 'both'
+   * either. ⚠️ From above only by default: to see a layer from under it — one at a height from
+   * below, one laid deeper than the ground (a reservoir's depth, say) from the subsurface — set
+   * `'both'` (or `'back'`). Draped, always its front: from under the ground the relief draws its
+   * lid. Default 'front'
    */
   side?: GeoTileSide;
   /**
@@ -453,9 +454,10 @@ function squaresDrawn({ geometry, count }: Squares, mesh: Mesh | null) {
  *
  * Placed on the globe by latitude and longitude: inside a `Scenery`, on its globe; inside a
  * `World` alone, flat on its frame; outside both, on `frame`. Flat at `height` over the
- * sea — seen from both sides by default (`side`) — or, with `drape`, on the relief the
- * `World`'s `GeoRelief` draws. With `water` 'fog' inside a `Scenery` it is seen through the sea as
- * the seabed is. Not picked.
+ * sea — seen from above by default; from below too with `side` 'both' — or, with `drape`, on the
+ * relief the `World`'s `GeoRelief` draws. With a `Scenery` in its `World`, nothing of it shows
+ * through the Earth: what lies past the globe's horizon is left out. With `water` 'fog' inside a
+ * `Scenery` it is seen through the sea as the seabed is. Not picked.
  *
  * See `documents/layers.md`.
  *
@@ -473,7 +475,7 @@ export const GeoTileLayer = ({
   drape = false,
   floor,
   water = 'fog',
-  side = 'both',
+  side = 'front',
   reveal,
   opacity = 1,
   maxGround = Infinity,
@@ -503,6 +505,10 @@ export const GeoTileLayer = ({
   const cameraSite = useCameraSite();
   const scenery = water === 'fog' && scenerySea ? scenerySea.material : null;
   const worldRelief = useWorldRelief();
+  // A Scenery about it (around it, or its sea in the World): the Earth hides what lies past its
+  // horizon, flat squares too, where no depth does (past the far plane, in the relief's overlay).
+  const sky = useScenery();
+  const occluded = !!(sky || scenerySea || worldRelief?.scenery);
   // Draped on the World's data tiles, where it has them: their draws drawn again (a mirror).
   const dataTiles = useTileSelection<DataTileSelection>(RELIEF_TILES_MAIN);
   const onData = drape && !!dataTiles;
@@ -750,6 +756,7 @@ export const GeoTileLayer = ({
       u.uGeoTileHeight.value = height;
       u.uGeoTileFloor.value = floor ?? NO_FLOOR;
       (u.uGeoTileLift.value as Vector2).set(lift, liftPerDistance);
+      u.uGeoTileOcclude.value = occluded ? 1 : 0;
     }
   }, [
     material,
@@ -759,6 +766,7 @@ export const GeoTileLayer = ({
     floor,
     lift,
     liftPerDistance,
+    occluded,
   ]);
 
   // How the frame reads the tiles: the store's (null drawn from its shader alone, every tile

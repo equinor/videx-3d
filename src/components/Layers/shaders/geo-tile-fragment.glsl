@@ -5,7 +5,8 @@
 // levels of detail, nothing drawn twice. With GEO_TILE_WATER it is seen through the sea as
 // the seabed under it is (the relief's own water: relief-fragment.glsl), and wired for the
 // OITRenderPass. Draped on the relief and drawn into its overlay (GEO_TILE_OVERLAY, DrapeOverlay),
-// which the relief composites, its depth alone first, then its colour.
+// which the relief composites, its depth alone first, then its colour. Flat, under a Scenery, what
+// lies past the globe's horizon is left out (vGeoTileSeen): no depth hides it past the far plane.
 
 #include <common>
 #include <logdepthbuf_pars_fragment>
@@ -38,6 +39,13 @@ flat varying float vGeoTileFromSlot;
 flat varying vec2 vGeoTileTexelMetres;
 // Where the pixel lies on the Earth, before the lift: for a sample of where it is.
 varying vec3 vGeoTileWorld;
+#ifndef GEO_TILE_DATA
+// Flat: how far the pixel lies on the camera's side of the globe's horizon, metres
+// (geo-tile-vertex.glsl): further past it than the slack, the Earth hides it. Draped, the relief
+// it lies on decides.
+varying float vGeoTileSeen;
+#define GEO_TILE_SEEN_SLACK 2.0
+#endif
 // Its tile's place for patterns (geoTilePlaceInto): its north-west corner, metres east (by
 // uGeoTilePlaceEast, the cosine of the anchor's latitude) and north of the layer's anchor, modulo
 // 1024 m (xy) and 2^24 m (zw); and its span along a meridian, metres.
@@ -117,6 +125,11 @@ void main() {
   #include <logdepthbuf_fragment>
   #ifdef GEO_TILE_OVERLAY
   if(uGeoTileDepthPass > 0.5) {
+    #ifndef GEO_TILE_DATA
+    // Not the nearest surface where the Earth hides it.
+    if(vGeoTileSeen < -GEO_TILE_SEEN_SLACK)
+      discard;
+    #endif
     gl_FragColor = vec4(0.0);
     return;
   }
@@ -137,6 +150,10 @@ void main() {
   // Outside the part this draw keeps: another draw's. Left after the samples, whose derivatives
   // must be taken before any pixel of a quad leaves.
   if(any(lessThan(vGeoTileLocal, vGeoTileClip.xy)) || any(greaterThanEqual(vGeoTileLocal, vGeoTileClip.zw)))
+    discard;
+  #else
+  // Past the globe's horizon: hidden by the Earth. Left after the samples, as the clip above.
+  if(vGeoTileSeen < -GEO_TILE_SEEN_SLACK)
     discard;
   #endif
   float alpha = color.a * uGeoTileOpacity;

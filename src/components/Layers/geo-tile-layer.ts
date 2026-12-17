@@ -428,7 +428,10 @@ const SIDES = { front: FrontSide, back: BackSide, both: DoubleSide } as const;
  *   `OITRenderPass`. Without one, drawn over everything see-through (`LAYERS.OVERLAY`).
  *
  * See-through, never writing depth; tested against it, so what stands in front hides it. Drawn
- * from `side` (flat; draped, always its front: from under the ground the relief draws its lid).
+ * from `side` (flat, its front by default; draped — `data` or `overlay` — always its front: from
+ * under the ground the relief draws its lid). Flat, the Earth hides what lies past its horizon while
+ * `uGeoTileOcclude` is 1 (`globeHorizonSide`): set under a `Scenery`, where nothing should show
+ * through the Earth, and no depth hides its far side past the far plane (nor in the overlay).
  */
 export function createGeoTileMaterial({
   globe,
@@ -439,7 +442,7 @@ export function createGeoTileMaterial({
   data = false,
   overlay = false,
   scenery,
-  side = 'both',
+  side = 'front',
 }: {
   globe: Globe;
   textures: GeoTileTextures;
@@ -471,6 +474,8 @@ export function createGeoTileMaterial({
     uGeoReveal: new Uniform(new Vector2(0, 1)),
     // The cosine of the patterns' anchor's latitude (`GeoTilePlaceAnchor.east`).
     uGeoTilePlaceEast: new Uniform(1),
+    // Flat: 1 while the Earth hides what lies past its horizon (geo-tile-vertex.glsl).
+    uGeoTileOcclude: new Uniform(0),
   };
   if (data) {
     defines.GEO_TILE_DATA = '';
@@ -507,7 +512,7 @@ export function createGeoTileMaterial({
     transparent: true,
     depthWrite: false,
     lights: !!scenery,
-    side: data ? FrontSide : SIDES[side],
+    side: data || overlay ? FrontSide : SIDES[side],
   });
   if (!scenery) return material;
   // Alpha is per fragment: below 1, so OITRenderPass routes it as transparent.

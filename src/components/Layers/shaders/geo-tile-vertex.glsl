@@ -4,7 +4,7 @@
 // below `uGeoTileFloor` (draped on the relief's draws: geo-tile-data-vertex.glsl). Then drawn
 // toward the camera by a lift, so the surface it lies on does not cut through it: a move of
 // the vertex, not a depth bias, so it holds with any depth buffer — linear, logarithmic or
-// reversed.
+// reversed. Under a Scenery what lies past the globe's horizon is left out (vGeoTileSeen).
 // ⚠️ Assumes the default `up` (+Y).
 
 #include <common>
@@ -20,6 +20,8 @@ uniform float uGeoTileFloor;
 uniform float uGeoTileSize;
 // How far toward the camera it is drawn: in world units, and per world unit of distance.
 uniform vec2 uGeoTileLift;
+// 1 while the globe hides what lies past its horizon (under a Scenery): see vGeoTileSeen.
+uniform float uGeoTileOcclude;
 
 // The square (geoTileOffsets): its west and east edges' longitude, its tile's blend from
 // the tile it replaces (TileTransitions: 0 that tile's look, 1 its own) and its tile's slot;
@@ -45,6 +47,11 @@ flat varying float vGeoTileFromSlot;
 flat varying vec2 vGeoTileTexelMetres;
 // Where it lies on the Earth, before the lift: for a sample of where a pixel is.
 varying vec3 vGeoTileWorld;
+// How far it lies on the camera's side of the globe's horizon, metres (globeHorizonSide, before
+// the lift): below 0, hidden by the Earth. Exact per pixel, interpolated. Past the far plane no
+// depth hides the far side of the Earth, nor in the relief's overlay at all. Large while
+// `uGeoTileOcclude` is off.
+varying float vGeoTileSeen;
 flat varying vec4 vGeoTilePlace;
 flat varying float vGeoTilePlaceSpan;
 #ifdef GEO_TILE_WATER
@@ -63,6 +70,7 @@ void main() {
   height = geoRevealHeight(height);
   vec3 world = globeGeodetic(geoTileOffset(layerTile.xy, layerTileChi, t), height);
   vGeoTileWorld = world;
+  vGeoTileSeen = uGeoTileOcclude > 0.5 ? globeHorizonSide(cameraPosition, world, height) : 1e30;
   #ifdef GEO_TILE_WATER
   vGeoTileGround = height;
   #endif

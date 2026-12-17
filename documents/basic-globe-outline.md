@@ -48,7 +48,7 @@ Facts as of 2026-12-14, which the design builds on.
 | `World` with `globe` on (`Globe`, `globe.ts`; `globe.glsl` its twin) | the Earth everything is placed on: a sphere at MSL, cut flat over the stage's disc by the sea's level plane (the cap over a 20 km disc stands about 31 m); its uniforms (`uGlobe*`) in forms safe in 32-bit floats about the disc's centre; `globeReach` (where a view meets MSL), `globeBelowHorizon` (an angle from the horizon, to ease an edge), `globeGeographic` (a point's latitude and longitude), `globeAltitude` | `globeReach` reports a miss from inside the sphere: the inner wall needs the far root. **The camera's uniforms (`Globe.setCamera`) are set only by the `Scenery`'s material** (`scenery-material.ts`): without a `Scenery` nothing sets them |
 | The `Scenery`'s background layers (`scenery-layers.ts`, `scenery-vertex.glsl`) | a fullscreen triangle on the far plane (`DEPTH_FAR_NDC`, `depth.glsl`), depth tested, blended over the layers before it while in the opaque list: shaded only where nothing nearer is drawn, so it hides nothing and costs nothing under opaque content. The view ray is rebuilt from NDC depth 0, so a far plane of 50 000 km is no trouble and nothing ends at the far plane | the `Scenery`'s own |
 | The `Scenery`'s rim glow (`scenerySurface`, `sky-gradient.glsl`) | a glow over the Earth's edge from space: `exp(−above / rimHeight)`, `above` how high the view passes over the surface, `rimHeight` never under 3 times the metres a pixel spans at the edge | meant for views passing over the edge: over the disc `above` is 0 and the glow is full (the "Death Star", 2026-12-10) |
-| `GeoTileLayer` (`GeoPolygons`, `GeoGraticule`) | per-pixel area data on geographic tiles; `transparent`, no depth write, front faces only (three's default); tiles chosen by `geoTileInView`, which leaves out tiles past the horizon; `reach: 'horizon'` chooses them past the far plane too (the graticule's) | no horizon test per pixel; from inside, not drawn (front faces only); OIT variants only with a `Scenery` (`createGeoTileMaterial`: `if (!scenery) return material`); `renderOrder` 999 (`OVER_SEA_ORDER`) without a `Scenery` |
+| `GeoTileLayer` (`GeoPolygons`, `GeoGraticule`) | per-pixel area data on geographic tiles; `transparent`, no depth write; flat, drawn from `side`, front faces only by default (`'back'`, `'both'`; draped always front); tiles chosen by `geoTileInView`, which leaves out tiles wholly past the horizon; a horizon test per pixel for flat squares (`globeHorizonSide`, set by `uGeoTileOcclude`), on with a `Scenery` (2026-12-17); `reach: 'horizon'` chooses them past the far plane too (the graticule's) | the horizon test off without a `Scenery`; from inside, not drawn unless `side` is `'back'` or `'both'` (then from outside too, the far side of a tile across the horizon showing through the orb); OIT variants only with a `Scenery` (`createGeoTileMaterial`: `if (!scenery) return material`); `renderOrder` 999 (`OVER_SEA_ORDER`) without a `Scenery` |
 | `GeoSymbols`, `GeoTubes`, `GeoTracks` | shown by height (`layerShownAt`); tubes and symbols keep their depth just inside the far plane | no horizon test: on the far side of the Earth they show through, with no opaque relief to hide them |
 | `GeoLabels` | labels past the globe's horizon face away and are not drawn | — |
 | Layers without a relief | each takes its own no-relief path, flat at its `height` (0 by default); the graticule lies at MSL (the Graticule story's "World only, no relief") | — |
@@ -184,10 +184,12 @@ Every layer works as without a relief, at its `height` (0 by default). Drawn in 
 the host's background, the orb, `SimpleGeoRelief`, then the layers (tile layers at
 `renderOrder` 999 without a `Scenery`, tubes, symbols), then labels.
 
-- **The far side, from outside:** tile layers face outward and are drawn front faces only, and
-  their tiles past the horizon are not chosen, so nothing of them shows through the orb.
-  Tubes, symbols and tracks do show through: [masking](#masking-past-the-horizon-optional)
-  hides them, for a host that wants it. Labels hide themselves.
+- **The far side, from outside:** tile layers face outward and are drawn front faces only by
+  default, and their tiles wholly past the horizon are not chosen, so nothing of them shows
+  through the orb. A layer drawn `'both'` (or `'back'`) shows the far side of a tile across the
+  horizon: wanted on a see-through orb, or hidden by [masking](#masking-past-the-horizon-optional).
+  Tubes, symbols and tracks do show through: masking hides them, for a host that wants it.
+  Labels hide themselves.
 - **Past the far plane:** tile layers with `reach: 'horizon'` (the graticule's). Tubes and
   symbols keep their depth inside the far plane, as documented with a `Scenery`; to check
   without one.
@@ -213,8 +215,8 @@ Inside is the camera below MSL (the disc's plane included). Per layer:
   `flip`).
 - **For tile layers, two ways (decided when built):** both faces always, with a uniform test per
   pixel (`gl_FrontFacing`, and for `'overhead'` above the camera's level by the camera's up),
-  so no program changes; or switching `side` while inside, which three compiles as another
-  program (`doubleSided` is in its program key): both compiled ahead.
+  so no program changes; or switching `side` (`GeoTileLayer`'s, 2026-12-16) while inside, which
+  three compiles as another program (`doubleSided` is in its program key): both compiled ahead.
 
 ## Masking past the horizon (optional)
 
@@ -226,6 +228,9 @@ on the globe without an opaque relief, not only under the orb.
   and the tiles agree.
 - `GeoTracks` per object on the CPU; `GeoSymbols` and `GeoTubes` per instance in the vertex
   shader. No allocations per frame.
+- Tile layers have it already (2026-12-17): `uGeoTileOcclude` on their flat materials turns on a
+  test per pixel (`globeHorizonSide`, globe.glsl: this angle as a plane, exact per pixel), on
+  with a `Scenery` (layers.md, "Past the globe's horizon"); the switch sets it too.
 - From inside it does nothing: back faces decide.
 - Later: stage content (a `UtmArea`'s data, wellbores) hidden as a whole when its field lies
   past the horizon.

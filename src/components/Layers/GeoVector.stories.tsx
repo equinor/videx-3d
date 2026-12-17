@@ -241,7 +241,7 @@ const meta = {
         drape: true,
         height: 0,
         water: 'clear',
-        side: 'both',
+        side: 'front',
         opacity: 1,
         lines: true,
         lineWidth: 2.5,
@@ -296,7 +296,7 @@ const meta = {
           control: 'inline-radio',
           options: ['front', 'back', 'both'],
           description:
-            'Flat: seen from above (ront), from below (ack) or both: from under a layer at a height, or from the subsurface under one laid deeper than the ground.',
+            'Flat: seen from above (`front`, the default), from below (`back`) or both: from under a layer at a height, or from the subsurface under one laid deeper than the ground.',
           table: { category: 'Layers' },
           if: { arg: 'drape', truthy: false },
         },

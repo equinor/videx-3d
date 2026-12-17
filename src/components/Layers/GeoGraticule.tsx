@@ -69,7 +69,7 @@ export type GeoGraticuleProps = GeoGraticuleOptions &
     height?: number;
     /** the whole layer's, from 0 to 1. Default 1 */
     opacity?: number;
-    /** flat: seen from above (`'front'`), from below (`'back'`) or `'both'`. Default 'both' */
+    /** flat: seen from above (`'front'`), from below (`'back'`) or `'both'`: from below only with one of the last two. Default 'front' */
     side?: GeoTileSide;
     /** where the scene lies on the Earth, without a `World` or `Scenery` to say */
     frame?: GeoFrame;

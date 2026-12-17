@@ -401,7 +401,7 @@ const meta = {
         ...sceneryReliefBaseArgs,
         drape: true,
         height: 0,
-        side: 'both',
+        side: 'front',
         opacity: 1,
         dataset: 'sodir',
         structures: true,
@@ -440,7 +440,8 @@ const meta = {
         side: {
           control: 'inline-radio',
           options: ['front', 'back', 'both'],
-          description: 'Flat: seen from above, from below, or both.',
+          description:
+            'Flat: seen from above (the default), from below, or both (from under a layer at a height, or from the subsurface).',
           table: { category: 'Layers' },
           if: { arg: 'drape', truthy: false },
         },

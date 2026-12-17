@@ -133,6 +133,38 @@ vec3 globeFoot(vec3 p) {
   return uGlobeDisc.xyz + across * (uGlobe.y / (h + uGlobe.y));
 }
 
+// How far `p`, on a surface `height` over the sea's level, lies on the near side of the Earth's
+// horizon seen from `eye`, in metres: below 0 the Earth hides it. The Earth hiding it is the ball
+// about the sphere's centre that touches the sea's level plane at the disc's centre (radius
+// uGlobe.y): inside the sphere cut flat over the disc, so what it hides the Earth hides, and short
+// of the sphere by no more than the cut cap's height (31 m over a 20 km disc). Points at a height
+// pass behind it at an angle from the eye's foot of acos(y / |eye − C|) + acos(y / (y + their height
+// over it)) (the allowance geoTileInView makes about the sphere), points under it at its own
+// horizon: a circle, so this is the distance past the plane through it. A point at `height` lies
+// between y + height (at the disc's centre) and R + height (off the disc) from the centre: the
+// plane is the lowest either needs, so nothing seen is hidden. Linear in `p` for one `height`, so
+// interpolated from a triangle's corners it holds at each pixel. Nothing hidden (a large value)
+// with the globe off, or the eye inside the ball (under the sea's level): there the faces drawn
+// decide. In 32-bit floats about the disc's centre, within 2 m.
+float globeHorizonSide(vec3 eye, vec3 p, float height) {
+  if(!globeOn())
+    return 1e30;
+  float y = uGlobe.y;
+  vec3 e = eye - uGlobeDisc.xyz;
+  float he = dot(e, uGlobeUp);
+  vec3 across = e - uGlobeUp * he;
+  // |eye − C|² − y²
+  float over = dot(across, across) + he * (he + 2.0 * y);
+  if(over <= 0.0)
+    return 1e30;
+  float R = uGlobe.x;
+  vec3 q = p - uGlobeDisc.xyz;
+  // (p − C)·(eye − C) less its value on the plane, y² taken out of both: over the ball by
+  // √(|eye − C|² − y²)·√((R + h)² − y²), or under it by its depth there times y, the larger.
+  float past = max(sqrt(over) * sqrt(max(uGlobe.z + height * (2.0 * R + height), 0.0)), -min(height, 0.0) * y);
+  return (dot(q, e) + y * (dot(q, uGlobeUp) + he) + past) / sqrt(over + y * y);
+}
+
 // On the Earth (with a frame, `Globe.setFrame`): uniform vec3s true east and north at the
 // disc's centre, and the conformal sphere's latitude there.
 uniform vec3 uGlobeEast;

@@ -201,13 +201,36 @@ const shader: GeoTileLayerShader = {
   Texel data (a raster, a heat map) stays on tiles of its own for now: carried per square too,
   later, as data and a colour ramp rather than baked colours, so a ramp's range can change
   without a rebuild and the data, not the colours, is interpolated (as the fences' seismic).
-- **Both sides** (`side`, flat only): `'both'` by default, so a layer at a height is seen from
-  under it too, and one laid deeper than the ground (a reservoir's depth, say) from the
-  subsurface; `'front'` from above only, `'back'` from below only. A new material when it
-  changes (its OIT variants are copied from it as first drawn). Draped, always its front: from
-  under the ground the relief draws its lid. A layer above the ground is still hidden from a
-  camera in the ground inside a `Scenery` with a sea (`layerShownAt`): the lid hides all above
-  it. ⚠️ `water` `'fog'` from under water, looking up, was not looked into (2026-12-16).
+- **Sides** (`side`, flat only): `'front'` by default, seen from above only; `'back'` from below
+  only, `'both'` either. A new material when it changes (its OIT variants are copied from it as
+  first drawn). Draped, always its front: from under the ground the relief draws its lid (the
+  squares a draped layer draws flat into the relief's overlay too). A layer above the ground is
+  still hidden from a camera in the ground inside a `Scenery` with a sea (`layerShownAt`): the lid
+  hides all above it. ⚠️ `water` `'fog'` from under water, looking up, was not looked into
+  (2026-12-16).
+
+  > ⚠️ **To see a flat layer from below, set `side` to `'both'`** (or `'back'`): a layer at a
+  > height seen from under it, or one laid deeper than the ground (a reservoir's depth, say) seen
+  > from the subsurface. By default it is not drawn from below. (`'both'` was the default from
+  > 2026-12-16 to 2026-12-17, never released.)
+- **Past the globe's horizon** (flat, with a `Scenery` in the `World`): the Earth hides it, per
+  pixel. Within the far plane the relief's depth hides most of the far side, but past it nothing
+  does — every depth there is held just inside the far plane — nor in the relief's overlay, which
+  holds no depth of the Earth at all: there a layer's far side showed through the Earth near its
+  rim, Greenland and Britain over the Pacific (2026-12-17). The vertex shader works out how far a
+  node lies on the camera's side of the plane through the circle where points at the layer's
+  height pass behind the Earth (`globeHorizonSide`, globe.glsl; the angle `geoTileInView` allows,
+  so the tiles chosen and the pixels drawn agree), and the fragment shader leaves out what lies
+  more than 2 m past it, in the overlay's depth pass too. Linear in the position for one height, it
+  is exact at each pixel when interpolated; under the sea it is the sea level's horizon. The Earth
+  it takes is the ball about the sphere's centre touching the sea's level plane at the disc's
+  centre: inside the sphere cut flat over the disc, so it never hides what can be seen, and short of
+  the sphere by no more than the cut cap (31 m over a 20 km disc, nothing past a pixel). Taking the
+  sphere itself hid the disc's squares from a camera within some 60 m of the sea, as the cap cut
+  away stood in the view (found before release). From inside the ball (under the sea's level)
+  nothing is hidden: the faces drawn decide. Without a `Scenery` it is off (`uGeoTileOcclude`), so
+  on a see-through globe a layer drawn `'both'` can show its far side; the masking switch planned
+  for that case (basic-globe-outline.md) would set the same uniform.
 - ⚠️ **Lines and points not rasterised into texels.** Tiles are split by their texels' size on
   screen the same every way, but at a grazing angle a texel is squeezed one way, by up to tens of
   times. Anything only a few texels wide — a line, a dot — is then thinner than a pixel that way,
@@ -305,7 +328,10 @@ land and skerries, and copied its rules (`GEO_TILE_LAND_TIE`) without matching t
   follows the relief's overview squares as well as its draws while there are any. Lit and lined as
   the tiles' layers are, from the overview's own normals. Until 2026-12-16 the overview drew no layer:
   past the far plane a draped layer showed only on squares wholly past it (drawn flat over the scene),
-  and a band without it lay between, on the squares across the far plane.
+  and a band without it lay between, on the squares across the far plane. The flat squares in the
+  overlay are drawn from the front only and left out past the globe's horizon
+  ([above](#the-core-geotilelayer)): every depth past the far plane is the same, so the far side's squares,
+  drawn from both sides until 2026-12-17, were blended over the near side's.
 - **The sea.** Where the relief leaves its seabed to the background's sea (past the stage, or
   under its water), the background's `sea` layer composites the overlay where its surface lies
   under the sea's level. It does not do so for land past the horizon, which only the sea hides:
