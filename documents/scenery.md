@@ -424,6 +424,8 @@ while a relief is drawn): the curved sea falls below the flat plane √(2R·dept
 for 91 m of water, and the plane's depth hid what lies on the globe past it — the
 graticule, until 2026-11-23. Past its reach the background draws the sea;
 from space, all of it (flat planes cannot stand for the globe there). It claims the sea
+only while it draws some of it — its water, or its own seabed without a relief; not over a
+dry sea under a relief, nor while the relief's base level loads — and
 only while the camera is over its rectangle on the field's half of the Earth
 (`SceneryMaterial`'s `claimStage`): off it, its sunk planes would miss some of what it
 claims, and a point on the far side would project back inside it. The view from in the water

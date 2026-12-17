@@ -288,9 +288,13 @@ export const SceneryStage = ({
   const worldRelief = useWorldRelief();
   const cameraSite = useCameraSite();
   const tiled = !!worldRelief?.present && hasBed;
-  // Until the relief's base level is in the stage steps aside: it claims nothing and draws
-  // nothing, and the sky's sea, water and seabed, covers its area as everywhere else.
+  // Until the relief's base level is in the stage steps aside, drawing nothing, so the sky's sea,
+  // water and seabed, covers its area as everywhere else.
   const aside = tiled && !!worldRelief?.groundPending;
+  // It claims the sky's sea only while it draws some of it: its water, or its own seabed (no
+  // relief). Over a dry sea under a relief it draws nothing, and the sky's sea shows wherever
+  // nothing else draws, rather than nothing at all.
+  const claiming = !aside && (wet || (hasBed && !tiled));
 
   const materials = useMemo(
     () =>
@@ -402,14 +406,14 @@ export const SceneryStage = ({
   );
 
   useLayoutEffect(() => {
-    if (!scenery || aside) return;
+    if (!scenery || !claiming) return;
     // Out to the far plane (stage-vertex keeps its vertices inside), as far as STAGE_REACH:
     // any shorter, and the scene between would show through the sky's sea, drawn on the far
     // plane. On the globe it claims nothing while the camera is off its rectangle, or on the
     // far half of the Earth (SceneryMaterial's claimStage).
     scenery.setSeaStage(extent, reach);
     return () => scenery.setSeaStage(null);
-  }, [scenery, extent, reach, aside]);
+  }, [scenery, extent, reach, claiming]);
   useLayoutEffect(() => {
     if (!scenery) return;
     // Flat over the disc that holds the stage's area, so the scene and the ground about it
