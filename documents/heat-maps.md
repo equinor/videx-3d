@@ -73,12 +73,17 @@ stored, so units of any size (metres, pascals) fit.
   tile's points within reach. Tiles are made by the `geoValuePoints` generator
   (`generateGeoValuePoints`) where one is registered, else on the main thread; the cost is the
   tile's texels times its points.
-- **Points' levels**: drawn from texels of at most σ/5 (`geoPointsMinDepth`, as the layer's
-  `minDepth`) down to leaves of σ/10 (`geoPointsLeaf`). Where a tile meets a finer one their
-  linear filtering differs; on the demo heat flow (σ 25 km), where opaque, by 4.3 mW/m² at
-  texels of 0.78σ, 1.6 at 0.39σ, 0.3 at 0.2σ and 0.09 at 0.1σ — the first two showed as lines
-  (2 % of the ramp). Zoomed far out over many points this floor means many tiles; a bicubic
-  filter with a wider tile border would lift it (not done).
+- **Points' levels**: as fine as the view needs, at any distance, down to leaves of σ/10
+  (`geoPointsLeaf`). A tile is made with the kernel widened by its texels' box,
+  σ' = √(σ² + t²/12) for texels t metres along a meridian (`geoPointsTileRadius`), its weights
+  scaled by (σ/σ')² so a point's weight over the plane (and so a sum and a density) stays the
+  same: the field averaged over each texel, as the eye sees it from where the tile is drawn, not
+  sampled between texels. Up close (t = σ/10) it is under 0.1 % wider. Until 2026-12-17 the layer
+  had a floor instead, texels of at most σ/5 (`geoPointsMinDepth`): where a tile met a finer one
+  their linear filtering differed (on the demo heat flow, σ 25 km, by 4.3 mW/m² at texels of
+  0.78σ, 1.6 at 0.39σ, 0.3 at 0.2σ), but shallower tiles were never loaded nor drawn, and from
+  afar, where the view chose them, the layer was gone. A coarse tile is drawn only where its
+  texels are a pixel or two on screen, so what differs where it meets a finer one is that small.
 
 A grid's tiles coarser than its cells sample it rather than average it; no seam was seen on the
 demo grid, but the same reasoning applies to a grid with sharp detail.

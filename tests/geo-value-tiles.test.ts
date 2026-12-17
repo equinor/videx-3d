@@ -4,15 +4,16 @@ import { describe, expect, it } from 'vitest';
 import {
   GEO_POINTS_CORE,
   GEO_POINTS_REACH,
+  GEO_VALUE_TILE_SIZE,
   GeoValuePointIndex,
   geoGridCovers,
   geoGridLeaf,
   geoGridRange,
   geoGridTile,
   geoPointsLeaf,
-  geoPointsMinDepth,
   geoPointsReach,
   geoPointsTile,
+  geoPointsTileRadius,
   geoPointsWeight,
   geoValueContourStep,
   geoValueKey,
@@ -191,8 +192,9 @@ describe('geoGridTile', () => {
 
 describe('geoPointsTile', () => {
   const radius = 20000;
-  // The tile about 5°E, 60°N, and a point on one of its texels' middles.
-  const key = geoTileKeyAt(7, 5, 60);
+  // The tile about 5°E, 60°N, and a point on one of its texels' middles: depth 10, its texels
+  // 1.2 km, the kernel as it is (widened by 0.02 %: geoPointsTileRadius).
+  const key = geoTileKeyAt(10, 5, 60);
   const [lon, lat] = texelAt(key, 9, 9);
 
   it("in 'mean', a lone point's value, its weight 1 where it lies", () => {
@@ -370,12 +372,44 @@ describe('geoPointsTile', () => {
     expect(weight).toBeLessThan(3.4e-4);
   });
 
-  it('is drawn from texels of at most a fifth of the kernel, split down to a tenth', () => {
-    // 16 texels a tile: a tile of 180 / 2^d degrees has texels of 1251 km / 2^d: 4.9 km at
-    // depth 8, 2.4 at 9, 1.2 at 10.
-    expect(geoPointsMinDepth(SIZE, radius)).toBe(9);
+  it('is split down to texels of a tenth of the kernel', () => {
+    // 16 texels a tile: a tile of 180 / 2^d degrees has texels of 1251 km / 2^d: 2.4 km at
+    // depth 9, 1.2 at 10.
     expect(geoPointsLeaf(geoTileKeyAt(9, 5, 60), SIZE, radius)).toBe(false);
     expect(geoPointsLeaf(geoTileKeyAt(10, 5, 60), SIZE, radius)).toBe(true);
+  });
+
+  it('is made on a coarse tile with the kernel widened by its texels, its weight over the plane kept', () => {
+    // Depth 3: texels of 156 km, nearly 8 σ; σ' = √(σ² + t²/12), a lone point's peak (σ/σ')².
+    const coarse = geoTileKeyAt(3, 5, 60);
+    const [west, north, span] = geoTileRegion(coarse);
+    const at = [west + (span * 8.5) / SIZE, north - (span * 8.5) / SIZE];
+    const widened = geoPointsTileRadius(coarse, SIZE, radius);
+    const texelMetres = (span * 111194.93) / SIZE;
+    expect(widened).toBeCloseTo(
+      Math.sqrt(radius ** 2 + texelMetres ** 2 / 12),
+      3,
+    );
+    const lone = packGeoValuePoints([
+      { longitude: at[0], latitude: at[1], value: 1 },
+    ]);
+    const [peak] = texel(
+      geoPointsTile(
+        lone,
+        coarse,
+        SIZE,
+        { radius, aggregate: 'density' },
+        [0, 1],
+      ).data,
+      9,
+      9,
+    );
+    expect(peak).toBeCloseTo((radius / widened) ** 2, 3);
+    // On a fine tile, texels of a tenth of σ: as good as the kernel itself.
+    const fine = geoTileKeyAt(10, 5, 60);
+    expect(geoPointsTileRadius(fine, SIZE, radius) / radius).toBeLessThan(
+      1.001,
+    );
   });
   it('is made alike on a worker (`generateGeoValuePoints`) and here', async () => {
     const points = packGeoValuePoints([
@@ -421,8 +455,7 @@ describe('GeoValuePointIndex', () => {
   const radius = 30000;
   const index = new GeoValuePointIndex(points, radius);
 
-  it('finds every point within reach of a tile, as a scan of them all does', () => {
-    const reach = (GEO_POINTS_REACH * radius) / 111194.93;
+  it('finds every point within reach of a tile, its kernel widened for it, as a scan of them all does', () => {
     for (const key of [
       geoTileKeyAt(6, 5, 60),
       geoTileKeyAt(8, 2.5, 58),
@@ -430,6 +463,10 @@ describe('GeoValuePointIndex', () => {
       geoTileKeyAt(5, -178, 60),
       tileKey(0, 1, 0),
     ]) {
+      const reach =
+        (GEO_POINTS_REACH *
+          geoPointsTileRadius(key, GEO_VALUE_TILE_SIZE, radius)) /
+        111194.93;
       const [west, north, span] = geoTileRegion(key);
       const cos = Math.cos(
         (Math.min(Math.max(Math.abs(north), Math.abs(north - span)), 89) *

@@ -292,7 +292,8 @@ export type GeoTileLayerOptions = LayerVisibility & {
   fallbackPixels?: number;
   /**
    * the shallowest geographic tile ever loaded or drawn: a floor on the detail, whatever
-   * the view (a depth-`d` tile spans `180 / 2^d` degrees). Default 0
+   * the view — shallower tiles are split down to it, however far (a depth-`d` tile spans
+   * `180 / 2^d` degrees). Default 0
    */
   minDepth?: number;
   /**
@@ -1453,6 +1454,10 @@ export const GeoTileLayer = ({
           // Three records, kept: a leaf, a tile split by its size on screen, and one always split.
           info: key => {
             const deepest = tileDepth(key) >= maxDepth;
+            // Shallower than `minDepth`: never drawn, split down to it however small on screen.
+            // Until 2026-12-17 such a tile was taken as in and split by its size alone: far out
+            // it was chosen, never loaded nor drawn, and the layer was gone.
+            if (!deepest && tileDepth(key) < minDepth) return infos.overflow;
             // Drawn from its shader alone: always in, split by its size on screen alone.
             if (!tileStore) return deepest ? infos.leaf : infos.inner;
             const tile = tileStore.get(key);

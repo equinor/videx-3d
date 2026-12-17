@@ -435,9 +435,30 @@ function reachDegrees(reach: number, latitude: number): [number, number] {
 }
 
 /**
+ * The kernel's σ, metres, a point layer's tile `key` (`size` texels a side) is made with: the
+ * field averaged over each of its texels, as the eye sees it from where the tile is drawn — the
+ * kernel `radius` wide widened by a texel's box, √(σ² + t²/12) for texels t metres along a
+ * meridian. Up close (texels a tenth of σ) under 0.1 % wider; a coarse tile far out shows the
+ * points blurred over its texels, not sampled between them, so no level of detail has a floor
+ * (until 2026-12-17 tiles with texels over σ/5 were never drawn: from afar, nothing was).
+ *
+ * @group Layers
+ */
+export function geoPointsTileRadius(
+  key: number,
+  size: number,
+  radius: number,
+): number {
+  const [, , span] = geoTileRegionInto(key, region);
+  const texel = (span * METRES_PER_DEGREE) / size;
+  return Math.sqrt(radius * radius + (texel * texel) / 12);
+}
+
+/**
  * Points, for finding those near a geographic tile: in cells of a degree, each tile's points
- * within reach of a kernel `radius` metres wide of `shape` (default `'gaussian'`) found once and
- * kept (the last 4096).
+ * within reach of a kernel `radius` metres wide of `shape` (default `'gaussian'`), as widened
+ * for a tile `size` texels a side ({@link geoPointsTileRadius}), found once and kept (the last
+ * 4096).
  *
  * @group Layers
  */
@@ -448,8 +469,8 @@ export class GeoValuePointIndex {
   readonly radius: number;
   /** its kernel's shape */
   readonly shape: GeoPointsKernelShape;
-  /** how far a point reaches, metres ({@link geoPointsReach}) */
-  readonly reach: number;
+  /** texels along a tile's side */
+  readonly size: number;
   private readonly cells = new Map<number, number[]>();
   private readonly found = new Map<number, Float64Array>();
   // At each point, the weights summed and the values times their weights summed (fieldRange).
@@ -459,11 +480,12 @@ export class GeoValuePointIndex {
     points: Float64Array,
     radius: number,
     shape: GeoPointsKernelShape = 'gaussian',
+    size = GEO_VALUE_TILE_SIZE,
   ) {
     this.points = points;
     this.radius = radius;
     this.shape = shape;
-    this.reach = geoPointsReach(radius, shape);
+    this.size = size;
     for (let p = 0; p < points.length / 3; p++) {
       const cell = cellOf(points[3 * p], points[3 * p + 1]);
       const list = this.cells.get(cell);
@@ -476,14 +498,18 @@ export class GeoValuePointIndex {
     return this.points.length / 3;
   }
 
-  /** The points within reach of the tile `key` (packed as {@link points}): kept, do not change it. */
+  /** The points within reach of the tile `key` (packed as {@link points}), its kernel widened for it ({@link geoPointsTileRadius}): kept, do not change it. */
   near(key: number): Float64Array {
     const kept = this.found.get(key);
     if (kept) return kept;
+    const reach = geoPointsReach(
+      geoPointsTileRadius(key, this.size, this.radius),
+      this.shape,
+    );
     const [west, north, span] = geoTileRegionInto(key, region);
     const south = north - span;
     const [dLat, dLon] = reachDegrees(
-      this.reach,
+      reach,
       Math.max(Math.abs(north), Math.abs(south)),
     );
     const { points } = this;
@@ -541,9 +567,10 @@ export class GeoValuePointIndex {
   }
 
   // At each point, the kernels summed (the most of them), and the values times them summed (the
-  // least and greatest).
+  // least and greatest): the field at its finest.
   private sumsAtPoints() {
-    const { points, reach } = this;
+    const { points } = this;
+    const reach = geoPointsReach(this.radius, this.shape);
     const reach2 = reach * reach;
     const weightAt = kernelWeightOf(this.shape, this.radius);
     let density = 0;
@@ -592,18 +619,6 @@ function cellOf(longitude: number, latitude: number): number {
 }
 
 /**
- * The shallowest depth a point layer's tiles (`size` texels a side) are drawn at: their texels at
- * most a fifth of the kernel's `radius`. Coarser, a texel's linear filtering strays from the
- * Gaussian enough that a tile meeting a finer one shows a line (2 % of the values' range at
- * 0.4 σ, measured on the demo heat flow; 0.3 % at 0.2 σ).
- *
- * @group Layers
- */
-export function geoPointsMinDepth(size: number, radius: number): number {
-  const span = (size * radius) / 5 / METRES_PER_DEGREE;
-  return Math.max(Math.ceil(Math.log2(180 / span) - 1e-9), 0);
-}
-/**
  * Whether the tile `key`, `size` texels a side, is fine enough for points with kernels `radius`
  * metres wide: its texels at most a tenth of it. Nothing finer to see past it.
  *
@@ -627,6 +642,10 @@ export function geoPointsLeaf(
  * the values (over `range`: give it [0, a scale]) times their weights summed, and `'density'` as
  * the weights summed, each with the weights summed (`geoPointsAbsolute`). Distances along the
  * sphere's surface, flattened about each texel (east by the cosine of its latitude).
+ *
+ * The kernel is widened for the tile's texels ({@link geoPointsTileRadius}), its weights scaled
+ * by (σ / σ')² so each point's weight over the plane, and so a sum and a density, stays the same:
+ * a lone point's peak is lower on a coarse tile, spread over its texels.
  *
  * @group Layers
  */
@@ -654,9 +673,12 @@ export function geoPointsTile(
   const low = range[0];
   const scale = range[1] > range[0] ? 1 / (range[1] - range[0]) : 1;
   const count = points.length / 3;
-  const reach = geoPointsReach(radius, shape);
+  // The kernel as widened for this tile's texels, and what keeps its weight over the plane.
+  const widened = geoPointsTileRadius(key, size, radius);
+  const mass = (radius / widened) ** 2;
+  const reach = geoPointsReach(widened, shape);
   const reach2 = reach * reach;
-  const weightAt = kernelWeightOf(shape, radius);
+  const weightAt = kernelWeightOf(shape, widened);
   // Each point's offset east of the tile's west and its normalised value, found once; ranked,
   // the points in order of value, and each one's weight at the texel.
   const east = new Float64Array(count);
@@ -704,6 +726,9 @@ export function geoPointsTile(
           if (w >= GEO_POINTS_CORE) core += w;
         }
       }
+      // The weights kept over the plane: the core is the widened kernel's own, unscaled.
+      weight *= mass;
+      sum *= mass;
       if (weight > 1e-4) any = true;
       // The place's value as stored: a ratio's times the weights summed.
       let first = sum;

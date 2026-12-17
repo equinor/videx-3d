@@ -4,7 +4,6 @@ import {
   GEO_VALUE_TILE_SIZE,
   GeoValuePointIndex,
   geoPointsAbsolute,
-  geoPointsMinDepth,
   geoPointsRange,
   geoPointsTile,
   geoValueKey,
@@ -71,10 +70,9 @@ export type GeoPointHeatMapProps = GeoTileLayerOptions &
  * value. Its tiles hold the data, not colours, so the ramp (`colorRamp`, `rampMin`, `rampMax`,
  * `reverseRamp`) and `minWeight` change the look at once; a new `radius`, `kernel`, `aggregate`
  * or `percentile` makes them again. It fades out where the weight falls under `minWeight`. Its
- * tiles are drawn with texels of at most a fifth of the radius (`geoPointsMinDepth`: coarser,
- * where tiles of two levels meet their linear filtering differs enough to show a line;
- * `minDepth` only deepens it), and split down to a tenth. Zoomed out over many points, that is
- * many tiles.
+ * tiles are as fine as the view needs, at any distance, split down to texels of a tenth of the
+ * radius: a coarse tile far out is made with the kernel widened by its texels
+ * (`geoPointsTileRadius`), the field blurred over them as the eye sees it.
  *
  * Its tiles are made by the `geoValuePoints` generator where one is registered
  * (`generateGeoValuePoints`), else on the main thread, from the points within reach of each
@@ -103,7 +101,6 @@ export const GeoPointHeatMap = ({
   debug,
   drape = true,
   water = 'clear',
-  minDepth = 0,
   ...options
 }: GeoPointHeatMapProps) => {
   const absolute = geoPointsAbsolute(aggregate);
@@ -188,10 +185,6 @@ export const GeoPointHeatMap = ({
       shader={shader}
       drape={drape}
       water={water}
-      minDepth={Math.max(
-        minDepth,
-        geoPointsMinDepth(GEO_VALUE_TILE_SIZE, radius),
-      )}
       {...options}
       contours={contourLook}
       range={range}
