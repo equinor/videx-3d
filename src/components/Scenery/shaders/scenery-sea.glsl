@@ -312,7 +312,7 @@ float scenerySeaStagedReach(vec3 dir, vec3 origin) {
 bool scenerySeaStagedAlong(vec3 dir, vec3 origin, float t, float inset, bool sure) {
   float bedAltitude = scenerySeaViewAltitude(origin) + uScenerySeaDepth;
   float y = dot(dir, globeCameraUp());
-  vec2 p = scenerySeaPlane(origin + dir * t);
+  vec2 p = scenerySeaStagePlane(origin + dir * t);
   // Selected, not scaled: fwidth(t) is infinite at the horizon.
   float dy = sure ? 2.0 * fwidth(y) : 0.0;
   float dt = sure ? 2.0 * fwidth(t) : 0.0;
@@ -867,13 +867,15 @@ vec4 scenerySeaSurfaceLayer(vec3 dir, vec3 origin, float blend) {
   vec3 reach = scenerySeaReach(origin, dir, altitude);
   float t = reach.x;
   vec2 p = scenerySeaPlane(origin + dir * t);
-  float texel = max(length(fwidth(p)), 1e-3);
+  // The stage's test in its own coordinates (scenerySeaStagePlane), the waves in the wave plane.
+  vec2 staged = scenerySeaStagePlane(origin + dir * t);
+  float stagedTexel = max(length(fwidth(staged)), 1e-3);
   vec3 delta = origin - cameraPosition + dir * t;
   float waveTexel = scenerySeaTexel(delta);
   vec2 rimAt = scenerySeaCutawayRimAt(origin + dir * t, origin);
   // Skipped where hidden with a margin, so a quad's pixels that still shade are hidden too
   // and the derivatives they take across the skipped ones never show.
-  if(over >= 2.0 * dy || scenerySeaOnStage(p, t + 2.0 * fwidth(t), 4.0 * texel))
+  if(over >= 2.0 * dy || scenerySeaOnStage(staged, t + 2.0 * fwidth(t), 4.0 * stagedTexel))
     return vec4(0.0);
   ScenerySeaWave wave = scenerySeaWave(delta, globeUpAt(origin + dir * t), waveTexel, t);
   vec4 surface = scenerySeaSurfaceOf(wave, p, waveTexel, dir, blend, origin + dir * t);
@@ -882,7 +884,7 @@ vec4 scenerySeaSurfaceLayer(vec3 dir, vec3 origin, float blend) {
   // zero, so a colour from those derivatives cannot reach the blend. With no sky it reaches on
   // past the horizon by a fringe it eases out over, as a stage's surface (SCENERY_SEA_HORIZON_EDGE).
   float fringe = reach.z < 0.5 ? 1.0 : uScenerySky < 0.5 ? smoothstep(-SCENERY_SEA_HORIZON_EDGE * sceneryPixelAngle(), 0.0, globeBelowHorizon(origin, dir, 0.0)) : 0.0;
-  if(fringe <= 0.0 || scenerySeaOnStage(p, t, texel))
+  if(fringe <= 0.0 || scenerySeaOnStage(staged, t, stagedTexel))
     return vec4(0.0);
   vec4 seen = scenerySeaCutawayMark(scenerySeaThroughAir(surface, origin, dir, t), origin + dir * t, rimAt);
   // Straight colour: only its alpha.
@@ -916,7 +918,7 @@ float scenerySeaCover(vec3 world, float height) {
   // inside its edge, so the band its own test leaves to the background is covered: twice in
   // that band, where the sea is opaque.
   float stagedAt = scenerySeaStagedReach(dir, cameraPosition);
-  if(dot(dir, globeCameraUp()) < 0.0 && scenerySeaOnStage(scenerySeaPlane(cameraPosition + dir * stagedAt), stagedAt, 0.01 * stagedAt))
+  if(dot(dir, globeCameraUp()) < 0.0 && scenerySeaOnStage(scenerySeaStagePlane(cameraPosition + dir * stagedAt), stagedAt, 0.01 * stagedAt))
     return 0.0;
 
   // The heights are the layer's own, as laid, not found from its depth: what lies on a level

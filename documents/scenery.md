@@ -428,7 +428,12 @@ only while it draws some of it — its water, or its own seabed without a relief
 dry sea under a relief, nor while the relief's base level loads — and
 only while the camera is over its rectangle on the field's half of the Earth
 (`SceneryMaterial`'s `claimStage`): off it, its sunk planes would miss some of what it
-claims, and a point on the far side would project back inside it. The view from in the water
+claims, and a point on the far side would project back inside it. The rectangle is tested in
+the scene's X and Z, the coordinates its planes are laid out in (`scenerySeaStagePlane`), not in
+the wave plane, which a projected grid turns against them: until 2026-12-17 a strip up to 50 km
+wide along its far edges (0.96° of turn 3 000 km out, in the demo's UTM frame) was claimed
+where it has no plane, and no one drew the water there — a dark rift across the relief. The
+view from in the water
 and the bakes stay flat (the subsurface's lid curves, see
 [The subsurface](#the-subsurface-scenerysubsurface)): the bakes film a level horizon, as
 a few degrees barely change the light, so climbing never bakes. The view from in the water

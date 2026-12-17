@@ -376,7 +376,8 @@ vec3 skyNight(vec3 color, vec3 dir, float blend) {
 #endif
 
 #ifdef SCENERY_SEA
-// Where a stage's real geometry draws the sea instead: xy min, zw max in the wave plane.
+// Where a stage's real geometry draws the sea instead: xy min, zw max in the scene's X and Z
+// (scenerySeaStagePlane), as its planes are laid out.
 uniform vec4 uScenerySeaStage;
 // How far from the camera the stage draws it: out to the far plane, 0 while the camera is
 // off its rectangle on the globe (SceneryMaterial.claimStage).
@@ -416,6 +417,15 @@ uniform vec4 uScenerySeaCloudFar;
 // taken into it on the CPU (WaterPlane: Scenery's sampler and contact foam).
 vec2 scenerySeaPlane(vec3 p) {
   return vec2(dot(p, uSceneryEast), -dot(p, uSceneryNorth));
+}
+
+// Where the stage's rectangle (uScenerySeaStage) is tested: the scene's X and Z, which its planes
+// are laid out in and sinking them under a camera far off (along up, +Y) leaves alone. Not the
+// wave plane: under a projected grid that is turned against them (0.96° in the demo's UTM frame),
+// which 3 000 km out left strips up to 50 km wide claimed where the stage has no plane, its
+// water drawn by none (2026-12-17).
+vec2 scenerySeaStagePlane(vec3 p) {
+  return p.xz;
 }
 
 // Whether the stage draws the sea at `p`, reached `dist` along the view ray, more than

@@ -1440,9 +1440,10 @@ export class SceneryMaterial extends ShaderMaterial {
   }
 
   /**
-   * Leave the sea inside this rectangle, `[minX, minZ, maxX, maxZ]` in the wave plane, and
-   * within `reach` of the camera, to a stage's real geometry; `null` for none. On the globe,
-   * only while the camera is over the rectangle on the field's half of it (see claimStage).
+   * Leave the sea inside this rectangle, `[minX, minZ, maxX, maxZ]` in the scene's X and Z (as a
+   * stage's planes are laid out), and within `reach` of the camera, to a stage's real geometry;
+   * `null` for none. On the globe, only while the camera is over the rectangle on the field's
+   * half of it (see claimStage).
    */
   setSeaStage(bounds: [number, number, number, number] | null, reach = 1e30) {
     this.uniforms.uScenerySeaStage.value.fromArray(bounds ?? NO_STAGE);
@@ -1451,7 +1452,8 @@ export class SceneryMaterial extends ShaderMaterial {
   }
 
   // The stage claims the sea only while the camera is on the field's half of the globe and
-  // over its rectangle in the wave plane. Then every ray it claims crosses its planes, which
+  // over its rectangle, in the scene's X and Z as the shaders test it (scenerySeaStagePlane). Then
+  // every ray it claims crosses its planes, which
   // lie over the rectangle between the camera and the globe, sunk or not (stage-vertex). Off
   // the rectangle its sunk planes miss some of them, and past the field's half a point on
   // the far side projects back inside it, where the stage draws nothing: the subsurface or the bare
@@ -1461,8 +1463,8 @@ export class SceneryMaterial extends ShaderMaterial {
     if (reach > 0 && this.globe.enabled) {
       const u = this.uniforms;
       const stage = u.uScenerySeaStage.value;
-      const x = camera.dot(u.uSceneryEast.value);
-      const z = -camera.dot(u.uSceneryNorth.value);
+      const x = camera.x;
+      const z = camera.z;
       const fieldSide =
         stageAway.subVectors(camera, this.globe.centre).dot(this.globe.up) > 0;
       const over = x > stage.x && x < stage.z && z > stage.y && z < stage.w;
