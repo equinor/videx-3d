@@ -27,8 +27,8 @@ import { GeoRelief } from './GeoRelief';
 import type { GeoTileSide } from './GeoTileLayer';
 
 // GeoJSON drawn per pixel (GeoJsonLayer): the Norwegian continental shelf's structural elements,
-// fields, faults and wellbores (Sodir, NLOD 2.0), and the countries, rivers and towns of northern
-// Europe in one collection (Natural Earth, public domain). `npm run generate-overlays`.
+// fields, faults and wellbores (Sodir, NLOD 2.0), and the world's countries, rivers and towns in
+// one collection (Natural Earth, public domain). `npm run generate-overlays`.
 
 const LEVEL = 0;
 const DEPTH = 100;
@@ -373,7 +373,7 @@ const JsonStory = ({
  *   hold (shut down crosshatched), its faults (dark) and other boundaries (dashed), and its 9 831
  *   wellbores (exploration triangles, development circles, others crosses; coloured by what they
  *   found), thinned as you zoom out, exploration kept first.
- * - **Natural Earth**: Europe's countries, rivers and towns in one collection, one
+ * - **Natural Earth**: the world's countries, rivers and towns in one collection, one
  *   layer: polygons, lines and points each styled by its own function (capitals squares, towns by
  *   their population, kept first where thinned).
  */
@@ -453,7 +453,7 @@ const meta = {
           control: 'inline-radio',
           options: ['sodir', 'natural-earth'],
           description:
-            'Sodir\u2019s shelf, a layer per file; or Natural Earth\u2019s Europe, polygons, lines and points in one collection and one layer.',
+            'Sodir\u2019s shelf, a layer per file; or Natural Earth\u2019s world, polygons, lines and points in one collection and one layer.',
           table: { category: 'Data' },
         },
         structures: {
@@ -518,7 +518,7 @@ export const Sodir: Story = {
   name: 'Sodir',
 };
 
-/** Europe from about 2000 km: countries, rivers and towns in one collection. */
+/** The world's countries, rivers and towns in one collection, seen over Europe from about 2000 km. */
 export const NaturalEarth: Story = {
   name: 'Natural Earth',
   args: { dataset: 'natural-earth', pointSpacing: 24 },

@@ -31,8 +31,8 @@
  *   platforms.
  *
  * From Natural Earth (public domain), `natural-earth.json`: the countries, rivers and populated
- * places of Europe and the Mediterranean (1:50m) in one collection, its features' `layer` saying which (the
- * GeoJsonLayer's mixed example).
+ * places of the world (1:50m) in one collection, its features' `layer` saying which (the
+ * GeoJsonLayer's mixed example). `NATURAL_EARTH_BOX` crops them to a region.
  *
  * Each file is made by its name; none given, all of them:
  *
@@ -131,9 +131,11 @@ const NATURAL_EARTH =
   'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson';
 const NATURAL_EARTH_CREDIT =
   'Made with Natural Earth: free vector and raster map data at naturalearthdata.com (public domain).';
-// Europe and the Mediterranean, Iceland to the Urals' west and North Africa's coast to the North
-// Cape: what touches this box is kept, whole.
-const NATURAL_EARTH_BOX = [-25, 34, 45, 72];
+// What touches this box (west, south, east, north) is kept, whole; null, the whole world (the
+// story's data while gaps in the layers' coverage are looked for, 2026-12-17). Europe and the
+// Mediterranean, Iceland to the Urals' west and North Africa's coast to the North Cape:
+// [-25, 34, 45, 72].
+const NATURAL_EARTH_BOX = null;
 
 async function fetchLayer(layer, fields, { where = '1=1', all = false } = {}) {
   const features = [];
@@ -399,13 +401,17 @@ function touches(geometry, [west, south, east, north]) {
   return walk(geometry.coordinates);
 }
 
-// A Natural Earth file's features in the box, `fields` renamed, as `layer`.
+// A Natural Earth file's features (in the box, if any), `fields` renamed, as `layer`.
 async function naturalEarth(name, layer, fields) {
   const response = await fetch(`${NATURAL_EARTH}/${name}.geojson`);
   if (!response.ok) throw new Error(`${response.status} for ${name}`);
   const { features } = await response.json();
   return features
-    .filter(f => f.geometry && touches(f.geometry, NATURAL_EARTH_BOX))
+    .filter(
+      f =>
+        f.geometry &&
+        (!NATURAL_EARTH_BOX || touches(f.geometry, NATURAL_EARTH_BOX)),
+    )
     .map(f => {
       const properties = { layer };
       for (const [from, to] of Object.entries(fields))

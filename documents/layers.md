@@ -53,7 +53,7 @@ Stories: `Components/Layers/GeoLayers` (the Norwegian continental shelf's discov
 and facilities on the seabed, `On the seabed` and `To the coast`), `Components/Geo layers/GeoLines
 and GeoPoints` (the same pipelines and facilities drawn per pixel, `On the seabed` and `From afar`),
 `Components/Geo layers/GeoJsonLayer` (`Sodir`: the shelf's structural elements, fields, faults and
-wellbores; `Natural Earth`: Europe's countries, rivers and towns in one collection),
+wellbores; `Natural Earth`: the world's countries, rivers and towns in one collection),
 `Components/Layers/Tracks` (`Ships`) and `Components/Layers/Graticule` (with a `Scenery`, in a
 `World` alone, and with no relief).
 
@@ -646,8 +646,9 @@ The minimap draws the same two files: one dataset, whatever draws it.
 For `GeoJsonLayer` (`npm run generate-overlays -- <names>` makes only those named): from Sodir,
 `wellbores` (every wellbore's top, 9 831 points, 2.1 MB), `fields` (141), `faults` (faults and
 boundaries, 3 590 lines) and `structural-elements` (263); from Natural Earth (public domain, 1:50m),
-`natural-earth`: the countries, rivers and populated places touching Europe and the Mediterranean in one
-collection, each feature's `layer` saying which. Served by Storybook, not part of the package.
+`natural-earth`: the world's countries, rivers and populated places in one collection (1 955
+features, 2.9 MB; `NATURAL_EARTH_BOX` crops them to a region: Europe and the Mediterranean until
+2026-12-17), each feature's `layer` saying which. Served by Storybook, not part of the package.
 
 ## Labels: `GeoLabels`
 
