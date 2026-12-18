@@ -102,6 +102,11 @@ export class PickingHelper {
     return this._version;
   }
 
+  /** objects known as emitters (for diagnostics: back to 0 once every listener is gone) */
+  get emitterCount() {
+    return this._emitters.size;
+  }
+
   // Range-based object map rebuilt every pick. Each emitter occupies a
   // contiguous range of flat ids [start, start + count) so we store a single
   // entry per emitter instead of one per instance. The shader emits
@@ -266,9 +271,7 @@ export class PickingHelper {
   updateListeners = (scene?: Object3D) => {
     this._objectMapLength = 0;
     this._objectMapCount = 0;
-    this._swapCount = 0;
-    this._swapSeen.clear();
-    this._offSceneCount = 0;
+    this.letGo();
     const generation = ++this._generation;
     this._listeners.forEach(listener => {
       this.traverseObject(
@@ -324,6 +327,11 @@ export class PickingHelper {
       this._version++;
       this.forget(listener.object);
       listener.objects?.forEach(this.forget);
+      // And those it had that are no longer under it (a mesh made again since the last pick's
+      // sweep): the sweep runs only as a pick does, and there may be none to come.
+      this._emitters.forEach((emitter, key) => {
+        if (emitter.listener === id) this._emitters.delete(key);
+      });
     }
   };
 
@@ -335,6 +343,21 @@ export class PickingHelper {
       this._emitters.delete(obj.id);
     });
   };
+
+  // Let go of what was gathered for a pick (the meshes swapped and their materials, those drawn
+  // outside the scene) once it is drawn, or not: kept, a listener's meshes and all they hold
+  // would live on after it is gone, until a later pick, and there may be none.
+  private letGo() {
+    for (let i = 0; i < this._swapCount; i++) {
+      this._swapObjects[i] = null!;
+      this._swapMaterials[i] = null!;
+      this._swapOriginals[i] = null!;
+    }
+    this._swapCount = 0;
+    this._swapSeen.clear();
+    for (let i = 0; i < this._offSceneCount; i++) this._offScene[i] = null!;
+    this._offSceneCount = 0;
+  }
 
   /**
    * Render the patch under `pointer` and start reading it back, without waiting:
@@ -348,7 +371,10 @@ export class PickingHelper {
     camera: PerspectiveCamera,
   ): boolean {
     const gl = renderer.getContext() as WebGL2RenderingContext;
-    if (this._pending || gl.isContextLost()) return false;
+    if (this._pending || gl.isContextLost()) {
+      this.letGo();
+      return false;
+    }
 
     const width = renderer.domElement.clientWidth;
     const height = renderer.domElement.clientHeight;
@@ -394,10 +420,8 @@ export class PickingHelper {
     if (this._offSceneCount > 0) {
       const autoClear = renderer.autoClear;
       renderer.autoClear = false;
-      for (let i = 0; i < this._offSceneCount; i++) {
+      for (let i = 0; i < this._offSceneCount; i++)
         renderer.render(this._offScene[i], pickCamera);
-        this._offScene[i] = null!;
-      }
       renderer.autoClear = autoClear;
     }
 
@@ -405,8 +429,8 @@ export class PickingHelper {
     scene.overrideMaterial = null;
     for (let i = 0; i < swaps; i++) {
       this._swapObjects[i].material = this._swapOriginals[i];
-      this._swapOriginals[i] = null!;
     }
+    this.letGo();
 
     // Copy the patch into the pack buffer ON the GPU while the target is bound, and
     // fence it: three's own async read asks the GPU for the pixel type first, which

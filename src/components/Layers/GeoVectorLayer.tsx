@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { Color, ColorRepresentation, Uniform, Vector4 } from 'three';
 import type { PointerEvents } from '../../events/interaction-events';
 import { useGenerator } from '../../hooks/useGenerator';
+import { useShallowStable } from '../../hooks/useShallowStable';
 import {
   PlanarLineGeometry,
   PlanarPointGeometry,
@@ -563,17 +564,25 @@ export const GeoVectorLayer = <P,>({
     };
   }, [index, cellsKey, generate, margin]);
 
-  return (
-    <GeoTileLayer
-      source={source}
-      shader={shader}
-      water={water}
-      texelPixels={texelPixels}
-      {...options}
-      {...pointer}
-      pickIds={drawn.features.length}
-      pickRef={data}
-      transition={0}
-    />
+  // The tile layer's element made again only as what it takes changes, not as `highlight` does
+  // (a uniform): React passes over an element it has drawn already, and the tile layer, with all
+  // it does in a render, is left alone as the pointer moves from feature to feature.
+  const tileOptions = useShallowStable(options);
+  const pickIds = drawn.features.length;
+  return useMemo(
+    () => (
+      <GeoTileLayer
+        source={source}
+        shader={shader}
+        water={water}
+        texelPixels={texelPixels}
+        {...tileOptions}
+        {...pointer}
+        pickIds={pickIds}
+        pickRef={data}
+        transition={0}
+      />
+    ),
+    [source, shader, water, texelPixels, tileOptions, pointer, pickIds, data],
   );
 };

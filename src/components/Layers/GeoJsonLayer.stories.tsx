@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
+import { create } from 'zustand';
 import type {
   GeoFeature,
   GeoJsonFeatureCollection,
@@ -20,11 +21,12 @@ import { SceneryGenerators } from '../../storybook/decorators/scenery-generators
 import type { EventEmitterCallbackEvent } from '../EventEmitter/EventEmitterContext';
 import { Overlay } from '../Html/Overlay/Overlay';
 import { OverlayItem } from '../Html/Overlay/OverlayItem';
+import { RenderStats } from '../Html/RenderStats/RenderStats';
 import { Scenery } from '../Scenery/Scenery';
 import { ScenerySea } from '../Scenery/ScenerySea';
 import { SceneryStage } from '../Scenery/SceneryStage';
 import { World } from '../World/World';
-import { GeoJsonLayer } from './GeoJsonLayer';
+import { GeoJsonLayer, type GeoJsonLayerProps } from './GeoJsonLayer';
 import type { GeoLineStyle } from './GeoLines';
 import type { GeoPointStyle } from './GeoPoints';
 import type { GeoPolygonStyle, GeoStrokeAlign } from './GeoPolygons';
@@ -127,6 +129,7 @@ type JsonArgs = {
   opacity: number;
   strokeAlign: GeoStrokeAlign;
   pointer: boolean;
+  stats: boolean;
   dataset: 'sodir' | 'natural-earth';
   structures: boolean;
   structureLevel: 'all' | '2' | '3';
@@ -140,17 +143,23 @@ type JsonArgs = {
 
 // The feature under the pointer: its layer, its `index` (the events' `instanceIndex`), its name.
 type Pointed = { layer: string; index: number; label: string };
-type SetPointed = (pointed: Pointed | null) => void;
 type Properties = Record<string, unknown>;
 const NO_POINTER = {};
+
+// Kept out of the stories' tree, so a hover draws again only the layers whose highlight changes
+// and the label: never the scene.
+const usePointed = create<{
+  pointed: Pointed | null;
+  point: (pointed: Pointed | null) => void;
+}>(set => ({ pointed: null, point: pointed => set({ pointed }) }));
 
 // A layer's pointer handlers: hovered, its feature highlighted and named, found in the layer's
 // data (the events' `ref`) by its index; Shift+click flies there.
 function pointerHandlers(
   layer: string,
   label: (properties: Properties) => string,
-  setPointed: SetPointed,
 ) {
+  const { point } = usePointed.getState();
   const featureOf = (event: EventEmitterCallbackEvent) =>
     (event.ref as GeoJsonFeatureCollection<Properties> | null)?.features[
       event.instanceIndex ?? -1
@@ -158,48 +167,68 @@ function pointerHandlers(
   return {
     onPointerEnter: (event: EventEmitterCallbackEvent) => {
       const feature = featureOf(event);
-      setPointed({
+      point({
         layer,
         index: event.instanceIndex ?? -1,
         label: feature ? label(feature.properties) : '?',
       });
     },
-    onPointerLeave: () => setPointed(null),
+    onPointerLeave: () => point(null),
     onPointerClick: flyToOnShiftClick,
   };
 }
 
-// The handlers of the layer `layer`, while the pointer is on; its feature highlighted. `label`
+// A GeoJsonLayer answering the pointer while `pointer`, its feature under it highlighted. `label`
 // a stable function (a module's).
-function usePointerOf(
-  pointer: boolean,
-  pointed: Pointed | null,
-  setPointed: SetPointed,
-  layer: string,
-  label: (properties: Properties) => string,
-) {
-  const handlers = useMemo(
-    () => (pointer ? pointerHandlers(layer, label, setPointed) : NO_POINTER),
-    [pointer, layer, label, setPointed],
+const PointedLayer = <P,>({
+  pointer,
+  layer,
+  label,
+  ...props
+}: GeoJsonLayerProps<P> & {
+  pointer: boolean;
+  layer: string;
+  label: (properties: Properties) => string;
+}) => {
+  const highlight = usePointed(state =>
+    state.pointed?.layer === layer ? state.pointed.index : null,
   );
-  return {
-    ...handlers,
-    highlight: pointed?.layer === layer ? pointed.index : null,
-  };
-}
+  const handlers = useMemo(
+    () => (pointer ? pointerHandlers(layer, label) : NO_POINTER),
+    [pointer, layer, label],
+  );
+  return (
+    <GeoJsonLayer
+      {...props}
+      {...handlers}
+      highlight={pointer ? highlight : null}
+    />
+  );
+};
+
+// The name of the feature under the pointer.
+const PointedLabel = () => {
+  const pointed = usePointed(state => state.pointed);
+  if (!pointed) return null;
+  return (
+    <div
+      style={{
+        padding: '4px 8px',
+        background: 'rgba(0, 0, 0, 0.6)',
+        borderRadius: 4,
+        fontSize: 12,
+      }}
+    >
+      {pointed.layer}: {pointed.label} (#{pointed.index})
+    </div>
+  );
+};
 
 const nameOf = (properties: Properties) => String(properties.name ?? '');
 const faultOf = (properties: Properties) =>
   String(properties.legend ?? properties.theme ?? 'fault');
 const earthOf = (properties: Properties) =>
   `${String(properties.name ?? '')} (${String(properties.layer ?? '')})`;
-
-// The pointer, on or off, and the feature under it.
-type Pointing = {
-  pointer: boolean;
-  pointed: Pointed | null;
-  setPointed: SetPointed;
-};
 
 const SodirLayers = ({
   structures,
@@ -210,7 +239,7 @@ const SodirLayers = ({
   wellbores,
   pointSpacing,
   placed,
-  pointing: { pointer, pointed, setPointed },
+  pointer,
 }: Pick<
   JsonArgs,
   | 'structures'
@@ -220,7 +249,8 @@ const SodirLayers = ({
   | 'faults'
   | 'wellbores'
   | 'pointSpacing'
-> & { placed: object; pointing: Pointing }) => {
+  | 'pointer'
+> & { placed: object }) => {
   const structureData = useDemoCollection<Structure>(
     '/data/overlays/structural-elements.json',
   );
@@ -228,34 +258,6 @@ const SodirLayers = ({
   const faultData = useDemoCollection<Fault>('/data/overlays/faults.json');
   const wellboreData = useDemoCollection<Wellbore>(
     '/data/overlays/wellbores.json',
-  );
-  const structurePointer = usePointerOf(
-    pointer,
-    pointed,
-    setPointed,
-    'structures',
-    nameOf,
-  );
-  const fieldPointer = usePointerOf(
-    pointer,
-    pointed,
-    setPointed,
-    'fields',
-    nameOf,
-  );
-  const faultPointer = usePointerOf(
-    pointer,
-    pointed,
-    setPointed,
-    'faults',
-    faultOf,
-  );
-  const wellborePointer = usePointerOf(
-    pointer,
-    pointed,
-    setPointed,
-    'wellbores',
-    nameOf,
   );
 
   const structureStyle = useCallback(
@@ -327,37 +329,45 @@ const SodirLayers = ({
   return (
     <>
       {structures && (
-        <GeoJsonLayer
+        <PointedLayer
+          layer="structures"
+          label={nameOf}
+          pointer={pointer}
           data={structureData}
           polygons={structureStyle}
           filter={structureFilter}
-          {...structurePointer}
           {...placed}
         />
       )}
       {fields && (
-        <GeoJsonLayer
+        <PointedLayer
+          layer="fields"
+          label={nameOf}
+          pointer={pointer}
           data={fieldData}
           polygons={fieldStyle}
-          {...fieldPointer}
           {...placed}
         />
       )}
       {faults && (
-        <GeoJsonLayer
+        <PointedLayer
+          layer="faults"
+          label={faultOf}
+          pointer={pointer}
           data={faultData}
           lines={faultStyle}
-          {...faultPointer}
           {...placed}
         />
       )}
       {wellbores && (
-        <GeoJsonLayer
+        <PointedLayer
+          layer="wellbores"
+          label={nameOf}
+          pointer={pointer}
           data={wellboreData}
           points={wellboreStyle}
           pointSpacing={pointSpacing}
           pointPriority={wellborePriority}
-          {...wellborePointer}
           {...placed}
         />
       )}
@@ -369,20 +379,12 @@ const NaturalEarthLayer = ({
   pointSpacing,
   points,
   placed,
-  pointing: { pointer, pointed, setPointed },
-}: Pick<JsonArgs, 'pointSpacing' | 'points'> & {
+  pointer,
+}: Pick<JsonArgs, 'pointSpacing' | 'points' | 'pointer'> & {
   placed: object;
-  pointing: Pointing;
 }) => {
   const data = useDemoCollection<NaturalEarth>(
     '/data/overlays/natural-earth.json',
-  );
-  const earthPointer = usePointerOf(
-    pointer,
-    pointed,
-    setPointed,
-    'natural-earth',
-    earthOf,
   );
   const polygons = useCallback(
     (f: GeoFeature<NaturalEarth>): GeoPolygonStyle => ({
@@ -420,14 +422,16 @@ const NaturalEarthLayer = ({
     [],
   );
   return (
-    <GeoJsonLayer
+    <PointedLayer
+      layer="natural-earth"
+      label={earthOf}
+      pointer={pointer}
       data={data}
       polygons={polygons}
       lines={lines}
       points={points ? pointStyle : false}
       pointSpacing={pointSpacing}
       pointPriority={priority}
-      {...earthPointer}
       {...placed}
     />
   );
@@ -446,6 +450,7 @@ const JsonStory = ({
   opacity,
   strokeAlign,
   pointer,
+  stats,
   dataset,
   structures,
   structureLevel,
@@ -465,9 +470,11 @@ const JsonStory = ({
     strokeAlign,
     water: 'clear' as const,
   };
-  const [hovered, setPointed] = useState<Pointed | null>(null);
-  const pointed = pointer ? hovered : null;
-  const pointing = { pointer, pointed, setPointed };
+  // Nothing under a pointer turned off, nor once the story is left.
+  useEffect(() => {
+    if (!pointer) usePointed.getState().point(null);
+  }, [pointer]);
+  useEffect(() => () => usePointed.getState().point(null), []);
   return (
     <World frame={demoFrame}>
       <SceneryGenerators>
@@ -496,34 +503,26 @@ const JsonStory = ({
               wellbores={wellbores}
               pointSpacing={pointSpacing}
               placed={placed}
-              pointing={pointing}
+              pointer={pointer}
             />
           ) : (
             <NaturalEarthLayer
               pointSpacing={pointSpacing}
               points={points}
               placed={placed}
-              pointing={pointing}
+              pointer={pointer}
             />
           )}
         </Scenery>
       </SceneryGenerators>
-      {pointed && (
+      {pointer && (
         <Overlay>
           <OverlayItem anchor="top-left">
-            <div
-              style={{
-                padding: '4px 8px',
-                background: 'rgba(0, 0, 0, 0.6)',
-                borderRadius: 4,
-                fontSize: 12,
-              }}
-            >
-              {pointed.layer}: {pointed.label} (#{pointed.index})
-            </div>
+            <PointedLabel />
           </OverlayItem>
         </Overlay>
       )}
+      {stats && <RenderStats origin="bottom-left" />}
     </World>
   );
 };
@@ -574,6 +573,7 @@ const meta = {
         opacity: 1,
         strokeAlign: 'center',
         pointer: true,
+        stats: false,
         dataset: 'sodir',
         structures: true,
         structureLevel: '3',
@@ -652,6 +652,11 @@ const meta = {
           description:
             'Pointer events (an `EventEmitter`, `onPointerEnter`, `onPointerLeave`, `onPointerClick`): the feature drawn on top under the pointer highlighted (`highlight`) and named, found in the layer\u2019s data by the events\u2019 `instanceIndex`; Shift+click flies to the point picked.',
           table: { category: 'Layers' },
+        },
+        stats: {
+          description:
+            'Frame stats (`RenderStats`), bottom left: GPU time, frame time, draw calls and triangles.',
+          table: { category: 'Diagnostics' },
         },
         dataset: {
           control: 'inline-radio',

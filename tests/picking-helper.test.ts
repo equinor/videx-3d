@@ -38,4 +38,21 @@ describe('PickingHelper ids', () => {
     expect(drawnAside.userData.__emitterID).toBeUndefined();
     expect(drawnAside.layers.isEnabled(LAYERS.EMITTER)).toBe(false);
   });
+
+  // A component making its meshes again hands over new ones: the old are swept at the next pick,
+  // and once its listener is gone there may be none.
+  it('forgets on unregistering the emitters no longer under the listener', () => {
+    const scene = new Scene();
+    const group = new Group();
+    const old = mesh();
+    group.add(old);
+    scene.add(group);
+    const helper = new PickingHelper();
+    helper.addListener({ object: group, handlers: {} });
+    helper.updateListeners(scene);
+    group.remove(old);
+    group.add(mesh());
+    helper.removeListener(group.id);
+    expect(helper.emitterCount).toBe(0);
+  });
 });
