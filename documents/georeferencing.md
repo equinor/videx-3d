@@ -114,8 +114,8 @@ The globe is the `Scenery`'s; read it with `useWorld().globe` (or `useScenery`).
 | `Minimap` | a 2D map of the same relief, following the camera, in a resizable, closable panel. Draws in the scene's map, or in Web Mercator, Equal Earth or Lambert conformal conic (`projection`), switching for wide views with `'auto'` |
 | `GeoMap` | the map on its own: a full view over the 3D one, or a page of its own with no 3D view; panned and zoomed by the user |
 | `GeoMapCamera`, `GeoMapCameraMarker`, `GeoMapTargetMarker` | the camera on a map, following it, moved by dropping its markers |
-| `GeoMapPoints`, `GeoMapPolyline` | overlays at scene X/Z |
-| `GeoMapPolygons`, `GeoMapLines`, `GeoMapSymbols`, `GeoMapLabels`, `GeoMapGraticule`, `GeoMapTracks`, `GeoMapFields` | the scene's GIS layers on a map, from the same props |
+| `GeoMapScenePoints`, `GeoMapPolyline` | overlays at scene X/Z |
+| `GeoMapPolygons`, `GeoMapLines`, `GeoMapPoints`, `GeoMapJsonLayer`, `GeoMapTubes`, `GeoMapSymbols`, `GeoMapLabels`, `GeoMapGraticule`, `GeoMapTracks`, `GeoMapFields` | the scene's GIS layers on a map, from the same props |
 | `Overlay`, `OverlayItem`, `AltitudeControl` | where the maps and gadgets sit over the 3D view |
 
 ### Elevation data (the store)
@@ -394,7 +394,7 @@ const licenceLayer = { data: licences, maxHeight: 1500000 };
     zooms={[1000, 5000, 25000, 100000, 1000000, 5000000]}
   >
     <GeoMapPolygons {...licenceLayer} />
-    <GeoMapPoints points={[{ at: [0, 0], label: 'Field' }]} />
+    <GeoMapScenePoints points={[{ at: [0, 0], label: 'Field' }]} />
     <GeoMapCameraMarker />
   </Minimap>
   <AltitudeControl anchor="left-center" />

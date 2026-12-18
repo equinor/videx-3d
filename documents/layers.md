@@ -70,7 +70,7 @@ wellbores; `Natural Earth`: the world's countries, rivers and towns in one colle
 | `GeoTubes` | lines as 3D tubes on the ground, their diameter as built (exaggerated), never thinner than a few pixels | one instanced tube, a segment per instance, nodes laid about the camera |
 | `GeoSymbols` | points as 3D symbols of any geometry, standing on the ground, their size as built (exaggerated), never narrower than a few pixels | one instanced mesh (`Symbols`) |
 | `GeoLabels` | a label per feature: a polygon's fitted inside it, broken into lines and turned along it where that fits better; by a point | a `LabelLayer`, placed on the globe |
-| `GeoMapPolygons`, `GeoMapLines`, `GeoMapSymbols`, `GeoMapLabels`, `GeoMapGraticule`, `GeoMapTracks` | the same data on a `GeoMap` or a `Minimap`, from the same props as the scene's layers | the map's canvas, carried to its map once (see [On a map](#on-a-map-the-twins)) |
+| `GeoMapPolygons`, `GeoMapLines`, `GeoMapPoints`, `GeoMapJsonLayer`, `GeoMapTubes`, `GeoMapSymbols`, `GeoMapLabels`, `GeoMapGraticule`, `GeoMapTracks` | the same data on a `GeoMap` or a `Minimap`, from the same props as the scene's layers | the map's canvas, carried to its map once (see [On a map](#on-a-map-the-twins)) |
 | `GeoTracks` | things that move: anything you render, a `Tanker` say | dead reckoning between fixes, an object moved per frame, stood upright on the globe where it is |
 
 The data is GeoJSON (`GeoJsonFeatureCollection`) or features read from it
@@ -508,7 +508,8 @@ geographic square (`GeoTileLayerSource.perSquare`), `water` `'clear'` by default
   two metres below `patternSpacing` pixels, faded into the next up (whose lines are every other
   of its), so the spacing on screen lies within a factor of two of it. The lines' width
   (`patternWidth`) is in pixels, measured through the inverse of the place's derivatives as an
-  edge's distance is. Not on the minimap.
+  edge's distance is. The minimap (`GeoMapPolygons`) lays them alike, on the map's plane, by the
+  same powers of two (`paintMapPattern`).
 - **Overlaps** (`blendOverlaps`, default true): the fills of polygons over each other blend in
   the data's order, the later over the earlier, as the minimap fills them; false, the later's
   fill alone. Every outline shows either way, over the fills.
@@ -608,8 +609,9 @@ texel each). Styles are 4 texels a feature.
   every line and point, which are drawn in the data's order. Several layers draw in the order they
   are mounted (draped, in the overlay's `renderOrder`).
 
-For lines and points sized in metres, standing in the scene, use `GeoTubes` and `GeoSymbols`. Not on
-the minimap yet (`GeoMapLines`, `GeoMapSymbols` take their own styles).
+For lines and points sized in metres, standing in the scene, use `GeoTubes` and `GeoSymbols`. On a
+map, `GeoMapLines`, `GeoMapPoints` and `GeoMapJsonLayer` draw the same styles (see
+[On a map](#on-a-map-the-twins)).
 
 ## Pointer events: picking features
 
@@ -1084,8 +1086,9 @@ const discoveries = { data, style: f => ({ fill: colour(f) }), maxHeight: 150000
 <GeoMapPolygons {...discoveries} /> // on a map
 ```
 
-`GeoMapPolygons` (↔ `GeoPolygons`), `GeoMapLines` (↔ `GeoTubes`), `GeoMapSymbols` (↔
-`GeoSymbols`), `GeoMapLabels` (↔ `GeoLabels`), `GeoMapGraticule` (↔ `GeoGraticule`) and
+`GeoMapPolygons` (↔ `GeoPolygons`), `GeoMapLines` (↔ `GeoLines`), `GeoMapPoints` (↔
+`GeoPoints`), `GeoMapJsonLayer` (↔ `GeoJsonLayer`), `GeoMapTubes` (↔ `GeoTubes`, drawn as
+lines), `GeoMapSymbols` (↔ `GeoSymbols`), `GeoMapLabels` (↔ `GeoLabels`), `GeoMapGraticule` (↔ `GeoGraticule`) and
 `GeoMapTracks` (↔ `GeoTracks`), and `GeoMapFields` for the `World`'s fields. They draw on the
 map's canvas: carried to scene X/Z once (densified every 0.05° so long edges keep their
 shape) for the scene's map, and straight into a projection's plane in one, so data far from
@@ -1102,7 +1105,9 @@ declared in it. See [geo-map.md](./geo-map.md#the-scenes-layers-on-a-map).
 polygon); `layerVisibilityAt`, `layerShownAt` (see [When a layer is drawn](#when-a-layer-is-drawn)),
 `layerExtentVisibilityAt` (a band of heights on a map); drawing on a map's canvas
 (`sdk/layers/map-draw.ts`: `traceMapPixels`, `mapPathData`, `mapViewGeoLine`,
-`mapViewLonLatBox`, `lonLatBoxesMeet`, `paintMapPath`, `drawMapLabel`, `MapLabelSpacer`);
+`mapViewLonLatBox`, `lonLatBoxesMeet`, `paintMapPath`, `drawMapLabel`, `MapLabelSpacer`;
+`sdk/layers/map-vector.ts`: `MapPixelPaths`, `paintMapLine`, `paintMapPoints`, `paintMapPattern`,
+`strokeMapOutline`, `mapPointDepth`);
 `advanceTrack`, `courseToHeading`, `knots`; `globeUprightMatrix` (what is drawn flat about a
 point, stood upright on the globe there, through no map); `buildVectorCells`,
 `packGeoShapes`, `geoShapesKey` (polygons per pixel); `geoDistance`, `greatCircleSteps`, `joinNearestEnd`, `simplifyGeoLine`

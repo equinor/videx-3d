@@ -18,8 +18,8 @@ import {
   type GeoMapState,
 } from '../geo-map-context';
 
-/** One point of a {@link GeoMapPoints} layer. */
-export type GeoMapPoint = {
+/** One point of a {@link GeoMapScenePoints} layer. */
+export type GeoMapScenePoint = {
   /** scene X/Z */
   at: Vec2;
   color?: string;
@@ -29,11 +29,11 @@ export type GeoMapPoint = {
 };
 
 /**
- * GeoMapPoints props
+ * GeoMapScenePoints props
  * @expand
  */
-export type GeoMapPointsProps = {
-  points: GeoMapPoint[];
+export type GeoMapScenePointsProps = {
+  points: GeoMapScenePoint[];
   /** default colour. Default `'#ff5a36'` */
   color?: string;
   /** default radius in pixels. Default 3.5 */
@@ -47,21 +47,22 @@ export type GeoMapPointsProps = {
 /**
  * Points on a {@link GeoMap}, at scene X/Z, each with an optional label: a field's wellheads,
  * say. Drawn on the map's canvas as it moves, without a React render; a point off the map is
- * passed over, and a label that would cover another one already written is left out.
+ * passed over, and a label that would cover another one already written is left out. For
+ * features in longitude and latitude, styled as the scene's `GeoPoints`, see `GeoMapPoints`.
  *
  * @group Components
  */
-export const GeoMapPoints = ({
+export const GeoMapScenePoints = ({
   points,
   color = '#ff5a36',
   radius = 3.5,
   fontSize = 10,
   order = 0,
-}: GeoMapPointsProps) => {
+}: GeoMapScenePointsProps) => {
   const draw = useCallback<GeoMapCanvasDraw>(
     (ctx, { view, labelSpacer }) => {
       const [width, height] = view.size;
-      const placed: [number, number, GeoMapPoint][] = [];
+      const placed: [number, number, GeoMapScenePoint][] = [];
       for (const point of points) {
         const [x, y] = mapViewToPixel(view, point.at[0], point.at[1]);
         const r = point.radius ?? radius;

@@ -20,7 +20,7 @@ markers dropped on it fly the camera there.
         >
           <GeoMapTargetMarker />
           <GeoMapCameraMarker />
-          <GeoMapPoints points={[{ at: [0, 0], label: 'Volve' }]} />
+          <GeoMapScenePoints points={[{ at: [0, 0], label: 'Volve' }]} />
         </Minimap>
         <AltitudeControl anchor="left-center" />
       </Overlay>
@@ -60,8 +60,8 @@ What a `GeoMap` shows, and as it takes it (see [geo-map.md](./geo-map.md)): the 
 `layerLooks`; `mode`, `shading`, `seaColor`, `outline`; in the scene's map or a projection
 (`projection`, `globalProjection`, `globalFrom`, `lambertParallels`), with the zone's outline
 (`zoneBounds`); its compass, its scale bar and its extent. Its layers are a `GeoMap`'s: the
-camera's markers, `GeoMapPoints`, `GeoMapPolyline`, the twins of the scene's layers
-(`GeoMapPolygons`, `GeoMapLines`, …: give them the same props as the scene's), your own.
+camera's markers, `GeoMapScenePoints`, `GeoMapPolyline`, the twins of the scene's layers
+(`GeoMapPolygons`, `GeoMapLines`, `GeoMapPoints`, `GeoMapJsonLayer`, `GeoMapTubes`, …: give them the same props as the scene's), your own.
 
 - **Centred** on the camera, or on its **target** (`center`, `defaultCenter`,
   `onCenterChange`; the button showing the marker it is centred on toggles it): what the
@@ -133,9 +133,9 @@ readout top centre, the buttons top right, the extent bottom left, the distance 
 | was | now |
 |--|--|
 | `MinimapCameraMarker`, `MinimapTargetMarker` | `GeoMapCameraMarker`, `GeoMapTargetMarker` (in a `GeoMapCamera`; a `Minimap` has one) |
-| `MinimapPoints`, `MinimapPolyline` | `GeoMapPoints`, `GeoMapPolyline` (on the canvas; `dash` a list of numbers) |
+| `MinimapPoints`, `MinimapPolyline` | `GeoMapScenePoints`, `GeoMapPolyline` (on the canvas; `dash` a list of numbers) |
 | `MinimapLayer` | `GeoMapSvgLayer`, or `GeoMapCanvasLayer` for drawing on the canvas |
-| `MinimapGeoLayer` | the twins of the scene's layers: `GeoMapPolygons`, `GeoMapLines`, `GeoMapSymbols`, `GeoMapLabels` — the same props as the scene's |
+| `MinimapGeoLayer` | the twins of the scene's layers: `GeoMapPolygons`, `GeoMapLines`, `GeoMapPoints`, `GeoMapJsonLayer`, `GeoMapTubes`, `GeoMapSymbols`, `GeoMapLabels` — the same props as the scene's |
 | `useMinimap`, `useMinimapFrame`, `MinimapState` | `useGeoMap`, `useGeoMapFrame`, `GeoMapState` (the camera in its `camera`) |
 | `minimapPathData`, `minimapClipRect` | `mapPathData`, `traceMapPixels`, `mapClipRect` (`sdk/layers/map-draw`) |
 | `altitudeControl` | the `AltitudeControl` gadget, in the overlay |

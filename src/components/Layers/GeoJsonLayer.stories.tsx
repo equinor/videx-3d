@@ -19,6 +19,9 @@ import { EventEmitterDecorator } from '../../storybook/decorators/event-emitter-
 import { GeneratorsProviderDecorator } from '../../storybook/decorators/generators-provider-decorator';
 import { SceneryGenerators } from '../../storybook/decorators/scenery-generators';
 import type { EventEmitterCallbackEvent } from '../EventEmitter/EventEmitterContext';
+import { GeoMapCameraMarker } from '../Html/GeoMap/GeoMapMarkers';
+import { GeoMapJsonLayer } from '../Html/GeoMap/layers/GeoMapFeatureLayers';
+import { Minimap } from '../Html/Minimap/Minimap';
 import { Overlay } from '../Html/Overlay/Overlay';
 import { OverlayItem } from '../Html/Overlay/OverlayItem';
 import { RenderStats } from '../Html/RenderStats/RenderStats';
@@ -129,6 +132,7 @@ type JsonArgs = {
   opacity: number;
   strokeAlign: GeoStrokeAlign;
   pointer: boolean;
+  minimap: boolean;
   stats: boolean;
   dataset: 'sodir' | 'natural-earth';
   structures: boolean;
@@ -230,34 +234,58 @@ const faultOf = (properties: Properties) =>
 const earthOf = (properties: Properties) =>
   `${String(properties.name ?? '')} (${String(properties.layer ?? '')})`;
 
-const SodirLayers = ({
-  structures,
-  structureLevel,
-  patternOpacity,
-  fields,
-  faults,
-  wellbores,
-  pointSpacing,
-  placed,
-  pointer,
-}: Pick<
-  JsonArgs,
-  | 'structures'
-  | 'structureLevel'
-  | 'patternOpacity'
-  | 'fields'
-  | 'faults'
-  | 'wellbores'
-  | 'pointSpacing'
-  | 'pointer'
-> & { placed: object }) => {
+// A layer of a dataset: what the scene's `GeoJsonLayer` and the minimap's `GeoMapJsonLayer` both
+// take, the same object, and how its features are named.
+type Described = {
+  layer: string;
+  label: (properties: Properties) => string;
+  props: GeoJsonLayerProps<Properties>;
+};
+
+// Typed by its own properties where it is made.
+const describe = <P,>(
+  layer: string,
+  label: (properties: Properties) => string,
+  props: GeoJsonLayerProps<P>,
+): Described => ({
+  layer,
+  label,
+  props: props as unknown as GeoJsonLayerProps<Properties>,
+});
+
+// The shelf's layers, a file each, loaded while `on`.
+function useSodirLayers(
+  on: boolean,
+  {
+    structures,
+    structureLevel,
+    patternOpacity,
+    fields,
+    faults,
+    wellbores,
+    pointSpacing,
+  }: Pick<
+    JsonArgs,
+    | 'structures'
+    | 'structureLevel'
+    | 'patternOpacity'
+    | 'fields'
+    | 'faults'
+    | 'wellbores'
+    | 'pointSpacing'
+  >,
+): Described[] {
   const structureData = useDemoCollection<Structure>(
-    '/data/overlays/structural-elements.json',
+    on ? '/data/overlays/structural-elements.json' : null,
   );
-  const fieldData = useDemoCollection<Field>('/data/overlays/fields.json');
-  const faultData = useDemoCollection<Fault>('/data/overlays/faults.json');
+  const fieldData = useDemoCollection<Field>(
+    on ? '/data/overlays/fields.json' : null,
+  );
+  const faultData = useDemoCollection<Fault>(
+    on ? '/data/overlays/faults.json' : null,
+  );
   const wellboreData = useDemoCollection<Wellbore>(
-    '/data/overlays/wellbores.json',
+    on ? '/data/overlays/wellbores.json' : null,
   );
 
   const structureStyle = useCallback(
@@ -326,65 +354,60 @@ const SodirLayers = ({
     [],
   );
 
-  return (
-    <>
-      {structures && (
-        <PointedLayer
-          layer="structures"
-          label={nameOf}
-          pointer={pointer}
-          data={structureData}
-          polygons={structureStyle}
-          filter={structureFilter}
-          {...placed}
-        />
-      )}
-      {fields && (
-        <PointedLayer
-          layer="fields"
-          label={nameOf}
-          pointer={pointer}
-          data={fieldData}
-          polygons={fieldStyle}
-          {...placed}
-        />
-      )}
-      {faults && (
-        <PointedLayer
-          layer="faults"
-          label={faultOf}
-          pointer={pointer}
-          data={faultData}
-          lines={faultStyle}
-          {...placed}
-        />
-      )}
-      {wellbores && (
-        <PointedLayer
-          layer="wellbores"
-          label={nameOf}
-          pointer={pointer}
-          data={wellboreData}
-          points={wellboreStyle}
-          pointSpacing={pointSpacing}
-          pointPriority={wellborePriority}
-          {...placed}
-        />
-      )}
-    </>
-  );
-};
+  return useMemo(() => {
+    const layers: Described[] = [];
+    if (structures)
+      layers.push(
+        describe('structures', nameOf, {
+          data: structureData,
+          polygons: structureStyle,
+          filter: structureFilter,
+        }),
+      );
+    if (fields)
+      layers.push(
+        describe('fields', nameOf, { data: fieldData, polygons: fieldStyle }),
+      );
+    if (faults)
+      layers.push(
+        describe('faults', faultOf, { data: faultData, lines: faultStyle }),
+      );
+    if (wellbores)
+      layers.push(
+        describe('wellbores', nameOf, {
+          data: wellboreData,
+          points: wellboreStyle,
+          pointSpacing,
+          pointPriority: wellborePriority,
+        }),
+      );
+    return layers;
+  }, [
+    structures,
+    fields,
+    faults,
+    wellbores,
+    structureData,
+    fieldData,
+    faultData,
+    wellboreData,
+    structureStyle,
+    structureFilter,
+    fieldStyle,
+    faultStyle,
+    wellboreStyle,
+    wellborePriority,
+    pointSpacing,
+  ]);
+}
 
-const NaturalEarthLayer = ({
-  pointSpacing,
-  points,
-  placed,
-  pointer,
-}: Pick<JsonArgs, 'pointSpacing' | 'points' | 'pointer'> & {
-  placed: object;
-}) => {
+// The world's countries, rivers and towns, one collection and one layer, loaded while `on`.
+function useNaturalEarthLayers(
+  on: boolean,
+  { pointSpacing, points }: Pick<JsonArgs, 'pointSpacing' | 'points'>,
+): Described[] {
   const data = useDemoCollection<NaturalEarth>(
-    '/data/overlays/natural-earth.json',
+    on ? '/data/overlays/natural-earth.json' : null,
   );
   const polygons = useCallback(
     (f: GeoFeature<NaturalEarth>): GeoPolygonStyle => ({
@@ -421,21 +444,20 @@ const NaturalEarthLayer = ({
     (f: GeoFeature<NaturalEarth>) => f.properties.population ?? 0,
     [],
   );
-  return (
-    <PointedLayer
-      layer="natural-earth"
-      label={earthOf}
-      pointer={pointer}
-      data={data}
-      polygons={polygons}
-      lines={lines}
-      points={points ? pointStyle : false}
-      pointSpacing={pointSpacing}
-      pointPriority={priority}
-      {...placed}
-    />
+  return useMemo(
+    () => [
+      describe('natural-earth', earthOf, {
+        data,
+        polygons,
+        lines,
+        points: points ? pointStyle : false,
+        pointSpacing,
+        pointPriority: priority,
+      }),
+    ],
+    [data, polygons, lines, points, pointStyle, pointSpacing, priority],
   );
-};
+}
 
 const JsonStory = ({
   relief,
@@ -450,6 +472,7 @@ const JsonStory = ({
   opacity,
   strokeAlign,
   pointer,
+  minimap,
   stats,
   dataset,
   structures,
@@ -470,6 +493,20 @@ const JsonStory = ({
     strokeAlign,
     water: 'clear' as const,
   };
+  const sodir = useSodirLayers(dataset === 'sodir', {
+    structures,
+    structureLevel,
+    patternOpacity,
+    fields,
+    faults,
+    wellbores,
+    pointSpacing,
+  });
+  const earth = useNaturalEarthLayers(dataset === 'natural-earth', {
+    pointSpacing,
+    points,
+  });
+  const described = dataset === 'sodir' ? sodir : earth;
   // Nothing under a pointer turned off, nor once the story is left.
   useEffect(() => {
     if (!pointer) usePointed.getState().point(null);
@@ -493,33 +530,43 @@ const JsonStory = ({
             }}
             onProgress={reportReliefProgress}
           />
-          {dataset === 'sodir' ? (
-            <SodirLayers
-              structures={structures}
-              structureLevel={structureLevel}
-              patternOpacity={patternOpacity}
-              fields={fields}
-              faults={faults}
-              wellbores={wellbores}
-              pointSpacing={pointSpacing}
-              placed={placed}
+          {described.map(({ layer, label, props }) => (
+            <PointedLayer
+              key={layer}
+              layer={layer}
+              label={label}
               pointer={pointer}
+              {...props}
+              {...placed}
             />
-          ) : (
-            <NaturalEarthLayer
-              pointSpacing={pointSpacing}
-              points={points}
-              placed={placed}
-              pointer={pointer}
-            />
-          )}
+          ))}
         </Scenery>
       </SceneryGenerators>
-      {pointer && (
+      {(pointer || minimap) && (
         <Overlay>
-          <OverlayItem anchor="top-left">
-            <PointedLabel />
-          </OverlayItem>
+          {pointer && (
+            <OverlayItem anchor="top-left">
+              <PointedLabel />
+            </OverlayItem>
+          )}
+          {minimap && (
+            <Minimap
+              layers={layers}
+              depth={DEPTH}
+              level={LEVEL}
+              anchor="bottom-right"
+            >
+              {described.map(({ layer, props }) => (
+                <GeoMapJsonLayer
+                  key={layer}
+                  {...props}
+                  opacity={opacity}
+                  strokeAlign={strokeAlign}
+                />
+              ))}
+              <GeoMapCameraMarker />
+            </Minimap>
+          )}
         </Overlay>
       )}
       {stats && <RenderStats origin="bottom-left" />}
@@ -540,6 +587,8 @@ const JsonStory = ({
  * - **Natural Earth**: the world's countries, rivers and towns in one collection, one
  *   layer: polygons, lines and points each styled by its own function (capitals squares, towns by
  *   their population, kept first where thinned).
+ *
+ * A `Minimap` draws the same layers from the same props (`GeoMapJsonLayer`).
  */
 const meta = {
   title: 'Components/Geo layers/GeoJsonLayer',
@@ -573,6 +622,7 @@ const meta = {
         opacity: 1,
         strokeAlign: 'center',
         pointer: true,
+        minimap: true,
         stats: false,
         dataset: 'sodir',
         structures: true,
@@ -652,6 +702,11 @@ const meta = {
           description:
             'Pointer events (an `EventEmitter`, `onPointerEnter`, `onPointerLeave`, `onPointerClick`): the feature drawn on top under the pointer highlighted (`highlight`) and named, found in the layer\u2019s data by the events\u2019 `instanceIndex`; Shift+click flies to the point picked.',
           table: { category: 'Layers' },
+        },
+        minimap: {
+          description:
+            'The same layers on a `Minimap`, from the same props as the scene\u2019s (`GeoMapJsonLayer`): drawn on its canvas as the scene draws them, patterns, dashes and shapes alike.',
+          table: { category: 'Minimap' },
         },
         stats: {
           description:

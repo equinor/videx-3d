@@ -38,7 +38,7 @@
  *
  *   npm run generate-overlays -- wellbores natural-earth
  *
- * A minimap draws the same files (its twins of the scene's layers — `GeoMapLines`,
+ * A minimap draws the same files (its twins of the scene's layers — `GeoMapTubes`,
  * `GeoMapSymbols` — thin them as they draw, and filter).
  */
 

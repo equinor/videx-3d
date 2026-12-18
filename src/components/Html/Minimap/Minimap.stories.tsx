@@ -20,7 +20,10 @@ import {
   GeoMapCameraMarker,
   GeoMapTargetMarker,
 } from '../GeoMap/GeoMapMarkers';
-import { GeoMapPoints, GeoMapPolyline } from '../GeoMap/layers/GeoMapLayers';
+import {
+  GeoMapPolyline,
+  GeoMapScenePoints,
+} from '../GeoMap/layers/GeoMapLayers';
 import { Overlay } from '../Overlay/Overlay';
 import {
   Minimap,
@@ -197,7 +200,7 @@ const MinimapStory = ({
               stroke="#ffd21a"
               fill="#ffd21a"
             />
-            {markers && <GeoMapPoints points={PLACES} />}
+            {markers && <GeoMapScenePoints points={PLACES} />}
             {targetMarker && (
               <GeoMapTargetMarker color={markerColor} draggable={draggable} />
             )}

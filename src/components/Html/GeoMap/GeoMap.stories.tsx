@@ -22,12 +22,12 @@ import type { GeoPolygonStyle } from '../../Layers/GeoPolygons';
 import { GeoMap, type GeoMapProps } from './GeoMap';
 import {
   GeoMapLabels,
-  GeoMapLines,
   GeoMapPolygons,
   GeoMapSymbols,
+  GeoMapTubes,
 } from './layers/GeoMapFeatureLayers';
 import { GeoMapGraticule } from './layers/GeoMapGraticule';
-import { GeoMapPoints } from './layers/GeoMapLayers';
+import { GeoMapScenePoints } from './layers/GeoMapLayers';
 
 // A map of its own, filling the page, with no 3D view: the demo reliefs about Volve (npm run
 // generate-relief), the discoveries on the Norwegian continental shelf (npm run
@@ -127,7 +127,7 @@ const GeoMapStory = ({
           {discoveries && (
             <GeoMapPolygons data={discovered} style={discoveryStyle} />
           )}
-          {pipelines && <GeoMapLines data={pipes} style={demoPipelineStyle} />}
+          {pipelines && <GeoMapTubes data={pipes} style={demoPipelineStyle} />}
           {pipelines && (
             <GeoMapSymbols
               data={facilities}
@@ -143,7 +143,7 @@ const GeoMapStory = ({
               maxExtent={600000}
             />
           )}
-          <GeoMapPoints points={[{ at: [0, 0], label: 'Volve' }]} />
+          <GeoMapScenePoints points={[{ at: [0, 0], label: 'Volve' }]} />
         </GeoMap>
       </div>
     </SceneryGenerators>
@@ -184,7 +184,7 @@ const meta = {
     },
     pipelines: {
       description:
-        'The demo pipelines (`GeoMapLines`) and the facilities at the surface (`GeoMapSymbols`), as their scene layers take them.',
+        'The demo pipelines (`GeoMapTubes`) and the facilities at the surface (`GeoMapSymbols`), as their scene layers take them.',
       table: { category: 'Data' },
     },
     graticule: {

@@ -1,0 +1,973 @@
+import type { MapView } from '../projection/map-view';
+import { GEO_TILE_ROOT_SPAN } from '../tiles/geo-tile-keys';
+import type { Vec2 } from '../types/common';
+import type { Rect2 } from '../utils/clip-2d';
+import type { MapPathSink } from './map-draw';
+
+// ⚠️ Free of three.js: a map's polygons, lines and points on a 2D canvas, drawn as the scene's
+// vector layers draw them per pixel (geo-vector-sample.glsl): the same styles, resolved to CSS.
+
+const METRES_PER_DEGREE = (6371008.8 * Math.PI) / 180;
+// The most lines or rows of dots a pattern draws over a polygon: past it, it is left out.
+const MAX_PATTERN_LINES = 2048;
+// A dot of a pattern: a dash this long, its round caps making it round.
+const DOT = 0.01;
+const NO_DASH: number[] = [];
+// Set and handed to `setLineDash`, which copies it.
+const DASH = [0, 0];
+
+/**
+ * A polygon's fill pattern on a map, resolved: lines across it, lines both ways, or dots.
+ *
+ * @group Layers
+ */
+export type MapPatternPaint = {
+  kind: 'hatch' | 'crosshatch' | 'dots';
+  color: string;
+  opacity: number;
+  /** the lines' direction in 45° steps anticlockwise from east, 0 to 3; dots: odd turns their grid */
+  angle: number;
+  /** pixels between lines or dots, kept within a factor of two as the map zooms */
+  spacing: number;
+  /** the lines' width, or the dots' diameter, pixels */
+  width: number;
+};
+
+/**
+ * How a polygon is painted on a map, in CSS colours and pixels: a `GeoPolygonStyle` resolved.
+ *
+ * @group Layers
+ */
+export type MapPolygonPaint = {
+  fill: string;
+  fillOpacity: number;
+  stroke: string;
+  strokeOpacity: number;
+  /** pixels */
+  strokeWidth: number;
+  strokeAlign: 'inside' | 'center' | 'outside';
+  /** over the fill; null for none */
+  pattern: MapPatternPaint | null;
+};
+
+/**
+ * How a line is painted on a map, in CSS colours and pixels: a `GeoLineStyle` resolved.
+ *
+ * @group Layers
+ */
+export type MapLinePaint = {
+  color: string;
+  opacity: number;
+  /** pixels */
+  width: number;
+  casing: string;
+  casingOpacity: number;
+  /** pixels either side of the line; 0 for none */
+  casingWidth: number;
+  /** dashes and gaps, pixels, kept within a factor of two as the map zooms; null for solid */
+  dash: readonly [number, number] | null;
+  cap: CanvasLineCap;
+};
+
+/**
+ * A point's shape on a map (`GeoPointShape`).
+ *
+ * @group Layers
+ */
+export type MapPointShape =
+  | 'circle'
+  | 'square'
+  | 'diamond'
+  | 'triangle'
+  | 'cross';
+
+/**
+ * How a point is painted on a map, in CSS colours and pixels: a `GeoPointStyle` resolved.
+ *
+ * @group Layers
+ */
+export type MapPointPaint = {
+  shape: MapPointShape;
+  color: string;
+  opacity: number;
+  /** from its middle to its edge, pixels */
+  size: number;
+  outline: string;
+  outlineOpacity: number;
+  /** pixels, outside `size` */
+  outlineWidth: number;
+  /** radians clockwise on the screen */
+  rotation: number;
+};
+
+/**
+ * Where a shape is traced: a canvas's 2D context, or a `Path2D`.
+ *
+ * @group Layers
+ */
+export type MapShapeSink = MapPathSink & Pick<CanvasPath, 'arc'>;
+
+// A run's kind (`MapPixelPaths.runs`, its third value).
+const LINE = 0;
+const RING = 1;
+const POINTS = 2;
+
+/**
+ * A map layer's paths in pixels, cut to the map, kept flat from one drawing to the next and
+ * reused: what it fills and strokes, drawn again in passes (fills, outlines, lines), and what the
+ * pointer is tested against. Runs of points, each a ring, a line's run in view, or the points of
+ * a feature; a feature's runs are those added for it, one after another. Its arrays grow and are
+ * never made again while they suffice: a drawing allocates nothing but what a projection's
+ * plane does (`MapPlane.fromLonLat`).
+ *
+ * @group Layers
+ */
+export class MapPixelPaths {
+  /** the points' x and y, in pairs */
+  xy = new Float64Array(4096);
+  /** per run: its first point, its points, and its kind (0 a line, 1 a ring, 2 points) */
+  runs = new Int32Array(768);
+  /** per run: how far along its line, in pixels, its first point lies (for dashes) */
+  along = new Float64Array(256);
+  /** points kept */
+  points = 0;
+  /** runs kept */
+  count = 0;
+
+  // A path in pixels before it is cut, and the two halves of a ring's cut.
+  private staged = new Float64Array(1024);
+  private cut = [new Float64Array(1024), new Float64Array(1024)];
+  private open = -1;
+
+  clear() {
+    this.points = 0;
+    this.count = 0;
+    this.open = -1;
+  }
+
+  /** A ring of the Earth (`lonLat`, and its scene X/Z `xz`), cut to `clip`. */
+  addRing(
+    view: MapView,
+    lonLat: readonly Vec2[],
+    xz: readonly Vec2[],
+    clip: Rect2,
+  ) {
+    const n = this.stage(view, lonLat, xz);
+    if (n < 3) return;
+    const xy = this.staged;
+    if (this.within(xy, n, clip)) {
+      this.copyRun(xy, n, RING, 0);
+      return;
+    }
+    // Sutherland–Hodgman, side by side, between the two halves.
+    let from = xy;
+    let count = n;
+    let into = 0;
+    for (let side = 0; side < 4 && count > 0; side++) {
+      const axis = side >> 1;
+      const bound = clip[side === 0 ? 0 : side === 1 ? 2 : side === 2 ? 1 : 3];
+      const above = side % 2 === 0;
+      const out = this.cutHalf(into, 2 * count + 2);
+      let kept = 0;
+      let px = from[2 * count - 2];
+      let py = from[2 * count - 1];
+      let pIn = above ? (axis ? py : px) >= bound : (axis ? py : px) <= bound;
+      for (let i = 0; i < count; i++) {
+        const x = from[2 * i];
+        const y = from[2 * i + 1];
+        const v = axis ? y : x;
+        const hereIn = above ? v >= bound : v <= bound;
+        if (hereIn !== pIn) {
+          const t = (bound - (axis ? py : px)) / (v - (axis ? py : px));
+          out[2 * kept] = px + (x - px) * t;
+          out[2 * kept + 1] = py + (y - py) * t;
+          kept++;
+        }
+        if (hereIn) {
+          out[2 * kept] = x;
+          out[2 * kept + 1] = y;
+          kept++;
+        }
+        px = x;
+        py = y;
+        pIn = hereIn;
+      }
+      from = out;
+      count = kept;
+      into = 1 - into;
+    }
+    if (count >= 3) this.copyRun(from, count, RING, 0);
+  }
+
+  /** A line of the Earth, cut to `clip`: a run for each part of it in view. */
+  addLine(
+    view: MapView,
+    lonLat: readonly Vec2[],
+    xz: readonly Vec2[],
+    clip: Rect2,
+  ) {
+    const n = this.stage(view, lonLat, xz);
+    if (n < 2) return;
+    const xy = this.staged;
+    if (this.within(xy, n, clip)) {
+      this.copyRun(xy, n, LINE, 0);
+      return;
+    }
+    // Liang–Barsky, segment by segment, a run kept open while the line stays in.
+    let along = 0;
+    let open = false;
+    for (let i = 0; i + 1 < n; i++) {
+      const ax = xy[2 * i];
+      const ay = xy[2 * i + 1];
+      const dx = xy[2 * i + 2] - ax;
+      const dy = xy[2 * i + 3] - ay;
+      const length = Math.sqrt(dx * dx + dy * dy);
+      let t0 = 0;
+      let t1 = 1;
+      let inside = true;
+      for (let side = 0; side < 4 && inside; side++) {
+        const p = side === 0 ? -dx : side === 1 ? dx : side === 2 ? -dy : dy;
+        const q =
+          side === 0
+            ? ax - clip[0]
+            : side === 1
+              ? clip[2] - ax
+              : side === 2
+                ? ay - clip[1]
+                : clip[3] - ay;
+        if (p === 0) {
+          if (q < 0) inside = false;
+          continue;
+        }
+        const t = q / p;
+        if (p < 0) {
+          if (t > t1) inside = false;
+          else if (t > t0) t0 = t;
+        } else if (t < t0) inside = false;
+        else if (t < t1) t1 = t;
+      }
+      if (!inside) {
+        if (open) this.end(2);
+        open = false;
+        along += length;
+        continue;
+      }
+      if (!open || t0 > 0) {
+        if (open) this.end(2);
+        this.begin(LINE, along + t0 * length);
+        this.push(ax + dx * t0, ay + dy * t0);
+        open = true;
+      }
+      this.push(ax + dx * t1, ay + dy * t1);
+      if (t1 < 1) {
+        this.end(2);
+        open = false;
+      }
+      along += length;
+    }
+    if (open) this.end(2);
+  }
+
+  /** Begin a feature's points: add them (`addPoint`), then `endPoints`. */
+  beginPoints() {
+    this.begin(POINTS, 0);
+  }
+
+  /** A point of the Earth, kept if it lies within `pad` pixels of the map. */
+  addPoint(view: MapView, lonLat: Vec2, xz: Vec2, pad: number) {
+    const [x, y] = this.pixel(view, lonLat, xz);
+    if (
+      x < -pad ||
+      y < -pad ||
+      x > view.size[0] + pad ||
+      y > view.size[1] + pad
+    )
+      return;
+    this.push(x, y);
+  }
+
+  endPoints() {
+    this.end(1);
+  }
+
+  /** Trace runs `first` to `first + count` (points aside) on `sink`. */
+  trace(sink: MapPathSink, first: number, count: number) {
+    const { runs, xy } = this;
+    for (let r = first; r < first + count; r++) {
+      const kind = runs[3 * r + 2];
+      if (kind === POINTS) continue;
+      const start = runs[3 * r];
+      const end = start + runs[3 * r + 1];
+      sink.moveTo(xy[2 * start], xy[2 * start + 1]);
+      for (let k = start + 1; k < end; k++)
+        sink.lineTo(xy[2 * k], xy[2 * k + 1]);
+      if (kind === RING) sink.closePath();
+    }
+  }
+
+  /** The box round runs `first` to `first + count`, `[minX, minY, maxX, maxY]`, into `out`. */
+  boundsInto(first: number, count: number, out: Rect2): Rect2 {
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    const { runs, xy } = this;
+    for (let r = first; r < first + count; r++) {
+      const start = runs[3 * r];
+      const end = start + runs[3 * r + 1];
+      for (let k = start; k < end; k++) {
+        const x = xy[2 * k];
+        const y = xy[2 * k + 1];
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+    out[0] = x0;
+    out[1] = y0;
+    out[2] = x1;
+    out[3] = y1;
+    return out;
+  }
+
+  // A point of the Earth in pixels: by its scene X/Z in the scene's map (a turn and a scale),
+  // through the projection's plane in a projected view.
+  private pixel(view: MapView, lonLat: Vec2, xz: Vec2): Vec2 {
+    const projected = view.projected;
+    let u = xz[0];
+    let v = xz[1];
+    if (projected) [u, v] = projected.plane.fromLonLat(lonLat[0], lonLat[1]);
+    return this.toPixel(view, u, v, PIXEL);
+  }
+
+  private toPixel(view: MapView, u: number, v: number, out: Vec2): Vec2 {
+    const projected = view.projected;
+    const centre = projected?.center ?? view.center;
+    const step = view.metresPerPixel * (projected?.scale ?? 1);
+    const dx = u - centre[0];
+    const dz = v - centre[1];
+    const [ux, uz] = view.up;
+    out[0] = view.size[0] / 2 + (-dx * uz + dz * ux) / step;
+    out[1] = view.size[1] / 2 - (dx * ux + dz * uz) / step;
+    return out;
+  }
+
+  // A path in pixels, staged: a vertex closer than a pixel to the last one kept dropped, the
+  // last always kept (as `mapViewGeoLine`); the points staged.
+  private stage(
+    view: MapView,
+    lonLat: readonly Vec2[],
+    xz: readonly Vec2[],
+  ): number {
+    const n = lonLat.length;
+    if (this.staged.length < 2 * n) this.staged = new Float64Array(2 * n + 256);
+    const out = this.staged;
+    const projected = view.projected;
+    const degreesPerPixel =
+      (view.metresPerPixel / 111195) * (projected ? 0.5 : 1);
+    const metresPerPixel2 = view.metresPerPixel * view.metresPerPixel;
+    let lastLon = Infinity;
+    let lastLat = Infinity;
+    let lastX = Infinity;
+    let lastZ = Infinity;
+    let kept = 0;
+    for (let k = 0; k < n; k++) {
+      const [lon, lat] = lonLat[k];
+      const [x, z] = xz[k];
+      if (k < n - 1 && kept > 0) {
+        if (projected) {
+          const cosLat = Math.cos((lat * Math.PI) / 180);
+          if (
+            Math.abs(lat - lastLat) < degreesPerPixel &&
+            Math.abs(lon - lastLon) * cosLat < degreesPerPixel
+          )
+            continue;
+        } else if ((x - lastX) ** 2 + (z - lastZ) ** 2 < metresPerPixel2)
+          continue;
+      }
+      const [px, py] = this.pixel(view, lonLat[k], xz[k]);
+      out[2 * kept] = px;
+      out[2 * kept + 1] = py;
+      kept++;
+      lastLon = lon;
+      lastLat = lat;
+      lastX = x;
+      lastZ = z;
+    }
+    return kept;
+  }
+
+  private within(xy: Float64Array, n: number, clip: Rect2) {
+    for (let k = 0; k < n; k++) {
+      const x = xy[2 * k];
+      const y = xy[2 * k + 1];
+      if (x < clip[0] || x > clip[2] || y < clip[1] || y > clip[3])
+        return false;
+    }
+    return true;
+  }
+
+  private cutHalf(which: number, points: number) {
+    if (this.cut[which].length < 2 * points)
+      this.cut[which] = new Float64Array(2 * points + 256);
+    return this.cut[which];
+  }
+
+  private copyRun(xy: Float64Array, n: number, kind: number, along: number) {
+    this.begin(kind, along);
+    this.reserve(n);
+    this.xy.set(xy.subarray(0, 2 * n), 2 * this.points);
+    this.points += n;
+    this.end(kind === RING ? 3 : 2);
+  }
+
+  private begin(kind: number, along: number) {
+    if (3 * this.count + 3 > this.runs.length) {
+      const runs = new Int32Array(2 * this.runs.length);
+      runs.set(this.runs);
+      this.runs = runs;
+    }
+    if (this.count + 1 > this.along.length) {
+      const next = new Float64Array(2 * this.along.length);
+      next.set(this.along);
+      this.along = next;
+    }
+    const r = this.count;
+    this.runs[3 * r] = this.points;
+    this.runs[3 * r + 1] = 0;
+    this.runs[3 * r + 2] = kind;
+    this.along[r] = along;
+    this.open = r;
+  }
+
+  private push(x: number, y: number) {
+    this.reserve(1);
+    this.xy[2 * this.points] = x;
+    this.xy[2 * this.points + 1] = y;
+    this.points++;
+  }
+
+  private reserve(n: number) {
+    if (2 * (this.points + n) <= this.xy.length) return;
+    const xy = new Float64Array(
+      Math.max(2 * this.xy.length, 2 * (this.points + n)),
+    );
+    xy.set(this.xy.subarray(0, 2 * this.points));
+    this.xy = xy;
+  }
+
+  // The open run ended: kept with at least `least` points, else its points let go.
+  private end(least: number) {
+    const r = this.open;
+    if (r < 0) return;
+    this.open = -1;
+    const start = this.runs[3 * r];
+    const n = this.points - start;
+    if (n < least) {
+      this.points = start;
+      return;
+    }
+    this.runs[3 * r + 1] = n;
+    this.count = r + 1;
+  }
+}
+
+const PIXEL: Vec2 = [0, 0];
+// Pixels from a map's origin to a rectangle round every path drawn on it, far out of sight.
+const MAP_FAR = 1e5;
+
+/**
+ * Stroke the path traced on `ctx` as a polygon's outline: `width` pixels astride its edge, or
+ * within it or round it (by the even-odd rule), drawn twice as wide and the other half clipped
+ * away; outside, a rectangle far out of sight added to the path to clip by.
+ *
+ * @group Layers
+ */
+export function strokeMapOutline(
+  ctx: CanvasRenderingContext2D,
+  color: string,
+  opacity: number,
+  width: number,
+  align: 'inside' | 'center' | 'outside',
+  dash: readonly number[] = NO_DASH,
+) {
+  ctx.globalAlpha = opacity;
+  ctx.strokeStyle = color;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.setLineDash(dash as number[]);
+  if (align === 'center') {
+    ctx.lineWidth = width;
+    ctx.stroke();
+    return;
+  }
+  ctx.save();
+  if (align === 'outside')
+    ctx.rect(-MAP_FAR, -MAP_FAR, 2 * MAP_FAR, 2 * MAP_FAR);
+  ctx.clip('evenodd');
+  ctx.lineWidth = 2 * width;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * A pattern's period on the map at a scale, as the scene's patterns and dashes take it: the
+ * largest power of two of the map's units no longer than `pixels` at `perPixel` units a pixel, so
+ * it stays put as the map moves, and how far it is to the next one up (0 to 1). Draw every other
+ * period's lines whole and fade those between out by it: the lines drawn then lie `pixels` to
+ * twice it apart, those between coming in as the map zooms in.
+ *
+ * @returns the period, in the map's units, and the fade, into `out`
+ *
+ * @group Layers
+ */
+export function mapPatternPeriodInto(
+  pixels: number,
+  perPixel: number,
+  out: Vec2,
+): Vec2 {
+  const level = Math.log2(Math.max(pixels * perPixel, 1e-30));
+  const floor = Math.floor(level);
+  out[0] = 2 ** floor;
+  out[1] = level - floor;
+  return out;
+}
+
+// A hatch's normal, east and north, by its angle: north for lines along east, and so on round.
+const NORMALS: readonly Vec2[] = [
+  [0, 1],
+  [1, -1],
+  [1, 0],
+  [1, 1],
+];
+const PERIOD: Vec2 = [0, 0];
+
+/**
+ * Paint `pattern` over the region clipped on `ctx`, in the box `[x0, y0, x1, y1]` (pixels), laid
+ * on the map: in its plane's east and north (the scene's X and -Z in its own map), so it stays put
+ * as the map pans, its spacing a power of two of the map's units within a factor of two of
+ * `pattern.spacing`, the next one up faded in as it zooms (as geo-vector-sample.glsl lays it).
+ *
+ * @group Layers
+ */
+export function paintMapPattern(
+  ctx: CanvasRenderingContext2D,
+  view: MapView,
+  box: Rect2,
+  pattern: MapPatternPaint,
+  alpha: number,
+) {
+  const [x0, y0, x1, y1] = box;
+  if (!(x1 > x0 && y1 > y0) || pattern.spacing <= 0 || pattern.width <= 0)
+    return;
+  const projected = view.projected;
+  const step = view.metresPerPixel * (projected?.scale ?? 1);
+  const [ux, uz] = view.up;
+  const centre = projected?.center ?? view.center;
+  // The pattern's place at the map's middle, east and north; a pixel's offset from the middle
+  // takes it by `step` times N = [[-uz, -ux], [-ux, uz]] (its own inverse).
+  const qe = centre[0];
+  const qn = -centre[1];
+  const mx = view.size[0] / 2;
+  const my = view.size[1] / 2;
+  const cx = (x0 + x1) / 2;
+  const cy = (y0 + y1) / 2;
+  const w = x1 - x0;
+  const h = y1 - y0;
+  const reach = Math.hypot(w, h) / 2 + pattern.width;
+  ctx.strokeStyle = pattern.color;
+  ctx.lineWidth = pattern.width;
+  ctx.lineJoin = 'miter';
+  if (pattern.kind === 'dots') {
+    paintMapDots(
+      ctx,
+      pattern,
+      alpha,
+      step,
+      ux,
+      uz,
+      qe,
+      qn,
+      mx,
+      my,
+      cx,
+      cy,
+      w,
+      h,
+    );
+    return;
+  }
+  ctx.lineCap = 'butt';
+  ctx.setLineDash(NO_DASH);
+  const angle = pattern.angle & 3;
+  // The period from the first family: both are as long, their normals as long.
+  const [ne, nn] = NORMALS[angle];
+  const perPixel = step * Math.hypot(ne, nn);
+  const [period, fade] = mapPatternPeriodInto(
+    pattern.spacing,
+    perPixel,
+    PERIOD,
+  );
+  // The lines every other period first, then those between, fading out as the period doubles.
+  for (let odd = 0; odd < 2; odd++) {
+    const shown = odd
+      ? alpha * pattern.opacity * (1 - fade)
+      : alpha * pattern.opacity;
+    if (shown <= 0.004) continue;
+    ctx.beginPath();
+    for (
+      let family = 0;
+      family < (pattern.kind === 'crosshatch' ? 2 : 1);
+      family++
+    ) {
+      const [e, n] = NORMALS[(angle + 2 * family) & 3];
+      // The place's change along the normal by a pixel, each way: step N n.
+      const gx = step * (-uz * e - ux * n);
+      const gy = step * (-ux * e + uz * n);
+      const g2 = gx * gx + gy * gy;
+      if (!(g2 > 0)) continue;
+      const g = Math.sqrt(g2);
+      const at = e * qe + n * qn + gx * (cx - mx) + gy * (cy - my);
+      const half = (Math.abs(gx) * w + Math.abs(gy) * h) / 2;
+      const first = Math.ceil((at - half) / period);
+      const last = Math.floor((at + half) / period);
+      if (last - first > MAX_PATTERN_LINES) return;
+      const dx = -gy / g;
+      const dy = gx / g;
+      for (let k = first; k <= last; k++) {
+        if ((Math.abs(k) % 2 === 1) !== (odd === 1)) continue;
+        const t = (k * period - at) / g2;
+        const bx = cx + t * gx;
+        const by = cy + t * gy;
+        ctx.moveTo(bx - reach * dx, by - reach * dy);
+        ctx.lineTo(bx + reach * dx, by + reach * dy);
+      }
+    }
+    ctx.globalAlpha = shown;
+    ctx.stroke();
+  }
+}
+
+// A pattern's dots: rows of a lattice on the map, each a dashed line of dashes a dot long, their
+// round caps making them round. The lattice in the place itself, or turned 45° (w = T q, T =
+// [[1, 1], [1, -1]]), as geo-vector-sample.glsl's geoVectorDots.
+function paintMapDots(
+  ctx: CanvasRenderingContext2D,
+  pattern: MapPatternPaint,
+  alpha: number,
+  step: number,
+  ux: number,
+  uz: number,
+  qe: number,
+  qn: number,
+  mx: number,
+  my: number,
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+) {
+  const turned = (pattern.angle & 1) === 1;
+  // B = step T N: the lattice's place's change by a pixel, each way.
+  let b00 = -uz;
+  let b01 = -ux;
+  let b10 = -ux;
+  let b11 = uz;
+  let we = qe;
+  let wn = qn;
+  if (turned) {
+    [b00, b01, b10, b11] = [b00 + b10, b01 + b11, b00 - b10, b01 - b11];
+    [we, wn] = [qe + qn, qe - qn];
+  }
+  b00 *= step;
+  b01 *= step;
+  b10 *= step;
+  b11 *= step;
+  const det = b00 * b11 - b01 * b10;
+  if (!(Math.abs(det) > 0)) return;
+  const perPixel = step * (turned ? Math.SQRT2 : 1);
+  const [period, fade] = mapPatternPeriodInto(
+    pattern.spacing,
+    perPixel,
+    PERIOD,
+  );
+  // The lattice's place at the box's middle, and how far it reaches either way across the box.
+  const a = we + b00 * (cx - mx) + b01 * (cy - my);
+  const b = wn + b10 * (cx - mx) + b11 * (cy - my);
+  const halfA = (Math.abs(b00) * w + Math.abs(b01) * h) / 2;
+  const halfB = (Math.abs(b10) * w + Math.abs(b11) * h) / 2;
+  const firstA = Math.floor((a - halfA) / period) - 1;
+  const lastA = Math.ceil((a + halfA) / period) + 1;
+  const firstB = Math.floor((b - halfB) / period) - 1;
+  const lastB = Math.ceil((b + halfB) / period) + 1;
+  if (lastB - firstB > MAX_PATTERN_LINES || lastA - firstA > MAX_PATTERN_LINES)
+    return;
+  // A step along a row, in pixels: B⁻¹ (period, 0).
+  const sx = (b11 * period) / det;
+  const sy = (-b10 * period) / det;
+  const spacing = Math.hypot(sx, sy);
+  ctx.lineCap = 'round';
+  ctx.lineDashOffset = 0;
+  // Every other row's every other dot, then the rest of those rows', then the rows between,
+  // those fading out as the period doubles.
+  for (let set = 0; set < 3; set++) {
+    const shown =
+      set === 0
+        ? alpha * pattern.opacity
+        : alpha * pattern.opacity * (1 - fade);
+    if (shown <= 0.004) continue;
+    const every = set === 2 ? 1 : 2;
+    DASH[0] = DOT;
+    DASH[1] = every * spacing - DOT;
+    ctx.setLineDash(DASH);
+    ctx.beginPath();
+    for (let row = firstB; row <= lastB; row++) {
+      const evenRow = Math.abs(row) % 2 === 0;
+      if (evenRow === (set === 2)) continue;
+      // The row's first dot: on an even column for the first set, odd for the second.
+      let col = firstA;
+      if (set < 2 && (Math.abs(col) % 2 === 1) !== (set === 1)) col++;
+      const da = col * period - we;
+      const db = row * period - wn;
+      // B⁻¹ (da, db), from the map's middle.
+      const px = mx + (b11 * da - b01 * db) / det;
+      const py = my + (-b10 * da + b00 * db) / det;
+      const dots = Math.floor((lastA - col) / every);
+      ctx.moveTo(px, py);
+      ctx.lineTo(
+        px + sx * (dots * every + DOT / spacing),
+        py + sy * (dots * every + DOT / spacing),
+      );
+    }
+    ctx.globalAlpha = shown;
+    ctx.stroke();
+  }
+  ctx.setLineDash(NO_DASH);
+}
+
+/**
+ * Paint a line's runs `first` to `first + count` of `paths`: its casing under it, then the line,
+ * dashed as the scene dashes it — its period a power of two of metres within a factor of two of
+ * `paint.dash`'s, laid along the line from its start so it stays put as the map pans, the next one
+ * up faded in as it zooms.
+ *
+ * @group Layers
+ */
+export function paintMapLine(
+  ctx: CanvasRenderingContext2D,
+  paths: MapPixelPaths,
+  first: number,
+  count: number,
+  paint: MapLinePaint,
+  alpha: number,
+  metresPerPixel: number,
+) {
+  ctx.lineJoin = 'round';
+  if (paint.casingWidth > 0 && paint.casingOpacity > 0) {
+    ctx.beginPath();
+    paths.trace(ctx, first, count);
+    ctx.setLineDash(NO_DASH);
+    ctx.lineCap = paint.cap;
+    ctx.lineWidth = paint.width + 2 * paint.casingWidth;
+    ctx.globalAlpha = paint.casingOpacity * alpha;
+    ctx.strokeStyle = paint.casing;
+    ctx.stroke();
+  }
+  if (paint.width <= 0 || paint.opacity <= 0) return;
+  ctx.lineWidth = paint.width;
+  ctx.strokeStyle = paint.color;
+  const dash = paint.dash;
+  if (!dash || dash[0] <= 0 || dash[1] <= 0) {
+    ctx.beginPath();
+    paths.trace(ctx, first, count);
+    ctx.setLineDash(NO_DASH);
+    ctx.lineCap = paint.cap;
+    ctx.globalAlpha = paint.opacity * alpha;
+    ctx.stroke();
+    return;
+  }
+  // Dashes cut square, as the scene's are: a cap is the line's own ends'.
+  ctx.lineCap = 'butt';
+  const [period, fade] = mapPatternPeriodInto(
+    dash[0] + dash[1],
+    metresPerPixel,
+    PERIOD,
+  );
+  const share = dash[0] / (dash[0] + dash[1]);
+  for (let level = 0; level < 2; level++) {
+    const shown = paint.opacity * alpha * (level ? fade : 1 - fade);
+    if (shown <= 0.004) continue;
+    const pixels = ((level ? 2 : 1) * period) / metresPerPixel;
+    DASH[0] = share * pixels;
+    DASH[1] = pixels - DASH[0];
+    ctx.setLineDash(DASH);
+    ctx.globalAlpha = shown;
+    // A run at a time, its dashes from how far along the line it starts.
+    for (let r = first; r < first + count; r++) {
+      ctx.lineDashOffset = paths.along[r] % pixels;
+      ctx.beginPath();
+      paths.trace(ctx, r, 1);
+      ctx.stroke();
+    }
+  }
+  ctx.lineDashOffset = 0;
+  ctx.setLineDash(NO_DASH);
+}
+
+/**
+ * Trace a point's shape on `sink`: `shape` at `radius` pixels about `x`, `y` (a square's side's
+ * middle, a triangle's corners), turned clockwise by the angle whose cosine and sine are `cos` and
+ * `sin`, and drawn `inset` pixels inside its edge (its fill within its outline); backwards with
+ * `reverse`, so a shape traced over another cuts it out under the non-zero rule.
+ *
+ * @returns false where nothing is left inside `inset`
+ *
+ * @group Layers
+ */
+export function traceMapPointShape(
+  sink: MapShapeSink,
+  shape: MapPointShape,
+  x: number,
+  y: number,
+  radius: number,
+  inset: number,
+  cos: number,
+  sin: number,
+  reverse = false,
+): boolean {
+  if (shape === 'circle') {
+    const r = radius - inset;
+    if (r <= 0) return false;
+    sink.moveTo(x + r, y);
+    sink.arc(x, y, r, 0, 2 * Math.PI, reverse);
+    sink.closePath();
+    return true;
+  }
+  let n: number;
+  if (shape === 'square') {
+    const s = 0.85 * radius - inset;
+    if (s <= 0) return false;
+    n = corners(SQUARE, s, s);
+  } else if (shape === 'diamond') {
+    const r = radius - inset * Math.SQRT2;
+    if (r <= 0) return false;
+    n = corners(DIAMOND, r, r);
+  } else if (shape === 'triangle') {
+    const r = radius - 2 * inset;
+    if (r <= 0) return false;
+    n = corners(TRIANGLE, r, r);
+  } else {
+    const r = radius - inset;
+    const arm = 0.3 * radius - inset;
+    if (r <= 0 || arm <= 0) return false;
+    n = corners(CROSS, r, arm);
+  }
+  for (let i = 0; i < n; i++) {
+    const k = reverse ? n - 1 - i : i;
+    const vx = SHAPE[2 * k];
+    const vy = SHAPE[2 * k + 1];
+    const px = x + vx * cos - vy * sin;
+    const py = y + vx * sin + vy * cos;
+    if (i === 0) sink.moveTo(px, py);
+    else sink.lineTo(px, py);
+  }
+  sink.closePath();
+  return true;
+}
+
+// The shapes' corners, y down the screen, as multiples of their radius (`r`) and arm (`a`): a
+// corner's pair of codes, 1 for r, 2 for a, their sign the corner's.
+const SQUARE = [-1, -1, 1, -1, 1, 1, -1, 1];
+const DIAMOND = [0, -1, 1, 0, 0, 1, -1, 0];
+const TRIANGLE = [0, -1, Math.sqrt(3) / 2, 0.5, -Math.sqrt(3) / 2, 0.5];
+const CROSS = [
+  -2, -1, 2, -1, 2, -2, 1, -2, 1, 2, 2, 2, 2, 1, -2, 1, -2, 2, -1, 2, -1, -2,
+  -2, -2,
+];
+const SHAPE = new Float64Array(24);
+
+// The corners of `codes` at radius `r` and arm `a`, into SHAPE.
+function corners(codes: readonly number[], r: number, a: number): number {
+  const cross = codes === CROSS;
+  for (let i = 0; i < codes.length; i++) {
+    const c = codes[i];
+    SHAPE[i] = cross ? Math.sign(c) * (Math.abs(c) === 1 ? r : a) : c * r;
+  }
+  return codes.length / 2;
+}
+
+/**
+ * Paint the points of runs `first` to `first + count` of `paths`: each its shape, filled within
+ * its outline, the outline round it.
+ *
+ * @group Layers
+ */
+export function paintMapPoints(
+  ctx: CanvasRenderingContext2D,
+  paths: MapPixelPaths,
+  first: number,
+  count: number,
+  paint: MapPointPaint,
+  alpha: number,
+) {
+  const radius = paint.size + paint.outlineWidth;
+  if (radius <= 0) return;
+  const cos = Math.cos(paint.rotation);
+  const sin = Math.sin(paint.rotation);
+  const { runs, xy } = paths;
+  const outline = paint.outlineWidth > 0 && paint.outlineOpacity > 0;
+  for (let pass = outline ? 0 : 1; pass < 2; pass++) {
+    ctx.beginPath();
+    for (let r = first; r < first + count; r++) {
+      const start = runs[3 * r];
+      const end = start + runs[3 * r + 1];
+      for (let k = start; k < end; k++) {
+        const x = xy[2 * k];
+        const y = xy[2 * k + 1];
+        // The outline: the shape less its inside, traced backwards; then the inside.
+        if (pass === 0) {
+          traceMapPointShape(ctx, paint.shape, x, y, radius, 0, cos, sin);
+          traceMapPointShape(
+            ctx,
+            paint.shape,
+            x,
+            y,
+            radius,
+            paint.outlineWidth,
+            cos,
+            sin,
+            true,
+          );
+        } else
+          traceMapPointShape(
+            ctx,
+            paint.shape,
+            x,
+            y,
+            radius,
+            paint.outlineWidth,
+            cos,
+            sin,
+          );
+      }
+    }
+    ctx.globalAlpha =
+      (pass === 0 ? paint.outlineOpacity : paint.opacity) * alpha;
+    ctx.fillStyle = pass === 0 ? paint.outline : paint.color;
+    ctx.fill('nonzero');
+  }
+}
+
+/**
+ * The depth of the geographic squares whose points a map drawn at `metresPerPixel` shows, as
+ * points thinned by `geoPointLevels` (at `pixels` across a square) are drawn: the shallowest
+ * square no more than `pixels` across, so the points drawn lie half to all of their spacing apart.
+ *
+ * @group Layers
+ */
+export function mapPointDepth(metresPerPixel: number, pixels = 512): number {
+  const across =
+    (GEO_TILE_ROOT_SPAN * METRES_PER_DEGREE) / (metresPerPixel * pixels);
+  return Math.max(0, Math.ceil(Math.log2(Math.max(across, 1e-30))));
+}

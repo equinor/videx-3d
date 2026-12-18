@@ -7,29 +7,30 @@ import {
   PlanarPointGeometry,
   PlanarPolygonGeometry,
 } from '../../../../sdk/geometries/planar-geometry';
-import type {
-  GeoFeature,
-  GeoJsonFeatureCollection,
-} from '../../../../sdk/layers/geo-features';
+import type { GeoFeature } from '../../../../sdk/layers/geo-features';
 import { layerExtentVisibilityAt } from '../../../../sdk/layers/layer-visibility';
 import {
   drawMapLabel,
   lonLatBoxesMeet,
-  mapClipRect,
-  mapViewGeoLine,
   mapViewGeoPixel,
   mapViewLonLatBox,
-  paintMapPath,
-  traceMapPixels,
 } from '../../../../sdk/layers/map-draw';
-import type { Vec2 } from '../../../../sdk/types/common';
-import { useGeoFeatures } from '../../../Layers/layer-globe';
 import type {
+  MapLinePaint,
+  MapPointPaint,
+  MapPolygonPaint,
+} from '../../../../sdk/layers/map-vector';
+import type { Vec2 } from '../../../../sdk/types/common';
+import type {
+  GeoFeatureStyle,
+  GeoLineStyle,
+  GeoPointStyle,
   GeoPolygonStyle,
   GeoStrokeAlign,
-} from '../../../Layers/GeoPolygons';
+} from '../../../Layers/GeoVectorLayer';
 import type { GeoSymbolStyle } from '../../../Layers/GeoSymbols';
 import type { GeoTubeStyle } from '../../../Layers/GeoTubes';
+import { useGeoFeatures } from '../../../Layers/layer-globe';
 import {
   useGeoMapCanvasLayer,
   type GeoMapCanvasDraw,
@@ -38,16 +39,20 @@ import {
 import {
   cssColor,
   prepareGeoMapFeatures,
+  type GeoMapFeatureData,
   type GeoMapFeatureKind,
   type GeoMapLayerOptions,
   type GeoMapPreparedFeature,
 } from './geo-map-features';
+import {
+  GeoMapVectorLayer,
+  mapLinePaint,
+  mapPointPaint,
+  mapPolygonPaint,
+  useFeaturePaint,
+} from './GeoMapVectorLayer';
 
-/** A map layer's features, in longitude and latitude: GeoJSON, or features read from it. */
-export type GeoMapFeatureData<P> =
-  | GeoJsonFeatureCollection<P>
-  | GeoFeature<P>[]
-  | null;
+export type { GeoMapFeatureData } from './geo-map-features';
 
 // The features of `data` that `filter` keeps, and a way to have them ready for the map's
 // frame: made again only for new features or another frame.
@@ -80,67 +85,44 @@ function useGeoMapPrepared<P>(
   return prepared;
 }
 
-// A style per feature, one for all or by a function, remembered per feature.
-function useStyles<P, S>(
-  style: S | ((feature: GeoFeature<P>) => S),
-  resolve: (given: S) => unknown,
-) {
-  // An object written inline is a new one each render: by its content; a function by itself.
-  const key = typeof style === 'function' ? style : JSON.stringify(style);
-  return useMemo(() => {
-    const known = new WeakMap<GeoFeature<P>, unknown>();
-    const one = typeof style === 'function' ? null : resolve(style as S);
-    return (feature: GeoFeature<P>) => {
-      if (one) return one;
-      let resolved = known.get(feature);
-      if (!resolved) {
-        resolved = resolve((style as (feature: GeoFeature<P>) => S)(feature));
-        known.set(feature, resolved);
-      }
-      return resolved;
-    };
-    // By the style's content; `resolve` is the same at each call site.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-}
+const NO_STYLE = {};
+const DEFAULT_COLOR = '#ffb000';
+
+/**
+ * What a map's twin of a scene vector layer takes besides its data and style.
+ *
+ * @group Components
+ */
+export type GeoMapVectorOptions<P> = GeoMapLayerOptions<P> & {
+  /** the features, in longitude and latitude: GeoJSON, or features read from it. Other kinds are left out */
+  data: GeoMapFeatureData<P>;
+  /** the whole layer's. Default 1 */
+  opacity?: number;
+};
 
 /**
  * GeoMapPolygons props: as `GeoPolygons`', give the same object to both.
  * @expand
  */
 export type GeoMapPolygonsProps<P = Record<string, unknown>> =
-  GeoMapLayerOptions<P> & {
-    /** the polygons, in longitude and latitude: GeoJSON, or features read from it. Other kinds are left out */
-    data: GeoMapFeatureData<P>;
+  GeoMapVectorOptions<P> & {
     /** one style for all, or one per feature, as `GeoPolygons` takes it. Keep a function stable (`useCallback`) */
-    style?: GeoPolygonStyle | ((feature: GeoFeature<P>) => GeoPolygonStyle);
+    style?: GeoFeatureStyle<GeoPolygonStyle, P>;
     /** the outline's width in pixels, where a polygon's style gives none. Default 1.5 */
     strokeWidth?: number;
     /** where the outline lies about each polygon's edge, where its style gives none, as `GeoPolygons`' does. Default 'center' */
     strokeAlign?: GeoStrokeAlign;
-    /** the whole layer's. Default 1 */
-    opacity?: number;
   };
-
-type PolygonPaint = {
-  fill: string;
-  fillOpacity: number;
-  stroke: string;
-  strokeOpacity: number;
-  // None: the layer's.
-  strokeWidth?: number;
-  strokeAlign?: GeoStrokeAlign;
-};
-
-const NO_STYLE = {};
 
 /**
  * A `GeoPolygons`' polygons on a {@link GeoMap}: the same data, style and band of heights, so
- * one object of props draws them in the scene and on the map. Drawn on the map's canvas, filled
- * and outlined; carried to the scene's map once, and through the projection's plane directly
- * in a projection, so a polygon anywhere on the Earth lands where it is. Those off the map
- * are passed over, and vertices closer than a pixel dropped: the full data stays cheap at any
- * extent.
+ * one object of props draws them in the scene and on the map. Drawn on the map's canvas as the
+ * scene draws them — fills, patterns laid on the map (hatches, crosshatches, dots), outlines
+ * astride, within or round their edges, every fill under every outline — carried to the scene's
+ * map once, and through the projection's plane directly in a projection, so a polygon anywhere
+ * on the Earth lands where it is. Those off the map are passed over, and vertices closer than a
+ * pixel dropped: the full data stays cheap at any extent. Where polygons overlap their fills
+ * blend, whatever the scene's `blendOverlaps`.
  *
  * @example
  * const discoveries = { data, style: f => ({ fill: f.properties.gas ? 'red' : 'green' }), maxHeight: 1500000 };
@@ -150,204 +132,203 @@ const NO_STYLE = {};
  * @group Components
  */
 export const GeoMapPolygons = <P,>({
-  data,
   style = NO_STYLE,
   strokeWidth = 1.5,
   strokeAlign = 'center',
-  opacity = 1,
-  filter,
-  order = 0,
-  visible,
-  minHeight,
-  maxHeight,
-  fade,
-  minExtent,
-  maxExtent,
+  ...props
 }: GeoMapPolygonsProps<P>) => {
-  const prepared = useGeoMapPrepared(data, filter, 'polygon');
-  const paintOf = useStyles<P, GeoPolygonStyle>(
+  const polygons = useFeaturePaint<P, GeoPolygonStyle, MapPolygonPaint>(
     style,
-    (given): PolygonPaint => {
-      const fill = cssColor(given.fill, '#ffb000');
-      return {
-        fill,
-        fillOpacity: given.fillOpacity ?? 0.35,
-        stroke:
-          given.stroke === undefined ? fill : cssColor(given.stroke, fill),
-        strokeOpacity: given.strokeOpacity ?? 1,
-        strokeWidth: given.strokeWidth,
-        strokeAlign: given.strokeAlign,
-      };
-    },
-  ) as (feature: GeoFeature<P>) => PolygonPaint;
-  const draw = useCallback<GeoMapCanvasDraw>(
-    (ctx, state) => {
-      const shown =
-        layerExtentVisibilityAt(
-          state.extent,
-          { visible, minHeight, maxHeight, fade, minExtent, maxExtent },
-          state.heightPerExtent,
-        ) * opacity;
-      if (shown <= 0) return;
-      const { view } = state;
-      const box = mapViewLonLatBox(view, state.toLonLat);
-      const clip = mapClipRect(view);
-      for (const { feature, paths } of prepared(state.toXZ)) {
-        if (!lonLatBoxesMeet(feature.bounds, box)) continue;
-        ctx.beginPath();
-        for (const path of paths)
-          traceMapPixels(
-            ctx,
-            mapViewGeoLine(view, path.lonLat, path.xz),
-            true,
-            clip,
-          );
-        const paint = paintOf(feature);
-        paintMapPath(ctx, {
-          fill: paint.fill,
-          fillOpacity: paint.fillOpacity * shown,
-          stroke: paint.stroke,
-          strokeOpacity: paint.strokeOpacity * shown,
-          strokeWidth: paint.strokeWidth ?? strokeWidth,
-          strokeAlign: paint.strokeAlign ?? strokeAlign,
-        });
-      }
-    },
-    [
-      prepared,
-      paintOf,
-      strokeWidth,
-      strokeAlign,
-      opacity,
-      visible,
-      minHeight,
-      maxHeight,
-      fade,
-      minExtent,
-      maxExtent,
-    ],
+    given => mapPolygonPaint(given, strokeWidth, strokeAlign),
+    [strokeWidth, strokeAlign],
   );
-  useGeoMapCanvasLayer(draw, { order });
-  return null;
+  return <GeoMapVectorLayer polygons={polygons} {...props} />;
 };
 
 /**
- * GeoMapLines props: as `GeoTubes`', give the same object to both.
+ * GeoMapLines props: as `GeoLines`', give the same object to both.
  * @expand
  */
 export type GeoMapLinesProps<P = Record<string, unknown>> =
-  GeoMapLayerOptions<P> & {
-    /** the lines, in longitude and latitude: GeoJSON, or features read from it. Other kinds are left out */
-    data: GeoMapFeatureData<P>;
-    /** one style for all, or one per feature, as `GeoTubes` takes it (its `diameter` aside). Keep a function stable (`useCallback`) */
-    style?: GeoTubeStyle | ((feature: GeoFeature<P>) => GeoTubeStyle);
-    /** the lines' width in pixels: one for all, or one per feature (keep it stable). Default 1.5 */
-    strokeWidth?: number | ((feature: GeoFeature<P>) => number);
-    /** the whole layer's. Default 1 */
-    opacity?: number;
-    /** an outline round each line, for it to read on any ground. Default `'rgba(0, 0, 0, 0.5)'`; `'none'` for none */
-    casing?: string;
+  GeoMapVectorOptions<P> & {
+    /** one style for all, or one per feature, as `GeoLines` takes it. Keep a function stable (`useCallback`) */
+    style?: GeoFeatureStyle<GeoLineStyle, P>;
   };
 
-type LinePaint = { stroke: string; strokeOpacity: number };
-
 /**
- * A `GeoTubes`' lines — pipelines, cables — on a {@link GeoMap}: the same data, style and band
- * of heights, drawn as lines a few pixels wide on the map's canvas. Those off the map are
- * passed over, vertices closer than a pixel dropped, and what is left cut to the map.
+ * A `GeoLines`' lines — faults, boundaries, routes — on a {@link GeoMap}: the same data, style
+ * and band of heights, drawn on the map's canvas as the scene draws them: widths in pixels,
+ * casings, caps, and dashes laid along each line from its start, so they stay put as the map
+ * pans, their length kept within a factor of two as it zooms. Those off the map are passed
+ * over, vertices closer than a pixel dropped, and what is left cut to the map. For a
+ * `GeoTubes`' pipelines, see {@link GeoMapTubes}.
  *
  * @group Components
  */
 export const GeoMapLines = <P,>({
-  data,
+  style = NO_STYLE,
+  ...props
+}: GeoMapLinesProps<P>) => {
+  const lines = useFeaturePaint<P, GeoLineStyle, MapLinePaint>(
+    style,
+    mapLinePaint,
+  );
+  return <GeoMapVectorLayer lines={lines} {...props} />;
+};
+
+/**
+ * GeoMapPoints props: as `GeoPoints`', give the same object to both.
+ * @expand
+ */
+export type GeoMapPointsProps<P = Record<string, unknown>> =
+  GeoMapVectorOptions<P> & {
+    /** one style for all, or one per feature, as `GeoPoints` takes it. Keep a function stable (`useCallback`) */
+    style?: GeoFeatureStyle<GeoPointStyle, P>;
+    /** thinned as the map zooms out, as `GeoPoints`' `spacing`: the same points kept at the same scale. 0, every point. Default 0 */
+    spacing?: number;
+    /** which points are kept first where they are thinned, higher first; none, the data's order. Keep it stable (`useCallback`) */
+    priority?: (feature: GeoFeature<P>) => number;
+  };
+
+/**
+ * A `GeoPoints`' points — wells, facilities, stations — on a {@link GeoMap}: the same data, style
+ * and band of heights, each its shape (circle, square, diamond, triangle, cross) of a size in
+ * pixels with its outline, upright on the map's canvas; thinned as the map zooms out as the scene
+ * thins them (`spacing`, `priority`). For the scene's own X/Z points, see
+ * {@link GeoMapScenePoints}.
+ *
+ * @group Components
+ */
+export const GeoMapPoints = <P,>({
+  style = NO_STYLE,
+  spacing = 0,
+  priority,
+  ...props
+}: GeoMapPointsProps<P>) => {
+  const points = useFeaturePaint<P, GeoPointStyle, MapPointPaint>(
+    style,
+    mapPointPaint,
+  );
+  return (
+    <GeoMapVectorLayer
+      points={points}
+      pointSpacing={spacing}
+      pointPriority={priority}
+      {...props}
+    />
+  );
+};
+
+/**
+ * GeoMapJsonLayer props: as `GeoJsonLayer`'s, give the same object to both.
+ * @expand
+ */
+export type GeoMapJsonLayerProps<P = Record<string, unknown>> =
+  GeoMapVectorOptions<P> & {
+    /** how polygons and multipolygons are drawn, as `GeoJsonLayer` takes it; false, not at all. Default `{}` */
+    polygons?: GeoFeatureStyle<GeoPolygonStyle, P> | false;
+    /** how lines and multilines are drawn; false, not at all. Default `{}` */
+    lines?: GeoFeatureStyle<GeoLineStyle, P> | false;
+    /** how points and multipoints are drawn; false, not at all. Default `{}` */
+    points?: GeoFeatureStyle<GeoPointStyle, P> | false;
+    /** the polygons' outlines' width in pixels, where a style gives none. Default 1.5 */
+    strokeWidth?: number;
+    /** where the polygons' outlines lie about their edges, where a style gives none. Default 'center' */
+    strokeAlign?: GeoStrokeAlign;
+    /** points thinned as the map zooms out, about this many pixels apart (`GeoMapPoints`' `spacing`); 0, all of them. Default 0 */
+    pointSpacing?: number;
+    /** which points are kept first where they are thinned, higher first; none, the data's order. Keep it stable */
+    pointPriority?: (feature: GeoFeature<P>) => number;
+  };
+
+/**
+ * A `GeoJsonLayer`'s features of any kind — polygons, lines and points — on a {@link GeoMap}:
+ * the same data, styles and band of heights, drawn on the map's canvas as `GeoMapPolygons`,
+ * `GeoMapLines` and `GeoMapPoints` draw them, in one layer: the polygons' fills under their
+ * outlines, under the lines and points, in the data's order.
+ *
+ * @example
+ * const layer = { data, polygons: { fill: 'teal' }, lines: { width: 1.5 }, points: { shape: 'square' } };
+ * <GeoJsonLayer {...layer} />    // in the World
+ * <GeoMapJsonLayer {...layer} /> // on a map
+ *
+ * @group Components
+ */
+export const GeoMapJsonLayer = <P,>({
+  polygons = NO_STYLE,
+  lines = NO_STYLE,
+  points = NO_STYLE,
+  strokeWidth = 1.5,
+  strokeAlign = 'center',
+  ...props
+}: GeoMapJsonLayerProps<P>) => {
+  const polygonPaint = useFeaturePaint<P, GeoPolygonStyle, MapPolygonPaint>(
+    polygons,
+    given => mapPolygonPaint(given, strokeWidth, strokeAlign),
+    [strokeWidth, strokeAlign],
+  );
+  const linePaint = useFeaturePaint<P, GeoLineStyle, MapLinePaint>(
+    lines,
+    mapLinePaint,
+  );
+  const pointPaint = useFeaturePaint<P, GeoPointStyle, MapPointPaint>(
+    points,
+    mapPointPaint,
+  );
+  return (
+    <GeoMapVectorLayer
+      polygons={polygonPaint}
+      lines={linePaint}
+      points={pointPaint}
+      {...props}
+    />
+  );
+};
+
+/**
+ * GeoMapTubes props: as `GeoTubes`', give the same object to both.
+ * @expand
+ */
+export type GeoMapTubesProps<P = Record<string, unknown>> =
+  GeoMapVectorOptions<P> & {
+    /** one style for all, or one per feature, as `GeoTubes` takes it (its `diameter` aside). Keep a function stable (`useCallback`) */
+    style?: GeoTubeStyle | ((feature: GeoFeature<P>) => GeoTubeStyle);
+    /** the lines' width in pixels: one for all, or one per feature (keep it stable). Default 1.5 */
+    strokeWidth?: number | ((feature: GeoFeature<P>) => number);
+    /** an outline round each line, a pixel either side, for it to read on any ground: a CSS colour. Default `'rgba(0, 0, 0, 0.5)'`; `'none'` for none */
+    casing?: string;
+  };
+
+/**
+ * A `GeoTubes`' lines — pipelines, cables — on a {@link GeoMap}: the same data, style and band
+ * of heights, drawn as `GeoMapLines` draws a line, a few pixels wide with a casing. Those off
+ * the map are passed over, vertices closer than a pixel dropped, and what is left cut to the map.
+ *
+ * @group Components
+ */
+export const GeoMapTubes = <P,>({
   style = NO_STYLE,
   strokeWidth = 1.5,
-  opacity = 1,
   casing = 'rgba(0, 0, 0, 0.5)',
-  filter,
-  order = 0,
-  visible,
-  minHeight,
-  maxHeight,
-  fade,
-  minExtent,
-  maxExtent,
-}: GeoMapLinesProps<P>) => {
-  const prepared = useGeoMapPrepared(data, filter, 'line');
-  const paintOf = useStyles<P, GeoTubeStyle>(
+  ...props
+}: GeoMapTubesProps<P>) => {
+  const lines = useFeaturePaint<P, GeoTubeStyle, MapLinePaint>(
     style,
-    (given): LinePaint => ({
-      stroke: cssColor(given.color, '#ffb000'),
-      strokeOpacity: given.opacity ?? 1,
+    (given, feature) => ({
+      color: cssColor(given.color, DEFAULT_COLOR),
+      opacity: given.opacity ?? 1,
+      width:
+        typeof strokeWidth === 'function' ? strokeWidth(feature) : strokeWidth,
+      casing: casing === 'none' ? '#000000' : casing,
+      casingOpacity: 1,
+      casingWidth: casing === 'none' ? 0 : 1,
+      dash: null,
+      cap: 'round',
     }),
-  ) as (feature: GeoFeature<P>) => LinePaint;
-  const draw = useCallback<GeoMapCanvasDraw>(
-    (ctx, state) => {
-      const shown =
-        layerExtentVisibilityAt(
-          state.extent,
-          { visible, minHeight, maxHeight, fade, minExtent, maxExtent },
-          state.heightPerExtent,
-        ) * opacity;
-      if (shown <= 0) return;
-      const { view } = state;
-      const box = mapViewLonLatBox(view, state.toLonLat);
-      const clip = mapClipRect(view);
-      const visibleLines: [GeoFeature<P>, Path2D, number][] = [];
-      for (const { feature, paths } of prepared(state.toXZ)) {
-        if (!lonLatBoxesMeet(feature.bounds, box)) continue;
-        const path = new Path2D();
-        for (const line of paths)
-          traceMapPixels(
-            path,
-            mapViewGeoLine(view, line.lonLat, line.xz),
-            false,
-            clip,
-          );
-        visibleLines.push([
-          feature,
-          path,
-          typeof strokeWidth === 'function'
-            ? strokeWidth(feature)
-            : strokeWidth,
-        ]);
-      }
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-      // The casings under every line, so crossings read.
-      if (casing !== 'none') {
-        ctx.globalAlpha = shown;
-        ctx.strokeStyle = casing;
-        for (const [, path, width] of visibleLines) {
-          ctx.lineWidth = width + 2;
-          ctx.stroke(path);
-        }
-      }
-      for (const [feature, path, width] of visibleLines) {
-        const paint = paintOf(feature);
-        ctx.globalAlpha = paint.strokeOpacity * shown;
-        ctx.strokeStyle = paint.stroke;
-        ctx.lineWidth = width;
-        ctx.stroke(path);
-      }
-      ctx.globalAlpha = 1;
-    },
-    [
-      prepared,
-      paintOf,
-      strokeWidth,
-      opacity,
-      casing,
-      visible,
-      minHeight,
-      maxHeight,
-      fade,
-      minExtent,
-      maxExtent,
-    ],
+    [strokeWidth, casing],
+    typeof strokeWidth === 'function',
   );
-  useGeoMapCanvasLayer(draw, { order });
-  return null;
+  return <GeoMapVectorLayer lines={lines} {...props} />;
 };
 
 /**
@@ -388,9 +369,9 @@ export const GeoMapSymbols = <P,>({
   maxExtent,
 }: GeoMapSymbolsProps<P>) => {
   const prepared = useGeoMapPrepared(data, filter, 'point');
-  const colorOf = useStyles<P, GeoSymbolStyle>(style, given =>
-    cssColor(given.color, '#ffb000'),
-  ) as (feature: GeoFeature<P>) => string;
+  const colorOf = useFeaturePaint<P, GeoSymbolStyle, string>(style, given =>
+    cssColor(given.color, DEFAULT_COLOR),
+  )!;
   const draw = useCallback<GeoMapCanvasDraw>(
     (ctx, state) => {
       const shown =

@@ -208,7 +208,7 @@ export type GeoMapProps = ReliefSourceProps &
     /** styles over its own (it fills its container by default) */
     style?: CSSProperties;
     /**
-     * Its layers: drawn on its canvas (`GeoMapPoints`, `GeoMapPolyline`, `GeoMapPolygons`,
+     * Its layers: drawn on its canvas (`GeoMapScenePoints`, `GeoMapPolyline`, `GeoMapPolygons`,
      * `GeoMapLines`, …, `GeoMapCanvasLayer`), or in an SVG over it (`GeoMapSvgLayer`, a
      * `GeoMapCamera`'s markers)
      */

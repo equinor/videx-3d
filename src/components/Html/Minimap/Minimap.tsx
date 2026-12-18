@@ -197,7 +197,7 @@ export type MinimapProps = Omit<
   collapsed?: PanelCollapsed;
   /**
    * Its layers: `GeoMapCameraMarker`, `GeoMapTargetMarker`, and any of a `GeoMap`'s
-   * (`GeoMapPoints`, `GeoMapPolygons`, …)
+   * (`GeoMapScenePoints`, `GeoMapPolygons`, …)
    */
   children?: ReactNode;
 };

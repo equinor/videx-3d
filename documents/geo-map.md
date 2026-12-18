@@ -17,7 +17,7 @@ A `Minimap` ([minimap.md](./minimap.md)) is a `GeoMap` in a resizable, closable 
     <GeoMap frame={frame} layers={reliefLayers} defaultView={{ center: [2, 58.4], extent: 400000 }}>
       <GeoMapGraticule latLon labels />
       <GeoMapPolygons {...discoveries} />
-      <GeoMapPoints points={[{ at: [0, 0], label: 'Volve' }]} />
+      <GeoMapScenePoints points={[{ at: [0, 0], label: 'Volve' }]} />
     </GeoMap>
   </div>
 </GeneratorsProvider>
@@ -195,12 +195,15 @@ buttons and labels).
 - **SVG** (`GeoMapSvgLayer`, `useGeoMapFrame`): for the few things that take pointer events —
   the camera's and the target's markers, dragged and dropped. Many things are far cheaper on
   the canvas.
-- **Ready-made, in scene X/Z**: `GeoMapPoints` (dots with labels that keep out of each other's
+- **Ready-made, in scene X/Z**: `GeoMapScenePoints` (dots with labels that keep out of each other's
   way), `GeoMapPolyline` (a line or a filled outline, dashed or not).
 - **The helpers** (`sdk/layers/map-draw`, free of three.js): `traceMapPixels` (a path cut to
   the map), `mapViewGeoLine` (a line of the Earth in pixels, vertices closer than a pixel
   dropped), `mapViewLonLatBox` and `lonLatBoxesMeet` (what the map shows, to pass over what it
-  does not), `paintMapPath`, `drawMapLabel` and `MapLabelSpacer` (labels that do not overlap).
+  does not), `paintMapPath`, `drawMapLabel` and `MapLabelSpacer` (labels that do not overlap);
+  the vector twins' painters (`sdk/layers/map-vector`): `MapPixelPaths` (a layer's paths in
+  pixels, cut to the map and kept flat from one drawing to the next), `strokeMapOutline`,
+  `paintMapPattern`, `paintMapLine`, `paintMapPoints`, `traceMapPointShape`.
 - `useGeoMap()` (`project`, `projectLonLat`, `unproject`, `state`) for your own.
 
 ⚠️ **Cut paths to the map.** A canvas, as a browser does an SVG path, strokes, dashes and fills
@@ -248,8 +251,11 @@ const discoveries = {
 | scene | map | drawn as |
 |--|--|--|
 | `GeoRelief` | `GeoMap` itself (`layers`, `depth`, `color`, `contours`, `layerLooks`) | the relief, shaded or as an outline |
-| `GeoPolygons` | `GeoMapPolygons` | filled and outlined (`strokeWidth` in pixels, `strokeAlign` about the edge; a style's own too) |
-| `GeoTubes` | `GeoMapLines` | lines `strokeWidth` pixels wide, over a dark casing (`casing`); a width per feature |
+| `GeoPolygons` | `GeoMapPolygons` | filled, patterned and outlined (`strokeWidth` in pixels, `strokeAlign` about the edge; a style's own too) |
+| `GeoLines` | `GeoMapLines` | lines of their styles' widths, casings, dashes and caps |
+| `GeoPoints` | `GeoMapPoints` | shapes of their styles' sizes, with outlines, thinned as the map zooms out as the scene thins them (`spacing`, `priority`) |
+| `GeoJsonLayer` | `GeoMapJsonLayer` | every kind in one layer, as the three above draw them (`polygons`, `lines`, `points`, `pointSpacing`) |
+| `GeoTubes` | `GeoMapTubes` | lines `strokeWidth` pixels wide, over a dark casing (`casing`); a width per feature |
 | `GeoSymbols` | `GeoMapSymbols` | dots `radius` pixels across; a radius per feature |
 | `GeoLabels` | `GeoMapLabels` | text with a halo: a polygon's where it has the most room (`polygonLabelPoint`), a line's at its middle, a point's beside it; left out where one would cover another |
 | `GeoGraticule` | `GeoMapGraticule` | latitude and longitude by the same steps (`graticuleStep`), thinned toward the poles as the scene's are (`graticuleMeridianThinning`); the UTM zones' edges; the time zones' meridians; named along the edges and in the cells |
@@ -261,6 +267,15 @@ const discoveries = {
   (`layerExtentVisibilityAt`): `heightPerExtent` times them, 4 by default — a minimap's
   `autoZoomFactor`, so an adaptive minimap shows a layer when the scene does. Give `minExtent`
   and `maxExtent` for a band of its own.
+- **Drawn as the scene draws them.** The vector twins (`GeoMapPolygons`, `GeoMapLines`,
+  `GeoMapPoints`, `GeoMapJsonLayer`, `GeoMapTubes`) are one layer underneath, as their scene
+  layers are: the polygons' fills and patterns under their outlines, under the lines and points,
+  each in the data's order. Patterns are laid on the map's plane (the scene's X and -Z in its
+  own map) and dashes along each line from its start, so both stay put as the map pans, their
+  spacing kept by powers of two as it zooms, as the scene keeps them. Points are thinned by the
+  same squares (`geoPointLevels`), at the depth the map's scale draws (`mapPointDepth`). Where
+  polygons overlap, their fills blend whatever the scene's `blendOverlaps`: the map's layers
+  share one canvas.
 - **Map-only options**: `filter` (what would clutter a small map: subsea templates under their
   platforms), `order`, the widths and radii in pixels.
 - **Carried once.** A twin densifies its features every 0.05° and carries them to scene X/Z

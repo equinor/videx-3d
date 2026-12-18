@@ -43,10 +43,11 @@ const DEMO_MEDIUM_COLORS: Record<string, string> = {
 export const demoInService = (phase: string) =>
   phase === 'IN SERVICE' || phase === 'INSTALLATION';
 
-/** A demo collection from the dev server (`/data/overlays/…`), once loaded. */
-export function useDemoCollection<P>(url: string) {
+/** A demo collection from the dev server (`/data/overlays/…`), once loaded; none for no `url`. */
+export function useDemoCollection<P>(url: string | null) {
   const [data, setData] = useState<GeoJsonFeatureCollection<P> | null>(null);
   useEffect(() => {
+    if (!url) return;
     let live = true;
     get(url).then(found => {
       if (live) setData(found);
@@ -55,7 +56,7 @@ export function useDemoCollection<P>(url: string) {
       live = false;
     };
   }, [url]);
-  return data;
+  return url ? data : null;
 }
 
 /** The demo pipelines, once loaded. */

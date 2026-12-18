@@ -10,14 +10,12 @@ import {
   clipRingToRect,
   type Rect2,
 } from '../utils/clip-2d';
+import { strokeMapOutline } from './map-vector';
 
 // ⚠️ Free of three.js: plain 2D drawing on a canvas, for a map (`GeoMap`) and its layers.
 
 /** Pixels round a map that paths are still drawn over, when cut to it: wider than any stroke. */
 const MAP_CLIP_MARGIN = 16;
-
-/** Pixels from a map's origin to a rectangle round every path drawn on it, far out of sight. */
-const MAP_FAR = 1e5;
 
 /**
  * A map view in pixels, `margin` round it: what its paths are cut to.
@@ -250,27 +248,15 @@ export function paintMapPath(ctx: CanvasRenderingContext2D, paint: MapPaint) {
     ctx.fillStyle = paint.fill;
     ctx.fill('evenodd');
   }
-  if (paint.stroke && paint.stroke !== 'none') {
-    const width = paint.strokeWidth ?? 1;
-    const align = paint.strokeAlign ?? 'center';
-    ctx.globalAlpha = paint.strokeOpacity ?? 1;
-    ctx.strokeStyle = paint.stroke;
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    ctx.setLineDash(paint.dash ?? []);
-    if (align === 'center') {
-      ctx.lineWidth = width;
-      ctx.stroke();
-    } else {
-      ctx.save();
-      if (align === 'outside')
-        ctx.rect(-MAP_FAR, -MAP_FAR, 2 * MAP_FAR, 2 * MAP_FAR);
-      ctx.clip('evenodd');
-      ctx.lineWidth = 2 * width;
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
+  if (paint.stroke && paint.stroke !== 'none')
+    strokeMapOutline(
+      ctx,
+      paint.stroke,
+      paint.strokeOpacity ?? 1,
+      paint.strokeWidth ?? 1,
+      paint.strokeAlign ?? 'center',
+      paint.dash,
+    );
   ctx.globalAlpha = 1;
 }
 

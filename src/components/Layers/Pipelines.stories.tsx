@@ -25,8 +25,8 @@ import { GeneratorsProviderDecorator } from '../../storybook/decorators/generato
 import { SceneryGenerators } from '../../storybook/decorators/scenery-generators';
 import { GeoMapCameraMarker } from '../Html/GeoMap/GeoMapMarkers';
 import {
-  GeoMapLines,
   GeoMapSymbols,
+  GeoMapTubes,
 } from '../Html/GeoMap/layers/GeoMapFeatureLayers';
 import { Minimap } from '../Html/Minimap/Minimap';
 import { Overlay } from '../Html/Overlay/Overlay';
@@ -175,7 +175,7 @@ const PipelinesStory = ({
               anchor="bottom-right"
               level={LEVEL}
             >
-              <GeoMapLines {...tubes} strokeWidth={pipelineWidth} />
+              <GeoMapTubes {...tubes} strokeWidth={pipelineWidth} />
               {showFacilities && (
                 <GeoMapSymbols
                   {...symbols}
@@ -206,7 +206,7 @@ const PipelinesStory = ({
  * - `GeoLabels` writes the facilities' names.
  *
  * Inside a `Scenery` the tubes and discs are seen through the sea as the seabed is (`water`). A
- * `Minimap` draws the same data from the same props (`GeoMapLines`, `GeoMapSymbols`).
+ * `Minimap` draws the same data from the same props (`GeoMapTubes`, `GeoMapSymbols`).
  */
 const meta = {
   title: 'Components/Geo layers/Pipelines',
@@ -331,7 +331,7 @@ const meta = {
         ...demoRevealArgTypes('Reveal'),
         minimap: {
           description:
-            'The same data on a `Minimap`, from the same props as the scene’s layers (`GeoMapLines`, `GeoMapSymbols`), less the subsea facilities (its `filter`): the routes thinned to a pixel as they are drawn.',
+            'The same data on a `Minimap`, from the same props as the scene’s layers (`GeoMapTubes`, `GeoMapSymbols`), less the subsea facilities (its `filter`): the routes thinned to a pixel as they are drawn.',
           table: { category: 'Minimap' },
         },
       },
