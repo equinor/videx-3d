@@ -45,7 +45,8 @@ export const VECTOR_CELLS_DOT = 0.75 / 512;
 
 /**
  * How far past a cell its edges are listed, across the square: about 6 pixels where the
- * square is drawn finest, for an outline inside a neighbouring cell's edge and its softening.
+ * square is drawn finest, for an outline or a line reaching into a neighbouring cell, either
+ * side of its edge, and its softening.
  */
 export const VECTOR_CELLS_MARGIN = 6 / 512;
 

@@ -470,12 +470,23 @@ geographic square (`GeoTileLayerSource.perSquare`), `water` `'clear'` by default
 - **Per pixel** (`shaders/geo-vector-sample.glsl`, shared by every vector layer): the pixel's cell; for each polygon over
   it, inside-ness is the reference point's, flipped by each of its edges crossed between it and
   the pixel; the distance to its nearest edge, in pixels, softens the fill's edge and draws the
-  outline `strokeWidth` pixels wide inside it, sharp at any zoom and angle. Pixels come from the
+  outline `strokeWidth` pixels wide about it, sharp at any zoom and angle. Pixels come from the
   derivatives of the place across the square alone, taken before any branch (smooth over the
   relief's triangles; never `fwidth` of a distance, which jumps across a cell's border), and an
   edge's distance is mapped through their inverse, exact at a grazing angle each way. Styles
-  (`fill`, `fillOpacity`, `stroke`, `strokeOpacity`, `strokeWidth`, the pattern's) from a small
-  texture by id, 4 texels a feature (`GeoTileStyles(4)`).
+  (`fill`, `fillOpacity`, `stroke`, `strokeOpacity`, `strokeWidth`, `strokeAlign`, the
+  pattern's) from a small texture by id, 4 texels a feature (`GeoTileStyles(4)`).
+- **Where the outline lies** (`strokeAlign`, the layer's or a style's): astride the edge by
+  default (`'center'`), so neighbours sharing an edge draw one line where outlines inside each
+  drew two; within the polygon (`'inside'`); or round it (`'outside'`, the fill reaching a pixel
+  under the outline so their soft edges leave no seam). A cell lists the edges within its margin
+  on either side, as for a line, and a square the polygons within it, so an outline outside its
+  polygon or across a square's edge finds its edge; the margin covers the outline's reach (half
+  its width astride, all of it inside or out), and where it spans fewer pixels than that (seen at
+  a grazing angle) the outline is drawn narrower, as a line is. Each ring is simplified on its
+  own, so two neighbours' shared edge agrees to a quarter of a pixel (up to 2 on a square
+  simplified further); outlines over each other blend, darker where they are see-through. The
+  minimap (`GeoMapPolygons`) draws them alike.
 - **Patterns** (`GeoPolygonStyle.pattern`: `'hatch'`, `'crosshatch'`, `'dots'`, per polygon, in
   `patternColor` over the fill): laid on the map, not the screen, so they stay put as the view
   pans and zooms and run on across squares. Each tile is told its north-west corner in metres

@@ -24,7 +24,10 @@ import {
 } from '../../../../sdk/layers/map-draw';
 import type { Vec2 } from '../../../../sdk/types/common';
 import { useGeoFeatures } from '../../../Layers/layer-globe';
-import type { GeoPolygonStyle } from '../../../Layers/GeoPolygons';
+import type {
+  GeoPolygonStyle,
+  GeoStrokeAlign,
+} from '../../../Layers/GeoPolygons';
 import type { GeoSymbolStyle } from '../../../Layers/GeoSymbols';
 import type { GeoTubeStyle } from '../../../Layers/GeoTubes';
 import {
@@ -111,8 +114,10 @@ export type GeoMapPolygonsProps<P = Record<string, unknown>> =
     data: GeoMapFeatureData<P>;
     /** one style for all, or one per feature, as `GeoPolygons` takes it. Keep a function stable (`useCallback`) */
     style?: GeoPolygonStyle | ((feature: GeoFeature<P>) => GeoPolygonStyle);
-    /** the outline's width in pixels. Default 1.5 */
+    /** the outline's width in pixels, where a polygon's style gives none. Default 1.5 */
     strokeWidth?: number;
+    /** where the outline lies about each polygon's edge, where its style gives none, as `GeoPolygons`' does. Default 'center' */
+    strokeAlign?: GeoStrokeAlign;
     /** the whole layer's. Default 1 */
     opacity?: number;
   };
@@ -122,6 +127,9 @@ type PolygonPaint = {
   fillOpacity: number;
   stroke: string;
   strokeOpacity: number;
+  // None: the layer's.
+  strokeWidth?: number;
+  strokeAlign?: GeoStrokeAlign;
 };
 
 const NO_STYLE = {};
@@ -145,6 +153,7 @@ export const GeoMapPolygons = <P,>({
   data,
   style = NO_STYLE,
   strokeWidth = 1.5,
+  strokeAlign = 'center',
   opacity = 1,
   filter,
   order = 0,
@@ -166,6 +175,8 @@ export const GeoMapPolygons = <P,>({
         stroke:
           given.stroke === undefined ? fill : cssColor(given.stroke, fill),
         strokeOpacity: given.strokeOpacity ?? 1,
+        strokeWidth: given.strokeWidth,
+        strokeAlign: given.strokeAlign,
       };
     },
   ) as (feature: GeoFeature<P>) => PolygonPaint;
@@ -197,7 +208,8 @@ export const GeoMapPolygons = <P,>({
           fillOpacity: paint.fillOpacity * shown,
           stroke: paint.stroke,
           strokeOpacity: paint.strokeOpacity * shown,
-          strokeWidth,
+          strokeWidth: paint.strokeWidth ?? strokeWidth,
+          strokeAlign: paint.strokeAlign ?? strokeAlign,
         });
       }
     },
@@ -205,6 +217,7 @@ export const GeoMapPolygons = <P,>({
       prepared,
       paintOf,
       strokeWidth,
+      strokeAlign,
       opacity,
       visible,
       minHeight,

@@ -29,7 +29,7 @@ import { ScenerySea } from '../Scenery/ScenerySea';
 import { SceneryStage } from '../Scenery/SceneryStage';
 import { World } from '../World/World';
 import { GeoLabels } from './GeoLabels';
-import { GeoPolygons } from './GeoPolygons';
+import { GeoPolygons, type GeoStrokeAlign } from './GeoPolygons';
 import { GeoRelief } from './GeoRelief';
 import { orderControls } from '../../storybook/components/order-controls';
 
@@ -51,6 +51,7 @@ type DiscoveriesArgs = {
   height: number;
   fillOpacity: number;
   strokeWidth: number;
+  strokeAlign: GeoStrokeAlign;
   opacity: number;
   texelPixels: number;
   blendOverlaps: boolean;
@@ -82,6 +83,7 @@ const DiscoveriesStory = ({
   height,
   fillOpacity,
   strokeWidth,
+  strokeAlign,
   opacity,
   texelPixels,
   blendOverlaps,
@@ -129,6 +131,7 @@ const DiscoveriesStory = ({
     data,
     style,
     strokeWidth,
+    strokeAlign,
     opacity,
     minHeight: minHeight > 0 ? minHeight : undefined,
     maxHeight: maxHeight > 0 ? maxHeight : undefined,
@@ -232,6 +235,7 @@ const meta = {
         height: 0,
         fillOpacity: 0.35,
         strokeWidth: 1.5,
+        strokeAlign: 'center',
         opacity: 1,
         texelPixels: 8,
         blendOverlaps: true,
@@ -276,7 +280,14 @@ const meta = {
         },
         strokeWidth: {
           control: { type: 'range', min: 0, max: 4, step: 0.25 },
-          description: 'Pixels, inside each polygon’s edge.',
+          description: 'The outlines\u2019 width, pixels.',
+          table: { category: 'Style' },
+        },
+        strokeAlign: {
+          control: 'inline-radio',
+          options: ['inside', 'center', 'outside'],
+          description:
+            'Where the outlines lie about each polygon\u2019s edge: astride it (neighbours sharing an edge draw one line), within the polygon or round it. On the minimap too.',
           table: { category: 'Style' },
         },
         opacity: {

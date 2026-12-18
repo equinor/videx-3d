@@ -248,7 +248,7 @@ const discoveries = {
 | scene | map | drawn as |
 |--|--|--|
 | `GeoRelief` | `GeoMap` itself (`layers`, `depth`, `color`, `contours`, `layerLooks`) | the relief, shaded or as an outline |
-| `GeoPolygons` | `GeoMapPolygons` | filled and outlined (`strokeWidth` in pixels) |
+| `GeoPolygons` | `GeoMapPolygons` | filled and outlined (`strokeWidth` in pixels, `strokeAlign` about the edge; a style's own too) |
 | `GeoTubes` | `GeoMapLines` | lines `strokeWidth` pixels wide, over a dark casing (`casing`); a width per feature |
 | `GeoSymbols` | `GeoMapSymbols` | dots `radius` pixels across; a radius per feature |
 | `GeoLabels` | `GeoMapLabels` | text with a halo: a polygon's where it has the most room (`polygonLabelPoint`), a line's at its middle, a point's beside it; left out where one would cover another |

@@ -9,6 +9,7 @@ import {
   type GeoLineStyle,
   type GeoPointStyle,
   type GeoPolygonStyle,
+  type GeoStrokeAlign,
 } from './GeoVectorLayer';
 
 /**
@@ -29,6 +30,8 @@ export type GeoJsonLayerProps<P = Record<string, unknown>> =
     filter?: (feature: GeoFeature<P>) => boolean;
     /** the polygons' outlines' width in pixels, where a style gives none. Default 1.5 */
     strokeWidth?: number;
+    /** where the polygons' outlines lie about their edges, where a style gives none: astride (`'center'`), within (`'inside'`) or round them (`'outside'`). Default 'center' */
+    strokeAlign?: GeoStrokeAlign;
     /** where polygons overlap, their fills blended in the data's order; false, the later's alone. Default true */
     blendOverlaps?: boolean;
     /** points thinned as the view zooms out, about this many pixels apart (see `GeoPoints`' `spacing`); 0, all of them. Default 0 */

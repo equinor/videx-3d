@@ -16,6 +16,9 @@ import {
 /** Pixels round a map that paths are still drawn over, when cut to it: wider than any stroke. */
 const MAP_CLIP_MARGIN = 16;
 
+/** Pixels from a map's origin to a rectangle round every path drawn on it, far out of sight. */
+const MAP_FAR = 1e5;
+
 /**
  * A map view in pixels, `margin` round it: what its paths are cut to.
  *
@@ -224,13 +227,20 @@ export type MapPaint = {
   strokeOpacity?: number;
   /** pixels. Default 1 */
   strokeWidth?: number;
+  /**
+   * where the stroke lies about a closed path's edge: astride it, within it or round it (by the
+   * fill's even-odd rule). Default 'center'
+   */
+  strokeAlign?: 'inside' | 'center' | 'outside';
   /** a dash pattern in pixels, `[4, 3]` say */
   dash?: number[];
 };
 
 /**
  * Fill and stroke the path traced on `ctx` as `paint` says, the fill even-odd so holes stay
- * open.
+ * open. A stroke inside or outside the path is drawn twice as wide, the half on the other side
+ * clipped away; outside, a rectangle far out of sight is added to the path to clip by (the
+ * path must lie within it, as one cut to the map by `traceMapPixels` does).
  *
  * @group Layers
  */
@@ -241,13 +251,25 @@ export function paintMapPath(ctx: CanvasRenderingContext2D, paint: MapPaint) {
     ctx.fill('evenodd');
   }
   if (paint.stroke && paint.stroke !== 'none') {
+    const width = paint.strokeWidth ?? 1;
+    const align = paint.strokeAlign ?? 'center';
     ctx.globalAlpha = paint.strokeOpacity ?? 1;
     ctx.strokeStyle = paint.stroke;
-    ctx.lineWidth = paint.strokeWidth ?? 1;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.setLineDash(paint.dash ?? []);
-    ctx.stroke();
+    if (align === 'center') {
+      ctx.lineWidth = width;
+      ctx.stroke();
+    } else {
+      ctx.save();
+      if (align === 'outside')
+        ctx.rect(-MAP_FAR, -MAP_FAR, 2 * MAP_FAR, 2 * MAP_FAR);
+      ctx.clip('evenodd');
+      ctx.lineWidth = 2 * width;
+      ctx.stroke();
+      ctx.restore();
+    }
   }
   ctx.globalAlpha = 1;
 }

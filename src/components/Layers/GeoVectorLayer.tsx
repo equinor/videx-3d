@@ -41,6 +41,15 @@ import sample from './shaders/geo-vector-sample.glsl';
 export type GeoFillPattern = 'hatch' | 'crosshatch' | 'dots';
 
 /**
+ * Where a polygon's outline lies about its edge ({@link GeoPolygonStyle}): astride it
+ * (`'center'`, so neighbours sharing an edge draw one line), within the polygon (`'inside'`) or
+ * round it (`'outside'`).
+ *
+ * @group Layers
+ */
+export type GeoStrokeAlign = 'inside' | 'center' | 'outside';
+
+/**
  * How a polygon is drawn by {@link GeoPolygons} and {@link GeoJsonLayer}.
  *
  * @group Layers
@@ -54,8 +63,10 @@ export type GeoPolygonStyle = {
   stroke?: ColorRepresentation;
   /** Default 1 */
   strokeOpacity?: number;
-  /** the outline's width in pixels, inside the edge. Default the layer's `strokeWidth` */
+  /** the outline's width in pixels. Default the layer's `strokeWidth` */
   strokeWidth?: number;
+  /** where the outline lies about the edge. Default the layer's `strokeAlign` */
+  strokeAlign?: GeoStrokeAlign;
   /** a pattern over the fill, laid on the map (it stays put as the view moves). Default none */
   pattern?: GeoFillPattern;
   /** Default the outline's colour */
@@ -156,6 +167,8 @@ type GeoVectorLayerProps<P> = GeoTileLayerOptions &
     pointSpacing?: number;
     /** the polygons' outlines' width, pixels, where a style gives none */
     strokeWidth?: number;
+    /** where the polygons' outlines lie about their edges, where a style gives none */
+    strokeAlign?: GeoStrokeAlign;
     blendOverlaps?: boolean;
     /** which points are kept first where they are thinned (higher first; none: the data's order) */
     pointPriority?: (feature: GeoFeature<P>) => number;
@@ -174,6 +187,12 @@ const PATTERNS: Record<GeoFillPattern, number> = {
   hatch: 1,
   crosshatch: 2,
   dots: 3,
+};
+// Halves of its width an outline lies past the edge (geo-vector-sample.glsl).
+const ALIGNS: Record<GeoStrokeAlign, number> = {
+  inside: 0,
+  center: 1,
+  outside: 2,
 };
 const CAPS = { butt: 0, round: 1, square: 2 } as const;
 const SHAPES: Record<GeoPointShape, number> = {
@@ -249,6 +268,7 @@ export const GeoVectorLayer = <P,>({
   lines,
   points,
   strokeWidth = 1.5,
+  strokeAlign = 'center',
   blendOverlaps = true,
   pointSpacing = 0,
   pointPriority,
@@ -325,17 +345,19 @@ export const GeoVectorLayer = <P,>({
         const fill = given.fill ?? DEFAULT_COLOR;
         const stroke = given.stroke ?? fill;
         const width = given.strokeWidth ?? strokeWidth;
+        const align = ALIGNS[given.strokeAlign ?? strokeAlign] ?? 1;
         const pattern = given.pattern ? PATTERNS[given.pattern] : 0;
         const angle =
           ((Math.round((given.patternAngle ?? 45) / 45) % 4) + 4) % 4;
-        widest = Math.max(widest, width);
+        // Its reach past the edge, or in from it: half its width astride, else all of it.
+        widest = Math.max(widest, align === 1 ? width / 2 : width);
         color.set(fill).toArray(out, at);
         out[at + 3] = given.fillOpacity ?? 0.35;
         color.set(stroke).toArray(out, at + 4);
         out[at + 7] = given.strokeOpacity ?? 1;
         color.set(given.patternColor ?? stroke).toArray(out, at + 8);
         out[at + 11] = given.patternOpacity ?? 1;
-        out[at + 12] = pattern * 4 + angle;
+        out[at + 12] = align * 16 + pattern * 4 + angle;
         out[at + 13] = given.patternSpacing ?? 8;
         out[at + 14] = given.patternWidth ?? (pattern === 3 ? 2.5 : 1);
         out[at + 15] = width;
@@ -377,7 +399,15 @@ export const GeoVectorLayer = <P,>({
     });
     return { styleTexture: texture, reach: widest };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by the styles' content
-  }, [styles, drawn, strokeWidth, polygonsKey, linesKey, pointsKey]);
+  }, [
+    styles,
+    drawn,
+    strokeWidth,
+    strokeAlign,
+    polygonsKey,
+    linesKey,
+    pointsKey,
+  ]);
 
   // How far past a cell its items are listed: the farthest a stroke or point reaches, and its
   // softening, where the square is drawn coarsest and seen up to SQUEEZE times squeezed one way

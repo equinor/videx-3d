@@ -4,9 +4,11 @@
 //
 // - A polygon's inside-ness is the cell's reference point's, flipped by each of its edges crossed
 //   between it and the pixel; the distance to its nearest edge, in pixels, softens its fill's edge
-//   and draws its outline inside it. Its fill may carry a pattern (hatches, crosshatches, dots),
-//   laid in metres from the layer's anchor (geoTilePlaceFine): it runs on across squares and
-//   stays put as the view moves, its spacing kept in pixels by powers of two, faded between.
+//   and draws its outline about it: astride the edge, inside it or outside it (a cell lists the
+//   edges within its margin, either side, as for a line). Its fill may carry a pattern (hatches,
+//   crosshatches, dots), laid in metres from the layer's anchor (geoTilePlaceFine): it runs on
+//   across squares and stays put as the view moves, its spacing kept in pixels by powers of two,
+//   faded between.
 // - A line is drawn about its nearest edge, its width in pixels, with a casing, dashes (along
 //   the line in metres, their period kept in pixels by powers of two as the patterns are) and
 //   caps at its own ends.
@@ -22,9 +24,11 @@
 // blends from would be sampled in a branch.
 //
 // Each feature's style is 4 texels (GeoTileStyles(4), at 4 × its id):
-// - polygon: fill RGBA; outline RGBA; pattern RGBA; (pattern: kind × 4 + angle (kind 0 none,
+// - polygon: fill RGBA; outline RGBA; pattern RGBA; (align × 16 + kind × 4 + angle (align: halves
+//   of the outline's width it lies past the edge, 0 inside, 1 astride, 2 outside; kind 0 none,
 //   1 hatches, 2 crosshatches, 3 dots; angle 0, 45, 90, 135 degrees from east, anticlockwise),
-//   its spacing and its lines' width (dots' diameter) in pixels, the outline's width in pixels)
+//   the pattern's spacing and its lines' width (dots' diameter) in pixels, the outline's width
+//   in pixels)
 // - line: RGBA; casing RGBA; (width, casing width each side, dash, gap: pixels; no gap, solid);
 //   (cap: 0 butt, 1 round, 2 square; 0; 0; 0)
 // - point: fill RGBA; outline RGBA; (shape: 0 circle, 1 square, 2 diamond, 3 triangle, 4 cross;
@@ -128,9 +132,10 @@ float geoVectorDots(bool turned, vec2 uv, vec2 qx, vec2 qy, float spacing, float
   return mix(geoVectorDot(w, period, toPixels, radius), geoVectorDot(w, 2.0 * period, toPixels, radius), fade);
 }
 
-// How much of the pixel a polygon's pattern covers (its style's last texel's x, y, z).
+// How much of the pixel a polygon's pattern covers (its style's last texel's x, y, z; x's
+// outline's alignment aside).
 float geoVectorPattern(vec3 pattern, vec2 uv, vec2 dx, vec2 dy) {
-  int code = int(pattern.x + 0.5);
+  int code = int(pattern.x + 0.5) % 16;
   int kind = code / 4;
   int angle = code - 4 * kind;
   if(kind == 0 || pattern.y <= 0.0 || pattern.z <= 0.0)
@@ -211,12 +216,12 @@ vec4 geoTileSample(float slot, vec2 uv, float texelMetres) {
   float det = dx.x * dy.y - dy.x * dx.y;
   det = det < 0.0 ? min(det, -1e-30) : max(det, 1e-30);
   mat2 toPixels = mat2(dy.y, -dx.y, -dy.x, dx.x) / det;
-  // How far a line or a point may reach, in pixels, before the cells' margin cuts it off: the
-  // fewest pixels the margin spans any way, by the most of the square a pixel spans (the largest
-  // of (dx, dy)'s singular values). That halves across an edge to a square a level deeper, so the
-  // width would step there: it is held to what holds on any square drawn at least 256 pixels
-  // across, the margin's 256th parts over how squeezed the view is (the singular values' ratio),
-  // the same on both sides of any edge.
+  // How far a line, a point or a polygon's outline may reach, in pixels, before the cells' margin
+  // cuts it off: the fewest pixels the margin spans any way, by the most of the square a pixel
+  // spans (the largest of (dx, dy)'s singular values). That halves across an edge to a square a
+  // level deeper, so the width would step there: it is held to what holds on any square drawn at
+  // least 256 pixels across, the margin's 256th parts over how squeezed the view is (the singular
+  // values' ratio), the same on both sides of any edge.
   float spread = dot(dx, dx) + dot(dy, dy);
   float most2 = max(0.5 * (spread + sqrt(max(spread * spread - 4.0 * det * det, 0.0))), 1e-60);
   float reach = min(uGeoVectorMargin * inversesqrt(most2), uGeoVectorMargin * 256.0 * abs(det) / most2);
@@ -337,20 +342,32 @@ vec4 geoTileSample(float slot, vec2 uv, float texelMetres) {
       nearest = min(nearest, length(a + t * ab));
     }
     float pixels = inside ? nearest : -nearest;
-    float covered = clamp(pixels + 0.5, 0.0, 1.0);
-    if(covered <= 0.0)
-      continue;
-    vec4 fill = geoTileStyle(4 * id);
     vec4 stroke = geoTileStyle(4 * id + 1);
-    vec4 hatch = geoTileStyle(4 * id + 2);
     vec4 pattern = geoTileStyle(4 * id + 3);
-    // The fill with its pattern over it.
-    vec4 filled = geoVectorOver(geoVectorPaint(hatch, geoVectorPattern(pattern.xyz, uv, dx, dy)), geoVectorPaint(fill, 1.0));
-    // The outline: inside the edge, its width in pixels.
-    float st = clamp(pattern.w - pixels + 0.5, 0.0, 1.0) * stroke.a * covered;
-    float fa = filled.a * covered;
-    // Over the fills before it, or in their place where it covers (the later's alone).
-    fills = filled * covered + fills * (1.0 - mix(covered, fa, uGeoPolygonBlend));
+    // The outline: its width in pixels, narrower where the margin spans fewer pixels than it
+    // reaches past the edge (as a line is), lying `offset` pixels past the edge; `band` from its
+    // outer side inwards.
+    float align = float(int(pattern.x + 0.5) / 16);
+    float extent = align == 1.0 ? 0.5 * pattern.w : pattern.w;
+    float width = pattern.w * min(1.0, reach / (extent + 1.0));
+    float offset = 0.5 * align * width;
+    float band = pixels + offset;
+    float st = (clamp(band + 0.5, 0.0, 1.0) - clamp(band - width + 0.5, 0.0, 1.0)) * stroke.a;
+    // The fill, softened at the edge; outside, reaching under the outline (a pixel, less for a
+    // thin one), so their soft edges leave no seam between them and the fill's stays under it.
+    float under = align == 2.0 ? clamp(width - 0.5, 0.0, 1.0) : 0.0;
+    float covered = clamp(pixels + under + 0.5, 0.0, 1.0);
+    if(covered <= 0.0 && st <= 0.0)
+      continue;
+    if(covered > 0.0) {
+      vec4 fill = geoTileStyle(4 * id);
+      vec4 hatch = geoTileStyle(4 * id + 2);
+      // The fill with its pattern over it.
+      vec4 filled = geoVectorOver(geoVectorPaint(hatch, geoVectorPattern(pattern.xyz, uv, dx, dy)), geoVectorPaint(fill, 1.0));
+      float fa = filled.a * covered;
+      // Over the fills before it, or in their place where it covers (the later's alone).
+      fills = filled * covered + fills * (1.0 - mix(covered, fa, uGeoPolygonBlend));
+    }
     strokes = vec4(stroke.rgb * st, st) + strokes * (1.0 - st);
   }
   return geoVectorOver(marks, geoVectorOver(strokes, fills));

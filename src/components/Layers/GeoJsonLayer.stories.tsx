@@ -19,7 +19,7 @@ import { World } from '../World/World';
 import { GeoJsonLayer } from './GeoJsonLayer';
 import type { GeoLineStyle } from './GeoLines';
 import type { GeoPointStyle } from './GeoPoints';
-import type { GeoPolygonStyle } from './GeoPolygons';
+import type { GeoPolygonStyle, GeoStrokeAlign } from './GeoPolygons';
 import { GeoRelief } from './GeoRelief';
 import type { GeoTileSide } from './GeoTileLayer';
 
@@ -117,6 +117,7 @@ type JsonArgs = {
   height: number;
   side: GeoTileSide;
   opacity: number;
+  strokeAlign: GeoStrokeAlign;
   dataset: 'sodir' | 'natural-earth';
   structures: boolean;
   structureLevel: 'all' | '2' | '3';
@@ -318,6 +319,7 @@ const JsonStory = ({
   height,
   side,
   opacity,
+  strokeAlign,
   dataset,
   structures,
   structureLevel,
@@ -329,7 +331,14 @@ const JsonStory = ({
   points,
 }: JsonArgs) => {
   const layers = relief ? SCENERY_DEMO_RELIEF_LAYERS : [];
-  const placed = { drape, height, side, opacity, water: 'clear' as const };
+  const placed = {
+    drape,
+    height,
+    side,
+    opacity,
+    strokeAlign,
+    water: 'clear' as const,
+  };
   return (
     <World frame={demoFrame}>
       <SceneryGenerators>
@@ -415,6 +424,7 @@ const meta = {
         height: 0,
         side: 'front',
         opacity: 1,
+        strokeAlign: 'center',
         dataset: 'sodir',
         structures: true,
         structureLevel: '3',
@@ -480,6 +490,13 @@ const meta = {
         },
         opacity: {
           control: { type: 'range', min: 0, max: 1, step: 0.05 },
+          table: { category: 'Layers' },
+        },
+        strokeAlign: {
+          control: 'inline-radio',
+          options: ['inside', 'center', 'outside'],
+          description:
+            'Where the polygons\u2019 outlines lie about their edges (`strokeAlign`): astride them, so neighbours sharing an edge (the structural elements, the countries) draw one line; within each polygon; or round it.',
           table: { category: 'Layers' },
         },
         dataset: {
