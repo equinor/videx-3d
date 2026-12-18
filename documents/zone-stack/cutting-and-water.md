@@ -214,6 +214,17 @@ section costs the same as no section at all.
 3. **Only the cut part is uploaded** (`addUpdateRange` over `count`). The buffers
    keep the size of the largest cut so far, and re-sending all of it every frame
    meant that one horizontal cut made every later cut upload hundreds of MB.
+4. **A prism is tested before it is set up.** In a cell the plane crosses, most
+   triangles' prisms still lie wholly on one side: their six corners' distances are
+   reckoned straight from the channels (the same expression as the full cut), and a
+   prism wholly removed, or wholly kept with no corner on the plane, stops there. A
+   **vertical** plane (`normal.y === 0`, the camera-locked and target-locked cuts
+   with `vertical`) has the same distance at a prism's top and bottom corners, so a
+   prism it crosses with no corner on it is cut in a quad between the two footprint
+   edges it crosses — its four points found as the full cut finds them, in its edge
+   order, so the face is the same to the bit (`surface-section.test.ts`). Measured in
+   the field model story, a target-locked cut of the demo column (20,878 triangles,
+   12 faces): 4.3 → 2.6 ms per rebuild.
 
 ⚠️ A plane that is near-HORIZONTAL inside a field-scale column is still expensive
 while it moves (a camera-locked cut seen from above): it crosses nearly every

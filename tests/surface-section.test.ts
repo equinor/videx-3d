@@ -473,4 +473,42 @@ describe('the section spatial index', () => {
       }),
     ).toBe(0);
   });
+
+  it('cuts a vertical plane as the general cut does, to the bit', () => {
+    // With invention weights, so they are carried across too.
+    const base = field();
+    const n = base.heights[0].length;
+    const source: StackSectionSource = {
+      ...base,
+      inferred: [
+        Float32Array.from({ length: n }, (_, i) => (i % 7) / 6),
+        Float32Array.from({ length: n }, (_, i) => (i % 5) / 4),
+      ],
+    };
+    const index = buildStackSectionIndex(source);
+    // A normal's y of 1e-300 takes the general cut, with the same distances to the bit, and
+    // with a z that is not 0 the same basis on the plane (which picks each fan's first corner).
+    for (const [normal, constant] of [
+      [[1, 0, 0.6], -1230],
+      [[0, 0, 1], -1030],
+      [[0.3, 0, -1], 700],
+    ] as [[number, number, number], number][]) {
+      const cut = (p: StackSectionPlane) => {
+        const target = createStackSectionTarget(4096, true);
+        sectionStackInterval(source, 0, p, target, { offset: -0.5, index });
+        return target;
+      };
+      const vertical = cut(plane(normal, constant));
+      const general = cut(plane([normal[0], 1e-300, normal[2]], constant));
+      expect(vertical.count).toBeGreaterThan(0);
+      expect(vertical.count).toBe(general.count);
+      const used = (array: Float32Array, size: number) =>
+        Array.from(array.subarray(0, vertical.count * size));
+      expect(used(vertical.positions, 3)).toEqual(used(general.positions, 3));
+      expect(used(vertical.normals, 3)).toEqual(used(general.normals, 3));
+      expect(used(vertical.uvs, 2)).toEqual(used(general.uvs, 2));
+      expect(used(vertical.wallV, 1)).toEqual(used(general.wallV, 1));
+      expect(used(vertical.inferred!, 1)).toEqual(used(general.inferred!, 1));
+    }
+  });
 });

@@ -408,6 +408,129 @@ const cutM = new Float64Array(MAX_POLY);
 const cutA = new Float64Array(MAX_POLY);
 const order = new Int32Array(MAX_POLY);
 
+// What the cut under way writes with (`sectionStackInterval`): set once a call, read by
+// `emitCut` for each polygon, and let go when the call returns.
+const emitting = {
+  target: null as StackSectionTarget | null,
+  marks: null as Float32Array | null,
+  nx: 0,
+  ny: 0,
+  nz: 0,
+  ox: 0,
+  oy: 0,
+  oz: 0,
+  ux: 0,
+  uy: 0,
+  uz: 0,
+  vx: 0,
+  vy: 0,
+  vz: 0,
+};
+
+// The `m` crossings in `cutX`…: sorted CCW about their centroid in the plane's own basis (the
+// polygon is convex, so an angular sort is its boundary order exactly) and written as a fan
+// from vertex `needed`, when it fits. Returns the vertices the fan needs.
+function emitCut(m: number, needed: number): number {
+  const { target, marks, nx, ny, nz, ox, oy, oz, ux, uy, uz, vx, vy, vz } =
+    emitting;
+  let cx = 0;
+  let cy = 0;
+  let cz = 0;
+  for (let k = 0; k < m; k++) {
+    cx += cutX[k];
+    cy += cutY[k];
+    cz += cutZ[k];
+  }
+  cx /= m;
+  cy /= m;
+  cz /= m;
+  for (let k = 0; k < m; k++) {
+    const dx = cutX[k] - cx;
+    const dy = cutY[k] - cy;
+    const dz = cutZ[k] - cz;
+    cutA[k] = Math.atan2(
+      dx * vx + dy * vy + dz * vz,
+      dx * ux + dy * uy + dz * uz,
+    );
+    order[k] = k;
+  }
+  for (let k = 1; k < m; k++) {
+    const key = order[k];
+    const angle = cutA[key];
+    let j = k - 1;
+    while (j >= 0 && cutA[order[j]] > angle) {
+      order[j + 1] = order[j];
+      j--;
+    }
+    order[j + 1] = key;
+  }
+
+  const fan = (m - 2) * 3;
+  if (!target || needed + fan > target.capacity) return fan;
+  for (let k = 1; k + 1 < m; k++) {
+    for (let s = 0; s < 3; s++) {
+      const p = s === 0 ? order[0] : order[k + s - 1];
+      const at = needed + (k - 1) * 3 + s;
+      target.positions[3 * at] = cutX[p] + ox;
+      target.positions[3 * at + 1] = cutY[p] + oy;
+      target.positions[3 * at + 2] = cutZ[p] + oz;
+      target.normals[3 * at] = nx;
+      target.normals[3 * at + 1] = ny;
+      target.normals[3 * at + 2] = nz;
+      target.uvs[2 * at] = cutX[p] * ux + cutY[p] * uy + cutZ[p] * uz;
+      target.uvs[2 * at + 1] = cutX[p] * vx + cutY[p] * vy + cutZ[p] * vz;
+      target.wallV[at] = cutV[p];
+      if (marks) marks[at] = cutM[p];
+    }
+  }
+  return fan;
+}
+
+// Where a vertical plane crosses the footprint edge from vertex `p` to `q` (`dp`, `dq` their
+// distances, of opposite sides): its point on the top layer into cut slot `k`, and on the
+// bottom one into slot `k + 2`, as the general cut finds them — from the lower vertex index,
+// so the cells either side of the edge meet exactly.
+function crossFootprint(
+  k: number,
+  p: number,
+  q: number,
+  dp: number,
+  dq: number,
+  positionsXZ: Float32Array,
+  top: Float32Array,
+  bottom: Float32Array,
+  mp: number,
+  mq: number,
+) {
+  if (p > q) {
+    const v = p;
+    p = q;
+    q = v;
+    const d = dp;
+    dp = dq;
+    dq = d;
+    const mm = mp;
+    mp = mq;
+    mq = mm;
+  }
+  const s = dp / (dp - dq);
+  const xp = positionsXZ[2 * p];
+  const zp = positionsXZ[2 * p + 1];
+  const x = xp + (positionsXZ[2 * q] - xp) * s;
+  const z = zp + (positionsXZ[2 * q + 1] - zp) * s;
+  const mark = mp + (mq - mp) * s;
+  cutX[k] = x;
+  cutZ[k] = z;
+  cutY[k] = top[p] + (top[q] - top[p]) * s;
+  cutV[k] = 1;
+  cutM[k] = mark;
+  cutX[k + 2] = x;
+  cutZ[k + 2] = z;
+  cutY[k + 2] = bottom[p] + (bottom[q] - bottom[p]) * s;
+  cutV[k + 2] = 0;
+  cutM[k + 2] = mark;
+}
+
 /**
  * Cut one filled interval of a stack with a plane, writing the resulting face into
  * preallocated buffers.
@@ -491,7 +614,24 @@ export function sectionStackInterval(
   const marks =
     target.inferred && (markTop || markBottom) ? target.inferred : null;
 
-  const capacity = target.capacity;
+  emitting.target = target;
+  emitting.marks = marks;
+  emitting.nx = nx;
+  emitting.ny = ny;
+  emitting.nz = nz;
+  emitting.ox = ox;
+  emitting.oy = oy;
+  emitting.oz = oz;
+  emitting.ux = ux;
+  emitting.uy = uy;
+  emitting.uz = uz;
+  emitting.vx = vx;
+  emitting.vy = vy;
+  emitting.vz = vz;
+  // ⭐ A vertical plane's distance is the same at a cell's top and bottom corners, so a cell it
+  // crosses is cut in a quad between the two footprint edges it crosses (see crossFootprint).
+  const vertical = ny === 0;
+
   let needed = 0;
   // ⚠️ From the INDICES: `members` is one bit per triangle, so its length is a
   // byte count.
@@ -537,6 +677,68 @@ export function sectionStackInterval(
       const b = indices[3 * t + 1];
       const c = indices[3 * t + 2];
 
+      const xa = positionsXZ[2 * a];
+      const za = positionsXZ[2 * a + 1];
+      const xb = positionsXZ[2 * b];
+      const zb = positionsXZ[2 * b + 1];
+      const xc = positionsXZ[2 * c];
+      const zc = positionsXZ[2 * c + 1];
+      // The six corners' distances from the plane, reckoned as the general cut below reckons
+      // them, before anything is set up: in a cell the plane crosses, most of its triangles'
+      // prisms still lie wholly on one side.
+      const dta = nx * xa + ny * top[a] + nz * za + constant;
+      const dtb = nx * xb + ny * top[b] + nz * zb + constant;
+      const dtc = nx * xc + ny * top[c] + nz * zc + constant;
+      const dba = nx * xa + ny * bottom[a] + nz * za + constant;
+      const dbb = nx * xb + ny * bottom[b] + nz * zb + constant;
+      const dbc = nx * xc + ny * bottom[c] + nz * zc + constant;
+      // Wholly removed: no face, and the common case by a wide margin.
+      if (
+        !(dta < 0) &&
+        !(dtb < 0) &&
+        !(dtc < 0) &&
+        !(dba < 0) &&
+        !(dbb < 0) &&
+        !(dbc < 0)
+      )
+        continue;
+      // Wholly kept, with no corner on the plane: no face either.
+      if (dta < 0 && dtb < 0 && dtc < 0 && dba < 0 && dbb < 0 && dbc < 0)
+        continue;
+
+      let ma = 0;
+      let mb = 0;
+      let mc = 0;
+      if (marks) {
+        // A volume is invented as soon as either surface that closes it was, which
+        // is the rule the walls already use.
+        ma = Math.max(markTop?.[a] ?? 0, markBottom?.[a] ?? 0);
+        mb = Math.max(markTop?.[b] ?? 0, markBottom?.[b] ?? 0);
+        mc = Math.max(markTop?.[c] ?? 0, markBottom?.[c] ?? 0);
+      }
+
+      if (
+        vertical &&
+        dta === dba &&
+        dtb === dbb &&
+        dtc === dbc &&
+        dta !== 0 &&
+        dtb !== 0 &&
+        dtc !== 0
+      ) {
+        // Crossed, with no corner on the plane: two footprint edges, taken in the general
+        // cut's edge order, so the face is the one it would give.
+        let k = 0;
+        if (dta < 0 !== dtb < 0)
+          crossFootprint(k++, a, b, dta, dtb, positionsXZ, top, bottom, ma, mb);
+        if (dtb < 0 !== dtc < 0)
+          crossFootprint(k++, b, c, dtb, dtc, positionsXZ, top, bottom, mb, mc);
+        if (dta < 0 !== dtc < 0)
+          crossFootprint(k++, a, c, dta, dtc, positionsXZ, top, bottom, ma, mc);
+        needed += emitCut(4, needed);
+        continue;
+      }
+
       // Slots 0-2 are the top triangle and 3-5 the bottom one, in the SAME vertex
       // order, so slot k and slot k+3 are the ends of one vertical edge.
       pv[0] = a;
@@ -545,18 +747,18 @@ export function sectionStackInterval(
       pv[3] = a;
       pv[4] = b;
       pv[5] = c;
-      px[0] = positionsXZ[2 * a];
-      pz[0] = positionsXZ[2 * a + 1];
-      px[1] = positionsXZ[2 * b];
-      pz[1] = positionsXZ[2 * b + 1];
-      px[2] = positionsXZ[2 * c];
-      pz[2] = positionsXZ[2 * c + 1];
-      px[3] = px[0];
-      pz[3] = pz[0];
-      px[4] = px[1];
-      pz[4] = pz[1];
-      px[5] = px[2];
-      pz[5] = pz[2];
+      px[0] = xa;
+      pz[0] = za;
+      px[1] = xb;
+      pz[1] = zb;
+      px[2] = xc;
+      pz[2] = zc;
+      px[3] = xa;
+      pz[3] = za;
+      px[4] = xb;
+      pz[4] = zb;
+      px[5] = xc;
+      pz[5] = zc;
       py[0] = top[a];
       py[1] = top[b];
       py[2] = top[c];
@@ -569,26 +771,21 @@ export function sectionStackInterval(
       pw[3] = 0;
       pw[4] = 0;
       pw[5] = 0;
-      if (marks) {
-        // A volume is invented as soon as either surface that closes it was, which
-        // is the rule the walls already use.
-        pm[0] = Math.max(markTop?.[a] ?? 0, markBottom?.[a] ?? 0);
-        pm[1] = Math.max(markTop?.[b] ?? 0, markBottom?.[b] ?? 0);
-        pm[2] = Math.max(markTop?.[c] ?? 0, markBottom?.[c] ?? 0);
-        pm[3] = pm[0];
-        pm[4] = pm[1];
-        pm[5] = pm[2];
-      }
+      pm[0] = ma;
+      pm[1] = mb;
+      pm[2] = mc;
+      pm[3] = ma;
+      pm[4] = mb;
+      pm[5] = mc;
+      pd[0] = dta;
+      pd[1] = dtb;
+      pd[2] = dtc;
+      pd[3] = dba;
+      pd[4] = dbb;
+      pd[5] = dbc;
 
-      let above = 0;
       let strict = 0;
-      for (let k = 0; k < 6; k++) {
-        pd[k] = nx * px[k] + ny * py[k] + nz * pz[k] + constant;
-        if (!(pd[k] < 0)) above++;
-        if (pd[k] > 0) strict++;
-      }
-      // Wholly removed: no face, and the common case by a wide margin.
-      if (above === 6) continue;
+      for (let k = 0; k < 6; k++) if (pd[k] > 0) strict++;
 
       let m = 0;
       if (strict === 0) {
@@ -634,67 +831,14 @@ export function sectionStackInterval(
         m++;
       }
       if (m < 3) continue;
-
-      // Sort the crossings CCW about their centroid in the plane's own basis. The
-      // polygon is convex, so an angular sort is its boundary order exactly.
-      let cx = 0;
-      let cy = 0;
-      let cz = 0;
-      for (let k = 0; k < m; k++) {
-        cx += cutX[k];
-        cy += cutY[k];
-        cz += cutZ[k];
-      }
-      cx /= m;
-      cy /= m;
-      cz /= m;
-      for (let k = 0; k < m; k++) {
-        const dx = cutX[k] - cx;
-        const dy = cutY[k] - cy;
-        const dz = cutZ[k] - cz;
-        cutA[k] = Math.atan2(
-          dx * vx + dy * vy + dz * vz,
-          dx * ux + dy * uy + dz * uz,
-        );
-        order[k] = k;
-      }
-      for (let k = 1; k < m; k++) {
-        const key = order[k];
-        const angle = cutA[key];
-        let j = k - 1;
-        while (j >= 0 && cutA[order[j]] > angle) {
-          order[j + 1] = order[j];
-          j--;
-        }
-        order[j + 1] = key;
-      }
-
-      const fan = (m - 2) * 3;
-      if (needed + fan > capacity) {
-        needed += fan;
-        continue;
-      }
-      for (let k = 1; k + 1 < m; k++) {
-        for (let s = 0; s < 3; s++) {
-          const p = s === 0 ? order[0] : order[k + s - 1];
-          const at = needed + s;
-          target.positions[3 * at] = cutX[p] + ox;
-          target.positions[3 * at + 1] = cutY[p] + oy;
-          target.positions[3 * at + 2] = cutZ[p] + oz;
-          target.normals[3 * at] = nx;
-          target.normals[3 * at + 1] = ny;
-          target.normals[3 * at + 2] = nz;
-          target.uvs[2 * at] = cutX[p] * ux + cutY[p] * uy + cutZ[p] * uz;
-          target.uvs[2 * at + 1] = cutX[p] * vx + cutY[p] * vy + cutZ[p] * vz;
-          target.wallV[at] = cutV[p];
-          if (marks) marks[at] = cutM[p];
-        }
-        needed += 3;
-      }
+      needed += emitCut(m, needed);
     }
   }
 
-  target.count = needed <= capacity ? needed : 0;
+  target.count = needed <= target.capacity ? needed : 0;
+  // Nothing of the cut kept past it.
+  emitting.target = null;
+  emitting.marks = null;
   return needed;
 }
 
