@@ -786,7 +786,9 @@ Each occupant:
   frame at no cost. A `ZoneStack` hands out its own through `onCut`. They must be in the
   scene frame. The relief over the occupant stays whole by default (`keepBed`), as the
   occupant's floor; with `keepBed: false` it is cut with the occupant inside the outline,
-  for one occupant at most, and the subsurface shows through the opening.
+  for one occupant at most, and the subsurface shows through the opening. Whole, it leaves
+  no hole where a section opens the occupant, seen from above; with a cutaway taking the
+  seabed around the occupant, it stands as a sheet over the cut, so turn `keepBed` off there.
 - `anchor` is the occupant's own group, drawn outside the `Scenery`, which the stage places
   on the globe about the outline's middle (see `SceneryAnchor`): over the disc, where an
   occupant lies, that moves nothing. How the scene places itself on the Earth, a `World`

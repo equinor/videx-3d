@@ -1681,8 +1681,13 @@ const FieldColumnStory = (props: FieldColumnStoryProps) => {
                     layers[0]?.keepCap || layers[0]?.section === false
                       ? undefined
                       : (stackCut ?? undefined),
-                  // The relief over it, kept whole unless asked to open.
-                  keepBed: !props.reliefCut,
+                  // The relief over it is the column's floor: kept whole so a section leaves
+                  // no hole seen from above, but cut with the column once the cutaway takes
+                  // the seabed around it, or when asked to open.
+                  keepBed: !(
+                    props.reliefCut ||
+                    (props.cutaway && props.cutawaySeabed)
+                  ),
                   onStage: setStage,
                   onGround: setGround,
                   anchor: fieldAnchor,
@@ -2010,7 +2015,7 @@ export const Default: Story = {
         },
         reliefCut: {
           description:
-            'Let the column\u2019s section or fence cut the relief over it too, inside the boundary (the stage occupant\u2019s `keepBed` off), so the opening reaches down from the ground. Off (the default), the relief stays whole over the column.',
+            'Let the column\u2019s section or fence cut the relief over it too, inside the boundary (the stage occupant\u2019s `keepBed` off), so the opening reaches down from the ground. Off (the default), the relief stays whole over the column unless the cutaway takes the seabed (`cutaway` with `cutawaySeabed`), which cuts it as if on.',
           if: { arg: 'scenery' },
           table: { category: 'Relief' },
         },
@@ -2447,7 +2452,7 @@ export const Default: Story = {
         },
         keepBed: {
           description:
-            'Keep the top surface of the first layer (the sea bed) whole under the cut, as a sheet over the removed half while the rock below it is cut (`ZoneLayer.keepCap`). For the column’s own sea it also sets `ZoneStackSea.keepBed`, which only matters with `sectionSea` on.',
+            'Keep the top surface of the first layer (the sea bed) whole under the cut, as a sheet over the removed half while the rock below it is cut (`ZoneLayer.keepCap`). For the column’s own sea it also sets `ZoneStackSea.keepBed`, which only matters with `sectionSea` on. While the Scenery draws the sea bed, it keeps the relief over the column whole too, with the cutaway as well.',
           table: { category: 'Section' },
         },
         sectionCarrier: {
