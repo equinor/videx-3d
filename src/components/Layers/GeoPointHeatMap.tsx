@@ -1,26 +1,12 @@
-import { useMemo } from 'react';
-import { useGenerator } from '../../hooks/useGenerator';
-import {
-  GEO_VALUE_TILE_SIZE,
-  GeoValuePointIndex,
-  geoPointsAbsolute,
-  geoPointsRange,
-  geoPointsTile,
-  geoValueKey,
-  packGeoValuePoints,
-  type GeoPointsAggregate,
-  type GeoPointsKernelShape,
-  type GeoValuePoint,
-  type GeoValueTile,
+import type {
+  GeoPointsAggregate,
+  GeoPointsKernelShape,
+  GeoValuePoint,
 } from '../../sdk/layers/geo-value-tiles';
-import {
-  geoValueFormat,
-  useGeoValueShader,
-  type GeoValueRampProps,
-} from './geo-value-layer';
-import type { GeoTileLayerOptions, GeoTileLayerSource } from './GeoTileLayer';
+import { useGeoValueShader, type GeoValueRampProps } from './geo-value-layer';
+import { useGeoPointsSource } from './geo-value-sources';
+import type { GeoTileLayerOptions } from './GeoTileLayer';
 import { GeoValueTileLayer } from './GeoValueContourLabels';
-import { geoValuePoints } from './layer-defs';
 
 /**
  * GeoPointHeatMap props
@@ -103,31 +89,12 @@ export const GeoPointHeatMap = ({
   water = 'clear',
   ...options
 }: GeoPointHeatMapProps) => {
-  const absolute = geoPointsAbsolute(aggregate);
-  // Only a percentile's own makes the tiles again.
-  const share = aggregate === 'percentile' ? percentile : 50;
-  const packed = useMemo(
-    () => (points ? packGeoValuePoints(points) : null),
-    [points],
-  );
-  const index = useMemo(
-    () => (packed ? new GeoValuePointIndex(packed, radius, kernel) : null),
-    [packed, radius, kernel],
-  );
-  // The values' range, the tiles map them over: a density's 0 to 1 (as it is), a sum's scaled by
-  // the greatest value alone; the ramp's by default the field's (`fieldRange`).
-  const range = useMemo<[number, number]>(() => {
-    if (aggregate === 'density' || !packed) return [0, 1];
-    const [low, high] = geoPointsRange(packed);
-    if (aggregate === 'sum')
-      return [0, Math.max(Math.abs(low), Math.abs(high)) || 1];
-    return [low, high];
-  }, [packed, aggregate]);
-  const rampRange = useMemo<[number, number]>(() => {
-    if (!index || !absolute) return range;
-    const [low, high] = index.fieldRange(aggregate);
-    return high > low ? [low, high] : [0, 1];
-  }, [index, absolute, aggregate, range]);
+  const { source, range, rampRange, absolute } = useGeoPointsSource(points, {
+    aggregate,
+    percentile,
+    kernel,
+    radius,
+  });
   const { shader, contours: contourLook } = useGeoValueShader(
     { colorRamp, rampMin, rampMax, reverseRamp, contours, debug },
     range,
@@ -135,49 +102,6 @@ export const GeoPointHeatMap = ({
     minWeight,
     rampRange,
   );
-
-  // Tiles from the generator where it is registered; on this thread if not.
-  const generate = useGenerator<GeoValueTile>(geoValuePoints);
-  const source = useMemo<GeoTileLayerSource | null>(() => {
-    if (!packed || !index || index.count === 0) return null;
-    const [low, high] = range;
-    let worker = true;
-    return {
-      key: `geo-points:${geoValueKey(packed)}:${radius}:${kernel}:${aggregate}:${share}`,
-      size: GEO_VALUE_TILE_SIZE,
-      format: geoValueFormat(true),
-      covers: key => index.covers(key),
-      load: async key => {
-        const near = index.near(key);
-        if (worker) {
-          try {
-            const tile = await generate(
-              near,
-              key,
-              GEO_VALUE_TILE_SIZE,
-              radius,
-              aggregate,
-              kernel,
-              share,
-              low,
-              high,
-            );
-            if (tile) return tile;
-          } catch {
-            // Not registered: made here from now on.
-          }
-          worker = false;
-        }
-        return geoPointsTile(
-          near,
-          key,
-          GEO_VALUE_TILE_SIZE,
-          { radius, aggregate, shape: kernel, percentile: share },
-          range,
-        );
-      },
-    };
-  }, [packed, index, range, radius, kernel, aggregate, share, generate]);
 
   return (
     <GeoValueTileLayer

@@ -1,18 +1,7 @@
-import { useMemo } from 'react';
-import {
-  GEO_VALUE_TILE_SIZE,
-  geoGridCovers,
-  geoGridRange,
-  geoGridTile,
-  geoValueKey,
-  type GeoGrid,
-} from '../../sdk/layers/geo-value-tiles';
-import {
-  geoValueFormat,
-  useGeoValueShader,
-  type GeoValueRampProps,
-} from './geo-value-layer';
-import type { GeoTileLayerOptions, GeoTileLayerSource } from './GeoTileLayer';
+import type { GeoGrid } from '../../sdk/layers/geo-value-tiles';
+import { useGeoValueShader, type GeoValueRampProps } from './geo-value-layer';
+import { useGeoGridSource } from './geo-value-sources';
+import type { GeoTileLayerOptions } from './GeoTileLayer';
 import { GeoValueTileLayer } from './GeoValueContourLabels';
 
 /**
@@ -68,10 +57,7 @@ export const GeoGridLayer = ({
   water = 'clear',
   ...options
 }: GeoGridLayerProps) => {
-  const range = useMemo(
-    () => (grid ? geoGridRange(grid) : ([0, 0] as [number, number])),
-    [grid],
-  );
+  const { source, range } = useGeoGridSource(grid, interpolate);
   const { shader, contours: contourLook } = useGeoValueShader(
     { colorRamp, rampMin, rampMax, reverseRamp, contours, debug },
     range,
@@ -80,29 +66,6 @@ export const GeoGridLayer = ({
     range,
     interpolate,
   );
-
-  const source = useMemo<GeoTileLayerSource | null>(() => {
-    if (!grid) return null;
-    const cell =
-      typeof grid.cell === 'number' ? [grid.cell, grid.cell] : grid.cell;
-    const dataKey = geoValueKey(
-      grid.west,
-      grid.north,
-      cell[0],
-      cell[1],
-      grid.nx,
-      grid.ny,
-      grid.values,
-    );
-    return {
-      key: `geo-grid:${dataKey}:${interpolate ? 'bilinear' : 'nearest'}`,
-      size: GEO_VALUE_TILE_SIZE,
-      format: geoValueFormat(interpolate),
-      covers: key => geoGridCovers(grid, key),
-      load: async key =>
-        geoGridTile(grid, key, GEO_VALUE_TILE_SIZE, range, !interpolate),
-    };
-  }, [grid, interpolate, range]);
 
   return (
     <GeoValueTileLayer
