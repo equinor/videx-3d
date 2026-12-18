@@ -2,6 +2,7 @@ import { useFrame, useThree, type RootState } from '@react-three/fiber';
 import { useEffect, useId, useMemo, useRef } from 'react';
 import {
   Frustum,
+  Group,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Matrix4,
@@ -9,8 +10,10 @@ import {
   Vector2,
   Vector3,
   type IUniform,
+  type Object3D,
   type ShaderMaterial,
 } from 'three';
+import type { PointerEvents } from '../../events/interaction-events';
 import { createLayers, LAYERS } from '../../layers/layers';
 import {
   layerRevealAt,
@@ -47,6 +50,10 @@ import {
   setFrustumFromMatrix,
 } from '../../sdk/utils/depth-buffer';
 import { pixelsPerUnit } from '../../sdk/utils/lod';
+import {
+  useEventEmitter,
+  type EventEmitterCallback,
+} from '../EventEmitter/EventEmitterContext';
 import { useScenery, useScenerySea } from '../Scenery/scenery-context';
 import { useCameraSite } from '../../hooks/useCameraSite';
 import { dataTilesViewOf } from '../Scenery/data-tiles-view';
@@ -80,6 +87,7 @@ import {
   geoTilePlaceInto,
   geoTileSlots,
   GeoTileTextures,
+  GeoTilePickingMaterial,
   type GeoTileContent,
   type GeoTileFormat,
   type GeoTilePlaceAnchor,
@@ -215,10 +223,17 @@ export type GeoTileLayerSource = {
  * uniforms. ⚠️ Derivatives (`fwidth`) only before any branch that is not the same over a
  * tile, and, as the tile it blends from is sampled in a branch, only with `transition` 0.
  *
+ * With `pick`, GLSL defining `float geoTilePick(float slot, vec2 uv, float texelMetres)` — the id
+ * of what lies at `uv` (0 to the layer's `pickIds` − 1), negative for nothing — the layer
+ * answers the pointer (its `onPointerEnter` and the like, inside an `EventEmitter`): what is
+ * drawn there, picked on the GPU as it is drawn, the id the events' `instanceIndex`. It may use
+ * what the sample does (its functions and uniforms), and is compiled only to pick.
+ *
  * @group Layers
  */
 export type GeoTileLayerShader = {
   sample: string;
+  pick?: string;
   uniforms?: Record<string, IUniform>;
 };
 
@@ -347,25 +362,43 @@ export type GeoTileLayerOptions = LayerVisibility & {
  * GeoTileLayer props
  * @expand
  */
-export type GeoTileLayerProps = GeoTileLayerOptions & {
-  /** the tiles: a new one loads them all again. Null draws nothing */
-  source: GeoTileLayerSource | null;
-  /** how they are drawn: a new one makes a new material. Keep it stable (`useMemo`) */
-  shader: GeoTileLayerShader;
-  /**
-   * @internal told what it draws, its store's tiles (a value layer's contour labels): the same
-   * selection while its store is, null once gone. None drawn from its shader alone
-   */
-  onSelection?: (
-    drawn: {
-      selection: PublishedTileSelection;
-      store: TileStore<GeoTileContent>;
-    } | null,
-  ) => void;
-};
+export type GeoTileLayerProps = GeoTileLayerOptions &
+  PointerEvents & {
+    /** the tiles: a new one loads them all again. Null draws nothing */
+    source: GeoTileLayerSource | null;
+    /** how they are drawn: a new one makes a new material. Keep it stable (`useMemo`) */
+    shader: GeoTileLayerShader;
+    /** with `shader.pick`, how many ids it gives (0 to `pickIds` − 1). Default 1 */
+    pickIds?: number;
+    /** what the pointer events' `ref` holds */
+    pickRef?: unknown;
+    /**
+     * @internal told what it draws, its store's tiles (a value layer's contour labels): the same
+     * selection while its store is, null once gone. None drawn from its shader alone
+     */
+    onSelection?: (
+      drawn: {
+        selection: PublishedTileSelection;
+        store: TileStore<GeoTileContent>;
+      } | null,
+    ) => void;
+  };
 
 const LAYERS_OVERLAY = createLayers(LAYERS.OVERLAY, LAYERS.NOT_EMITTER);
 const LAYERS_FOG = createLayers(LAYERS.NOT_EMITTER);
+// Answering the pointer: the same, picked.
+const LAYERS_OVERLAY_PICKED = createLayers(LAYERS.OVERLAY);
+const LAYERS_FOG_PICKED = createLayers();
+// The layers its meshes in the scene are on: seen through the sea (`scenery`) or over all, and
+// picked or not.
+const layersOf = (scenery: unknown, picked: boolean) =>
+  scenery
+    ? picked
+      ? LAYERS_FOG_PICKED
+      : LAYERS_FOG
+    : picked
+      ? LAYERS_OVERLAY_PICKED
+      : LAYERS_OVERLAY;
 // The most tiles in at once with something drawn on them: a layer of the tiles' texture
 // each. Empty tiles hold none.
 const MAX_SLOTS = 512;
@@ -465,7 +498,12 @@ function squaresDrawn({ geometry, count }: Squares, mesh: Mesh | null) {
  * sea — seen from above by default; from below too with `side` 'both' — or, with `drape`, on the
  * relief the `World`'s `GeoRelief` draws. With a `Scenery` in its `World`, nothing of it shows
  * through the Earth: what lies past the globe's horizon is left out. With `water` 'fog' inside a
- * `Scenery` it is seen through the sea as the seabed is. Not picked.
+ * `Scenery` it is seen through the sea as the seabed is.
+ *
+ * With a `shader.pick` and pointer handlers (`onPointerEnter` and the like), inside an
+ * `EventEmitter`, it answers the pointer: what it draws is picked on the GPU as it is drawn —
+ * flat, draped and in the relief's overlay alike — the id the shader gives the pixel the events'
+ * `instanceIndex` (`pickIds` of them), their `ref` its `pickRef`.
  *
  * See `documents/layers.md`.
  *
@@ -505,6 +543,12 @@ export const GeoTileLayer = ({
   maxHeight,
   fade,
   onSelection,
+  onPointerEnter,
+  onPointerLeave,
+  onPointerMove,
+  onPointerClick,
+  pickIds = 1,
+  pickRef,
 }: GeoTileLayerProps) => {
   const gl = useThree(state => state.gl);
   const placed = useLayerGlobe(frame);
@@ -523,6 +567,12 @@ export const GeoTileLayer = ({
   // Lying where the relief draws (no floor, not revealed): drawn into the relief's overlay, which
   // the relief composites (DrapeOverlay), its order among the draped layers its `renderOrder`.
   const overlaid = onData && floor === undefined && !(reveal && scenery);
+  // Answering the pointer: a pick in its shader, handlers, and an EventEmitter about it.
+  const eventHandler = useEventEmitter();
+  const pickable =
+    !!shader.pick &&
+    !!eventHandler &&
+    !!(onPointerEnter || onPointerLeave || onPointerMove || onPointerClick);
   // Drawn from its shader alone: no texels, one placeholder slot for the sampler.
   const shaded = !!source && !source.load;
   // Made per square (`perSquare`): its content per relief square, not tiles of its own.
@@ -653,6 +703,7 @@ export const GeoTileLayer = ({
             globe,
             textures,
             sample: shader.sample,
+            pick: shader.pick,
             uniforms: shader.uniforms,
             cells: GEO_TILE_FLAT_CELLS,
             scenery,
@@ -675,6 +726,7 @@ export const GeoTileLayer = ({
             globe,
             textures,
             sample: shader.sample,
+            pick: shader.pick,
             uniforms: shader.uniforms,
             cells: GEO_TILE_FLAT_CELLS,
             data: true,
@@ -702,6 +754,7 @@ export const GeoTileLayer = ({
             globe,
             textures,
             sample: shader.sample,
+            pick: shader.pick,
             uniforms: shader.uniforms,
             cells: GEO_TILE_FLAT_CELLS,
             overlay: true,
@@ -749,15 +802,16 @@ export const GeoTileLayer = ({
     if (overlaid) {
       // Seen by any camera the relief is drawn for; ordered among the overlay's layers.
       mesh.layers.enableAll();
+      if (pickable) mesh.layers.disable(LAYERS.NOT_EMITTER);
       mesh.renderOrder = renderOrder ?? 0;
       mesh.onBeforeRender = () => {};
       return;
     }
-    mesh.layers.mask = (scenery ? LAYERS_FOG : LAYERS_OVERLAY).mask;
+    mesh.layers.mask = layersOf(scenery, pickable).mask;
     mesh.renderOrder = renderOrder ?? (scenery ? 0.5 : OVER_SEA_ORDER);
     // Its draws are set by the layer, never three's: the sky's camera uniforms, or nothing.
     mesh.onBeforeRender = scenery ? scenery.onBeforeDraw : () => {};
-  }, [mirror, scenery, renderOrder, overlaid]);
+  }, [mirror, scenery, renderOrder, overlaid, pickable]);
   useEffect(() => {
     for (const m of [material, dataMaterial, overlayMaterial]) {
       if (!m) continue;
@@ -1040,11 +1094,16 @@ export const GeoTileLayer = ({
     // On the data tiles: the batch their draws are in, drawn again by the mirror.
     const tilesView = mirror && dataTiles ? dataTilesViewOf(dataTiles) : null;
     const batch = tilesView?.batch ?? null;
-    // Drawn into the relief's overlay: held there, also after the relief's view is made again.
-    if (overlaid && mirror && tilesView) tilesView.overlay.hold(mirror.mesh);
+    // Drawn into the relief's overlay: held there, also after the relief's view is made again
+    // (which takes it off the emitters: picked, put back on).
+    if (overlaid && mirror && tilesView) {
+      tilesView.overlay.hold(mirror.mesh);
+      if (pickable) mirror.mesh.layers.disable(LAYERS.NOT_EMITTER);
+    }
     const inOverlay = overlaid && overlayFlat && tilesView ? overlayFlat : null;
     if (inOverlay) {
       tilesView!.overlay.hold(inOverlay.mesh);
+      if (pickable) inOverlay.mesh.layers.disable(LAYERS.NOT_EMITTER);
       inOverlay.squares.count = 0;
     }
     // The squares the data tiles draw, by key, and their ancestors: the selection's own.
@@ -1555,20 +1614,80 @@ export const GeoTileLayer = ({
     if (!registry) frameLayer(state);
   });
 
+  // Answering the pointer: each mesh picked with its material's twin, its ids the shader's,
+  // registered with what it draws outside the scene (in the relief's overlay).
+  const root = useRef<Group>(null);
+  const pickMaterials = useMemo(
+    () =>
+      pickable
+        ? [material, dataMaterial, overlayMaterial].map(m =>
+            m ? new GeoTilePickingMaterial(m) : null,
+          )
+        : null,
+    [pickable, material, dataMaterial, overlayMaterial],
+  );
+  useEffect(
+    () => () => pickMaterials?.forEach(m => m?.dispose()),
+    [pickMaterials],
+  );
+  useEffect(() => {
+    const meshes = [mesh.current, mirror?.mesh, overlayFlat?.mesh];
+    meshes.forEach((m, i) => {
+      if (!m) return;
+      const picking = pickMaterials?.[i];
+      if (picking) {
+        m.userData.emitterMaterial = picking;
+        m.userData.emitterIds = pickIds;
+      } else {
+        delete m.userData.emitterMaterial;
+        delete m.userData.emitterIds;
+      }
+    });
+  }, [pickMaterials, pickIds, mirror, overlayFlat, material]);
+  useEffect(() => {
+    if (!pickable || !eventHandler || !root.current) return;
+    const handlers: Record<string, EventEmitterCallback> = {};
+    if (onPointerClick) handlers.click = onPointerClick;
+    if (onPointerEnter) handlers.enter = onPointerEnter;
+    if (onPointerLeave) handlers.leave = onPointerLeave;
+    if (onPointerMove) handlers.move = onPointerMove;
+    const objects: Object3D[] = [];
+    if (mirror && overlaid) objects.push(mirror.mesh);
+    if (overlayFlat) objects.push(overlayFlat.mesh);
+    return eventHandler.register({
+      object: root.current,
+      objects,
+      handlers,
+      ref: pickRef,
+    });
+  }, [
+    pickable,
+    eventHandler,
+    onPointerClick,
+    onPointerEnter,
+    onPointerLeave,
+    onPointerMove,
+    mirror,
+    overlayFlat,
+    overlaid,
+    pickRef,
+    material,
+  ]);
+
   if (!material) return null;
   return (
-    <>
+    <group ref={root}>
       <mesh
         ref={mesh}
         geometry={geometry}
         material={material}
         frustumCulled={false}
         renderOrder={renderOrder ?? (scenery ? 0.5 : OVER_SEA_ORDER)}
-        layers={scenery ? LAYERS_FOG : LAYERS_OVERLAY}
+        layers={layersOf(scenery, pickable)}
         visible={false}
         onBeforeRender={scenery ? scenery.onBeforeDraw : undefined}
       />
       {mirror && !overlaid && <primitive object={mirror.mesh} />}
-    </>
+    </group>
   );
 };

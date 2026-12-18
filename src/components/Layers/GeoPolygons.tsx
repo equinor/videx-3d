@@ -5,12 +5,14 @@ import type {
 import type { GeoTileLayerOptions } from './GeoTileLayer';
 import {
   GeoVectorLayer,
+  type GeoFeatureInteraction,
   type GeoFeatureStyle,
   type GeoPolygonStyle,
   type GeoStrokeAlign,
 } from './GeoVectorLayer';
 
 export type {
+  GeoFeatureInteraction,
   GeoFeatureStyle,
   GeoFillPattern,
   GeoPolygonStyle,
@@ -22,25 +24,26 @@ export type {
  * @expand
  */
 export type GeoPolygonsProps<P = Record<string, unknown>> =
-  GeoTileLayerOptions & {
-    /** the polygons, in longitude and latitude: GeoJSON, or features read from it (`geoFeaturesFromGeoJson`). Other kinds are left out */
-    data: GeoJsonFeatureCollection<P> | GeoFeature<P>[] | null;
-    /** one style for all, or one per feature. Keep a function stable (`useCallback`) */
-    style?: GeoFeatureStyle<GeoPolygonStyle, P>;
-    /** the outline's width in pixels, where a polygon's style gives none. Default 1.5 */
-    strokeWidth?: number;
-    /**
-     * where the outline lies about each polygon's edge, where its style gives none: astride it,
-     * so neighbours sharing an edge draw one line (`'center'`), within the polygon (`'inside'`)
-     * or round it (`'outside'`). Default 'center'
-     */
-    strokeAlign?: GeoStrokeAlign;
-    /**
-     * where polygons overlap, their fills blended in the data's order, the later over the
-     * earlier; false, the later's fill alone. Every outline shows either way. Default true
-     */
-    blendOverlaps?: boolean;
-  };
+  GeoTileLayerOptions &
+    GeoFeatureInteraction & {
+      /** the polygons, in longitude and latitude: GeoJSON, or features read from it (`geoFeaturesFromGeoJson`). Other kinds are left out */
+      data: GeoJsonFeatureCollection<P> | GeoFeature<P>[] | null;
+      /** one style for all, or one per feature. Keep a function stable (`useCallback`) */
+      style?: GeoFeatureStyle<GeoPolygonStyle, P>;
+      /** the outline's width in pixels, where a polygon's style gives none. Default 1.5 */
+      strokeWidth?: number;
+      /**
+       * where the outline lies about each polygon's edge, where its style gives none: astride it,
+       * so neighbours sharing an edge draw one line (`'center'`), within the polygon (`'inside'`)
+       * or round it (`'outside'`). Default 'center'
+       */
+      strokeAlign?: GeoStrokeAlign;
+      /**
+       * where polygons overlap, their fills blended in the data's order, the later over the
+       * earlier; false, the later's fill alone. Every outline shows either way. Default true
+       */
+      blendOverlaps?: boolean;
+    };
 
 const DEFAULT_STYLE: GeoPolygonStyle = {};
 
@@ -66,6 +69,10 @@ const DEFAULT_STYLE: GeoPolygonStyle = {};
  * `LAYERS.OVERLAY` with an `OITRenderPass`), tested against what is opaque: what stands in
  * front hides it. Where polygons overlap their fills blend in the data's order
  * (`blendOverlaps`); every outline shows.
+ *
+ * Inside an `EventEmitter`, it answers the pointer (`onPointerEnter` and the like): the polygon
+ * drawn on top there, its `index` the events' `instanceIndex`; `highlight` shows one (see
+ * `GeoFeatureInteraction`).
  *
  * See `documents/layers.md`.
  *

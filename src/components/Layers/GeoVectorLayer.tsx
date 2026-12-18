@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
-import { Color, ColorRepresentation, Uniform } from 'three';
+import { Color, ColorRepresentation, Uniform, Vector4 } from 'three';
+import type { PointerEvents } from '../../events/interaction-events';
 import { useGenerator } from '../../hooks/useGenerator';
 import {
   PlanarLineGeometry,
@@ -24,6 +25,10 @@ import {
   type VectorCells,
 } from '../../sdk/layers/vector-cells';
 import { GeoFeatureIndex, GeoTileStyles } from './geo-tile-layer';
+import type {
+  EventEmitterCallback,
+  EventEmitterCallbackEvent,
+} from '../EventEmitter/EventEmitterContext';
 import {
   GeoTileLayer,
   type GeoTileLayerOptions,
@@ -154,6 +159,27 @@ export type GeoPointStyle = {
 /** One style for all, or one per feature. Keep a function stable (`useCallback`). */
 export type GeoFeatureStyle<S, P> = S | ((feature: GeoFeature<P>) => S);
 
+/**
+ * How a vector layer ({@link GeoPolygons}, {@link GeoLines}, {@link GeoPoints},
+ * {@link GeoJsonLayer}) answers the pointer, inside an `EventEmitter`, and shows a feature
+ * highlighted. What is under the pointer is what is drawn on top there, picked on the GPU as it
+ * is drawn: a line or a point (hit a few pixels past it) over a polygon's outline, an outline
+ * over a fill, the later feature over the earlier. An event's `instanceIndex` is the feature's
+ * `index` (its place in a GeoJSON collection), its `ref` the layer's `data`, its `position`
+ * where it was hit, in the scene.
+ *
+ * @group Layers
+ */
+export type GeoFeatureInteraction = PointerEvents & {
+  /**
+   * the feature drawn highlighted, by its `index` (as the pointer events' `instanceIndex` gives
+   * it): its outline, line or point in `highlightColor`, its fill tinted with it. Default none
+   */
+  highlight?: number | null;
+  /** Default '#ffffff' */
+  highlightColor?: ColorRepresentation;
+};
+
 type Styles<P> = {
   polygons?: GeoFeatureStyle<GeoPolygonStyle, P>;
   lines?: GeoFeatureStyle<GeoLineStyle, P>;
@@ -161,6 +187,7 @@ type Styles<P> = {
 };
 
 type GeoVectorLayerProps<P> = GeoTileLayerOptions &
+  GeoFeatureInteraction &
   Styles<P> & {
     data: GeoJsonFeatureCollection<P> | GeoFeature<P>[] | null;
     /** the least pixels apart points are kept as the view zooms out; 0, none thinned */
@@ -210,6 +237,15 @@ const MAX_MARGIN = 32 / COARSEST_PIXELS;
 // How squeezed one way (seen at a grazing angle) a square may be with its strokes and points still
 // drawn at their size, within MAX_MARGIN.
 const SQUEEZE = 3;
+// Pixels past what it draws a line or a point is hit by the pointer, as the EventEmitter's
+// default threshold for lines and points.
+const PICK_SLACK = 3;
+// Picked: the id of what is drawn on top at the pixel (geo-vector-sample.glsl's geoVectorDraw).
+const PICK = `float geoTilePick(float slot, vec2 uv, float texelMetres) {
+  float top;
+  geoVectorDraw(slot, uv, top);
+  return top;
+}`;
 
 const styleOf = <S, P>(
   style: GeoFeatureStyle<S, P> | undefined,
@@ -275,6 +311,12 @@ export const GeoVectorLayer = <P,>({
   filter,
   water = 'clear',
   texelPixels = FLAT_TEXEL_PIXELS,
+  onPointerEnter,
+  onPointerLeave,
+  onPointerMove,
+  onPointerClick,
+  highlight,
+  highlightColor = '#ffffff',
   ...options
 }: GeoVectorLayerProps<P>) => {
   const all = useGeoFeatures(data);
@@ -444,6 +486,9 @@ export const GeoVectorLayer = <P,>({
       uGeoTileStylesWidth: new Uniform(GeoTileStyles.WIDTH),
       uGeoPolygonBlend: new Uniform(1),
       uGeoVectorMargin: new Uniform(VECTOR_CELLS_MARGIN),
+      uGeoVectorHighlight: new Uniform(-1),
+      uGeoVectorHighlightColor: new Uniform(new Vector4(1, 1, 1, 1)),
+      uGeoVectorPickSlack: new Uniform(PICK_SLACK),
     }),
     [styles],
   );
@@ -452,7 +497,43 @@ export const GeoVectorLayer = <P,>({
     uniforms.uGeoPolygonBlend.value = blendOverlaps ? 1 : 0;
     uniforms.uGeoVectorMargin.value = margin;
   }, [uniforms, styleTexture, blendOverlaps, margin]);
-  const shader = useMemo(() => ({ sample, uniforms }), [uniforms]);
+  const shader = useMemo(() => ({ sample, pick: PICK, uniforms }), [uniforms]);
+
+  // Its features by their `index`: what the pointer events and `highlight` speak of, where the
+  // shader speaks of their place among those drawn.
+  const ids = useMemo(() => {
+    const byIndex = new Map<number, number>();
+    drawn.features.forEach((feature, id) => byIndex.set(feature.index, id));
+    return byIndex;
+  }, [drawn]);
+  useEffect(() => {
+    uniforms.uGeoVectorHighlight.value =
+      highlight === undefined || highlight === null
+        ? -1
+        : (ids.get(highlight) ?? -1);
+    color.set(highlightColor);
+    uniforms.uGeoVectorHighlightColor.value.set(color.r, color.g, color.b, 1);
+  }, [uniforms, ids, highlight, highlightColor]);
+  const pointer = useMemo(() => {
+    // The id picked (an instance's index) as the feature's `index`: the event is the handler's
+    // own, made for it.
+    const indexed = (handler: EventEmitterCallback | undefined) =>
+      handler &&
+      ((event: EventEmitterCallbackEvent) => {
+        const feature =
+          event.instanceIndex === undefined
+            ? undefined
+            : drawn.features[event.instanceIndex];
+        if (feature) event.instanceIndex = feature.index;
+        handler(event);
+      });
+    return {
+      onPointerEnter: indexed(onPointerEnter),
+      onPointerLeave: indexed(onPointerLeave),
+      onPointerMove: indexed(onPointerMove),
+      onPointerClick: indexed(onPointerClick),
+    };
+  }, [drawn, onPointerEnter, onPointerLeave, onPointerMove, onPointerClick]);
 
   // Cells from the generator where it is registered; on this thread if not.
   const generate = useGenerator<VectorCells>(vectorCells);
@@ -489,6 +570,9 @@ export const GeoVectorLayer = <P,>({
       water={water}
       texelPixels={texelPixels}
       {...options}
+      {...pointer}
+      pickIds={drawn.features.length}
+      pickRef={data}
       transition={0}
     />
   );

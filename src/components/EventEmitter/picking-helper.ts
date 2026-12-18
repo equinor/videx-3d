@@ -77,6 +77,10 @@ export class PickingHelper {
   private _swapCount = 0;
   private _swapSeen = new Set<Object3D>();
 
+  /** Listeners' `objects` outside the scene this pick: drawn on their own, after it. */
+  private _offScene: Object3D[] = [];
+  private _offSceneCount = 0;
+
   /** The read back in flight: a pixel pack buffer per pick, deleted once read. */
   private _gl: WebGL2RenderingContext | null = null;
   private _pack: WebGLBuffer | null = null;
@@ -140,6 +144,7 @@ export class PickingHelper {
     depth: number,
     threshold?: number,
     custom?: Material,
+    offScene = false,
   ) => {
     if (object.visible && !object.layers.isEnabled(LAYERS.NOT_EMITTER)) {
       if (
@@ -147,8 +152,17 @@ export class PickingHelper {
         object.type === 'Line' ||
         object.type === 'Points'
       ) {
-        const instanced = !!(object as InstancedMesh).isInstancedMesh;
-        const instanceCount = instanced ? (object as InstancedMesh).count : 1;
+        // A range of ids its picking material gives per pixel (`userData.emitterIds`), each
+        // reported as an instance's index; else an instance's, or one.
+        const ids = object.userData.emitterIds as number | undefined;
+        const instancedMesh = !!(object as InstancedMesh).isInstancedMesh;
+        const instanced = instancedMesh || ids !== undefined;
+        const instanceCount =
+          ids !== undefined
+            ? Math.max(Math.floor(ids), 0)
+            : instancedMesh
+              ? (object as InstancedMesh).count
+              : 1;
         const emitterThreshold: number = Number.isFinite(threshold)
           ? threshold!
           : object.type === 'Mesh'
@@ -193,7 +207,7 @@ export class PickingHelper {
           // assign an emitter id to the object and activate emitter layer
           object.userData.__emitterID = baseId + 1;
           object.layers.enable(LAYERS.EMITTER);
-          this.collectSwap(object as RenderableObject, custom);
+          this.collectSwap(object as RenderableObject, custom, offScene);
         } else {
           object.layers.disable(LAYERS.EMITTER);
           delete object.userData.__emitterID;
@@ -207,6 +221,7 @@ export class PickingHelper {
           depth + 1,
           threshold,
           custom,
+          offScene,
         );
       }
     }
@@ -220,16 +235,23 @@ export class PickingHelper {
    * e.g. a Wellbore, with no dedicated registration), by the mesh's own material
    * via `setPickingMaterial` (so a material that discards fragments is picked with
    * the same discards), or per-listener via `customMaterial`. A mesh reachable from
-   * more than one listener is swapped once, so its own material comes back.
+   * more than one listener is swapped once, so its own material comes back. A mesh
+   * outside the scene (`offScene`) gets the default pick material where it has none
+   * of its own: no scene's override material reaches it.
    */
-  private collectSwap(object: RenderableObject, custom?: Material) {
+  private collectSwap(
+    object: RenderableObject,
+    custom?: Material,
+    offScene = false,
+  ) {
     if (!object.material || this._swapSeen.has(object)) return;
     const material =
       (object.userData.emitterMaterial as Material | undefined) ||
       (Array.isArray(object.material)
         ? undefined
         : getPickingMaterial(object.material)) ||
-      custom;
+      custom ||
+      (offScene ? this._material : undefined);
     if (!material) return;
     this._swapSeen.add(object);
     this._swapObjects[this._swapCount] = object;
@@ -237,11 +259,16 @@ export class PickingHelper {
     this._swapCount++;
   }
 
-  updateListeners = () => {
+  /**
+   * The emitters and their ids for the next pick, from every listener's objects: `scene`, the
+   * scene picked, tells a listener's `objects` outside it, drawn on their own.
+   */
+  updateListeners = (scene?: Object3D) => {
     this._objectMapLength = 0;
     this._objectMapCount = 0;
     this._swapCount = 0;
     this._swapSeen.clear();
+    this._offSceneCount = 0;
     const generation = ++this._generation;
     this._listeners.forEach(listener => {
       this.traverseObject(
@@ -251,6 +278,22 @@ export class PickingHelper {
         listener.threshold,
         listener.customMaterial,
       );
+      const objects = listener.objects;
+      if (!objects) return;
+      for (let i = 0; i < objects.length; i++) {
+        const object = objects[i];
+        const offScene = !!scene && rootOf(object) !== scene;
+        if (offScene && object.visible)
+          this._offScene[this._offSceneCount++] = object;
+        this.traverseObject(
+          object,
+          listener.object.id,
+          0,
+          listener.threshold,
+          listener.customMaterial,
+          offScene,
+        );
+      }
     });
     // ⚠⚠ `traverseObject` only ever ADDS, and `removeListener` can only reach the
     // descendants a listener has AT THAT MOMENT. A component that rebuilds its
@@ -276,16 +319,21 @@ export class PickingHelper {
   removeListener = (id: number) => {
     const listener = this._listeners.get(id);
     if (listener) {
-      const { object } = listener;
       // remove listener and associated emitters
       this._listeners.delete(id);
       this._version++;
-      object.traverse(obj => {
-        obj.layers.disable(LAYERS.EMITTER);
-        delete obj.userData.__emitterID;
-        this._emitters.delete(obj.id);
-      });
+      this.forget(listener.object);
+      listener.objects?.forEach(this.forget);
     }
+  };
+
+  // An object and what lies under it no longer emitters.
+  private forget = (object: Object3D) => {
+    object.traverse(obj => {
+      obj.layers.disable(LAYERS.EMITTER);
+      delete obj.userData.__emitterID;
+      this._emitters.delete(obj.id);
+    });
   };
 
   /**
@@ -342,6 +390,16 @@ export class PickingHelper {
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     renderer.render(scene, pickCamera);
+    // Listeners' objects outside the scene, into the same patch, tested against its depth.
+    if (this._offSceneCount > 0) {
+      const autoClear = renderer.autoClear;
+      renderer.autoClear = false;
+      for (let i = 0; i < this._offSceneCount; i++) {
+        renderer.render(this._offScene[i], pickCamera);
+        this._offScene[i] = null!;
+      }
+      renderer.autoClear = autoClear;
+    }
 
     scene.background = prevSceneBackground;
     scene.overrideMaterial = null;
@@ -358,7 +416,11 @@ export class PickingHelper {
     // A new buffer each pick: refilling one makes Chrome warn on every pick.
     this._pack = gl.createBuffer();
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this._pack);
-    gl.bufferData(gl.PIXEL_PACK_BUFFER, this._buffer.byteLength, gl.STREAM_READ);
+    gl.bufferData(
+      gl.PIXEL_PACK_BUFFER,
+      this._buffer.byteLength,
+      gl.STREAM_READ,
+    );
     gl.readPixels(0, 0, this._size, this._size, gl.RGBA, gl.FLOAT, 0);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     this._sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -533,14 +595,26 @@ export class PickingHelper {
     this._swapSeen.clear();
     const listeners = Array.from(this._listeners.values());
     this._material.dispose();
-    listeners.forEach(listener =>
-      listener.object.traverse(obj => {
-        obj.layers.disable(LAYERS.EMITTER);
-        delete obj.userData.__emitterID;
-      }),
-    );
+    listeners.forEach(listener => {
+      const objects = [listener.object, ...(listener.objects ?? [])];
+      objects.forEach(object =>
+        object.traverse(obj => {
+          obj.layers.disable(LAYERS.EMITTER);
+          delete obj.userData.__emitterID;
+        }),
+      );
+    });
 
     this._listeners.clear();
     this._emitters.clear();
+    this._offScene.length = 0;
+    this._offSceneCount = 0;
   }
+}
+
+// The topmost ancestor of `object`: the scene it is in, or itself.
+function rootOf(object: Object3D): Object3D {
+  let root = object;
+  while (root.parent) root = root.parent;
+  return root;
 }

@@ -7,6 +7,8 @@
 // OITRenderPass. Draped on the relief and drawn into its overlay (GEO_TILE_OVERLAY, DrapeOverlay),
 // which the relief composites, its depth alone first, then its colour. Flat, under a Scenery, what
 // lies past the globe's horizon is left out (vGeoTileSeen): no depth hides it past the far plane.
+// Picked (GEO_TILE_PICK, GeoTilePickingMaterial), the id the layer's `geoTilePick` gives each
+// pixel instead of a colour.
 
 #include <common>
 #include <logdepthbuf_pars_fragment>
@@ -121,6 +123,32 @@ vec2 geoTilePlaceCoarse(vec2 uv) {
 
 GEO_TILE_SAMPLE_CHUNK
 
+#ifdef GEO_TILE_PICK
+// Picked (GeoTilePickingMaterial, for the EventEmitter): `emitterId` plus the id the layer's
+// `geoTilePick` gives the pixel, and where it lies; nothing where it gives none, nor where the
+// layer draws nothing (the same clips as its colour's).
+uniform float emitterId;
+
+void main() {
+  #include <logdepthbuf_fragment>
+  #ifdef GEO_TILE_DATA
+  float reliefGround = geoTileReliefGround();
+  #endif
+  float picked = geoTilePick(vGeoTileSlot, vGeoTileUv, vGeoTileTexelMetres.x);
+  #ifdef GEO_TILE_DATA
+  if(any(lessThan(vGeoTileLocal, vGeoTileClip.xy)) || any(greaterThanEqual(vGeoTileLocal, vGeoTileClip.zw)))
+    discard;
+  if(reliefGround > uGeoTileMaxGround)
+    discard;
+  #else
+  if(vGeoTileSeen < -GEO_TILE_SEEN_SLACK)
+    discard;
+  #endif
+  if(picked < 0.0 || uGeoTileOpacity <= 0.0)
+    discard;
+  gl_FragColor = vec4(emitterId + picked, vGeoTileWorld);
+}
+#else
 void main() {
   #include <logdepthbuf_fragment>
   #ifdef GEO_TILE_OVERLAY
@@ -176,3 +204,4 @@ void main() {
   gl_FragColor = oitProcess(gl_FragColor);
   #endif
 }
+#endif

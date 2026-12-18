@@ -5,6 +5,7 @@ import type {
 import type { GeoTileLayerOptions } from './GeoTileLayer';
 import {
   GeoVectorLayer,
+  type GeoFeatureInteraction,
   type GeoFeatureStyle,
   type GeoPointStyle,
 } from './GeoVectorLayer';
@@ -15,8 +16,8 @@ export type { GeoPointShape, GeoPointStyle } from './GeoVectorLayer';
  * GeoPoints props
  * @expand
  */
-export type GeoPointsProps<P = Record<string, unknown>> =
-  GeoTileLayerOptions & {
+export type GeoPointsProps<P = Record<string, unknown>> = GeoTileLayerOptions &
+  GeoFeatureInteraction & {
     /** the points, in longitude and latitude: GeoJSON, or features read from it (`geoFeaturesFromGeoJson`). Other kinds are left out */
     data: GeoJsonFeatureCollection<P> | GeoFeature<P>[] | null;
     /** one style for all, or one per feature. Keep a function stable (`useCallback`) */
@@ -47,7 +48,9 @@ const DEFAULT_STYLE: GeoPointStyle = {};
  * (`spacing`), by the data's order or `priority`: the same on neighbouring squares, more coming in
  * as the view closes in. A point is never cut by the squares it lies across; one far larger than
  * about 30 pixels is drawn smaller where its square is seen most squeezed. For symbols standing in
- * the scene, sized in metres, see `GeoSymbols`.
+ * the scene, sized in metres, see `GeoSymbols`. Inside an `EventEmitter`, it answers the pointer
+ * (`onPointerEnter` and the like), a point hit a few pixels past it; `highlight` shows one (see
+ * `GeoFeatureInteraction`).
  *
  * See `documents/layers.md`.
  *

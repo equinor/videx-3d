@@ -5,6 +5,7 @@ import type {
 import type { GeoTileLayerOptions } from './GeoTileLayer';
 import {
   GeoVectorLayer,
+  type GeoFeatureInteraction,
   type GeoFeatureStyle,
   type GeoLineStyle,
 } from './GeoVectorLayer';
@@ -15,12 +16,13 @@ export type { GeoLineStyle } from './GeoVectorLayer';
  * GeoLines props
  * @expand
  */
-export type GeoLinesProps<P = Record<string, unknown>> = GeoTileLayerOptions & {
-  /** the lines, in longitude and latitude: GeoJSON, or features read from it (`geoFeaturesFromGeoJson`). Other kinds are left out */
-  data: GeoJsonFeatureCollection<P> | GeoFeature<P>[] | null;
-  /** one style for all, or one per feature. Keep a function stable (`useCallback`) */
-  style?: GeoFeatureStyle<GeoLineStyle, P>;
-};
+export type GeoLinesProps<P = Record<string, unknown>> = GeoTileLayerOptions &
+  GeoFeatureInteraction & {
+    /** the lines, in longitude and latitude: GeoJSON, or features read from it (`geoFeaturesFromGeoJson`). Other kinds are left out */
+    data: GeoJsonFeatureCollection<P> | GeoFeature<P>[] | null;
+    /** one style for all, or one per feature. Keep a function stable (`useCallback`) */
+    style?: GeoFeatureStyle<GeoLineStyle, P>;
+  };
 
 const DEFAULT_STYLE: GeoLineStyle = {};
 
@@ -35,7 +37,9 @@ const DEFAULT_STYLE: GeoLineStyle = {};
  * flat. Dashes are laid along the line in metres, so they stay put as the view moves, their
  * length kept in pixels by powers of two. A line far wider than about 30 pixels is drawn
  * narrower where its square is seen most squeezed (the cells' margin). For lines with a
- * thickness of their own in metres, see `GeoTubes`.
+ * thickness of their own in metres, see `GeoTubes`. Inside an `EventEmitter`, it answers the
+ * pointer (`onPointerEnter` and the like), a line hit a few pixels past it; `highlight` shows one
+ * (see `GeoFeatureInteraction`).
  *
  * See `documents/layers.md`.
  *

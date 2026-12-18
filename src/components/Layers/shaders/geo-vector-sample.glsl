@@ -18,6 +18,11 @@
 // (uGeoPolygonBlend 1), or the later's alone (0); every outline shows over the fills. Lines and
 // points are drawn over all polygons, in the features' order.
 //
+// Picked (GEO_TILE_PICK: GeoVectorLayer's `geoTilePick`, for the EventEmitter), the same loops
+// give the id of what is drawn on top at the pixel instead of a colour (geoVectorDraw), a line
+// or a point hit a few pixels past what it draws. A feature highlighted (uGeoVectorHighlight) is
+// drawn in the highlight's colour.
+//
 // Pixels from the derivatives of `uv` alone (smooth over the relief's triangles), taken at the
 // top before anything branches, never of a distance: a distance is mapped through their inverse,
 // so it is exact at a grazing angle too, each way. ⚠️ So drawn with `transition` 0: the tile it
@@ -42,6 +47,14 @@ uniform float uGeoPolygonBlend;
 // past it from its own cell would be cut off at the cell's edge, so it is drawn smaller where the
 // square is squeezed that much (seen at a grazing angle).
 uniform float uGeoVectorMargin;
+// The feature drawn highlighted (GeoVectorLayer's `highlight`), by its id: negative, none. Its
+// outline, line or point drawn in the colour (RGBA), its fill tinted halfway with it.
+uniform float uGeoVectorHighlight;
+uniform vec4 uGeoVectorHighlightColor;
+#ifdef GEO_TILE_PICK
+// Picked: how many pixels past what it draws a line or a point is hit, within the margin's reach.
+uniform float uGeoVectorPickSlack;
+#endif
 
 // The builder's caps (VECTOR_CELLS_MAX_ENTRIES, VECTOR_CELLS_MAX_EDGES): kept alike.
 const int GEO_VECTOR_MAX_ENTRIES = 32;
@@ -209,7 +222,12 @@ float geoVectorShape(int shape, vec2 p, float radius) {
   return length(p) - radius;
 }
 
-vec4 geoTileSample(float slot, vec2 uv, float texelMetres) {
+// The square's shapes at `uv`: their colour, premultiplied; picked (GEO_TILE_PICK), none, and
+// `top` the id of what is drawn on top there — a line or a point over any outline, an outline
+// over any fill, each the later of its kind; -1 for nothing. A line or a point is hit
+// `uGeoVectorPickSlack` pixels past what it draws, a polygon where it is drawn: on its outline,
+// or inside it, however faint its fill.
+vec4 geoVectorDraw(float slot, vec2 uv, out float top) {
   vec2 dx = dFdx(uv);
   vec2 dy = dFdy(uv);
   // From across the square to pixels: the inverse of (dx, dy).
@@ -241,6 +259,13 @@ vec4 geoTileSample(float slot, vec2 uv, float texelMetres) {
   vec4 fills = vec4(0.0);
   vec4 strokes = vec4(0.0);
   vec4 marks = vec4(0.0);
+  top = -1.0;
+  #ifdef GEO_TILE_PICK
+  // Picked: the later line or point hit, outline, and polygon the pixel lies in.
+  float marked = -1.0;
+  float outlined = -1.0;
+  float polygon = -1.0;
+  #endif
   for(int e = 0; e < GEO_VECTOR_MAX_ENTRIES; e++) {
     if(e >= entries)
       break;
@@ -290,13 +315,21 @@ vec4 geoTileSample(float slot, vec2 uv, float texelMetres) {
           perPixel = more.z / sqrt(length2);
         }
       }
+      #ifdef GEO_TILE_PICK
+      if(nearest <= max(outer + 0.5, min(outer + uGeoVectorPickSlack, reach)))
+        marked = float(id);
+      continue;
+      #else
       float covered = clamp(outer - nearest + 0.5, 0.0, 1.0);
       if(covered <= 0.0)
         continue;
+      if(float(id) == uGeoVectorHighlight)
+        colour = uGeoVectorHighlightColor;
       float core = clamp(halfWidth - nearest + 0.5, 0.0, 1.0) * geoVectorDash(along.x, along.y, along.z, perPixel, size.z * shrink, size.w * shrink);
       vec4 line = geoVectorOver(geoVectorPaint(colour, core), geoVectorPaint(casing, covered));
       marks = geoVectorOver(line, marks);
       continue;
+      #endif
     }
 
     if(kind == 3) {
@@ -318,13 +351,21 @@ vec4 geoTileSample(float slot, vec2 uv, float texelMetres) {
         vec2 p = geoVectorTexel(s, start + k).xy;
         nearest = min(nearest, geoVectorShape(form, turn * (toPixels * (uv - p)), radius));
       }
+      #ifdef GEO_TILE_PICK
+      if(nearest <= max(0.5, min(uGeoVectorPickSlack, reach - radius)))
+        marked = float(id);
+      continue;
+      #else
       float covered = clamp(0.5 - nearest, 0.0, 1.0);
       if(covered <= 0.0)
         continue;
+      if(float(id) == uGeoVectorHighlight)
+        fill = uGeoVectorHighlightColor;
       float within = clamp(0.5 - nearest - inner, 0.0, 1.0);
       vec4 point = geoVectorPaint(fill, within) + geoVectorPaint(outline, covered - within);
       marks = geoVectorOver(point, marks);
       continue;
+      #endif
     }
 
     bool inside = kind == 1;
@@ -344,6 +385,11 @@ vec4 geoTileSample(float slot, vec2 uv, float texelMetres) {
     float pixels = inside ? nearest : -nearest;
     vec4 stroke = geoTileStyle(4 * id + 1);
     vec4 pattern = geoTileStyle(4 * id + 3);
+    #ifndef GEO_TILE_PICK
+    bool lit = float(id) == uGeoVectorHighlight;
+    if(lit)
+      stroke = uGeoVectorHighlightColor;
+    #endif
     // The outline: its width in pixels, narrower where the margin spans fewer pixels than it
     // reaches past the edge (as a line is), lying `offset` pixels past the edge; `band` from its
     // outer side inwards.
@@ -352,6 +398,13 @@ vec4 geoTileSample(float slot, vec2 uv, float texelMetres) {
     float width = pattern.w * min(1.0, reach / (extent + 1.0));
     float offset = 0.5 * align * width;
     float band = pixels + offset;
+    #ifdef GEO_TILE_PICK
+    // On its outline (its soft edges counted), or inside it.
+    if(stroke.a > 0.0 && width > 0.0 && band >= -0.5 && band <= width + 0.5)
+      outlined = float(id);
+    if(pixels >= 0.0)
+      polygon = float(id);
+    #else
     float st = (clamp(band + 0.5, 0.0, 1.0) - clamp(band - width + 0.5, 0.0, 1.0)) * stroke.a;
     // The fill, softened at the edge; outside, reaching under the outline (a pixel, less for a
     // thin one), so their soft edges leave no seam between them and the fill's stays under it.
@@ -361,6 +414,8 @@ vec4 geoTileSample(float slot, vec2 uv, float texelMetres) {
       continue;
     if(covered > 0.0) {
       vec4 fill = geoTileStyle(4 * id);
+      if(lit)
+        fill.rgb = mix(fill.rgb, uGeoVectorHighlightColor.rgb, 0.5);
       vec4 hatch = geoTileStyle(4 * id + 2);
       // The fill with its pattern over it.
       vec4 filled = geoVectorOver(geoVectorPaint(hatch, geoVectorPattern(pattern.xyz, uv, dx, dy)), geoVectorPaint(fill, 1.0));
@@ -369,6 +424,17 @@ vec4 geoTileSample(float slot, vec2 uv, float texelMetres) {
       fills = filled * covered + fills * (1.0 - mix(covered, fa, uGeoPolygonBlend));
     }
     strokes = vec4(stroke.rgb * st, st) + strokes * (1.0 - st);
+    #endif
   }
+  #ifdef GEO_TILE_PICK
+  top = marked >= 0.0 ? marked : outlined >= 0.0 ? outlined : polygon;
+  return vec4(0.0);
+  #else
   return geoVectorOver(marks, geoVectorOver(strokes, fills));
+  #endif
+}
+
+vec4 geoTileSample(float slot, vec2 uv, float texelMetres) {
+  float top;
+  return geoVectorDraw(slot, uv, top);
 }

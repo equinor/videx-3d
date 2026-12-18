@@ -167,6 +167,14 @@ const shader: GeoTileLayerShader = {
 - **Everything else is the core's**, as described for the polygons below: chosen only where
   `covers` says, split by `texelPixels`, never a blur nor a hole while loading, soft swaps,
   nothing done while the view holds still, `LayerVisibility`.
+- **Pointer events** (`shader.pick`, inside an `EventEmitter`): GLSL defining
+  `float geoTilePick(float slot, vec2 uv, float texelMetres)` — the id of what lies at `uv`, 0
+  to the layer's `pickIds` − 1, negative for nothing — makes the layer answer `onPointerEnter`,
+  `onPointerLeave`, `onPointerMove` and `onPointerClick`, the id the events' `instanceIndex`
+  and `pickRef` their `ref`. It is put in after the sample, under `GEO_TILE_PICK`, so nothing of
+  it is compiled to draw; with handlers, each of the layer's meshes is picked with its material's
+  twin (`GeoTilePickingMaterial`), the same shaders compiled to pick, bound to the same uniform
+  objects. See [Pointer events](#pointer-events-picking-features) for how the vector layers use it.
 - **Drawn from the shader alone:** a source with no `load` holds no texels. Every tile chosen
   is drawn at once, in no slot of its own; `size` still splits it, until `size` cells of it
   span no more than `texelPixels`. The sampling may read where the pixel lies on the Earth
@@ -544,7 +552,8 @@ geographic square (`GeoTileLayerSource.perSquare`), `water` `'clear'` by default
   coordinates, in order).
 - **On top of the see-through** by default (`water` `'clear'`): on `LAYERS.OVERLAY` (after
   the transparent layers with an `OITRenderPass`, at `renderOrder` 999 without), tested
-  against what is opaque, not picked.
+  against what is opaque; picked only with pointer handlers
+  ([Pointer events](#pointer-events-picking-features)).
 
 Costs, measured in the relief tiles story (`Earth`, 598 discoveries; Iris Xe, 1860 × 1265 at 1,
 2026-12-15): on the GPU 0.13 ms from 60 km straight down and 0.6 ms at 15 km oblique (the
@@ -601,6 +610,49 @@ texel each). Styles are 4 texels a feature.
 
 For lines and points sized in metres, standing in the scene, use `GeoTubes` and `GeoSymbols`. Not on
 the minimap yet (`GeoMapLines`, `GeoMapSymbols` take their own styles).
+
+## Pointer events: picking features
+
+Inside an `EventEmitter`, `GeoPolygons`, `GeoLines`, `GeoPoints` and `GeoJsonLayer` take the
+standard `onPointerEnter`, `onPointerLeave`, `onPointerMove` and `onPointerClick`
+(`GeoFeatureInteraction`). There is no mesh per feature to pick: every feature is worked out per
+pixel, and draped ones are drawn on the relief's own squares into its overlay, outside the scene.
+So the layer is picked with its own shader, as it is drawn:
+
+```tsx
+<GeoJsonLayer
+  data={fields}
+  polygons={style}
+  drape
+  onPointerEnter={e => setHovered(e.instanceIndex)} // the feature's `index` in `fields`
+  onPointerLeave={() => setHovered(null)}
+  onPointerClick={e => select(fields.features[e.instanceIndex!], e.position)}
+  highlight={hovered}
+/>
+```
+
+- **What is picked** is what is drawn on top under the pointer, among the layer's features: a
+  line or a point over a polygon's outline, an outline over a fill, the later feature over the
+  earlier (geo-vector-sample.glsl's `geoVectorDraw`, the same loops as its colour, compiled with
+  `GEO_TILE_PICK`). A polygon is hit where it is drawn — on its outline, or inside it however
+  faint its fill; a line or a point 3 pixels past what it draws (`PICK_SLACK`, as the
+  `EventEmitter`'s default threshold for lines and points), within the cells' margin.
+- **The events are the standard ones**: `instanceIndex` the feature's `index` (its place in a
+  GeoJSON collection: `data.features[e.instanceIndex]`), `ref` the layer's `data`, `position`
+  where it was hit in the scene (draped, on the relief), `target` the layer's own group. Anything
+  else about the feature is the handler's to look up.
+- **How**: the shader gives each pixel the feature's place among those drawn, which the layer turns
+  into its `index` before the handler sees it. Each of the layer's meshes — flat squares, the
+  mirror of the relief's draws, the flat squares in the overlay — claims as many ids as features
+  (`userData.emitterIds`) and is picked with its material's twin (`userData.emitterMaterial`,
+  `GeoTilePickingMaterial`). Those drawn into the relief's overlay, outside the scene, are given to
+  the `EventEmitter` as the listener's `objects`, which a pick draws after the scene into the same
+  patch, tested against its depth. Nothing more is drawn or kept each frame: a pick draws the
+  7 × 7 patch under the pointer when one is due; the twins compile at the first pick.
+- **Other layers do not block it**: only layers with handlers (and other registered objects) are
+  drawn in a pick, so a layer drawn over another without handlers lets the pointer through to it.
+- **Highlight** (`highlight`, a feature's `index`; `highlightColor`, default white): its outline,
+  line or point drawn in the colour, its fill tinted halfway with it. A uniform: nothing rebuilt.
 
 ## Lines: `GeoTubes`
 
@@ -1086,8 +1138,10 @@ laid on another's tiles (`sdk/tiles/tile-cover.ts`: `tilesUnder`, `tileAncestors
   under hundreds of features.
 - **On the sea's own surface**: polygons are drawn over the sea, lifted; waves higher than the
   lift show through close up. In the sea's shader they would lie on the waves.
-- **Picking** of polygons by the id channel, and of tubes and symbols (`Symbols` takes
-  pointer events; `GeoSymbols` does not pass them on yet).
+- **Picking**: every feature under the pointer (the overlapping polygons under the top one), and
+  layers over an interactive one that should block it (an occluder layer, needing its own
+  design); and tubes and symbols (`Symbols` takes pointer events; `GeoSymbols` does not pass them
+  on yet).
 - **Tubes' nodes** are laid on the main thread; for a much larger network than the demo's,
   lay them on a worker and cull those behind the camera.
 - **Instanced tracks** for large fleets, and a time scale for replaying a feed.

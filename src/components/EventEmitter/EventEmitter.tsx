@@ -250,7 +250,7 @@ export const EventEmitter = ({
       return;
     }
     markPicked(eventState.schedule, pointer, camera, helper.version);
-    helper.updateListeners();
+    helper.updateListeners(scene);
     eventState.busy = helper.start(
       pointer,
       gl,

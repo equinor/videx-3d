@@ -30,6 +30,13 @@ export type EventEmitterCallback = (event: EventEmitterCallbackEvent) => void;
 
 export type Listener = {
   object: Object3D;
+  /**
+   * More objects picked as this listener's (each with what lies under it), wherever they are:
+   * in the scene, or outside it, drawn there by a pass of their own (a draped layer's draws in
+   * the relief's overlay), which a pick draws after the scene into the same patch. The events'
+   * `target` is still `object`.
+   */
+  objects?: Object3D[];
   ref?: any;
   threshold?: number;
   handlers: Record<string, EventEmitterCallback>;
@@ -84,6 +91,11 @@ export const EventEmitterContext = createContext<EventEmitterContextProps>(
  * to weight the distance when performing GPU picking, making objects with a
  * higher threshold more likely to be hit. This is usually used for thin/small objects,
  * which may otherwise be hard to hit.
+ *
+ * An object drawing many things from one mesh (features worked out per pixel by its shader)
+ * may claim a range of ids: `userData.emitterIds = n`, its picking material writing
+ * `emitterId + i` for the thing `i` under each pixel (0 to n − 1), which the events report
+ * as `instanceIndex`, as an instance's (enter and leave as it changes).
  * @example
  *
  * useEffect(() => {

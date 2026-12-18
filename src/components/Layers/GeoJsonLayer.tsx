@@ -5,6 +5,7 @@ import type {
 import type { GeoTileLayerOptions } from './GeoTileLayer';
 import {
   GeoVectorLayer,
+  type GeoFeatureInteraction,
   type GeoFeatureStyle,
   type GeoLineStyle,
   type GeoPointStyle,
@@ -17,28 +18,29 @@ import {
  * @expand
  */
 export type GeoJsonLayerProps<P = Record<string, unknown>> =
-  GeoTileLayerOptions & {
-    /** GeoJSON in longitude and latitude, any mix of kinds, or features read from it (`geoFeaturesFromGeoJson`) */
-    data: GeoJsonFeatureCollection<P> | GeoFeature<P>[] | null;
-    /** how polygons and multipolygons are drawn: one style for all, or one per feature (keep a function stable); false, not at all. Default `{}` */
-    polygons?: GeoFeatureStyle<GeoPolygonStyle, P> | false;
-    /** how lines and multilines are drawn; false, not at all. Default `{}` */
-    lines?: GeoFeatureStyle<GeoLineStyle, P> | false;
-    /** how points and multipoints are drawn; false, not at all. Default `{}` */
-    points?: GeoFeatureStyle<GeoPointStyle, P> | false;
-    /** the features drawn, all by default. Keep it stable (`useCallback`) */
-    filter?: (feature: GeoFeature<P>) => boolean;
-    /** the polygons' outlines' width in pixels, where a style gives none. Default 1.5 */
-    strokeWidth?: number;
-    /** where the polygons' outlines lie about their edges, where a style gives none: astride (`'center'`), within (`'inside'`) or round them (`'outside'`). Default 'center' */
-    strokeAlign?: GeoStrokeAlign;
-    /** where polygons overlap, their fills blended in the data's order; false, the later's alone. Default true */
-    blendOverlaps?: boolean;
-    /** points thinned as the view zooms out, about this many pixels apart (see `GeoPoints`' `spacing`); 0, all of them. Default 0 */
-    pointSpacing?: number;
-    /** which points are kept first where they are thinned, higher first; none, the data's order. Keep it stable */
-    pointPriority?: (feature: GeoFeature<P>) => number;
-  };
+  GeoTileLayerOptions &
+    GeoFeatureInteraction & {
+      /** GeoJSON in longitude and latitude, any mix of kinds, or features read from it (`geoFeaturesFromGeoJson`) */
+      data: GeoJsonFeatureCollection<P> | GeoFeature<P>[] | null;
+      /** how polygons and multipolygons are drawn: one style for all, or one per feature (keep a function stable); false, not at all. Default `{}` */
+      polygons?: GeoFeatureStyle<GeoPolygonStyle, P> | false;
+      /** how lines and multilines are drawn; false, not at all. Default `{}` */
+      lines?: GeoFeatureStyle<GeoLineStyle, P> | false;
+      /** how points and multipoints are drawn; false, not at all. Default `{}` */
+      points?: GeoFeatureStyle<GeoPointStyle, P> | false;
+      /** the features drawn, all by default. Keep it stable (`useCallback`) */
+      filter?: (feature: GeoFeature<P>) => boolean;
+      /** the polygons' outlines' width in pixels, where a style gives none. Default 1.5 */
+      strokeWidth?: number;
+      /** where the polygons' outlines lie about their edges, where a style gives none: astride (`'center'`), within (`'inside'`) or round them (`'outside'`). Default 'center' */
+      strokeAlign?: GeoStrokeAlign;
+      /** where polygons overlap, their fills blended in the data's order; false, the later's alone. Default true */
+      blendOverlaps?: boolean;
+      /** points thinned as the view zooms out, about this many pixels apart (see `GeoPoints`' `spacing`); 0, all of them. Default 0 */
+      pointSpacing?: number;
+      /** which points are kept first where they are thinned, higher first; none, the data's order. Keep it stable */
+      pointPriority?: (feature: GeoFeature<P>) => number;
+    };
 
 const DEFAULT_STYLE = {};
 
@@ -55,6 +57,10 @@ const DEFAULT_STYLE = {};
  * same vector cells, worked out per pixel (documents/layers.md, "Vector layers"). Polygons' fills
  * lie under every line and point; lines and points are drawn in the data's order. For tubes and
  * symbols sized in metres, standing in the scene, see `GeoTubes` and `GeoSymbols`.
+ *
+ * Inside an `EventEmitter`, it answers the pointer (`onPointerEnter` and the like): the feature
+ * drawn on top there, of any kind, its `index` the events' `instanceIndex`; `highlight` shows one
+ * (see `GeoFeatureInteraction`).
  *
  * See `documents/layers.md`.
  *

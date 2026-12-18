@@ -33,6 +33,7 @@ import {
 } from '../../sdk/tiles/geo-tile-keys';
 import { tileDepth, tileParent } from '../../sdk/tiles/tile-keys';
 import { TileStore, type TileSlots } from '../../sdk/tiles/tile-store';
+import { CustomPickingMaterial } from '../EventEmitter/picking-material';
 import type { SceneryMaterial } from '../Scenery/scenery-material';
 import { scenerySeaDefines } from '../Scenery/scenery-stage';
 import fragmentTemplate from './shaders/geo-tile-fragment.glsl';
@@ -438,11 +439,16 @@ const SIDES = { front: FrontSide, back: BackSide, both: DoubleSide } as const;
  * under the ground the relief draws its lid). Flat, the Earth hides what lies past its horizon while
  * `uGeoTileOcclude` is 1 (`globeHorizonSide`): set under a `Scenery`, where nothing should show
  * through the Earth, and no depth hides its far side past the far plane (nor in the overlay).
+ *
+ * `pick`, GLSL defining `float geoTilePick(float slot, vec2 uv, float texelMetres)` (the id of
+ * what lies at `uv`, negative for nothing), is put in after `sample` for the material's picking
+ * twin ({@link GeoTilePickingMaterial}) alone: nothing of it is compiled to draw.
  */
 export function createGeoTileMaterial({
   globe,
   textures,
   sample,
+  pick,
   uniforms,
   cells,
   data = false,
@@ -453,6 +459,7 @@ export function createGeoTileMaterial({
   globe: Globe;
   textures: GeoTileTextures;
   sample: string;
+  pick?: string;
   uniforms?: Record<string, IUniform>;
   cells: number;
   data?: boolean;
@@ -512,7 +519,10 @@ export function createGeoTileMaterial({
   }
   const material = new ShaderMaterial({
     vertexShader: data ? dataVertexShader : vertexShader,
-    fragmentShader: fragmentTemplate.replace(SAMPLE_MARKER, sample),
+    fragmentShader: fragmentTemplate.replace(
+      SAMPLE_MARKER,
+      pick ? `${sample}\n#ifdef GEO_TILE_PICK\n${pick}\n#endif\n` : sample,
+    ),
     uniforms: all,
     defines,
     transparent: true,
@@ -524,6 +534,31 @@ export function createGeoTileMaterial({
   // Alpha is per fragment: below 1, so OITRenderPass routes it as transparent.
   material.opacity = 0.999;
   return attachOitVariants(material);
+}
+
+/**
+ * The picking twin of a geographic tile layer's material (`createGeoTileMaterial` with a
+ * `pick`), for the `EventEmitter`: the same shaders compiled with GEO_TILE_PICK, which write
+ * `emitterId` plus the id `geoTilePick` gives each pixel, and where it lies, wherever the layer
+ * draws (geo-tile-fragment.glsl). Set as its mesh's `userData.emitterMaterial`, with its ids as
+ * `userData.emitterIds`.
+ *
+ * ⭐ Bound to the SAME uniform objects as the material it stands in for (inherited from them,
+ * never copied), so what the layer sets on them, each frame or once, reaches it with no extra
+ * writes. Its own `emitterId` and `side` are set per object as it picks.
+ */
+export class GeoTilePickingMaterial extends CustomPickingMaterial {
+  constructor(drawn: ShaderMaterial) {
+    super(drawn.vertexShader);
+    this.fragmentShader = drawn.fragmentShader;
+    this.defines = { ...drawn.defines, GEO_TILE_PICK: '' };
+    this.uniforms = Object.assign(
+      Object.create(drawn.uniforms) as Record<string, IUniform>,
+      this.uniforms,
+    );
+    this.lights = drawn.lights;
+    this.side = drawn.side;
+  }
 }
 
 /**
