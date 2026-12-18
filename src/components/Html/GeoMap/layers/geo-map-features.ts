@@ -171,8 +171,8 @@ export type GeoMapFeatureInteraction = {
   /** with one, the cursor over a feature is a hand */
   onPointerClick?: (event: GeoMapPointerEvent) => void;
   /**
-   * the feature drawn highlighted, by its `index`: its outline, line or point in
-   * `highlightColor`, its fill tinted with it. Default none
+   * the feature drawn highlighted, by its `index`, again on top of the map's layers: its
+   * outline, line or point in `highlightColor`, a wash of it over its fill. Default none
    */
   highlight?: number | null;
   /** Default '#ffffff' */

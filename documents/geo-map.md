@@ -337,7 +337,10 @@ const [hovered, setHovered] = useState<number | null>(null);
   the map draws under a pointer held still (a zoom, new data, a highlight). A click is a press
   let go within 300 ms and 10 pixels of where it began, so a pan is none; a finger clicks but
   does not hover. Over a feature of a layer with `onPointerClick` the cursor is a hand.
-- **Highlight** draws the map's canvas again (`invalidate`); nothing else is made again.
+- **Highlight** draws only the feature highlighted again, on top, on the map's `'live'` tier,
+  from the paths its layer kept: its outline, line or point in `highlightColor`, a wash of it
+  over a polygon's fill (half the fill's opacity). A hover draws one feature, however much the
+  map shows, rather than every layer again.
 - **Your own layers**: `useGeoMapCanvasLayer(draw, { pointer })`, or `GeoMapCanvasLayer`'s
   `pointer`, take a `GeoMapCanvasPointer`: `hit(x, y)` giving an id of your own or -1, and
   `onEnter`, `onMove`, `onLeave`, `onClick` told it with a `GeoMapCanvasPointerEvent`.
