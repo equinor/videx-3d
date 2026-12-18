@@ -11,7 +11,6 @@ import {
 import {
   DATA_TILE_CELLS,
   DATA_TILE_MESHES,
-  dataTileMeshLocator,
   type DataTile,
 } from '../../sdk/geometries/data-tile';
 import {
@@ -47,13 +46,9 @@ const AREA = NODES * NODES;
 // Layers the heights texture starts with; it doubles as more are needed.
 const FIRST_LAYERS = 8;
 
-// Per data tile, an id for what is baked from it, and its meshes located: let go with the tile.
+// Per data tile, an id for what is baked from it: let go with the tile.
 const tileIds = new WeakMap<DataTile, number>();
 let nextTileId = 0;
-const locators = new WeakMap<
-  DataTile,
-  Map<number, (x: number, y: number) => number>
->();
 
 function idOf(tile: DataTile): number {
   let id = tileIds.get(tile);
@@ -64,18 +59,28 @@ function idOf(tile: DataTile): number {
   return id;
 }
 
-function locatorOf(tile: DataTile, mesh: number) {
-  let meshes = locators.get(tile);
-  if (!meshes) {
-    meshes = new Map();
-    locators.set(tile, meshes);
-  }
-  let at = meshes.get(mesh);
-  if (!at) {
-    at = dataTileMeshLocator(tile, tile.meshes[mesh].triangles);
-    meshes.set(mesh, at);
-  }
-  return at;
+// A bake's nodes on its tile's grid, along x and along y, and which it has written: kept.
+const GRID = DATA_TILE_CELLS + 1;
+const nodeX = new Float64Array(GRID);
+const nodeY = new Float64Array(GRID);
+const written = new Uint8Array(GRID * GRID);
+// How far past a triangle's bounds a node is still tried: a node on its edge stays one of its.
+const BOUNDS_SLACK = 1e-6;
+
+// The first of `nodes` (ascending) at or past `value`, looked for from `guess`: `GRID` if none.
+function firstFrom(nodes: Float64Array, value: number, guess: number) {
+  let i = Math.min(Math.max(guess, 0), GRID);
+  while (i > 0 && nodes[i - 1] >= value) i--;
+  while (i < GRID && nodes[i] < value) i++;
+  return i;
+}
+
+// The last of `nodes` (ascending) at or before `value`, looked for from `guess`: -1 if none.
+function lastTo(nodes: Float64Array, value: number, guess: number) {
+  let i = Math.min(Math.max(guess, -1), GRID - 1);
+  while (i < GRID - 1 && nodes[i + 1] <= value) i++;
+  while (i >= 0 && nodes[i] > value) i--;
+  return i;
 }
 
 /**
@@ -83,7 +88,8 @@ function locatorOf(tile: DataTile, mesh: number) {
  * it (a fill, drawn from it cut to the square) — at that square's `DATA_TILE_CELLS + 1` nodes a
  * side and a border of one (the nearest of its own), row by row from its north-west, into `out`
  * from `offset`: metres over the sea, exact at each node, as the clip's shader reads them
- * (`height-field-clip.glsl`).
+ * (`height-field-clip.glsl`); NaN where no triangle is. Each triangle fills the nodes it holds
+ * (the first holding a node takes it), as `dataTileMeshLocator` answers at each.
  */
 export function bakeDataTileGround(
   tile: DataTile,
@@ -92,7 +98,6 @@ export function bakeDataTileGround(
   out: Float32Array,
   offset = 0,
 ) {
-  const at = locatorOf(tile, mesh);
   const cells = DATA_TILE_CELLS;
   const [west, north, span] = geoTileRegion(tile.key);
   const [kWest, kNorth, kSpan] = geoTileRegion(key);
@@ -100,15 +105,67 @@ export function bakeDataTileGround(
   const x0 = ((kWest - west) / span) * cells;
   const y0 = ((north - kNorth) / span) * cells;
   const clamp = (value: number) => Math.min(Math.max(value, 0), cells);
-  for (let j = 0; j < NODES; j++) {
-    const y = clamp(y0 + (Math.min(Math.max(j - 1, 0), cells) / cells) * step);
-    for (let i = 0; i < NODES; i++) {
-      const x = clamp(
-        x0 + (Math.min(Math.max(i - 1, 0), cells) / cells) * step,
-      );
-      out[offset + j * NODES + i] = at(x, y);
+  for (let u = 0; u < GRID; u++) {
+    nodeX[u] = clamp(x0 + (u / cells) * step);
+    nodeY[u] = clamp(y0 + (u / cells) * step);
+  }
+  written.fill(0);
+  const { coords, heights } = tile;
+  const triangles = tile.meshes[mesh].triangles;
+  // Nodes per cell of the tile's grid: where to start looking for a triangle's first.
+  const perCell = cells / step;
+  for (let t = 0; t < triangles.length; t += 3) {
+    const a = triangles[t];
+    const b = triangles[t + 1];
+    const c = triangles[t + 2];
+    const ax = coords[2 * a];
+    const ay = coords[2 * a + 1];
+    const bx = coords[2 * b];
+    const by = coords[2 * b + 1];
+    const cx = coords[2 * c];
+    const cy = coords[2 * c + 1];
+    const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (area === 0) continue;
+    const minX = Math.min(ax, bx, cx) - BOUNDS_SLACK;
+    const maxX = Math.max(ax, bx, cx) + BOUNDS_SLACK;
+    const minY = Math.min(ay, by, cy) - BOUNDS_SLACK;
+    const maxY = Math.max(ay, by, cy) + BOUNDS_SLACK;
+    const u0 = firstFrom(nodeX, minX, Math.floor((minX - x0) * perCell));
+    const u1 = lastTo(nodeX, maxX, Math.ceil((maxX - x0) * perCell));
+    const v0 = firstFrom(nodeY, minY, Math.floor((minY - y0) * perCell));
+    const v1 = lastTo(nodeY, maxY, Math.ceil((maxY - y0) * perCell));
+    for (let v = v0; v <= v1; v++) {
+      const y = nodeY[v];
+      for (let u = u0; u <= u1; u++) {
+        const at = v * GRID + u;
+        if (written[at]) continue;
+        const x = nodeX[u];
+        // As dataTileMeshTriangles weighs them, so a node's height is the same.
+        const wa = ((bx - x) * (cy - y) - (by - y) * (cx - x)) / area;
+        const wb = ((cx - x) * (ay - y) - (cy - y) * (ax - x)) / area;
+        const wc = 1 - wa - wb;
+        if (wa < -1e-9 || wb < -1e-9 || wc < -1e-9) continue;
+        written[at] = 1;
+        out[offset + (v + 1) * NODES + u + 1] =
+          wa * heights[a] + wb * heights[b] + wc * heights[c];
+      }
     }
   }
+  for (let v = 0; v < GRID; v++)
+    for (let u = 0; u < GRID; u++)
+      if (!written[v * GRID + u]) out[offset + (v + 1) * NODES + u + 1] = NaN;
+  // The border: the nearest of its own, the columns first, then the rows with their corners.
+  for (let j = 1; j < NODES - 1; j++) {
+    const row = offset + j * NODES;
+    out[row] = out[row + 1];
+    out[row + NODES - 1] = out[row + NODES - 2];
+  }
+  out.copyWithin(offset, offset + NODES, offset + 2 * NODES);
+  out.copyWithin(
+    offset + (NODES - 1) * NODES,
+    offset + (NODES - 2) * NODES,
+    offset + (NODES - 1) * NODES,
+  );
 }
 
 /** A square of the ground handed out: the tile and mesh drawn over `key`'s square. */
@@ -120,7 +177,10 @@ type GroundSquare = { key: number; tile: DataTile; mesh: number };
  * at the square's grid's nodes (`bakeDataTileGround`), one layer of a texture of its own — and
  * an index of them (`buildHeightFieldIndex`), the squares in `geoTileSquare`'s coordinates scaled
  * to metres about the region's middle, which its `warp` (`geoWarp`) takes the world's X/Z to.
- * Where none is drawn (out of view), the finest tile in, at its finest mesh. Exact at the grid's
+ * Where none is drawn (out of view), the finest tile in, at the finest of its meshes baked over
+ * its own square (the one it was drawn with as it left the view), else at its finest. A square
+ * baked keeps its layer once it is no longer used, for when it is again, until a layer is
+ * needed and none is free (the one used longest ago goes first). Exact at the grid's
  * nodes; between them off only where an edge of the mesh crosses a cell, by a share of its bend.
  * What is drawn there must be still (`DataTileSelection.setGrounds`): no blend, no swap. Kept
  * current by {@link update}; live while {@link setLive} says so and it has squares.
@@ -131,8 +191,14 @@ export class DataTileGround implements HeightFieldClip {
   readonly bounds: [number, number, number, number];
   private data = new Float32Array(AREA * FIRST_LAYERS);
   private texture = this.createTexture(FIRST_LAYERS);
-  // Per square baked (`tile id|mesh|key`), its layer; and the layers free.
+  // Per square baked (`tile id|mesh|key`), its layer; per layer, its square's name (null while
+  // free) and the build it was last used in; the builds so far; and the layers free.
   private readonly slots = new Map<string, number>();
+  private readonly names: (string | null)[] = new Array(FIRST_LAYERS).fill(
+    null,
+  );
+  private readonly used: number[] = new Array(FIRST_LAYERS).fill(0);
+  private builds = 0;
   private free: number[] = [];
   private index: HeightFieldIndex | null = null;
   private live = false;
@@ -296,7 +362,8 @@ export class DataTileGround implements HeightFieldClip {
     this.uniforms.heightClipParams.value.x = 0;
   }
 
-  // The squares baked (those not yet) and indexed over its region, those no longer there freed.
+  // The squares baked (those not yet) and indexed over its region; those no longer there keep
+  // their layers, until needed.
   private build(
     there: GroundSquare[],
     finestAt: (longitude: number, latitude: number) => DataTile | undefined,
@@ -305,42 +372,52 @@ export class DataTileGround implements HeightFieldClip {
     const [a0, b0, a1, b1] = this.square;
     const [oa, ob] = this.origin;
     const k = this.scale;
-    const kept = new Set<string>();
+    const build = ++this.builds;
     let margin = 0;
     let lowest = Infinity;
     const take = ({ key, tile, mesh }: GroundSquare): HeightFieldTile => {
       const name = `${idOf(tile)}|${mesh}|${key}`;
-      kept.add(name);
       let slot = this.slots.get(name);
       if (slot === undefined) {
-        if (this.free.length === 0) this.grow();
-        slot = this.free.pop()!;
+        slot = this.claim(build);
         this.slots.set(name, slot);
+        this.names[slot] = name;
         bakeDataTileGround(tile, mesh, key, this.data, slot * AREA);
         this.texture.addLayerUpdate(slot);
         this.texture.needsUpdate = true;
       }
+      this.used[slot] = build;
       margin = Math.max(margin, tile.meshes[mesh].error);
       lowest = Math.min(lowest, tile.min);
       const [a, b, width] = geoTileSquare(key);
       return { minX: (a - oa) * k, minZ: (b - ob) * k, width: width * k, slot };
+    };
+    // Out of view, the finest tile in over its own square: at the finest of its meshes baked
+    // there (the one it was drawn with as it left the view), else at its finest. Once a tile.
+    const fills = new Map<DataTile, HeightFieldTile>();
+    const fill = (tile: DataTile) => {
+      let taken = fills.get(tile);
+      if (!taken) {
+        const id = idOf(tile);
+        let mesh = tile.meshes.length - 1;
+        for (let m = mesh; m >= 0; m--)
+          if (this.slots.has(`${id}|${m}|${tile.key}`)) {
+            mesh = m;
+            break;
+          }
+        taken = take({ key: tile.key, tile, mesh });
+        fills.set(tile, taken);
+      }
+      return taken;
     };
     const index = buildHeightFieldIndex(
       there.map(take),
       [(a0 - oa) * k, (b0 - ob) * k, (a1 - oa) * k, (b1 - ob) * k],
       (qx, qz) => {
         const tile = finestAt(oa + qx / k, -(ob + qz / k));
-        return tile
-          ? take({ key: tile.key, tile, mesh: tile.meshes.length - 1 })
-          : undefined;
+        return tile ? fill(tile) : undefined;
       },
     );
-    // What is no longer there makes room.
-    for (const [name, slot] of this.slots)
-      if (!kept.has(name)) {
-        this.slots.delete(name);
-        this.free.push(slot);
-      }
     this.index = index;
     this.margin = margin;
     const params = this.uniforms.heightClipParams.value;
@@ -370,6 +447,27 @@ export class DataTileGround implements HeightFieldClip {
     params.set(this.live ? 1 : 0, level, level + lowest, DATA_TILE_CELLS);
   }
 
+  // A layer for a square baked in `build`: a free one, else the one used longest ago (not in
+  // this build), its square let go; else the texture grows.
+  private claim(build: number): number {
+    if (this.free.length === 0) {
+      let oldest = -1;
+      for (let slot = 0; slot < this.used.length; slot++)
+        if (
+          this.used[slot] < build &&
+          (oldest < 0 || this.used[slot] < this.used[oldest])
+        )
+          oldest = slot;
+      if (oldest >= 0) {
+        this.slots.delete(this.names[oldest]!);
+        this.names[oldest] = null;
+        return oldest;
+      }
+      this.grow();
+    }
+    return this.free.pop()!;
+  }
+
   // Twice the layers, those baked kept: a new texture, with only the layers baked sent up (the
   // new half is written as squares are baked into it).
   private grow() {
@@ -381,8 +479,11 @@ export class DataTileGround implements HeightFieldClip {
     this.texture = this.createTexture(layers * 2);
     for (let slot = 0; slot < layers; slot++) this.texture.addLayerUpdate(slot);
     this.uniforms.heightClipTiles.value = this.texture;
-    for (let slot = layers * 2 - 1; slot >= layers; slot--)
+    for (let slot = layers * 2 - 1; slot >= layers; slot--) {
       this.free.push(slot);
+      this.names[slot] = null;
+      this.used[slot] = 0;
+    }
   }
 
   private createTexture(layers: number) {

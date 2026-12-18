@@ -976,13 +976,18 @@ a relief one, so what consumes it (the zone) knows nothing of the relief:
 - **What the relief hands out** (`DataTileGround`, `components/Scenery/data-tile-ground.ts`), one
   per occupant over its outline's bounds, where the ground is held still
   ([Pins and grounds](#pins-and-grounds)): each square drawn there baked as drawn — its mesh (a
-  fill's, its ancestor's) at the square's 129 × 129 grid nodes, a layer of a texture of its own,
-  kept per tile, mesh and square — indexed (`buildHeightFieldIndex`, entries as wide as the
+  fill's, its ancestor's) at the square's 129 × 129 grid nodes, each triangle filling the nodes it
+  holds (`bakeDataTileGround`), a layer of a texture of its own, kept per tile, mesh and square,
+  and kept once no longer used, for when it is again, until a layer is needed and none is free
+  (the one used longest ago goes first) — indexed (`buildHeightFieldIndex`, entries as wide as the
   narrowest square and aligned to it) in `geoTileSquare`'s coordinates scaled to metres about
   the region's middle, which its warp (`geoWarp`, `heightClipWarp`) takes world X/Z to; where none
   is drawn (out of view: a face in view may stand over ground that is not), the finest tile in,
-  at its finest mesh. Exact at the grid's nodes; between them off only where an edge of the mesh
-  crosses a cell. Live while the stage's ground is drawn and the relief shown (`groundLive`).
+  at the finest of its meshes baked over its own square (the one it was drawn with as it left
+  the view: turning, nothing is baked for what leaves it), else at its finest. Exact at the
+  grid's nodes; between them off only where an edge of the mesh crosses a cell. Baked on the main
+  thread, as the drawn ground changes over the region. Live while the stage's ground is drawn and
+  the relief shown (`groundLive`).
 
 ### Draped layers
 
