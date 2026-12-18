@@ -203,7 +203,8 @@ buttons and labels).
   dropped), `mapViewLonLatBox` and `lonLatBoxesMeet` (what the map shows, to pass over what it
   does not), `paintMapPath`, `drawMapLabel` and `MapLabelSpacer` (labels that do not overlap);
   the vector twins' painters (`sdk/layers/map-vector`): `MapPixelPaths` (a layer's paths in
-  pixels, cut to the map and kept flat from one drawing to the next), `strokeMapOutline`,
+  pixels, cut to the map and at its edge, kept flat from one drawing to the next), `strokeMapOutline`,
+  `strokeMapRings` (outlines, none along a cut),
   `paintMapPattern`, `paintMapLine`, `paintMapPoints`, `traceMapPointShape`; and what the pointer
   is tested with (`MapPixelPaths.distanceTo`, `contains`, `mapPointsHit`,
   `mapPointShapeDistance`).
@@ -273,9 +274,11 @@ const discoveries = {
 - **Drawn as the scene draws them.** The vector twins (`GeoMapPolygons`, `GeoMapLines`,
   `GeoMapPoints`, `GeoMapJsonLayer`, `GeoMapTubes`) are one layer underneath, as their scene
   layers are: the polygons' fills and patterns under their outlines, under the lines and points,
-  each in the data's order. Patterns are laid on the map's plane (the scene's X and -Z in its
-  own map) and dashes along each line from its start, so both stay put as the map pans, their
-  spacing kept by powers of two as it zooms, as the scene keeps them. Points are thinned by the
+  each in the data's order. Patterns are laid on the map's plane from the scene's origin (the
+  scene's X and -Z in its own map) and dashes along each line from its start, so both stay put as
+  the map pans — patterns exactly in the scene's map and Web Mercator, about the field in Equal
+  Earth and a Lambert cone, whose planes change with the view — their spacing kept by powers of
+  two as it zooms, as the scene keeps them. Points are thinned by the
   same squares (`geoPointLevels`), at the depth the map's scale draws (`mapPointDepth`). Where
   polygons overlap, their fills blend whatever the scene's `blendOverlaps`: the map's layers
   share one canvas.
@@ -285,6 +288,16 @@ const discoveries = {
   once, for the scene's map; in a projection they go straight into its plane. Each frame it
   passes over the features off the map (by their bounds) and the vertices closer than a pixel,
   so the full data stays cheap at any extent: no simpler copy of it is needed.
+- **Cut at the map's edge.** In a projection of the whole world the vector twins are placed
+  about the map's middle, as the relief is (`worldView`), so they match it wherever the map is
+  panned. A feature across the map's edge (the antimeridian of the middle) is cut there, each
+  part on its side (`MapPixelPaths`): a line in a run each side, its dashes going on; a polygon
+  closed along the edge, filled but not outlined there, nor hit as an outline; a ring round a
+  pole closed over it. Data split at ±180° (as Natural Earth is) still crosses the map's edge
+  wherever the map's middle is not at 0°: about Volve the edge runs at 178°W, through Russia's
+  Chukotka, the Aleutians and Fiji. The field's data is cut only where the map's edge passes
+  through it, at a world's extent with its middle on the far side; markers and the twins of
+  symbols and labels stay about the frame (`view`).
 - **Nothing is mirrored for you.** A map shows what is declared in it: a minimap and a full
   map may show different layers of the same scene.
 

@@ -51,7 +51,8 @@ export type GeoMapState = {
   view: MapView;
   /**
    * `view` with its points placed about the map's middle: for what spans the world (a
-   * graticule, zones), drawn in runs cut at the edge (`mapViewLonLatRuns`)
+   * graticule, zones, the vector twins' features), drawn in runs cut at the edge
+   * (`mapViewLonLatRuns`, `MapPixelPaths`)
    */
   worldView: MapView;
   /**

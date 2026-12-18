@@ -111,6 +111,14 @@ export type MapShapeSink = MapPathSink & Pick<CanvasPath, 'arc'>;
 const LINE = 0;
 const RING = 1;
 const POINTS = 2;
+// Degrees a point on the map's edge is moved in from it, so the projection places it on its side.
+const EDGE_IN = 1e-9;
+// The most degrees between the points of an edge a cut makes (along the map's edge, a pole).
+const CUT_STEP = 0.5;
+
+// `degrees` within half a turn of 0: (-180, 180].
+const halfTurn = (degrees: number) =>
+  degrees - 360 * Math.ceil((degrees - 180) / 360);
 
 /**
  * A map layer's paths in pixels, cut to the map, kept flat from one drawing to the next and
@@ -120,11 +128,22 @@ const POINTS = 2;
  * never made again while they suffice: a drawing allocates nothing but what a projection's
  * plane does (`MapPlane.fromLonLat`).
  *
+ * In a projection of the whole world, a ring or a line across the map's edge — the antimeridian
+ * of the longitude the view places its points about (`MapPlane.near`, else its meridian) — is cut
+ * there, each part on its side: a line in a run each side, a ring closed along the edge (a ring
+ * round a pole, over it), its cut marked (`edges`) so it is filled but not outlined.
+ *
  * @group Layers
  */
 export class MapPixelPaths {
   /** the points' x and y, in pairs */
   xy = new Float64Array(4096);
+  /**
+   * per point: 1 where the edge from it to the next (a ring's last to its first) lies along a
+   * cut — the map's edge, or a pole, where a feature across it is cut — rather than being the
+   * feature's own: filled, but not outlined (`trace`'s `outline`) nor hit as an outline
+   */
+  edges = new Uint8Array(2048);
   /** per run: its first point, its points, and its kind (0 a line, 1 a ring, 2 points) */
   runs = new Int32Array(768);
   /** per run: how far along its line, in pixels, its first point lies (for dashes) */
@@ -134,9 +153,21 @@ export class MapPixelPaths {
   /** runs kept */
   count = 0;
 
-  // A path in pixels before it is cut, and the two halves of a ring's cut.
+  // A path in pixels before it is cut to the map, and its edges' marks.
   private staged = new Float64Array(1024);
-  private cut = [new Float64Array(1024), new Float64Array(1024)];
+  private stagedEdges = new Uint8Array(512);
+  // A path in longitude (unwrapped about `centre`, from `west` to `east`) and latitude, and its
+  // marks; and the part of it on one side of the map's edge.
+  private geo = new Float64Array(1024);
+  private geoEdges = new Uint8Array(512);
+  private part = new Float64Array(1024);
+  private partEdges = new Uint8Array(512);
+  private centre = 0;
+  private west = 0;
+  private east = 0;
+  // The two halves of a ring's cut, and their marks.
+  private halves = [new Float64Array(1024), new Float64Array(1024)];
+  private halfEdges = [new Uint8Array(512), new Uint8Array(512)];
   private open = -1;
 
   clear() {
@@ -152,51 +183,33 @@ export class MapPixelPaths {
     xz: readonly Vec2[],
     clip: Rect2,
   ) {
-    const n = this.stage(view, lonLat, xz);
-    if (n < 3) return;
-    const xy = this.staged;
-    if (this.within(xy, n, clip)) {
-      this.copyRun(xy, n, RING, 0);
+    const n = this.unwrap(view, lonLat, true);
+    if (n < 0) {
+      this.ringToMap(this.stage(view, lonLat, xz), clip);
       return;
     }
-    // Sutherland–Hodgman, side by side, between the two halves.
-    let from = xy;
-    let count = n;
-    let into = 0;
-    for (let side = 0; side < 4 && count > 0; side++) {
-      const axis = side >> 1;
-      const bound = clip[side === 0 ? 0 : side === 1 ? 2 : side === 2 ? 1 : 3];
-      const above = side % 2 === 0;
-      const out = this.cutHalf(into, 2 * count + 2);
-      let kept = 0;
-      let px = from[2 * count - 2];
-      let py = from[2 * count - 1];
-      let pIn = above ? (axis ? py : px) >= bound : (axis ? py : px) <= bound;
-      for (let i = 0; i < count; i++) {
-        const x = from[2 * i];
-        const y = from[2 * i + 1];
-        const v = axis ? y : x;
-        const hereIn = above ? v >= bound : v <= bound;
-        if (hereIn !== pIn) {
-          const t = (bound - (axis ? py : px)) / (v - (axis ? py : px));
-          out[2 * kept] = px + (x - px) * t;
-          out[2 * kept + 1] = py + (y - py) * t;
-          kept++;
-        }
-        if (hereIn) {
-          out[2 * kept] = x;
-          out[2 * kept + 1] = y;
-          kept++;
-        }
-        px = x;
-        py = y;
-        pIn = hereIn;
-      }
-      from = out;
-      count = kept;
-      into = 1 - into;
+    // Across the map's edge: the part on each turn of the Earth it spans, moved onto the map.
+    const c = this.centre;
+    const first = Math.ceil((this.west - c - 180) / 360);
+    const last = Math.floor((this.east - c + 180) / 360);
+    for (let turn = first; turn <= last; turn++) {
+      const west = c - 180 + 360 * turn;
+      let m = this.clipHalf(this.geo, this.geoEdges, n, 0, west, true, 0, 1);
+      if (m < 3) continue;
+      m = this.clipHalf(
+        this.halves[0],
+        this.halfEdges[0],
+        m,
+        0,
+        west + 360,
+        false,
+        1,
+        1,
+      );
+      if (m < 3) continue;
+      const k = this.toSide(this.halves[1], this.halfEdges[1], m, 360 * turn);
+      if (k >= 3) this.ringToMap(this.stageGeo(view, k), clip);
     }
-    if (count >= 3) this.copyRun(from, count, RING, 0);
   }
 
   /** A line of the Earth, cut to `clip`: a run for each part of it in view. */
@@ -206,66 +219,35 @@ export class MapPixelPaths {
     xz: readonly Vec2[],
     clip: Rect2,
   ) {
-    const n = this.stage(view, lonLat, xz);
-    if (n < 2) return;
-    const xy = this.staged;
-    if (this.within(xy, n, clip)) {
-      this.copyRun(xy, n, LINE, 0);
+    const n = this.unwrap(view, lonLat, false);
+    if (n < 0) {
+      this.lineToMap(this.stage(view, lonLat, xz), clip, 0);
       return;
     }
-    // Liang–Barsky, segment by segment, a run kept open while the line stays in.
+    // Across the map's edge: a run each side, ending and starting where it crosses, its dashes
+    // going on.
+    const c = this.centre;
+    const geo = this.geo;
+    let turn = Math.ceil((geo[0] - c - 180) / 360);
+    let k = this.partPoint(0, geo[0] - 360 * turn, geo[1]);
     let along = 0;
-    let open = false;
-    for (let i = 0; i + 1 < n; i++) {
-      const ax = xy[2 * i];
-      const ay = xy[2 * i + 1];
-      const dx = xy[2 * i + 2] - ax;
-      const dy = xy[2 * i + 3] - ay;
-      const length = Math.sqrt(dx * dx + dy * dy);
-      let t0 = 0;
-      let t1 = 1;
-      let inside = true;
-      for (let side = 0; side < 4 && inside; side++) {
-        const p = side === 0 ? -dx : side === 1 ? dx : side === 2 ? -dy : dy;
-        const q =
-          side === 0
-            ? ax - clip[0]
-            : side === 1
-              ? clip[2] - ax
-              : side === 2
-                ? ay - clip[1]
-                : clip[3] - ay;
-        if (p === 0) {
-          if (q < 0) inside = false;
-          continue;
-        }
-        const t = q / p;
-        if (p < 0) {
-          if (t > t1) inside = false;
-          else if (t > t0) t0 = t;
-        } else if (t < t0) inside = false;
-        else if (t < t1) t1 = t;
+    for (let i = 1; i < n; i++) {
+      const u = geo[2 * i];
+      const lat = geo[2 * i + 1];
+      const next = Math.ceil((u - c - 180) / 360);
+      if (next !== turn) {
+        const pu = geo[2 * i - 2];
+        const plat = geo[2 * i - 1];
+        const edge = c + 180 + 360 * Math.min(turn, next);
+        const at = plat + ((lat - plat) * (edge - pu)) / (u - pu);
+        k = this.partPoint(k, edge - 360 * turn, at);
+        along += this.lineToMap(this.stageGeo(view, k), clip, along);
+        k = this.partPoint(0, edge - 360 * next, at);
+        turn = next;
       }
-      if (!inside) {
-        if (open) this.end(2);
-        open = false;
-        along += length;
-        continue;
-      }
-      if (!open || t0 > 0) {
-        if (open) this.end(2);
-        this.begin(LINE, along + t0 * length);
-        this.push(ax + dx * t0, ay + dy * t0);
-        open = true;
-      }
-      this.push(ax + dx * t1, ay + dy * t1);
-      if (t1 < 1) {
-        this.end(2);
-        open = false;
-      }
-      along += length;
+      k = this.partPoint(k, u - 360 * turn, lat);
     }
-    if (open) this.end(2);
+    this.lineToMap(this.stageGeo(view, k), clip, along);
   }
 
   /** Begin a feature's points: add them (`addPoint`), then `endPoints`. */
@@ -290,36 +272,71 @@ export class MapPixelPaths {
     this.end(1);
   }
 
-  /** Trace runs `first` to `first + count` (points aside) on `sink`. */
-  trace(sink: MapPathSink, first: number, count: number) {
-    const { runs, xy } = this;
+  /**
+   * Trace runs `first` to `first + count` (points aside) on `sink`; with `outline`, the rings'
+   * edges along a cut (`edges`) left out, for their outlines.
+   */
+  trace(sink: MapPathSink, first: number, count: number, outline = false) {
+    const { runs, xy, edges } = this;
     for (let r = first; r < first + count; r++) {
       const kind = runs[3 * r + 2];
       if (kind === POINTS) continue;
       const start = runs[3 * r];
-      const end = start + runs[3 * r + 1];
+      const n = runs[3 * r + 1];
       sink.moveTo(xy[2 * start], xy[2 * start + 1]);
-      for (let k = start + 1; k < end; k++)
-        sink.lineTo(xy[2 * k], xy[2 * k + 1]);
-      if (kind === RING) sink.closePath();
+      if (kind === LINE || !outline) {
+        for (let k = start + 1; k < start + n; k++)
+          sink.lineTo(xy[2 * k], xy[2 * k + 1]);
+        if (kind === RING) sink.closePath();
+        continue;
+      }
+      let cut = false;
+      for (let e = 0; e < n; e++) {
+        const b = e + 1 < n ? start + e + 1 : start;
+        if (edges[start + e]) {
+          cut = true;
+          sink.moveTo(xy[2 * b], xy[2 * b + 1]);
+        } else if (e + 1 < n || cut) sink.lineTo(xy[2 * b], xy[2 * b + 1]);
+        else sink.closePath();
+      }
     }
+  }
+
+  /** Whether a ring of runs `first` to `first + count` has an edge along a cut (`edges`). */
+  hasCuts(first: number, count: number): boolean {
+    const { runs, edges } = this;
+    for (let r = first; r < first + count; r++) {
+      if (runs[3 * r + 2] !== RING) continue;
+      const start = runs[3 * r];
+      for (let k = start; k < start + runs[3 * r + 1]; k++)
+        if (edges[k]) return true;
+    }
+    return false;
   }
 
   /**
    * The least distance, in pixels, from `x`, `y` to the edges of runs `first` to `first + count`
-   * (a ring's closing edge too); points aside. Infinity for none.
+   * (a ring's closing edge too; with `skipCuts`, none along a cut); points aside. Infinity for
+   * none.
    */
-  distanceTo(first: number, count: number, x: number, y: number): number {
-    const { runs, xy } = this;
+  distanceTo(
+    first: number,
+    count: number,
+    x: number,
+    y: number,
+    skipCuts = false,
+  ): number {
+    const { runs, xy, edges } = this;
     let least2 = Infinity;
     for (let r = first; r < first + count; r++) {
       const kind = runs[3 * r + 2];
       if (kind === POINTS) continue;
       const start = runs[3 * r];
       const n = runs[3 * r + 1];
-      const edges = kind === RING ? n : n - 1;
-      for (let e = 0; e < edges; e++) {
+      const edgeCount = kind === RING ? n : n - 1;
+      for (let e = 0; e < edgeCount; e++) {
         const a = start + e;
+        if (skipCuts && edges[a]) continue;
         const b = start + ((e + 1) % n);
         const ax = xy[2 * a];
         const ay = xy[2 * a + 1];
@@ -410,6 +427,127 @@ export class MapPixelPaths {
     return out;
   }
 
+  // In a projection, `lonLat`'s longitudes unwrapped about where the view places them, each step
+  // the short way round, into `geo`: its points, or -1 where it lies within the map's edges (and
+  // in the scene's map, which has none). A ring round a pole is closed over the pole on its side
+  // (by its mean latitude), along cuts.
+  private unwrap(
+    view: MapView,
+    lonLat: readonly Vec2[],
+    closed: boolean,
+  ): number {
+    const plane = view.projected?.plane;
+    const n = lonLat.length;
+    if (!plane || n === 0) return -1;
+    const c = plane.near ?? plane.meridian;
+    if (this.geoEdges.length < n + 3) {
+      this.geo = new Float64Array(2 * n + 512);
+      this.geoEdges = new Uint8Array(n + 256);
+    }
+    const { geo, geoEdges } = this;
+    let u = c + halfTurn(lonLat[0][0] - c);
+    let west = u;
+    let east = u;
+    let latitudes = 0;
+    for (let k = 0; k < n; k++) {
+      const lonLatK = lonLat[k];
+      if (k > 0) u += halfTurn(lonLatK[0] - lonLat[k - 1][0]);
+      geo[2 * k] = u;
+      geo[2 * k + 1] = lonLatK[1];
+      geoEdges[k] = 0;
+      if (u < west) west = u;
+      if (u > east) east = u;
+      latitudes += lonLatK[1];
+    }
+    let m = n;
+    if (closed) {
+      const end = u + halfTurn(lonLat[0][0] - lonLat[n - 1][0]);
+      if (Math.abs(end - geo[0]) > 180) {
+        const pole = latitudes < 0 ? -90 : 90;
+        if (end !== u || lonLat[0][1] !== lonLat[n - 1][1]) {
+          geo[2 * m] = end;
+          geo[2 * m + 1] = lonLat[0][1];
+          geoEdges[m++] = 1;
+        } else geoEdges[m - 1] = 1;
+        geo[2 * m] = end;
+        geo[2 * m + 1] = pole;
+        geoEdges[m++] = 1;
+        geo[2 * m] = geo[0];
+        geo[2 * m + 1] = pole;
+        geoEdges[m++] = 1;
+        if (end < west) west = end;
+        if (end > east) east = end;
+      }
+    }
+    if (west > c - 180 + EDGE_IN && east < c + 180 - EDGE_IN) return -1;
+    this.centre = c;
+    this.west = west;
+    this.east = east;
+    return m;
+  }
+
+  // A ring's part on a turn of the Earth (`geo` clipped to it, in `src`) moved onto the map,
+  // into `part`: `shift` degrees west, its points on the edge moved in from it, and each long
+  // edge along a cut given points every CUT_STEP degrees, so it follows a curved edge. 0 for a
+  // part with no width: one that only touches the turn's edge.
+  private toSide(
+    src: Float64Array,
+    srcEdges: Uint8Array,
+    n: number,
+    shift: number,
+  ): number {
+    const west = this.centre - 180 + EDGE_IN;
+    const east = this.centre + 180 - EDGE_IN;
+    const onMap = (u: number) => Math.min(Math.max(u - shift, west), east);
+    let k = 0;
+    let least = Infinity;
+    let most = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const u = onMap(src[2 * i]);
+      const lat = src[2 * i + 1];
+      if (u < least) least = u;
+      if (u > most) most = u;
+      const cut = srcEdges[i];
+      const j = i + 1 < n ? i + 1 : 0;
+      const du = onMap(src[2 * j]) - u;
+      const dLat = src[2 * j + 1] - lat;
+      const steps = cut
+        ? Math.max(
+            Math.ceil(Math.max(Math.abs(du), Math.abs(dLat)) / CUT_STEP),
+            1,
+          )
+        : 1;
+      for (let s = 0; s < steps; s++)
+        k = this.partPoint(
+          k,
+          u + (du * s) / steps,
+          lat + (dLat * s) / steps,
+          cut,
+        );
+    }
+    return most - least > 1e-7 ? k : 0;
+  }
+
+  // A point of a part on the map (its longitude kept within the map's edges), at `k`: k + 1.
+  private partPoint(k: number, u: number, lat: number, cut = 0): number {
+    if (this.partEdges.length < k + 1) {
+      const part = new Float64Array(2 * this.part.length);
+      part.set(this.part);
+      this.part = part;
+      const edges = new Uint8Array(2 * this.partEdges.length);
+      edges.set(this.partEdges);
+      this.partEdges = edges;
+    }
+    const c = this.centre;
+    this.part[2 * k] = Math.min(
+      Math.max(u, c - 180 + EDGE_IN),
+      c + 180 - EDGE_IN,
+    );
+    this.part[2 * k + 1] = lat;
+    this.partEdges[k] = cut;
+    return k + 1;
+  }
+
   // A path in pixels, staged: a vertex closer than a pixel to the last one kept dropped, the
   // last always kept (as `mapViewGeoLine`); the points staged.
   private stage(
@@ -418,8 +556,9 @@ export class MapPixelPaths {
     xz: readonly Vec2[],
   ): number {
     const n = lonLat.length;
-    if (this.staged.length < 2 * n) this.staged = new Float64Array(2 * n + 256);
+    this.reserveStaged(n);
     const out = this.staged;
+    const outEdges = this.stagedEdges;
     const projected = view.projected;
     const degreesPerPixel =
       (view.metresPerPixel / 111195) * (projected ? 0.5 : 1);
@@ -446,6 +585,7 @@ export class MapPixelPaths {
       const [px, py] = this.pixel(view, lonLat[k], xz[k]);
       out[2 * kept] = px;
       out[2 * kept + 1] = py;
+      outEdges[kept] = 0;
       kept++;
       lastLon = lon;
       lastLat = lat;
@@ -453,6 +593,194 @@ export class MapPixelPaths {
       lastZ = z;
     }
     return kept;
+  }
+
+  // `part`'s first `n` points in pixels, staged as `stage` does, an edge made of edges dropped
+  // marked as a cut only where all of them are.
+  private stageGeo(view: MapView, n: number): number {
+    this.reserveStaged(n);
+    const { part, partEdges } = this;
+    const out = this.staged;
+    const outEdges = this.stagedEdges;
+    const plane = view.projected!.plane;
+    const degreesPerPixel = (view.metresPerPixel / 111195) * 0.5;
+    let lastLon = Infinity;
+    let lastLat = Infinity;
+    let kept = 0;
+    for (let k = 0; k < n; k++) {
+      const lon = part[2 * k];
+      const lat = part[2 * k + 1];
+      if (k < n - 1 && kept > 0) {
+        const cosLat = Math.cos((lat * Math.PI) / 180);
+        if (
+          Math.abs(lat - lastLat) < degreesPerPixel &&
+          Math.abs(lon - lastLon) * cosLat < degreesPerPixel
+        ) {
+          outEdges[kept - 1] &= partEdges[k];
+          continue;
+        }
+      }
+      const [u, v] = plane.fromLonLat(lon, lat);
+      this.toPixel(view, u, v, PIXEL);
+      out[2 * kept] = PIXEL[0];
+      out[2 * kept + 1] = PIXEL[1];
+      outEdges[kept] = partEdges[k];
+      kept++;
+      lastLon = lon;
+      lastLat = lat;
+    }
+    return kept;
+  }
+
+  private reserveStaged(n: number) {
+    if (this.stagedEdges.length >= n) return;
+    this.staged = new Float64Array(2 * n + 512);
+    this.stagedEdges = new Uint8Array(n + 256);
+  }
+
+  // The staged ring cut to `clip` (Sutherland–Hodgman, side by side), kept.
+  private ringToMap(n: number, clip: Rect2) {
+    if (n < 3) return;
+    if (this.within(this.staged, n, clip)) {
+      this.copyRun(this.staged, this.stagedEdges, n, RING, 0);
+      return;
+    }
+    let from = this.staged;
+    let fromEdges = this.stagedEdges;
+    let m = n;
+    for (let side = 0, into = 0; side < 4 && m >= 3; side++, into = 1 - into) {
+      const bound = clip[side === 0 ? 0 : side === 1 ? 2 : side === 2 ? 1 : 3];
+      m = this.clipHalf(
+        from,
+        fromEdges,
+        m,
+        side >> 1,
+        bound,
+        side % 2 === 0,
+        into,
+        0,
+      );
+      from = this.halves[into];
+      fromEdges = this.halfEdges[into];
+    }
+    if (m >= 3) this.copyRun(from, fromEdges, m, RING, 0);
+  }
+
+  // A ring (`src`, `n` points) cut to one side of `bound` on `axis` (x or y; at or over it if
+  // `above`), into half `into`: its points. Its edges keep their marks; one the cut makes, along
+  // the bound, is marked `mark`.
+  private clipHalf(
+    src: Float64Array,
+    srcEdges: Uint8Array,
+    n: number,
+    axis: number,
+    bound: number,
+    above: boolean,
+    into: number,
+    mark: number,
+  ): number {
+    const room = 2 * n + 2;
+    if (this.halfEdges[into].length < room) {
+      this.halves[into] = new Float64Array(2 * room + 512);
+      this.halfEdges[into] = new Uint8Array(room + 256);
+    }
+    const out = this.halves[into];
+    const outEdges = this.halfEdges[into];
+    let m = 0;
+    let p = n - 1;
+    let pv = src[2 * p + axis];
+    let pIn = above ? pv >= bound : pv <= bound;
+    for (let i = 0; i < n; i++) {
+      const v = src[2 * i + axis];
+      const hereIn = above ? v >= bound : v <= bound;
+      if (hereIn !== pIn) {
+        const t = (bound - pv) / (v - pv);
+        out[2 * m] = src[2 * p] + (src[2 * i] - src[2 * p]) * t;
+        out[2 * m + 1] = src[2 * p + 1] + (src[2 * i + 1] - src[2 * p + 1]) * t;
+        out[2 * m + axis] = bound;
+        // Leaving, on along the bound to where it comes back; coming in, on along its edge.
+        outEdges[m++] = pIn ? mark : srcEdges[p];
+      }
+      if (hereIn) {
+        out[2 * m] = src[2 * i];
+        out[2 * m + 1] = src[2 * i + 1];
+        outEdges[m++] = srcEdges[i];
+      }
+      p = i;
+      pv = v;
+      pIn = hereIn;
+    }
+    return m;
+  }
+
+  // The staged line cut to `clip` (Liang–Barsky, segment by segment, a run kept open while the
+  // line stays in), its runs `along0` pixels on along it: its length staged, in pixels.
+  private lineToMap(n: number, clip: Rect2, along0: number): number {
+    if (n < 2) return 0;
+    const xy = this.staged;
+    if (this.within(xy, n, clip)) {
+      this.copyRun(xy, this.stagedEdges, n, LINE, along0);
+      let length = 0;
+      for (let i = 0; i + 1 < n; i++)
+        length += Math.hypot(
+          xy[2 * i + 2] - xy[2 * i],
+          xy[2 * i + 3] - xy[2 * i + 1],
+        );
+      return length;
+    }
+    let along = along0;
+    let open = false;
+    for (let i = 0; i + 1 < n; i++) {
+      const ax = xy[2 * i];
+      const ay = xy[2 * i + 1];
+      const dx = xy[2 * i + 2] - ax;
+      const dy = xy[2 * i + 3] - ay;
+      const length = Math.sqrt(dx * dx + dy * dy);
+      let t0 = 0;
+      let t1 = 1;
+      let inside = true;
+      for (let side = 0; side < 4 && inside; side++) {
+        const p = side === 0 ? -dx : side === 1 ? dx : side === 2 ? -dy : dy;
+        const q =
+          side === 0
+            ? ax - clip[0]
+            : side === 1
+              ? clip[2] - ax
+              : side === 2
+                ? ay - clip[1]
+                : clip[3] - ay;
+        if (p === 0) {
+          if (q < 0) inside = false;
+          continue;
+        }
+        const t = q / p;
+        if (p < 0) {
+          if (t > t1) inside = false;
+          else if (t > t0) t0 = t;
+        } else if (t < t0) inside = false;
+        else if (t < t1) t1 = t;
+      }
+      if (!inside) {
+        if (open) this.end(2);
+        open = false;
+        along += length;
+        continue;
+      }
+      if (!open || t0 > 0) {
+        if (open) this.end(2);
+        this.begin(LINE, along + t0 * length);
+        this.push(ax + dx * t0, ay + dy * t0);
+        open = true;
+      }
+      this.push(ax + dx * t1, ay + dy * t1);
+      if (t1 < 1) {
+        this.end(2);
+        open = false;
+      }
+      along += length;
+    }
+    if (open) this.end(2);
+    return along - along0;
   }
 
   private within(xy: Float64Array, n: number, clip: Rect2) {
@@ -465,16 +793,17 @@ export class MapPixelPaths {
     return true;
   }
 
-  private cutHalf(which: number, points: number) {
-    if (this.cut[which].length < 2 * points)
-      this.cut[which] = new Float64Array(2 * points + 256);
-    return this.cut[which];
-  }
-
-  private copyRun(xy: Float64Array, n: number, kind: number, along: number) {
+  private copyRun(
+    xy: Float64Array,
+    edges: Uint8Array,
+    n: number,
+    kind: number,
+    along: number,
+  ) {
     this.begin(kind, along);
     this.reserve(n);
     this.xy.set(xy.subarray(0, 2 * n), 2 * this.points);
+    this.edges.set(edges.subarray(0, n), this.points);
     this.points += n;
     this.end(kind === RING ? 3 : 2);
   }
@@ -502,16 +831,19 @@ export class MapPixelPaths {
     this.reserve(1);
     this.xy[2 * this.points] = x;
     this.xy[2 * this.points + 1] = y;
+    this.edges[this.points] = 0;
     this.points++;
   }
 
   private reserve(n: number) {
-    if (2 * (this.points + n) <= this.xy.length) return;
-    const xy = new Float64Array(
-      Math.max(2 * this.xy.length, 2 * (this.points + n)),
-    );
+    if (this.points + n <= this.edges.length) return;
+    const size = Math.max(2 * this.edges.length, this.points + n);
+    const xy = new Float64Array(2 * size);
     xy.set(this.xy.subarray(0, 2 * this.points));
     this.xy = xy;
+    const edges = new Uint8Array(size);
+    edges.set(this.edges.subarray(0, this.points));
+    this.edges = edges;
   }
 
   // The open run ended: kept with at least `least` points, else its points let go.
@@ -569,6 +901,46 @@ export function strokeMapOutline(
 }
 
 /**
+ * Outline the rings of runs `first` to `first + count` of `paths` as {@link strokeMapOutline}
+ * does, their edges along a cut (`MapPixelPaths.edges`: the map's edge, where a polygon across
+ * it is cut in two) left out; an outline within or round them still clipped by the rings whole.
+ *
+ * @group Layers
+ */
+export function strokeMapRings(
+  ctx: CanvasRenderingContext2D,
+  paths: MapPixelPaths,
+  first: number,
+  count: number,
+  color: string,
+  opacity: number,
+  width: number,
+  align: 'inside' | 'center' | 'outside',
+) {
+  const cuts = paths.hasCuts(first, count);
+  ctx.beginPath();
+  paths.trace(ctx, first, count, cuts && align === 'center');
+  if (!cuts || align === 'center') {
+    strokeMapOutline(ctx, color, opacity, width, align);
+    return;
+  }
+  ctx.save();
+  if (align === 'outside')
+    ctx.rect(-MAP_FAR, -MAP_FAR, 2 * MAP_FAR, 2 * MAP_FAR);
+  ctx.clip('evenodd');
+  ctx.beginPath();
+  paths.trace(ctx, first, count, true);
+  ctx.globalAlpha = opacity;
+  ctx.strokeStyle = color;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.setLineDash(NO_DASH);
+  ctx.lineWidth = 2 * width;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
  * A pattern's period on the map at a scale, as the scene's patterns and dashes take it: the
  * largest power of two of the map's units no longer than `pixels` at `perPixel` units a pixel, so
  * it stays put as the map moves, and how far it is to the next one up (0 to 1). Draw every other
@@ -602,9 +974,12 @@ const PERIOD: Vec2 = [0, 0];
 
 /**
  * Paint `pattern` over the region clipped on `ctx`, in the box `[x0, y0, x1, y1]` (pixels), laid
- * on the map: in its plane's east and north (the scene's X and -Z in its own map), so it stays put
- * as the map pans, its spacing a power of two of the map's units within a factor of two of
- * `pattern.spacing`, the next one up faded in as it zooms (as geo-vector-sample.glsl lays it).
+ * on the map from `origin`, the pixel of a point of the Earth the pattern is laid from (a node of
+ * its lattice: the scene's origin, say), in the view's plane's east and north (the scene's X and
+ * -Z in its own map) — so it stays put as the map pans: exactly in the scene's map and Web
+ * Mercator, about `origin` in another projection — its spacing a power of two of the map's units
+ * within a factor of two of `pattern.spacing`, the next one up faded in as it zooms (as
+ * geo-vector-sample.glsl lays it).
  *
  * @group Layers
  */
@@ -614,6 +989,7 @@ export function paintMapPattern(
   box: Rect2,
   pattern: MapPatternPaint,
   alpha: number,
+  origin: Vec2,
 ) {
   const [x0, y0, x1, y1] = box;
   if (!(x1 > x0 && y1 > y0) || pattern.spacing <= 0 || pattern.width <= 0)
@@ -621,13 +997,10 @@ export function paintMapPattern(
   const projected = view.projected;
   const step = view.metresPerPixel * (projected?.scale ?? 1);
   const [ux, uz] = view.up;
-  const centre = projected?.center ?? view.center;
-  // The pattern's place at the map's middle, east and north; a pixel's offset from the middle
-  // takes it by `step` times N = [[-uz, -ux], [-ux, uz]] (its own inverse).
-  const qe = centre[0];
-  const qn = -centre[1];
-  const mx = view.size[0] / 2;
-  const my = view.size[1] / 2;
+  // The pattern's place is 0 at `origin`; a pixel's offset from it takes it by `step` times
+  // N = [[-uz, -ux], [-ux, uz]] (its own inverse), east and north.
+  const ox = origin[0];
+  const oy = origin[1];
   const cx = (x0 + x1) / 2;
   const cy = (y0 + y1) / 2;
   const w = x1 - x0;
@@ -637,22 +1010,7 @@ export function paintMapPattern(
   ctx.lineWidth = pattern.width;
   ctx.lineJoin = 'miter';
   if (pattern.kind === 'dots') {
-    paintMapDots(
-      ctx,
-      pattern,
-      alpha,
-      step,
-      ux,
-      uz,
-      qe,
-      qn,
-      mx,
-      my,
-      cx,
-      cy,
-      w,
-      h,
-    );
+    paintMapDots(ctx, pattern, alpha, step, ux, uz, ox, oy, cx, cy, w, h);
     return;
   }
   ctx.lineCap = 'butt';
@@ -685,7 +1043,7 @@ export function paintMapPattern(
       const g2 = gx * gx + gy * gy;
       if (!(g2 > 0)) continue;
       const g = Math.sqrt(g2);
-      const at = e * qe + n * qn + gx * (cx - mx) + gy * (cy - my);
+      const at = gx * (cx - ox) + gy * (cy - oy);
       const half = (Math.abs(gx) * w + Math.abs(gy) * h) / 2;
       const first = Math.ceil((at - half) / period);
       const last = Math.floor((at + half) / period);
@@ -716,27 +1074,21 @@ function paintMapDots(
   step: number,
   ux: number,
   uz: number,
-  qe: number,
-  qn: number,
-  mx: number,
-  my: number,
+  ox: number,
+  oy: number,
   cx: number,
   cy: number,
   w: number,
   h: number,
 ) {
   const turned = (pattern.angle & 1) === 1;
-  // B = step T N: the lattice's place's change by a pixel, each way.
+  // B = step T N: the lattice's place's change by a pixel, each way; 0 at `ox`, `oy`.
   let b00 = -uz;
   let b01 = -ux;
   let b10 = -ux;
   let b11 = uz;
-  let we = qe;
-  let wn = qn;
-  if (turned) {
+  if (turned)
     [b00, b01, b10, b11] = [b00 + b10, b01 + b11, b00 - b10, b01 - b11];
-    [we, wn] = [qe + qn, qe - qn];
-  }
   b00 *= step;
   b01 *= step;
   b10 *= step;
@@ -750,8 +1102,8 @@ function paintMapDots(
     PERIOD,
   );
   // The lattice's place at the box's middle, and how far it reaches either way across the box.
-  const a = we + b00 * (cx - mx) + b01 * (cy - my);
-  const b = wn + b10 * (cx - mx) + b11 * (cy - my);
+  const a = b00 * (cx - ox) + b01 * (cy - oy);
+  const b = b10 * (cx - ox) + b11 * (cy - oy);
   const halfA = (Math.abs(b00) * w + Math.abs(b01) * h) / 2;
   const halfB = (Math.abs(b10) * w + Math.abs(b11) * h) / 2;
   const firstA = Math.floor((a - halfA) / period) - 1;
@@ -785,11 +1137,11 @@ function paintMapDots(
       // The row's first dot: on an even column for the first set, odd for the second.
       let col = firstA;
       if (set < 2 && (Math.abs(col) % 2 === 1) !== (set === 1)) col++;
-      const da = col * period - we;
-      const db = row * period - wn;
-      // B⁻¹ (da, db), from the map's middle.
-      const px = mx + (b11 * da - b01 * db) / det;
-      const py = my + (-b10 * da + b00 * db) / det;
+      const da = col * period;
+      const db = row * period;
+      // B⁻¹ (da, db), from the origin.
+      const px = ox + (b11 * da - b01 * db) / det;
+      const py = oy + (-b10 * da + b00 * db) / det;
       const dots = Math.floor((lastA - col) / every);
       ctx.moveTo(px, py);
       ctx.lineTo(
@@ -969,7 +1321,8 @@ export function mapPointShapeDistance(
 ): number {
   // Up the screen, as the shader has it.
   const up = -y;
-  if (shape === 'square') return boxDistance(x, up, 0.85 * radius, 0.85 * radius);
+  if (shape === 'square')
+    return boxDistance(x, up, 0.85 * radius, 0.85 * radius);
   if (shape === 'diamond')
     return (Math.abs(x) + Math.abs(up) - radius) * Math.SQRT1_2;
   if (shape === 'triangle') {
@@ -984,7 +1337,10 @@ export function mapPointShapeDistance(
   }
   if (shape === 'cross') {
     const arm = 0.3 * radius;
-    return Math.min(boxDistance(x, up, radius, arm), boxDistance(x, up, arm, radius));
+    return Math.min(
+      boxDistance(x, up, radius, arm),
+      boxDistance(x, up, arm, radius),
+    );
   }
   return Math.hypot(x, y) - radius;
 }

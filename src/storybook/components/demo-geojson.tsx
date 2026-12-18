@@ -127,7 +127,7 @@ export function pointerHandlers(
   };
 }
 
-// The name of the feature under the pointer.
+// The name of the feature under the pointer: white on dark, wherever it is placed.
 export const PointedLabel = () => {
   const pointed = usePointed(state => state.pointed);
   if (!pointed) return null;
@@ -136,6 +136,8 @@ export const PointedLabel = () => {
       style={{
         padding: '4px 8px',
         background: 'rgba(0, 0, 0, 0.6)',
+        color: '#ffffff',
+        fontFamily: 'verdana, sans-serif',
         borderRadius: 4,
         fontSize: 12,
       }}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { mapViewGeoLine } from '../src/sdk/layers/map-draw';
+import { geoMapView } from '../src/components/Html/GeoMap/geo-map-view';
+import { mapViewGeoLine, mapViewGeoPixel } from '../src/sdk/layers/map-draw';
 import {
   MapPixelPaths,
   mapPointDepth,
@@ -11,7 +12,7 @@ import {
   type MapPointPaint,
   type MapPointShape,
 } from '../src/sdk/layers/map-vector';
-import type { MapView } from '../src/sdk/projection/map-view';
+import { mapViewToPixel, type MapView } from '../src/sdk/projection/map-view';
 import { GEO_TILE_ROOT_SPAN } from '../src/sdk/tiles/geo-tile-keys';
 import type { Vec2 } from '../src/sdk/types/common';
 import {
@@ -253,6 +254,122 @@ describe('hit tests', () => {
   });
 });
 
+describe('the map’s edge', () => {
+  // A Web Mercator map of the whole world about 0°, 400 pixels across: its edge at ±180°.
+  const toLonLat = (x: number, z: number): Vec2 => [x / 1e5, -z / 1e5];
+  const world = geoMapView({
+    lonLat: [0, 0],
+    extent: 4e7,
+    size: [400, 400],
+    rotation: 0,
+    upScene: null,
+    kind: 'web-mercator',
+    toLonLat,
+    toXZ,
+    lambertParallels: null,
+  });
+  const wide: Rect2 = [-16, -16, 416, 416];
+  const east = mapViewGeoPixel(world, [180 - 1e-6, 0], [0, 0])[0];
+  const west = mapViewGeoPixel(world, [-180, 0], [0, 0])[0];
+  const of = (lonLat: Vec2[]) => ({
+    lonLat,
+    xz: lonLat.map(([lon, lat]) => toXZ(lon, lat)),
+  });
+  // The longest edge of each run, in pixels.
+  const longest = (paths: MapPixelPaths) =>
+    runsOf(paths).map(({ points, kind }) => {
+      let most = 0;
+      const n = points.length;
+      for (let k = 0; k < (kind === 1 ? n : n - 1); k++) {
+        const [a, b] = [points[k], points[(k + 1) % n]];
+        most = Math.max(most, Math.hypot(b[0] - a[0], b[1] - a[1]));
+      }
+      return most;
+    });
+
+  it('cuts a ring across it in two, each part on its side, closed along it', () => {
+    const ring = of([
+      [170, 0],
+      [-170, 0],
+      [-170, 10],
+      [170, 10],
+      [170, 0],
+    ]);
+    const paths = new MapPixelPaths();
+    paths.addRing(world, ring.lonLat, ring.xz, wide);
+    const runs = runsOf(paths);
+    expect(runs).toHaveLength(2);
+    for (const most of longest(paths)) expect(most).toBeLessThan(20);
+    const xs = runs.map(({ points }) => points.map(([x]) => x));
+    // Its east part against the east edge, its west part against the west.
+    expect(Math.max(...xs[0])).toBeCloseTo(east, 3);
+    expect(Math.min(...xs[1])).toBeCloseTo(west, 3);
+    expect(Math.min(...xs[0])).toBeGreaterThan(east - 20);
+    expect(Math.max(...xs[1])).toBeLessThan(west + 20);
+    // Filled whole, outlined but for the cut: its edge along the map's edge marked.
+    expect(paths.hasCuts(0, 2)).toBe(true);
+    const [x, y] = [east - 0.5, runs[0].points[0][1] - 5];
+    expect(paths.contains(0, 2, x, y)).toBe(true);
+    expect(paths.distanceTo(0, 2, x, y)).toBeLessThan(1);
+    expect(paths.distanceTo(0, 2, x, y, true)).toBeGreaterThan(4);
+  });
+
+  it('cuts a line across it into a run each side, its dashes going on', () => {
+    const line = of([
+      [170, 5],
+      [-170, 5],
+    ]);
+    const paths = new MapPixelPaths();
+    paths.addLine(world, line.lonLat, line.xz, wide);
+    const runs = runsOf(paths);
+    expect(runs).toHaveLength(2);
+    expect(runs[0].points[1][0]).toBeCloseTo(east, 3);
+    expect(runs[1].points[0][0]).toBeCloseTo(west, 3);
+    const first = Math.hypot(
+      runs[0].points[1][0] - runs[0].points[0][0],
+      runs[0].points[1][1] - runs[0].points[0][1],
+    );
+    expect(runs[1].along).toBeCloseTo(first, 6);
+    expect(paths.hasCuts(0, 2)).toBe(false);
+  });
+
+  it('closes a ring round a pole over it, cut at the edge', () => {
+    const ring = of([
+      [-180, -70],
+      [-90, -70],
+      [0, -70],
+      [90, -70],
+      [180, -70],
+    ]);
+    const paths = new MapPixelPaths();
+    paths.addRing(world, ring.lonLat, ring.xz, wide);
+    expect(paths.count).toBe(1);
+    // South of -70 inside, north of it not; its own edge along -70 only, not the cut.
+    const at = (lon: number, lat: number) =>
+      mapViewGeoPixel(world, [lon, lat], [0, 0]);
+    const [sx, sy] = at(30, -80);
+    const [nx, ny] = at(30, -60);
+    expect(paths.contains(0, 1, sx, sy)).toBe(true);
+    expect(paths.contains(0, 1, nx, ny)).toBe(false);
+    const [ex, ey] = at(179.5, -80);
+    expect(paths.distanceTo(0, 1, ex, ey)).toBeLessThan(2);
+    expect(paths.distanceTo(0, 1, ex, ey, true)).toBeGreaterThan(10);
+  });
+
+  it('leaves a ring within the edge as it is', () => {
+    const ring = of([
+      [10, 0],
+      [20, 0],
+      [20, 10],
+      [10, 0],
+    ]);
+    const paths = new MapPixelPaths();
+    paths.addRing(world, ring.lonLat, ring.xz, wide);
+    expect(paths.count).toBe(1);
+    expect(paths.hasCuts(0, 1)).toBe(false);
+  });
+});
+
 describe('point shapes', () => {
   // The corners or circle traced, y up.
   function traced(shape: MapPointShape, radius: number, inset: number) {
@@ -307,7 +424,11 @@ describe('mapPointDepth', () => {
 
 describe('paintMapPattern', () => {
   // The lines or dots' rows a pattern draws, and each stroke's opacity.
-  function painted(at: MapView, pattern: MapPatternPaint) {
+  function painted(
+    at: MapView,
+    pattern: MapPatternPaint,
+    origin = mapViewToPixel(at, 0, 0),
+  ) {
     const strokes: { alpha: number; lines: [Vec2, Vec2][] }[] = [];
     let lines: [Vec2, Vec2][] = [];
     let from: Vec2 = [0, 0];
@@ -329,6 +450,7 @@ describe('paintMapPattern', () => {
       [0, 0, at.size[0], at.size[1]],
       pattern,
       1,
+      origin,
     );
     return strokes;
   }
@@ -365,6 +487,45 @@ describe('paintMapPattern', () => {
     const moved = before.map(y => y + 37).filter(y => y >= 0 && y <= 200);
     for (const y of moved)
       expect(Math.min(...panned.map(p => Math.abs(p - y)))).toBeLessThan(1e-6);
+  });
+
+  it('stays put as a Web Mercator map pans, its plane following the middle', () => {
+    // Lines along north, laid from the scene's origin (0°, 0°): as the map pans east, they move
+    // with the ground, though the plane's meridian follows the map's middle.
+    const toLonLat = (x: number, z: number): Vec2 => [x / 1e5, -z / 1e5];
+    const at = (lon: number) =>
+      geoMapView({
+        lonLat: [lon, 60],
+        extent: 3e6,
+        size: [200, 200],
+        rotation: 0,
+        upScene: null,
+        kind: 'web-mercator',
+        toLonLat,
+        toXZ,
+        lambertParallels: null,
+      });
+    const columns = (map: MapView) => {
+      const origin = mapViewGeoPixel(map, [0, 0], [0, 0]);
+      const xs = painted(map, { ...hatch, angle: 2 }, origin)[0].lines.map(
+        ([a, b]) => (a[0] + b[0]) / 2,
+      );
+      return { xs, origin };
+    };
+    const before = columns(at(10));
+    const after = columns(at(13));
+    const shift = after.origin[0] - before.origin[0];
+    expect(Math.abs(shift)).toBeGreaterThan(5);
+    let worst = 0;
+    for (const x of before.xs) {
+      const moved = x + shift;
+      if (moved < 10 || moved > 190) continue;
+      worst = Math.max(
+        worst,
+        Math.min(...after.xs.map(a => Math.abs(a - moved))),
+      );
+    }
+    expect(worst).toBeLessThan(1e-6);
   });
 
   it('fades the lines between out as the spacing doubles', () => {

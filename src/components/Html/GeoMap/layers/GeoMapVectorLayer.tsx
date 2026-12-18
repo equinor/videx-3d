@@ -8,6 +8,7 @@ import type { GeoFeature } from '../../../../sdk/layers/geo-features';
 import { layerExtentVisibilityAt } from '../../../../sdk/layers/layer-visibility';
 import {
   lonLatBoxesMeet,
+  mapViewGeoPixel,
   mapViewLonLatBox,
 } from '../../../../sdk/layers/map-draw';
 import {
@@ -17,12 +18,13 @@ import {
   paintMapLine,
   paintMapPattern,
   paintMapPoints,
-  strokeMapOutline,
+  strokeMapRings,
   type MapLinePaint,
   type MapPointPaint,
   type MapPolygonPaint,
 } from '../../../../sdk/layers/map-vector';
 import { geoPointLevels } from '../../../../sdk/layers/vector-cells';
+import type { Vec2 } from '../../../../sdk/types/common';
 import type { Rect2 } from '../../../../sdk/utils/clip-2d';
 import type {
   GeoLineStyle,
@@ -188,6 +190,8 @@ type Kept<P> = {
 // Pixels past what it draws a line or a point is hit by the pointer, as the scene's layer.
 const PICK_SLACK = 3;
 const ALIGNS = { inside: 0, center: 1, outside: 2 } as const;
+// The scene's origin, in X/Z.
+const ORIGIN: Vec2 = [0, 0];
 
 // The highlighted feature's paint, made once for its paint and colour: one feature at a time.
 type Lit = { from: unknown; color: string; to: unknown };
@@ -357,6 +361,15 @@ export const GeoMapVectorLayer = <P,>({
     }),
     [],
   );
+  // The scene's origin, where the patterns are laid from, and its pixel in the last drawing.
+  const origin = useMemo(
+    () => ({
+      toLonLat: null as GeoMapState['toLonLat'] | null,
+      lonLat: [0, 0] as Vec2,
+      pixel: [0, 0] as Vec2,
+    }),
+    [],
+  );
 
   const draw = useCallback<GeoMapCanvasDraw>(
     (ctx, state) => {
@@ -371,7 +384,9 @@ export const GeoMapVectorLayer = <P,>({
           state.heightPerExtent,
         ) * opacity;
       if (shown <= 0) return;
-      const { view } = state;
+      // About the map's middle, as the relief is: in a projection of the whole world, what lies
+      // across the map's edge cut there (`MapPixelPaths`).
+      const view = state.worldView;
       const [width, height] = view.size;
       const items = prepared(state.toXZ);
       kept.items = items;
@@ -383,6 +398,8 @@ export const GeoMapVectorLayer = <P,>({
       const depth = thinned ? mapPointDepth(view.metresPerPixel) : 0;
       const litIndex = lit.current.index;
       const litColor = lit.current.color;
+      // Where the patterns are laid from: the scene's origin, found once a drawing that has one.
+      let anchored = false;
 
       // Each feature in view, in pixels, cut to the map, and the box round it.
       for (let i = 0; i < items.length; i++) {
@@ -435,18 +452,28 @@ export const GeoMapVectorLayer = <P,>({
             ctx.fill('evenodd');
           }
           if (pattern && pattern.opacity > 0) {
+            if (!anchored) {
+              anchored = true;
+              if (origin.toLonLat !== state.toLonLat) {
+                origin.toLonLat = state.toLonLat;
+                origin.lonLat = state.toLonLat(0, 0);
+              }
+              const [x, y] = mapViewGeoPixel(view, origin.lonLat, ORIGIN);
+              origin.pixel[0] = x;
+              origin.pixel[1] = y;
+            }
             box[0] = Math.max(bounds[4 * i], 0);
             box[1] = Math.max(bounds[4 * i + 1], 0);
             box[2] = Math.min(bounds[4 * i + 2], width);
             box[3] = Math.min(bounds[4 * i + 3], height);
             ctx.save();
             ctx.clip('evenodd');
-            paintMapPattern(ctx, view, box, pattern, shown);
+            paintMapPattern(ctx, view, box, pattern, shown, origin.pixel);
             ctx.restore();
           }
         }
 
-      // Their outlines over every fill.
+      // Their outlines over every fill, none along a cut at the map's edge.
       if (polygons)
         for (let i = 0; i < items.length; i++) {
           const n = count[i];
@@ -456,10 +483,11 @@ export const GeoMapVectorLayer = <P,>({
           if (feature.index === litIndex)
             paint = litPaint(litPaints.polygon, paint, litColor, litPolygon);
           if (paint.strokeOpacity <= 0 || paint.strokeWidth <= 0) continue;
-          ctx.beginPath();
-          paths.trace(ctx, first[i], n);
-          strokeMapOutline(
+          strokeMapRings(
             ctx,
+            paths,
+            first[i],
+            n,
             paint.stroke,
             paint.strokeOpacity * shown,
             paint.strokeWidth,
@@ -502,6 +530,7 @@ export const GeoMapVectorLayer = <P,>({
       prepared,
       thinned,
       litPaints,
+      origin,
       polygons,
       lines,
       points,
@@ -549,7 +578,8 @@ export const GeoMapVectorLayer = <P,>({
         const width = paint.strokeWidth;
         if (paint.strokeOpacity <= 0 || width <= 0) continue;
         if (off(bounds, i, x, y, width + 0.5)) continue;
-        const d = paths.distanceTo(first[i], n, x, y);
+        // Its own edges: none along a cut at the map's edge.
+        const d = paths.distanceTo(first[i], n, x, y, true);
         if (d > width + 0.5) continue;
         // On its outline (its soft edges counted): from its outer side inwards.
         const pixels = paths.contains(first[i], n, x, y) ? d : -d;

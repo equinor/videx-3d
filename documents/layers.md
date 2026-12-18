@@ -1113,7 +1113,7 @@ polygon); `layerVisibilityAt`, `layerShownAt` (see [When a layer is drawn](#when
 (`sdk/layers/map-draw.ts`: `traceMapPixels`, `mapPathData`, `mapViewGeoLine`,
 `mapViewLonLatBox`, `lonLatBoxesMeet`, `paintMapPath`, `drawMapLabel`, `MapLabelSpacer`;
 `sdk/layers/map-vector.ts`: `MapPixelPaths`, `paintMapLine`, `paintMapPoints`, `paintMapPattern`,
-`strokeMapOutline`, `mapPointDepth`);
+`strokeMapOutline`, `strokeMapRings`, `mapPointDepth`);
 `advanceTrack`, `courseToHeading`, `knots`; `globeUprightMatrix` (what is drawn flat about a
 point, stood upright on the globe there, through no map); `buildVectorCells`,
 `packGeoShapes`, `geoShapesKey` (polygons per pixel); `geoDistance`, `greatCircleSteps`, `joinNearestEnd`, `simplifyGeoLine`
