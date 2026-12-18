@@ -305,6 +305,63 @@ export class MapPixelPaths {
     }
   }
 
+  /**
+   * The least distance, in pixels, from `x`, `y` to the edges of runs `first` to `first + count`
+   * (a ring's closing edge too); points aside. Infinity for none.
+   */
+  distanceTo(first: number, count: number, x: number, y: number): number {
+    const { runs, xy } = this;
+    let least2 = Infinity;
+    for (let r = first; r < first + count; r++) {
+      const kind = runs[3 * r + 2];
+      if (kind === POINTS) continue;
+      const start = runs[3 * r];
+      const n = runs[3 * r + 1];
+      const edges = kind === RING ? n : n - 1;
+      for (let e = 0; e < edges; e++) {
+        const a = start + e;
+        const b = start + ((e + 1) % n);
+        const ax = xy[2 * a];
+        const ay = xy[2 * a + 1];
+        const dx = xy[2 * b] - ax;
+        const dy = xy[2 * b + 1] - ay;
+        const length2 = dx * dx + dy * dy;
+        const t =
+          length2 > 0
+            ? Math.min(
+                Math.max(((x - ax) * dx + (y - ay) * dy) / length2, 0),
+                1,
+              )
+            : 0;
+        const ex = ax + t * dx - x;
+        const ey = ay + t * dy - y;
+        const d2 = ex * ex + ey * ey;
+        if (d2 < least2) least2 = d2;
+      }
+    }
+    return Math.sqrt(least2);
+  }
+
+  /** Whether `x`, `y` lies inside the rings of runs `first` to `first + count`, by the even-odd rule. */
+  contains(first: number, count: number, x: number, y: number): boolean {
+    const { runs, xy } = this;
+    let inside = false;
+    for (let r = first; r < first + count; r++) {
+      if (runs[3 * r + 2] !== RING) continue;
+      const start = runs[3 * r];
+      const n = runs[3 * r + 1];
+      for (let e = 0, p = n - 1; e < n; p = e++) {
+        const ay = xy[2 * (start + e) + 1];
+        const by = xy[2 * (start + p) + 1];
+        if (ay > y === by > y) continue;
+        const ax = xy[2 * (start + e)];
+        const bx = xy[2 * (start + p)];
+        if (x < ax + ((y - ay) * (bx - ax)) / (by - ay)) inside = !inside;
+      }
+    }
+    return inside;
+  }
+
   /** The box round runs `first` to `first + count`, `[minX, minY, maxX, maxY]`, into `out`. */
   boundsInto(first: number, count: number, out: Rect2): Rect2 {
     let x0 = Infinity;
@@ -895,6 +952,89 @@ function corners(codes: readonly number[], r: number, a: number): number {
     SHAPE[i] = cross ? Math.sign(c) * (Math.abs(c) === 1 ? r : a) : c * r;
   }
   return codes.length / 2;
+}
+
+/**
+ * The distance, in pixels, from `x`, `y` (from a point's middle; `y` down the screen) to its
+ * upright `shape` of `radius` (a square's side's middle, a triangle's corners), signed, negative
+ * inside: geo-vector-sample.glsl's geoVectorShape.
+ *
+ * @group Layers
+ */
+export function mapPointShapeDistance(
+  shape: MapPointShape,
+  x: number,
+  y: number,
+  radius: number,
+): number {
+  // Up the screen, as the shader has it.
+  const up = -y;
+  if (shape === 'square') return boxDistance(x, up, 0.85 * radius, 0.85 * radius);
+  if (shape === 'diamond')
+    return (Math.abs(x) + Math.abs(up) - radius) * Math.SQRT1_2;
+  if (shape === 'triangle') {
+    // Equilateral, pointing up, `radius` from its middle to its corners (Quilez's distance).
+    const k = Math.sqrt(3);
+    const r = (radius * k) / 2;
+    let px = Math.abs(x) - r;
+    let py = up + r / k;
+    if (px + k * py > 0) [px, py] = [(px - k * py) / 2, (-k * px - py) / 2];
+    px -= Math.min(Math.max(px, -2 * r), 0);
+    return -Math.hypot(px, py) * Math.sign(py);
+  }
+  if (shape === 'cross') {
+    const arm = 0.3 * radius;
+    return Math.min(boxDistance(x, up, radius, arm), boxDistance(x, up, arm, radius));
+  }
+  return Math.hypot(x, y) - radius;
+}
+
+// The distance from `x`, `y` to a box `sx`, `sy` either way of its middle, signed.
+function boxDistance(x: number, y: number, sx: number, sy: number) {
+  const dx = Math.abs(x) - sx;
+  const dy = Math.abs(y) - sy;
+  return (
+    Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0)
+  );
+}
+
+/**
+ * Whether one of the points of runs `first` to `first + count`, painted as `paint`, is drawn
+ * within `slack` pixels of `x`, `y` (its outline counted).
+ *
+ * @group Layers
+ */
+export function mapPointsHit(
+  paths: MapPixelPaths,
+  first: number,
+  count: number,
+  paint: MapPointPaint,
+  x: number,
+  y: number,
+  slack: number,
+): boolean {
+  const radius = paint.size + paint.outlineWidth;
+  if (radius <= 0) return false;
+  const cos = Math.cos(paint.rotation);
+  const sin = Math.sin(paint.rotation);
+  // The farthest a shape reaches from its middle: a square's corner, 0.85 √2 of its radius.
+  const reach = 1.21 * radius + slack;
+  const { runs, xy } = paths;
+  for (let r = first; r < first + count; r++) {
+    const start = runs[3 * r];
+    const end = start + runs[3 * r + 1];
+    for (let k = start; k < end; k++) {
+      const dx = x - xy[2 * k];
+      const dy = y - xy[2 * k + 1];
+      if (Math.abs(dx) > reach || Math.abs(dy) > reach) continue;
+      // Turned back by the shape's own turn, clockwise on the screen.
+      const sx = dx * cos + dy * sin;
+      const sy = -dx * sin + dy * cos;
+      if (mapPointShapeDistance(paint.shape, sx, sy, radius) <= slack)
+        return true;
+    }
+  }
+  return false;
 }
 
 /**

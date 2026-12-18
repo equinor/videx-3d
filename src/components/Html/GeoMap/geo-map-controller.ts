@@ -10,11 +10,14 @@ import {
 } from '../../../sdk/projection/map-view';
 import type { Vec2 } from '../../../sdk/types/common';
 import type { Rect2 } from '../../../sdk/utils/clip-2d';
+import type { KeysPressed } from '../../EventEmitter/EventEmitterContext';
 import {
   GeoMapStore,
   type GeoMapCameraState,
   type GeoMapCanvasDraw,
-  type GeoMapCanvasLayerHandle,
+  type GeoMapCanvasLayerAdded,
+  type GeoMapCanvasPointer,
+  type GeoMapCanvasPointerEvent,
   type GeoMapCanvasTier,
   type GeoMapState,
 } from './geo-map-context';
@@ -103,6 +106,7 @@ type CanvasLayer = {
   seq: number;
   draw: GeoMapCanvasDraw;
   animating: boolean;
+  pointer: GeoMapCanvasPointer | null;
 };
 
 type Gesture =
@@ -130,6 +134,11 @@ const WHEEL_IDLE_MS = 250;
 const MAX_PIXEL_RATIO = 2;
 // What a key's pan moves, of the map's size.
 const KEY_PAN = 0.125;
+// A click: a press let go within this many ms and pixels of where it began.
+const CLICK_MS = 300;
+const CLICK_PIXELS = 10;
+// The tiers, the one drawn on top first: what the pointer is tested against, in turn.
+const TIERS_DOWN: readonly GeoMapCanvasTier[] = ['live', 'features'];
 
 /**
  * The imperative half of a {@link GeoMap}: its canvases, its renderer, its view and the
@@ -189,6 +198,30 @@ export class GeoMapController {
 
   private readonly layers: CanvasLayer[] = [];
   private seq = 0;
+  // The pointer over the map, no button down, for the layers that answer it: where it is (null
+  // off the map or over its own items), its keys, and the layer and id it is over.
+  private hoverAt: Vec2 | null = null;
+  private lastAt: Vec2 = [0, 0];
+  private readonly keys: KeysPressed = {
+    altKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+  };
+  private hovered: CanvasLayer | null = null;
+  private hoveredId = -1;
+  private hoverRaf = 0;
+  private hoverMoved = false;
+  private hitLayer: CanvasLayer | null = null;
+  private hitId = -1;
+  // A press that is a click if let go soon, near where it began.
+  private press: {
+    pointerId: number;
+    x: number;
+    y: number;
+    at: number;
+  } | null = null;
+  // The map's own cursor, while the pointer is over something clicked.
+  private cursorWas: string | null = null;
   private reliefDirty = true;
   private paintDirty: Record<GeoMapCanvasTier, boolean> = {
     features: true,
@@ -431,8 +464,14 @@ export class GeoMapController {
     tier: GeoMapCanvasTier;
     order: number;
     draw: GeoMapCanvasDraw;
-  }): GeoMapCanvasLayerHandle {
-    const entry: CanvasLayer = { ...layer, seq: this.seq++, animating: false };
+    pointer?: GeoMapCanvasPointer | null;
+  }): GeoMapCanvasLayerAdded {
+    const entry: CanvasLayer = {
+      ...layer,
+      pointer: layer.pointer ?? null,
+      seq: this.seq++,
+      animating: false,
+    };
     this.layers.push(entry);
     this.layers.sort((a, b) => a.order - b.order || a.seq - b.seq);
     this.paintDirty[layer.tier] = true;
@@ -450,8 +489,15 @@ export class GeoMapController {
         const at = this.layers.indexOf(entry);
         if (at < 0) return;
         this.layers.splice(at, 1);
+        this.forget(entry);
         this.paintDirty[entry.tier] = true;
         this.schedule();
+      },
+      setPointer: pointer => {
+        entry.pointer = pointer;
+        if (!pointer) this.forget(entry);
+        else if (this.hovered === entry) this.setCursor(!!pointer.onClick);
+        this.hoverTo(this.hoverAt, false);
       },
     };
   }
@@ -460,19 +506,36 @@ export class GeoMapController {
 
   /** A press on the map: a pan begins, or with a second finger a pinch. */
   pointerDown(event: PointerEvent) {
+    // A click, if let go soon where it began: on the map itself, its own items aside.
+    const [x, y] = this.local(event);
+    this.press =
+      event.target === this.element && event.isPrimary && !this.pointers.size
+        ? { pointerId: event.pointerId, x, y, at: performance.now() }
+        : null;
     const o = this.options;
     if (!o?.pan || this.frozen || !this.drawn) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     // The map's own buttons are pressed, not the map.
     if ((event.target as Element | null)?.closest?.('button')) return;
     this.element.setPointerCapture(event.pointerId);
-    this.pointers.set(event.pointerId, this.local(event));
+    this.pointers.set(event.pointerId, [x, y]);
     this.beginGesture();
   }
 
   pointerMove(event: PointerEvent) {
+    const at = this.local(event);
+    this.keysOf(event);
+    const press = this.press;
+    if (
+      press?.pointerId === event.pointerId &&
+      Math.hypot(at[0] - press.x, at[1] - press.y) > CLICK_PIXELS
+    )
+      this.press = null;
+    // Over the map itself, no button down: what is under it, at the next frame.
+    if (event.buttons === 0 && !this.gesture)
+      this.hoverTo(event.target === this.element ? at : null, true);
     if (!this.pointers.has(event.pointerId)) return;
-    this.pointers.set(event.pointerId, this.local(event));
+    this.pointers.set(event.pointerId, at);
     const o = this.options;
     const g = this.gesture;
     if (!g || !o?.toLonLat) return;
@@ -502,6 +565,23 @@ export class GeoMapController {
   }
 
   pointerUp(event: PointerEvent) {
+    const press = this.press;
+    this.press = null;
+    if (
+      press?.pointerId === event.pointerId &&
+      event.type !== 'pointercancel' &&
+      performance.now() - press.at < CLICK_MS
+    ) {
+      const at = this.local(event);
+      if (Math.hypot(at[0] - press.x, at[1] - press.y) <= CLICK_PIXELS)
+        this.click(at, event);
+    }
+    // A mouse let go over the map: what is under it again, once the pan has ended.
+    if (event.pointerType !== 'touch')
+      this.hoverTo(
+        event.target === this.element ? this.local(event) : null,
+        false,
+      );
     if (!this.pointers.delete(event.pointerId)) return;
     if (this.element.hasPointerCapture(event.pointerId))
       this.element.releasePointerCapture(event.pointerId);
@@ -512,6 +592,12 @@ export class GeoMapController {
       if (this.anchor && this.extent === this.extentTarget) this.anchor = null;
     }
     this.schedule();
+  }
+
+  /** The pointer left the map: what it was over is left. */
+  pointerLeave(event: PointerEvent) {
+    this.keysOf(event);
+    this.hoverTo(null, false);
   }
 
   /** A double click: a step in about the pointer (with Shift, out). */
@@ -599,6 +685,9 @@ export class GeoMapController {
   dispose() {
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
+    if (this.hoverRaf) cancelAnimationFrame(this.hoverRaf);
+    this.hoverRaf = 0;
+    this.hovered = null;
     this.element.removeEventListener('wheel', this.onWheel);
     this.resize.disconnect();
     this.intersection?.disconnect();
@@ -663,6 +752,116 @@ export class GeoMapController {
   private local(event: { clientX: number; clientY: number }): Vec2 {
     const rect = this.element.getBoundingClientRect();
     return [event.clientX - rect.left, event.clientY - rect.top];
+  }
+
+  private keysOf(event: PointerEvent) {
+    this.keys.altKey = event.altKey;
+    this.keys.ctrlKey = event.ctrlKey;
+    this.keys.shiftKey = event.shiftKey;
+  }
+
+  // The pointer over the map at `at` (null off it): tested at the next frame. `moved`, told it
+  // moved over what it is on; else only told what it comes onto and leaves (the map drawn again
+  // under it).
+  private hoverTo(at: Vec2 | null, moved: boolean) {
+    this.hoverAt = at;
+    if (at) this.lastAt = at;
+    this.hoverMoved ||= moved;
+    if (!this.hoverRaf && (at || this.hovered))
+      this.hoverRaf = requestAnimationFrame(this.checkHover);
+  }
+
+  private readonly checkHover = () => {
+    this.hoverRaf = 0;
+    const moved = this.hoverMoved;
+    this.hoverMoved = false;
+    const at = this.hoverAt;
+    if (at && !this.gesture) this.hitAt(at);
+    else {
+      this.hitLayer = null;
+      this.hitId = -1;
+    }
+    const layer = this.hitLayer;
+    const id = this.hitId;
+    const was = this.hovered;
+    const wasId = this.hoveredId;
+    if (layer === was && id === wasId) {
+      if (layer && moved && at) layer.pointer?.onMove?.(id, this.eventAt(at));
+      return;
+    }
+    this.hovered = layer;
+    this.hoveredId = id;
+    if (was) was.pointer?.onLeave?.(wasId, this.eventAt(at ?? this.lastAt));
+    if (layer && at) layer.pointer?.onEnter?.(id, this.eventAt(at));
+    this.setCursor(!!layer?.pointer?.onClick);
+  };
+
+  // The topmost layer answering the pointer that drew something at `at`, and its id: into
+  // `hitLayer` and `hitId`.
+  private hitAt(at: Vec2) {
+    this.hitLayer = null;
+    this.hitId = -1;
+    for (const tier of TIERS_DOWN)
+      for (let i = this.layers.length - 1; i >= 0; i--) {
+        const layer = this.layers[i];
+        if (layer.tier !== tier || !layer.pointer) continue;
+        let id = -1;
+        try {
+          id = layer.pointer.hit(at[0], at[1]);
+        } catch (error) {
+          console.error(
+            'GeoMap: a canvas layer failed to answer the pointer',
+            error,
+          );
+        }
+        if (id >= 0) {
+          this.hitLayer = layer;
+          this.hitId = id;
+          return;
+        }
+      }
+  }
+
+  private click(at: Vec2, event: PointerEvent) {
+    this.keysOf(event);
+    this.hitAt(at);
+    const layer = this.hitLayer;
+    if (layer?.pointer?.onClick)
+      layer.pointer.onClick(this.hitId, this.eventAt(at, event.button));
+  }
+
+  // A layer gone, or answering the pointer no more: what it was under the pointer forgotten.
+  private forget(layer: CanvasLayer) {
+    if (this.hovered !== layer) return;
+    this.hovered = null;
+    this.hoveredId = -1;
+    this.setCursor(false);
+  }
+
+  // A hand over what is clicked; the map's own cursor elsewhere.
+  private setCursor(clickable: boolean) {
+    const style = this.element.style;
+    if (clickable && this.cursorWas === null) {
+      this.cursorWas = style.cursor;
+      style.cursor = 'pointer';
+    } else if (!clickable && this.cursorWas !== null) {
+      style.cursor = this.cursorWas;
+      this.cursorWas = null;
+    }
+  }
+
+  private eventAt(at: Vec2, button?: number): GeoMapCanvasPointerEvent {
+    const toLonLat = this.options?.toLonLat;
+    return {
+      pixel: [at[0], at[1]],
+      lonLat:
+        this.drawn && toLonLat
+          ? mapViewLonLatAt(this.drawn, at[0], at[1], toLonLat)
+          : [NaN, NaN],
+      keys: { ...this.keys },
+      button,
+      domElement: this.element,
+    };
   }
 
   private beginGesture() {
@@ -880,8 +1079,11 @@ export class GeoMapController {
     }
     this.reliefDirty = false;
     this.stateNow = null;
+    const painted = this.paintDirty.features || this.paintDirty.live;
     if (this.paintDirty.features) this.paint('features', o);
     if (this.paintDirty.live) this.paint('live', o);
+    // Drawn again under a pointer held still: what it is over now.
+    if (painted && this.hoverAt) this.hoverTo(this.hoverAt, false);
     if (this.notify) {
       this.notify = false;
       this.store.set(this.state(o));

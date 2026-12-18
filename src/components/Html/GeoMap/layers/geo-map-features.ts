@@ -12,6 +12,7 @@ import {
 } from '../../../../sdk/layers/geo-features';
 import type { LayerExtentVisibility } from '../../../../sdk/layers/layer-visibility';
 import type { Vec2 } from '../../../../sdk/types/common';
+import type { GeoFeaturePointerEvent } from '../../../Layers/GeoVectorLayer';
 
 /** The kinds of geometry a map layer of features draws. */
 export type GeoMapFeatureKind = 'polygon' | 'line' | 'point';
@@ -135,4 +136,45 @@ export type GeoMapLayerOptions<P> = LayerExtentVisibility & {
   filter?: (feature: GeoFeature<P>) => boolean;
   /** among the map's canvas layers: lower is drawn first. Default 0 */
   order?: number;
+};
+
+/**
+ * A pointer event on a map twin's feature: a `GeoFeaturePointerEvent`, so a handler taking one
+ * serves the scene's layer too, and where on the map it is.
+ *
+ * @group Components
+ */
+export type GeoMapPointerEvent = GeoFeaturePointerEvent & {
+  /** the feature's `index` (its place in a GeoJSON collection) */
+  instanceIndex: number;
+  /** the longitude and latitude under the pointer */
+  lonLat: Vec2;
+  /** CSS pixels from the map's top left */
+  pixel: Vec2;
+};
+
+/**
+ * How a vector layer's map twin (`GeoMapPolygons`, `GeoMapLines`, `GeoMapPoints`,
+ * `GeoMapJsonLayer`, `GeoMapTubes`) answers the pointer and shows a feature highlighted, as its
+ * scene layer does (`GeoFeatureInteraction`): what is under the pointer is what is drawn on top
+ * there, a line or a point (hit 3 pixels past it) over a polygon's outline, an outline over a
+ * fill, the later feature over the earlier; the topmost of the map's layers that answer it. Only
+ * a layer with a handler takes part. Tested on the map's canvas from what it drew last, at most
+ * once a frame as the pointer moves; a click is a press let go within 300 ms and 10 pixels.
+ *
+ * @group Components
+ */
+export type GeoMapFeatureInteraction = {
+  onPointerEnter?: (event: GeoMapPointerEvent) => void;
+  onPointerLeave?: (event: GeoMapPointerEvent) => void;
+  onPointerMove?: (event: GeoMapPointerEvent) => void;
+  /** with one, the cursor over a feature is a hand */
+  onPointerClick?: (event: GeoMapPointerEvent) => void;
+  /**
+   * the feature drawn highlighted, by its `index`: its outline, line or point in
+   * `highlightColor`, its fill tinted with it. Default none
+   */
+  highlight?: number | null;
+  /** Default '#ffffff' */
+  highlightColor?: ColorRepresentation;
 };

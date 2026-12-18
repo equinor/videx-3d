@@ -1,11 +1,15 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useCallback, useEffect, useMemo } from 'react';
-import { create } from 'zustand';
-import type {
-  GeoFeature,
-  GeoJsonFeatureCollection,
-} from '../../sdk/layers/geo-features';
-import { useDemoCollection } from '../../storybook/components/demo-pipelines';
+import { useEffect, useMemo } from 'react';
+import {
+  pointerHandlers,
+  PointedLabel,
+  useNaturalEarthLayers,
+  usePointed,
+  useSodirLayers,
+  type NaturalEarthOptions,
+  type Properties,
+  type SodirOptions,
+} from '../../storybook/components/demo-geojson';
 import { flyToOnShiftClick } from '../../storybook/components/fly-to-on-shift-click';
 import { orderControls } from '../../storybook/components/order-controls';
 import {
@@ -18,7 +22,6 @@ import { DataProviderDecorator } from '../../storybook/decorators/data-provider-
 import { EventEmitterDecorator } from '../../storybook/decorators/event-emitter-decorator';
 import { GeneratorsProviderDecorator } from '../../storybook/decorators/generators-provider-decorator';
 import { SceneryGenerators } from '../../storybook/decorators/scenery-generators';
-import type { EventEmitterCallbackEvent } from '../EventEmitter/EventEmitterContext';
 import { GeoMapCameraMarker } from '../Html/GeoMap/GeoMapMarkers';
 import { GeoMapJsonLayer } from '../Html/GeoMap/layers/GeoMapFeatureLayers';
 import { Minimap } from '../Html/Minimap/Minimap';
@@ -30,93 +33,19 @@ import { ScenerySea } from '../Scenery/ScenerySea';
 import { SceneryStage } from '../Scenery/SceneryStage';
 import { World } from '../World/World';
 import { GeoJsonLayer, type GeoJsonLayerProps } from './GeoJsonLayer';
-import type { GeoLineStyle } from './GeoLines';
-import type { GeoPointStyle } from './GeoPoints';
-import type { GeoPolygonStyle, GeoStrokeAlign } from './GeoPolygons';
+import type { GeoStrokeAlign } from './GeoPolygons';
 import { GeoRelief } from './GeoRelief';
 import type { GeoTileSide } from './GeoTileLayer';
 
 // GeoJSON drawn per pixel (GeoJsonLayer): the Norwegian continental shelf's structural elements,
 // fields, faults and wellbores (Sodir, NLOD 2.0), and the world's countries, rivers and towns in
-// one collection (Natural Earth, public domain). `npm run generate-overlays`.
+// one collection (Natural Earth, public domain), as `demo-geojson` describes them.
+// `npm run generate-overlays`.
 
 const LEVEL = 0;
 const DEPTH = 100;
 const STAGE_BOUNDS: [number, number, number, number] = [
   -8000, -8000, 8000, 8000,
-];
-
-type Structure = {
-  name: string;
-  level: number;
-  topography: string;
-  age: string | null;
-};
-type Field = { name: string; status: string; hcType: string };
-type Fault = { theme: string; legend: string };
-type Wellbore = {
-  name: string;
-  type: string;
-  purpose: string;
-  content: string | null;
-  status: string;
-  year: number | null;
-};
-type NaturalEarth = {
-  layer: 'country' | 'river' | 'place';
-  name: string;
-  color?: number;
-  rank?: number;
-  kind?: string;
-  population?: number;
-};
-
-// The structural elements by what they are: basins hatched, highs dotted, terraces hatched the
-// other way, platforms plain.
-const TOPOGRAPHY: Record<string, GeoPolygonStyle> = {
-  'Deep Cretaceous Basin': { fill: '#1c7ed6', pattern: 'hatch' },
-  'Shallow Cretaceous Basin in Platform': {
-    fill: '#74c0fc',
-    pattern: 'hatch',
-    patternSpacing: 12,
-  },
-  'Pre-Jurassic Basin in Platform': { fill: '#0ca678', pattern: 'crosshatch' },
-  'Cretaceous High': { fill: '#a0522d', pattern: 'dots' },
-  'Palaeozoic High in Platform': { fill: '#e8590c', pattern: 'dots' },
-  'Terraces and Intra-Basinal Elevations': {
-    fill: '#c9a227',
-    pattern: 'hatch',
-    patternAngle: 135,
-  },
-  Platform: { fill: '#868e96' },
-  'Marginal Volcanic High': { fill: '#e03131', pattern: 'crosshatch' },
-  Volcanics: { fill: '#e03131', pattern: 'crosshatch' },
-};
-const HC_COLORS: Record<string, string> = {
-  OIL: '#2fbf4a',
-  GAS: '#e5383b',
-  'OIL/GAS': '#f59f00',
-  'GAS/CONDENSATE': '#c44dff',
-  'OIL/CONDENSATE': '#82c91e',
-};
-const CONTENT_COLORS: Record<string, string> = {
-  OIL: '#2fbf4a',
-  GAS: '#e5383b',
-  'OIL/GAS': '#f59f00',
-  'GAS/CONDENSATE': '#c44dff',
-  'OIL/GAS/CONDENSATE': '#f59f00',
-  DRY: '#dee2e6',
-  WATER: '#4dabf7',
-};
-// Natural Earth's seven map colours, muted.
-const MAP_COLORS = [
-  '#a9c6a0',
-  '#e3c98f',
-  '#d9a3a3',
-  '#a3b8d9',
-  '#c9b3d9',
-  '#e0b48a',
-  '#b3d1c4',
 ];
 
 type JsonArgs = {
@@ -135,52 +64,15 @@ type JsonArgs = {
   minimap: boolean;
   stats: boolean;
   dataset: 'sodir' | 'natural-earth';
-  structures: boolean;
-  structureLevel: 'all' | '2' | '3';
-  patternOpacity: number;
-  fields: boolean;
-  faults: boolean;
-  wellbores: boolean;
-  pointSpacing: number;
-  points: boolean;
-};
+} & SodirOptions &
+  NaturalEarthOptions;
 
-// The feature under the pointer: its layer, its `index` (the events' `instanceIndex`), its name.
-type Pointed = { layer: string; index: number; label: string };
-type Properties = Record<string, unknown>;
+// The feature under the pointer, highlighted and named; Shift+click flies there.
 const NO_POINTER = {};
-
-// Kept out of the stories' tree, so a hover draws again only the layers whose highlight changes
-// and the label: never the scene.
-const usePointed = create<{
-  pointed: Pointed | null;
-  point: (pointed: Pointed | null) => void;
-}>(set => ({ pointed: null, point: pointed => set({ pointed }) }));
-
-// A layer's pointer handlers: hovered, its feature highlighted and named, found in the layer's
-// data (the events' `ref`) by its index; Shift+click flies there.
-function pointerHandlers(
+const scenePointerHandlers = (
   layer: string,
   label: (properties: Properties) => string,
-) {
-  const { point } = usePointed.getState();
-  const featureOf = (event: EventEmitterCallbackEvent) =>
-    (event.ref as GeoJsonFeatureCollection<Properties> | null)?.features[
-      event.instanceIndex ?? -1
-    ];
-  return {
-    onPointerEnter: (event: EventEmitterCallbackEvent) => {
-      const feature = featureOf(event);
-      point({
-        layer,
-        index: event.instanceIndex ?? -1,
-        label: feature ? label(feature.properties) : '?',
-      });
-    },
-    onPointerLeave: () => point(null),
-    onPointerClick: flyToOnShiftClick,
-  };
-}
+) => ({ ...pointerHandlers(layer, label), onPointerClick: flyToOnShiftClick });
 
 // A GeoJsonLayer answering the pointer while `pointer`, its feature under it highlighted. `label`
 // a stable function (a module's).
@@ -198,7 +90,7 @@ const PointedLayer = <P,>({
     state.pointed?.layer === layer ? state.pointed.index : null,
   );
   const handlers = useMemo(
-    () => (pointer ? pointerHandlers(layer, label) : NO_POINTER),
+    () => (pointer ? scenePointerHandlers(layer, label) : NO_POINTER),
     [pointer, layer, label],
   );
   return (
@@ -209,255 +101,6 @@ const PointedLayer = <P,>({
     />
   );
 };
-
-// The name of the feature under the pointer.
-const PointedLabel = () => {
-  const pointed = usePointed(state => state.pointed);
-  if (!pointed) return null;
-  return (
-    <div
-      style={{
-        padding: '4px 8px',
-        background: 'rgba(0, 0, 0, 0.6)',
-        borderRadius: 4,
-        fontSize: 12,
-      }}
-    >
-      {pointed.layer}: {pointed.label} (#{pointed.index})
-    </div>
-  );
-};
-
-const nameOf = (properties: Properties) => String(properties.name ?? '');
-const faultOf = (properties: Properties) =>
-  String(properties.legend ?? properties.theme ?? 'fault');
-const earthOf = (properties: Properties) =>
-  `${String(properties.name ?? '')} (${String(properties.layer ?? '')})`;
-
-// A layer of a dataset: what the scene's `GeoJsonLayer` and the minimap's `GeoMapJsonLayer` both
-// take, the same object, and how its features are named.
-type Described = {
-  layer: string;
-  label: (properties: Properties) => string;
-  props: GeoJsonLayerProps<Properties>;
-};
-
-// Typed by its own properties where it is made.
-const describe = <P,>(
-  layer: string,
-  label: (properties: Properties) => string,
-  props: GeoJsonLayerProps<P>,
-): Described => ({
-  layer,
-  label,
-  props: props as unknown as GeoJsonLayerProps<Properties>,
-});
-
-// The shelf's layers, a file each, loaded while `on`.
-function useSodirLayers(
-  on: boolean,
-  {
-    structures,
-    structureLevel,
-    patternOpacity,
-    fields,
-    faults,
-    wellbores,
-    pointSpacing,
-  }: Pick<
-    JsonArgs,
-    | 'structures'
-    | 'structureLevel'
-    | 'patternOpacity'
-    | 'fields'
-    | 'faults'
-    | 'wellbores'
-    | 'pointSpacing'
-  >,
-): Described[] {
-  const structureData = useDemoCollection<Structure>(
-    on ? '/data/overlays/structural-elements.json' : null,
-  );
-  const fieldData = useDemoCollection<Field>(
-    on ? '/data/overlays/fields.json' : null,
-  );
-  const faultData = useDemoCollection<Fault>(
-    on ? '/data/overlays/faults.json' : null,
-  );
-  const wellboreData = useDemoCollection<Wellbore>(
-    on ? '/data/overlays/wellbores.json' : null,
-  );
-
-  const structureStyle = useCallback(
-    (f: GeoFeature<Structure>): GeoPolygonStyle => ({
-      fillOpacity: 0.15,
-      strokeOpacity: 0.8,
-      strokeWidth: 1,
-      patternOpacity,
-      ...(TOPOGRAPHY[f.properties.topography] ?? { fill: '#adb5bd' }),
-    }),
-    [patternOpacity],
-  );
-  const structureFilter = useCallback(
-    (f: GeoFeature<Structure>) =>
-      structureLevel === 'all' || String(f.properties.level) === structureLevel,
-    [structureLevel],
-  );
-  const fieldStyle = useCallback(
-    (f: GeoFeature<Field>): GeoPolygonStyle => ({
-      fill: HC_COLORS[f.properties.hcType] ?? '#999999',
-      fillOpacity: 0.55,
-      strokeWidth: 1.5,
-      pattern: f.properties.status === 'Shut down' ? 'crosshatch' : undefined,
-      patternColor: '#1b1b1b',
-      patternOpacity: 0.5,
-    }),
-    [],
-  );
-  // Faults thin and dark; the elements' borders and other boundaries dashed.
-  const faultStyle = useCallback((f: GeoFeature<Fault>): GeoLineStyle => {
-    const theme = f.properties.theme?.trim();
-    if (theme === 'faults' || theme === 'Borders and faults')
-      return { color: '#212529', width: theme === 'faults' ? 1 : 1.75 };
-    if (theme === 'Geol. boundaries')
-      return { color: '#7048e8', width: 1.25, dash: [6, 4] };
-    return { color: '#495057', width: 1, dash: [3, 3] };
-  }, []);
-  // Exploration wells triangles, development circles, the rest crosses; by what they found.
-  const wellboreStyle = useCallback(
-    (f: GeoFeature<Wellbore>): GeoPointStyle => {
-      const { type, content } = f.properties;
-      return {
-        shape:
-          type === 'EXPLORATION'
-            ? 'triangle'
-            : type === 'DEVELOPMENT'
-              ? 'circle'
-              : 'cross',
-        color: CONTENT_COLORS[content ?? ''] ?? '#ced4da',
-        size: type === 'EXPLORATION' ? 4.5 : 3,
-        outline: '#1b1b1b',
-      };
-    },
-    [],
-  );
-  // Exploration first, wildcats before appraisals; then development.
-  const wellborePriority = useCallback(
-    (f: GeoFeature<Wellbore>) =>
-      f.properties.type === 'EXPLORATION'
-        ? f.properties.purpose === 'WILDCAT'
-          ? 3
-          : 2
-        : f.properties.type === 'DEVELOPMENT'
-          ? 1
-          : 0,
-    [],
-  );
-
-  return useMemo(() => {
-    const layers: Described[] = [];
-    if (structures)
-      layers.push(
-        describe('structures', nameOf, {
-          data: structureData,
-          polygons: structureStyle,
-          filter: structureFilter,
-        }),
-      );
-    if (fields)
-      layers.push(
-        describe('fields', nameOf, { data: fieldData, polygons: fieldStyle }),
-      );
-    if (faults)
-      layers.push(
-        describe('faults', faultOf, { data: faultData, lines: faultStyle }),
-      );
-    if (wellbores)
-      layers.push(
-        describe('wellbores', nameOf, {
-          data: wellboreData,
-          points: wellboreStyle,
-          pointSpacing,
-          pointPriority: wellborePriority,
-        }),
-      );
-    return layers;
-  }, [
-    structures,
-    fields,
-    faults,
-    wellbores,
-    structureData,
-    fieldData,
-    faultData,
-    wellboreData,
-    structureStyle,
-    structureFilter,
-    fieldStyle,
-    faultStyle,
-    wellboreStyle,
-    wellborePriority,
-    pointSpacing,
-  ]);
-}
-
-// The world's countries, rivers and towns, one collection and one layer, loaded while `on`.
-function useNaturalEarthLayers(
-  on: boolean,
-  { pointSpacing, points }: Pick<JsonArgs, 'pointSpacing' | 'points'>,
-): Described[] {
-  const data = useDemoCollection<NaturalEarth>(
-    on ? '/data/overlays/natural-earth.json' : null,
-  );
-  const polygons = useCallback(
-    (f: GeoFeature<NaturalEarth>): GeoPolygonStyle => ({
-      fill: MAP_COLORS[((f.properties.color ?? 1) - 1) % MAP_COLORS.length],
-      fillOpacity: 0.45,
-      stroke: '#ffffff',
-      strokeWidth: 1,
-    }),
-    [],
-  );
-  // The larger rivers wider.
-  const lines = useCallback(
-    (f: GeoFeature<NaturalEarth>): GeoLineStyle => ({
-      color: '#4dabf7',
-      width: Math.max(0.75, 2.5 - 0.25 * (f.properties.rank ?? 5)),
-    }),
-    [],
-  );
-  // Capitals squares, towns circles by their size.
-  const pointStyle = useCallback(
-    (f: GeoFeature<NaturalEarth>): GeoPointStyle => {
-      const capital = f.properties.kind?.startsWith('Admin-0 capital');
-      const people = f.properties.population ?? 1e5;
-      return {
-        shape: capital ? 'square' : 'circle',
-        color: capital ? '#ffffff' : '#ffd43b',
-        size: capital ? 4 : Math.min(4, Math.max(2, Math.log10(people) - 3)),
-        outline: '#1b1b1b',
-      };
-    },
-    [],
-  );
-  const priority = useCallback(
-    (f: GeoFeature<NaturalEarth>) => f.properties.population ?? 0,
-    [],
-  );
-  return useMemo(
-    () => [
-      describe('natural-earth', earthOf, {
-        data,
-        polygons,
-        lines,
-        points: points ? pointStyle : false,
-        pointSpacing,
-        pointPriority: priority,
-      }),
-    ],
-    [data, polygons, lines, points, pointStyle, pointSpacing, priority],
-  );
-}
 
 const JsonStory = ({
   relief,

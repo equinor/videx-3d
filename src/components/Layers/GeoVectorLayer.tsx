@@ -161,13 +161,27 @@ export type GeoPointStyle = {
 export type GeoFeatureStyle<S, P> = S | ((feature: GeoFeature<P>) => S);
 
 /**
+ * What a pointer event on a vector layer's feature tells in the scene and on a map alike: a
+ * handler taking it serves both a scene layer (`GeoFeatureInteraction`) and its map twin
+ * (`GeoMapFeatureInteraction`), from one object of props. `instanceIndex` is the feature's
+ * `index`, `ref` the layer's `data`; `button` is set on a click only.
+ *
+ * @group Layers
+ */
+export type GeoFeaturePointerEvent = Pick<
+  EventEmitterCallbackEvent,
+  'instanceIndex' | 'ref' | 'keys' | 'button' | 'domElement'
+>;
+
+/**
  * How a vector layer ({@link GeoPolygons}, {@link GeoLines}, {@link GeoPoints},
  * {@link GeoJsonLayer}) answers the pointer, inside an `EventEmitter`, and shows a feature
  * highlighted. What is under the pointer is what is drawn on top there, picked on the GPU as it
  * is drawn: a line or a point (hit a few pixels past it) over a polygon's outline, an outline
  * over a fill, the later feature over the earlier. An event's `instanceIndex` is the feature's
  * `index` (its place in a GeoJSON collection), its `ref` the layer's `data`, its `position`
- * where it was hit, in the scene.
+ * where it was hit, in the scene. A handler taking a {@link GeoFeaturePointerEvent} serves the
+ * layer's map twin too (`GeoMapFeatureInteraction`).
  *
  * @group Layers
  */

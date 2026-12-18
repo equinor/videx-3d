@@ -14,6 +14,7 @@ import {
   useGeoMapCanvasLayer,
   useGeoMapFrame,
   type GeoMapCanvasDraw,
+  type GeoMapCanvasPointer,
   type GeoMapCanvasTier,
   type GeoMapState,
 } from '../geo-map-context';
@@ -185,13 +186,15 @@ export type GeoMapCanvasLayerProps = {
   tier?: GeoMapCanvasTier;
   /** among the map's canvas layers: lower is drawn first. Default 0 */
   order?: number;
+  /** its answer to the pointer over what it drew (`GeoMapCanvasPointer`). Keep it stable (`useMemo`) */
+  pointer?: GeoMapCanvasPointer | null;
 };
 
 /**
  * A layer of your own on a {@link GeoMap}'s canvas: for anything the ready-made layers do not
- * draw, cheaply, however much of it there is. See also `useGeoMapCanvasLayer`, and the
- * drawing helpers of `sdk/layers/map-draw` (`traceMapPixels`, `paintMapPath`,
- * `drawMapLabel`).
+ * draw, cheaply, however much of it there is; with a `pointer`, answering the pointer over what
+ * it drew. See also `useGeoMapCanvasLayer`, and the drawing helpers of `sdk/layers/map-draw`
+ * (`traceMapPixels`, `paintMapPath`, `drawMapLabel`).
  *
  * @group Components
  */
@@ -199,8 +202,9 @@ export const GeoMapCanvasLayer = ({
   draw,
   tier,
   order,
+  pointer,
 }: GeoMapCanvasLayerProps) => {
-  useGeoMapCanvasLayer(draw, { tier, order });
+  useGeoMapCanvasLayer(draw, { tier, order, pointer });
   return null;
 };
 

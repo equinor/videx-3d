@@ -18,6 +18,8 @@ export type {
   GeoMapCameraState,
   GeoMapCanvasDraw,
   GeoMapCanvasLayerHandle,
+  GeoMapCanvasPointer,
+  GeoMapCanvasPointerEvent,
   GeoMapCanvasTier,
   GeoMapState,
 } from './geo-map-context';

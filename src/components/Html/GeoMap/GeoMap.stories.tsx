@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useEffect, useMemo, useState } from 'react';
+import type { GeoMapPointerEvent } from './layers/geo-map-features';
 import type {
   GeoFeature,
   GeoJsonFeatureCollection,
@@ -12,6 +13,14 @@ import {
   useDemoPipelines,
   type DemoFacility,
 } from '../../../storybook/components/demo-pipelines';
+import {
+  pointerHandlers,
+  PointedLabel,
+  useNaturalEarthLayers,
+  usePointed,
+  useSodirLayers,
+  type Properties,
+} from '../../../storybook/components/demo-geojson';
 import { SCENERY_DEMO_RELIEF_LAYERS } from '../../../storybook/components/scenery-controls';
 import { demoFrame } from '../../../storybook/data/demo-crs';
 import { DataProviderDecorator } from '../../../storybook/decorators/data-provider-decorator';
@@ -21,10 +30,14 @@ import { get } from '../../../storybook/dependencies/api';
 import type { GeoPolygonStyle } from '../../Layers/GeoPolygons';
 import { GeoMap, type GeoMapProps } from './GeoMap';
 import {
+  GeoMapJsonLayer,
   GeoMapLabels,
   GeoMapPolygons,
   GeoMapSymbols,
   GeoMapTubes,
+  type GeoMapJsonLayerProps,
+  type GeoMapPolygonsProps,
+  type GeoMapTubesProps,
 } from './layers/GeoMapFeatureLayers';
 import { GeoMapGraticule } from './layers/GeoMapGraticule';
 import { GeoMapScenePoints } from './layers/GeoMapLayers';
@@ -55,6 +68,8 @@ const discoveryStyle = (feature: GeoFeature<Discovery>): GeoPolygonStyle => ({
 });
 const discoveryName = (feature: GeoFeature<Discovery>) =>
   feature.properties.name;
+const discoveryLabel = (properties: Properties) =>
+  String(properties.name ?? '');
 const atSurface = (feature: GeoFeature<DemoFacility>) =>
   feature.properties.surface === 'Y' ||
   feature.properties.kind === 'ONSHORE FACILITY';
@@ -93,6 +108,86 @@ type GeoMapArgs = Pick<
   discoveries: boolean;
   labels: boolean;
   pipelines: boolean;
+  geojson: 'none' | 'sodir' | 'natural-earth';
+  pointer: boolean;
+};
+
+// The shelf's layers and the world's, as the GeoJsonLayer story shows them.
+const SODIR = {
+  structures: true,
+  structureLevel: '3',
+  patternOpacity: 0.6,
+  fields: true,
+  faults: true,
+  wellbores: true,
+  pointSpacing: 10,
+} as const;
+const NATURAL_EARTH = { pointSpacing: 24, points: true };
+
+const NO_POINTER = {};
+const pipeName = (properties: Properties) => String(properties.name ?? '');
+// A click, told: the feature, where, and with which button.
+const clicked = (layer: string) => (event: GeoMapPointerEvent) =>
+  console.info('GeoMap: clicked', layer, event.instanceIndex, {
+    lonLat: event.lonLat,
+    button: event.button,
+    keys: event.keys,
+  });
+
+// A twin's pointer props while `pointer`: its feature under the pointer highlighted and named
+// (the same store as the GeoJsonLayer story's), a click told. `label` a stable function.
+function usePointedProps(
+  pointer: boolean,
+  layer: string,
+  label: (properties: Properties) => string,
+) {
+  const highlight = usePointed(state =>
+    state.pointed?.layer === layer ? state.pointed.index : null,
+  );
+  const handlers = useMemo(
+    () =>
+      pointer
+        ? { ...pointerHandlers(layer, label), onPointerClick: clicked(layer) }
+        : NO_POINTER,
+    [pointer, layer, label],
+  );
+  return { ...handlers, highlight: pointer ? highlight : null };
+}
+
+type Pointing = {
+  pointer: boolean;
+  layer: string;
+  label: (properties: Properties) => string;
+};
+
+const PointedPolygons = <P,>({
+  pointer,
+  layer,
+  label,
+  ...props
+}: GeoMapPolygonsProps<P> & Pointing) => {
+  const pointed = usePointedProps(pointer, layer, label);
+  return <GeoMapPolygons {...props} {...pointed} />;
+};
+
+const PointedTubes = <P,>({
+  pointer,
+  layer,
+  label,
+  ...props
+}: GeoMapTubesProps<P> & Pointing) => {
+  const pointed = usePointedProps(pointer, layer, label);
+  return <GeoMapTubes {...props} {...pointed} />;
+};
+
+const PointedJson = <P,>({
+  pointer,
+  layer,
+  label,
+  ...props
+}: GeoMapJsonLayerProps<P> & Pointing) => {
+  const pointed = usePointedProps(pointer, layer, label);
+  return <GeoMapJsonLayer {...props} {...pointed} />;
 };
 
 const GeoMapStory = ({
@@ -104,12 +199,26 @@ const GeoMapStory = ({
   discoveries,
   labels,
   pipelines,
+  geojson,
+  pointer,
   ...args
 }: GeoMapArgs) => {
   const discovered = useDiscoveries();
   const pipes = useDemoPipelines();
   const facilities = useDemoFacilities();
+  const sodir = useSodirLayers(geojson === 'sodir', SODIR);
+  const earth = useNaturalEarthLayers(
+    geojson === 'natural-earth',
+    NATURAL_EARTH,
+  );
+  const described =
+    geojson === 'sodir' ? sodir : geojson === 'natural-earth' ? earth : [];
   const view = useMemo(() => ({ center: CENTER, extent: 400000 }), []);
+  // Nothing under a pointer turned off, nor once the story is left.
+  useEffect(() => {
+    if (!pointer) usePointed.getState().point(null);
+  }, [pointer]);
+  useEffect(() => () => usePointed.getState().point(null), []);
   return (
     <SceneryGenerators>
       <div style={{ position: 'fixed', inset: 0, background: '#0b1622' }}>
@@ -124,10 +233,33 @@ const GeoMapStory = ({
           onViewChange={next => console.info('GeoMap: view', next)}
         >
           {graticule && <GeoMapGraticule latLon={latLng} utm={utm} labels />}
+          {described.map(({ layer, label, props }) => (
+            <PointedJson
+              key={layer}
+              layer={layer}
+              label={label}
+              pointer={pointer}
+              {...props}
+            />
+          ))}
           {discoveries && (
-            <GeoMapPolygons data={discovered} style={discoveryStyle} />
+            <PointedPolygons
+              layer="discoveries"
+              label={discoveryLabel}
+              pointer={pointer}
+              data={discovered}
+              style={discoveryStyle}
+            />
           )}
-          {pipelines && <GeoMapTubes data={pipes} style={demoPipelineStyle} />}
+          {pipelines && (
+            <PointedTubes
+              layer="pipelines"
+              label={pipeName}
+              pointer={pointer}
+              data={pipes}
+              style={demoPipelineStyle}
+            />
+          )}
           {pipelines && (
             <GeoMapSymbols
               data={facilities}
@@ -145,6 +277,11 @@ const GeoMapStory = ({
           )}
           <GeoMapScenePoints points={[{ at: [0, 0], label: 'Volve' }]} />
         </GeoMap>
+        {pointer && (
+          <div style={{ position: 'absolute', left: 48, top: 12 }}>
+            <PointedLabel />
+          </div>
+        )}
       </div>
     </SceneryGenerators>
   );
@@ -186,6 +323,18 @@ const meta = {
       description:
         'The demo pipelines (`GeoMapTubes`) and the facilities at the surface (`GeoMapSymbols`), as their scene layers take them.',
       table: { category: 'Data' },
+    },
+    geojson: {
+      control: { type: 'inline-radio' },
+      options: ['none', 'sodir', 'natural-earth'],
+      description:
+        'The GeoJsonLayer story\u2019s data as its twins draw it (`GeoMapJsonLayer`): Sodir\u2019s structural elements (patterned), fields, faults (dashed boundaries) and wellbores (shapes, thinned), or Natural Earth\u2019s countries, rivers and towns.',
+      table: { category: 'Data' },
+    },
+    pointer: {
+      description:
+        'Pointer events on the vector twins (`onPointerEnter`, `onPointerLeave`, `onPointerClick`): the feature drawn on top under the pointer highlighted (`highlight`) and named, top left; a click logged to the console.',
+      table: { category: 'Interaction' },
     },
     graticule: {
       description:
@@ -253,6 +402,8 @@ const meta = {
     discoveries: true,
     labels: true,
     pipelines: true,
+    geojson: 'none',
+    pointer: true,
     graticule: true,
     utm: false,
     latLng: true,

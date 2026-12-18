@@ -13,6 +13,7 @@ import {
 
 export type {
   GeoFeatureInteraction,
+  GeoFeaturePointerEvent,
   GeoFeatureStyle,
   GeoFillPattern,
   GeoPolygonStyle,

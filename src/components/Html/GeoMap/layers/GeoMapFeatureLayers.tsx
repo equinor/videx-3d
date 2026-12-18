@@ -40,6 +40,7 @@ import {
   cssColor,
   prepareGeoMapFeatures,
   type GeoMapFeatureData,
+  type GeoMapFeatureInteraction,
   type GeoMapFeatureKind,
   type GeoMapLayerOptions,
   type GeoMapPreparedFeature,
@@ -89,16 +90,18 @@ const NO_STYLE = {};
 const DEFAULT_COLOR = '#ffb000';
 
 /**
- * What a map's twin of a scene vector layer takes besides its data and style.
+ * What a map's twin of a scene vector layer takes besides its data and style: its band, filter
+ * and order, and its pointer events and highlight (`GeoMapFeatureInteraction`).
  *
  * @group Components
  */
-export type GeoMapVectorOptions<P> = GeoMapLayerOptions<P> & {
-  /** the features, in longitude and latitude: GeoJSON, or features read from it. Other kinds are left out */
-  data: GeoMapFeatureData<P>;
-  /** the whole layer's. Default 1 */
-  opacity?: number;
-};
+export type GeoMapVectorOptions<P> = GeoMapLayerOptions<P> &
+  GeoMapFeatureInteraction & {
+    /** the features, in longitude and latitude: GeoJSON, or features read from it. Other kinds are left out */
+    data: GeoMapFeatureData<P>;
+    /** the whole layer's. Default 1 */
+    opacity?: number;
+  };
 
 /**
  * GeoMapPolygons props: as `GeoPolygons`', give the same object to both.

@@ -3,9 +3,12 @@ import { mapViewGeoLine } from '../src/sdk/layers/map-draw';
 import {
   MapPixelPaths,
   mapPointDepth,
+  mapPointShapeDistance,
+  mapPointsHit,
   paintMapPattern,
   traceMapPointShape,
   type MapPatternPaint,
+  type MapPointPaint,
   type MapPointShape,
 } from '../src/sdk/layers/map-vector';
 import type { MapView } from '../src/sdk/projection/map-view';
@@ -152,6 +155,101 @@ describe('MapPixelPaths', () => {
     paths.addPoint(view, [5, 0], toXZ(5, 0), 5);
     paths.endPoints();
     expect(paths.count).toBe(1);
+  });
+});
+
+describe('hit tests', () => {
+  // A square 20 pixels across with a hole 10 across, about the view's middle, and a line along
+  // its top edge, by their pixels.
+  const ring = (half: number): Vec2[] => [
+    [-half, -half],
+    [half, -half],
+    [half, half],
+    [-half, half],
+  ];
+  const lonLatAt = ([x, y]: Vec2): Vec2 => [(x - 100) / 100, -(y - 50) / 100];
+  const at = (pixels: Vec2[]) => {
+    const lonLat = pixels.map(([x, y]) => lonLatAt([x + 100, y + 50]));
+    return { lonLat, xz: lonLat.map(([lon, lat]) => toXZ(lon, lat)) };
+  };
+  const paths = new MapPixelPaths();
+  for (const half of [10, 5]) {
+    const { lonLat, xz } = at(ring(half));
+    paths.addRing(view, lonLat, xz, clip);
+  }
+  const line = at([
+    [-10, -20],
+    [10, -20],
+  ]);
+  paths.addLine(view, line.lonLat, line.xz, clip);
+
+  it('tells inside a polygon by the even-odd rule, holes open', () => {
+    expect(paths.contains(0, 2, 107, 50)).toBe(true);
+    expect(paths.contains(0, 2, 100, 50)).toBe(false);
+    expect(paths.contains(0, 2, 120, 50)).toBe(false);
+    // A line encloses nothing.
+    expect(paths.contains(2, 1, 100, 30)).toBe(false);
+  });
+
+  it('measures to the nearest edge, a ring’s closing one too, a line’s ends not joined', () => {
+    // The square's left edge, its closing one: 2 pixels off.
+    expect(paths.distanceTo(0, 1, 88, 50)).toBeCloseTo(2, 9);
+    // The hole's edge from the middle.
+    expect(paths.distanceTo(0, 2, 100, 50)).toBeCloseTo(5, 9);
+    // Under the line's middle: 4 down; past its end, to the end.
+    expect(paths.distanceTo(2, 1, 100, 34)).toBeCloseTo(4, 9);
+    expect(paths.distanceTo(2, 1, 113, 26)).toBeCloseTo(5, 9);
+  });
+
+  it('measures a point’s shape as the shader does, up the screen', () => {
+    for (const shape of [
+      'circle',
+      'square',
+      'diamond',
+      'triangle',
+      'cross',
+    ] as const) {
+      let worst = 0;
+      for (let y = -12; y <= 12; y += 1.5)
+        for (let x = -12; x <= 12; x += 1.5)
+          worst = Math.max(
+            worst,
+            Math.abs(
+              mapPointShapeDistance(shape, x, y, 8) -
+                shaderShape(shape, x, -y, 8),
+            ),
+          );
+      // The shader's 0.8660254 for the triangle's √3/2.
+      expect(worst, shape).toBeLessThan(1e-6);
+    }
+    // A triangle points up the screen: its top corner above its middle.
+    expect(mapPointShapeDistance('triangle', 0, -7.5, 8)).toBeLessThan(0);
+    expect(mapPointShapeDistance('triangle', 0, 7.5, 8)).toBeGreaterThan(0);
+  });
+
+  it('hits a point within its slack, turned as it is drawn', () => {
+    const points = new MapPixelPaths();
+    points.beginPoints();
+    points.addPoint(view, [0, 0], toXZ(0, 0), 10);
+    points.endPoints();
+    const paint: MapPointPaint = {
+      shape: 'triangle',
+      color: 'red',
+      opacity: 1,
+      size: 7,
+      outline: 'black',
+      outlineOpacity: 1,
+      outlineWidth: 1,
+      rotation: 0,
+    };
+    // Upright, its top corner 8 up; turned half round, 8 down.
+    expect(mapPointsHit(points, 0, 1, paint, 100, 43, 0)).toBe(true);
+    expect(mapPointsHit(points, 0, 1, paint, 100, 57, 0)).toBe(false);
+    const turned = { ...paint, rotation: Math.PI };
+    expect(mapPointsHit(points, 0, 1, turned, 100, 57, 0)).toBe(true);
+    expect(mapPointsHit(points, 0, 1, turned, 100, 43, 0)).toBe(false);
+    // 3 pixels past its flat side, with 3 of slack.
+    expect(mapPointsHit(points, 0, 1, paint, 100, 57, 3)).toBe(true);
   });
 });
 

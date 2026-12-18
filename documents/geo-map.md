@@ -127,6 +127,7 @@ scene's own map does not reach — the globe kept within its frame.
   Shift out (`doubleClickZoom`).
 - **Keys**, the map focused (`keyboard`): the arrows pan an eighth of it, + and − step the zoom.
   The map is an `application` to assistive technology (`aria-roledescription="map"`).
+- **Hover and click** on its layers' features: see [Pointer events](#pointer-events).
 - **The scene does not hear it.** Over the 3D view, in an `Overlay` or a `CanvasHtml`, a press,
   a wheel or a click on the map does not reach the scene's controls (see
   [overlay.md](./overlay.md)).
@@ -192,9 +193,9 @@ buttons and labels).
   and `'live'`, over it, drawn again also as the camera moves (the camera's cone, tracks), so a
   still map whose camera moves does not redraw its features. By `order`, then in the order they
   came. A tier with no layers is not composited.
-- **SVG** (`GeoMapSvgLayer`, `useGeoMapFrame`): for the few things that take pointer events —
+- **SVG** (`GeoMapSvgLayer`, `useGeoMapFrame`): for a few things that are elements of their own —
   the camera's and the target's markers, dragged and dropped. Many things are far cheaper on
-  the canvas.
+  the canvas, whose layers answer the pointer too ([Pointer events](#pointer-events)).
 - **Ready-made, in scene X/Z**: `GeoMapScenePoints` (dots with labels that keep out of each other's
   way), `GeoMapPolyline` (a line or a filled outline, dashed or not).
 - **The helpers** (`sdk/layers/map-draw`, free of three.js): `traceMapPixels` (a path cut to
@@ -203,7 +204,9 @@ buttons and labels).
   does not), `paintMapPath`, `drawMapLabel` and `MapLabelSpacer` (labels that do not overlap);
   the vector twins' painters (`sdk/layers/map-vector`): `MapPixelPaths` (a layer's paths in
   pixels, cut to the map and kept flat from one drawing to the next), `strokeMapOutline`,
-  `paintMapPattern`, `paintMapLine`, `paintMapPoints`, `traceMapPointShape`.
+  `paintMapPattern`, `paintMapLine`, `paintMapPoints`, `traceMapPointShape`; and what the pointer
+  is tested with (`MapPixelPaths.distanceTo`, `contains`, `mapPointsHit`,
+  `mapPointShapeDistance`).
 - `useGeoMap()` (`project`, `projectLonLat`, `unproject`, `state`) for your own.
 
 ⚠️ **Cut paths to the map.** A canvas, as a browser does an SVG path, strokes, dashes and fills
@@ -285,6 +288,47 @@ const discoveries = {
 - **Nothing is mirrored for you.** A map shows what is declared in it: a minimap and a full
   map may show different layers of the same scene.
 
+## Pointer events
+
+The vector twins answer the pointer as their scene layers do (`GeoMapFeatureInteraction`:
+`onPointerEnter`, `onPointerLeave`, `onPointerMove`, `onPointerClick`, `highlight`,
+`highlightColor`):
+
+```tsx
+const [hovered, setHovered] = useState<number | null>(null);
+
+<GeoMapJsonLayer
+  data={fields}
+  polygons={style}
+  onPointerEnter={e => setHovered(e.instanceIndex)} // the feature's `index` in `fields`
+  onPointerLeave={() => setHovered(null)}
+  onPointerClick={e => select(fields.features[e.instanceIndex], e.lonLat)}
+  highlight={hovered}
+/>
+```
+
+- **What is hit** is what the layer drew on top under the pointer, as the scene picks it: a line
+  or a point (3 pixels past it) over a polygon's outline, an outline over a fill, the later
+  feature over the earlier. No pick is drawn: each layer keeps the paths it drew, in pixels, cut
+  to the map (`MapPixelPaths`), and tests those of its last drawing — a box per feature first,
+  then the distance to its edges (`distanceTo`), its inside by the even-odd rule (`contains`), a
+  point's shape as the shader measures it (`mapPointsHit`).
+- **The events** (`GeoMapPointerEvent`): `instanceIndex` the feature's `index`, `ref` the layer's
+  `data`, `keys`, `button` (a click's) and `domElement` — a `GeoFeaturePointerEvent`, so a handler
+  typed on it serves the scene's layer too, from one object of props — and `lonLat` and `pixel`,
+  where on the map.
+- **Across layers**: the topmost layer answering the pointer is told (the `'live'` tier over the
+  `'features'`, each by its drawing order); a layer without handlers lets the pointer through to
+  those under it. The map's own items (its buttons, the camera's markers) take the pointer first.
+- **When**: tested at most once a frame as the pointer moves with no button down, and again when
+  the map draws under a pointer held still (a zoom, new data, a highlight). A click is a press
+  let go within 300 ms and 10 pixels of where it began, so a pan is none; a finger clicks but
+  does not hover. Over a feature of a layer with `onPointerClick` the cursor is a hand.
+- **Highlight** draws the map's canvas again (`invalidate`); nothing else is made again.
+- **Your own layers**: `useGeoMapCanvasLayer(draw, { pointer })`, or `GeoMapCanvasLayer`'s
+  `pointer`, take a `GeoMapCanvasPointer`: `hit(x, y)` giving an id of your own or -1, and
+  `onEnter`, `onMove`, `onLeave`, `onClick` told it with a `GeoMapCanvasPointerEvent`.
+
 ## The camera: `GeoMapCamera`
 
 A `GeoMapCamera` in a map shows the 3D view's camera on it, and moves it. It needs the
@@ -357,7 +401,7 @@ outline, and change the page only when their text does.
   sharing the scene's own would keep each disposed map's renderer alive.
 - Across the 180th meridian it takes the tiles either side, each about the view's middle the
   short way round (`geoTileSquareFrom`).
-- **Not done**: picking features on the map (a click on a polygon), drawing the twins' data in
-  the map's WebGL context for very large data sets, and a rotation gesture.
+- **Not done**: drawing the twins' data in the map's WebGL context for very large data sets,
+  and a rotation gesture.
 - **Later, an idea**: a seamless zoom between a full-window `GeoMap` and the 3D view, handing
   over at a threshold at the same place: [map-3d-handoff.md](./map-3d-handoff.md).

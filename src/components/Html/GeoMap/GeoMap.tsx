@@ -561,6 +561,8 @@ export const GeoMap = forwardRef<GeoMapHandle, GeoMapProps>(
           controller?.pointerMove(event.nativeEvent),
         onPointerUp: (event: ReactPointerEvent) =>
           controller?.pointerUp(event.nativeEvent),
+        onPointerLeave: (event: ReactPointerEvent) =>
+          controller?.pointerLeave(event.nativeEvent),
         onDoubleClick: (event: ReactMouseEvent) =>
           controller?.doubleClick(event.nativeEvent),
         onKeyDown: (event: ReactKeyboardEvent) =>
@@ -594,6 +596,7 @@ export const GeoMap = forwardRef<GeoMapHandle, GeoMapProps>(
         onPointerMove={handlers.onPointerMove}
         onPointerUp={handlers.onPointerUp}
         onPointerCancel={handlers.onPointerUp}
+        onPointerLeave={handlers.onPointerLeave}
         onDoubleClick={handlers.onDoubleClick}
         onKeyDown={handlers.onKeyDown}
         style={{

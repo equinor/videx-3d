@@ -7,6 +7,7 @@ import {
   type MapView,
 } from '../../../sdk/projection/map-view';
 import type { Vec2 } from '../../../sdk/types/common';
+import type { KeysPressed } from '../../EventEmitter/EventEmitterContext';
 import type { GeoMapController } from './geo-map-controller';
 import type { GeoMapKind } from './geo-map-view';
 
@@ -145,6 +146,53 @@ export type GeoMapCanvasLayerHandle = {
   remove: () => void;
 };
 
+/**
+ * Where the pointer is on a map, told to a canvas layer that answers it
+ * ({@link GeoMapCanvasPointer}).
+ *
+ * @group Components
+ */
+export type GeoMapCanvasPointerEvent = {
+  /** CSS pixels from the map's top left */
+  pixel: Vec2;
+  /** the longitude and latitude there */
+  lonLat: Vec2;
+  keys: KeysPressed;
+  /** which button clicked (`PointerEvent.button`): on a click only */
+  button?: number;
+  /** the map's element */
+  domElement: HTMLElement;
+};
+
+/**
+ * A canvas layer's answer to the pointer (`useGeoMapCanvasLayer`'s `pointer`): what it drew
+ * under a pixel, and what it does as the pointer comes onto that, moves over it, leaves it or
+ * clicks it. Only the layers with one take part, the topmost hit told (the `'live'` tier's over
+ * the `'features'`', each by its drawing order): a layer without one blocks none under it. The
+ * pointer is tested at most once a frame as it moves, and again as the map draws under it;
+ * a click is a press let go within 300 ms and 10 pixels of where it began.
+ *
+ * @group Components
+ */
+export type GeoMapCanvasPointer = {
+  /**
+   * what the layer drew on top at `x`, `y` (CSS pixels from the map's top left) in its last
+   * drawing: an id of its own, 0 or more (a feature's index, say), or -1 for nothing
+   */
+  hit: (x: number, y: number) => number;
+  onEnter?: (id: number, event: GeoMapCanvasPointerEvent) => void;
+  onMove?: (id: number, event: GeoMapCanvasPointerEvent) => void;
+  onLeave?: (id: number, event: GeoMapCanvasPointerEvent) => void;
+  /** with one, the pointer's cursor over what it hits is a hand */
+  onClick?: (id: number, event: GeoMapCanvasPointerEvent) => void;
+};
+
+/** A canvas layer's handle on its map, as its controller hands it out. Internal. */
+export type GeoMapCanvasLayerAdded = GeoMapCanvasLayerHandle & {
+  /** its answer to the pointer, now; null for none */
+  setPointer: (pointer: GeoMapCanvasPointer | null) => void;
+};
+
 export const GeoMapContext = createContext<GeoMapController | null>(null);
 
 function useController(hook: string) {
@@ -218,7 +266,8 @@ export function useGeoMapFrame(callback: (state: GeoMapState) => void) {
  * Draw on the enclosing {@link GeoMap}'s canvas: `draw` is called each time the map changes
  * (for the `'live'` tier, as the camera moves too), and again when `draw` itself changes, so
  * keep it stable (`useCallback`) over what it draws. Layers are drawn by `order`, then in the
- * order they came.
+ * order they came. With a `pointer`, the layer answers the pointer over what it drew
+ * ({@link GeoMapCanvasPointer}): keep it stable too (`useMemo`).
  *
  * @returns the layer's handle: `invalidate` to draw again, `animate` to draw every frame
  *
@@ -229,16 +278,23 @@ export function useGeoMapCanvasLayer(
   {
     tier = 'features',
     order = 0,
-  }: { tier?: GeoMapCanvasTier; order?: number } = {},
+    pointer = null,
+  }: {
+    tier?: GeoMapCanvasTier;
+    order?: number;
+    pointer?: GeoMapCanvasPointer | null;
+  } = {},
 ): GeoMapCanvasLayerHandle {
   const controller = useController('useGeoMapCanvasLayer');
   const latest = useRef(draw);
-  const handle = useRef<GeoMapCanvasLayerHandle | null>(null);
+  const answer = useRef(pointer);
+  const handle = useRef<GeoMapCanvasLayerAdded | null>(null);
   useEffect(() => {
     const added = controller.addCanvasLayer({
       tier,
       order,
       draw: (ctx, state) => latest.current(ctx, state),
+      pointer: answer.current,
     });
     handle.current = added;
     return () => {
@@ -250,6 +306,11 @@ export function useGeoMapCanvasLayer(
     latest.current = draw;
     handle.current?.invalidate();
   }, [draw]);
+  useEffect(() => {
+    if (answer.current === pointer) return;
+    answer.current = pointer;
+    handle.current?.setPointer(pointer);
+  }, [pointer]);
   // Stable: the calls go to whichever layer is added now.
   const [stable] = useState<GeoMapCanvasLayerHandle>(() => ({
     invalidate: () => handle.current?.invalidate(),

@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { Color } from 'three';
 import type {
   PlanarPointCoordinates,
   PlanarPointGeometry,
@@ -12,6 +13,7 @@ import {
 import {
   MapPixelPaths,
   mapPointDepth,
+  mapPointsHit,
   paintMapLine,
   paintMapPattern,
   paintMapPoints,
@@ -32,6 +34,8 @@ import { useGeoFeatures } from '../../../Layers/layer-globe';
 import {
   useGeoMapCanvasLayer,
   type GeoMapCanvasDraw,
+  type GeoMapCanvasPointer,
+  type GeoMapCanvasPointerEvent,
   type GeoMapState,
 } from '../geo-map-context';
 import {
@@ -39,6 +43,7 @@ import {
   geoMapKindOf,
   prepareGeoMapFeature,
   type GeoMapFeatureData,
+  type GeoMapFeatureInteraction,
   type GeoMapLayerOptions,
   type GeoMapPreparedFeature,
 } from './geo-map-features';
@@ -154,34 +159,89 @@ export function useFeaturePaint<P, S, T>(
  * GeoMapVectorLayer props: its features, and a paint for each kind it draws (none: that kind
  * is left out). Internal.
  */
-export type GeoMapVectorLayerProps<P> = GeoMapLayerOptions<P> & {
-  data: GeoMapFeatureData<P>;
-  polygons?: (feature: GeoFeature<P>) => MapPolygonPaint;
-  lines?: (feature: GeoFeature<P>) => MapLinePaint;
-  points?: (feature: GeoFeature<P>) => MapPointPaint;
-  /** points thinned as the map zooms out, about this many pixels apart; 0, all of them */
-  pointSpacing?: number;
-  /** which points are kept first where they are thinned, higher first; none, the data's order */
-  pointPriority?: (feature: GeoFeature<P>) => number;
-  /** the whole layer's. Default 1 */
-  opacity?: number;
-};
+export type GeoMapVectorLayerProps<P> = GeoMapLayerOptions<P> &
+  GeoMapFeatureInteraction & {
+    data: GeoMapFeatureData<P>;
+    polygons?: (feature: GeoFeature<P>) => MapPolygonPaint;
+    lines?: (feature: GeoFeature<P>) => MapLinePaint;
+    points?: (feature: GeoFeature<P>) => MapPointPaint;
+    /** points thinned as the map zooms out, about this many pixels apart; 0, all of them */
+    pointSpacing?: number;
+    /** which points are kept first where they are thinned, higher first; none, the data's order */
+    pointPriority?: (feature: GeoFeature<P>) => number;
+    /** the whole layer's. Default 1 */
+    opacity?: number;
+  };
 
-// What a drawing keeps for the next: its paths in pixels, and each feature's runs of them.
-type Kept = {
+// What a drawing keeps for the next, and for the pointer: the features it drew from, its paths
+// in pixels, each feature's runs of them and the box round them.
+type Kept<P> = {
+  items: GeoMapPreparedFeature<P>[] | null;
   paths: MapPixelPaths;
   first: Int32Array;
   count: Int32Array;
+  bounds: Float64Array;
   clip: Rect2;
   box: Rect2;
 };
+
+// Pixels past what it draws a line or a point is hit by the pointer, as the scene's layer.
+const PICK_SLACK = 3;
+const ALIGNS = { inside: 0, center: 1, outside: 2 } as const;
+
+// The highlighted feature's paint, made once for its paint and colour: one feature at a time.
+type Lit = { from: unknown; color: string; to: unknown };
+function litPaint<T>(
+  lit: Lit,
+  paint: T,
+  color: string,
+  make: (paint: T, color: string) => T,
+): T {
+  if (lit.from !== paint || lit.color !== color) {
+    lit.from = paint;
+    lit.color = color;
+    lit.to = make(paint, color);
+  }
+  return lit.to as T;
+}
+const mixed = new Color();
+const mixedWith = new Color();
+// As the scene's: the outline in the colour, the fill tinted halfway to it.
+const litPolygon = (paint: MapPolygonPaint, color: string): MapPolygonPaint => {
+  mixed.setStyle(paint.fill).lerp(mixedWith.setStyle(color), 0.5);
+  return { ...paint, fill: mixed.getStyle(), stroke: color, strokeOpacity: 1 };
+};
+const litLine = (paint: MapLinePaint, color: string): MapLinePaint => ({
+  ...paint,
+  color,
+  opacity: 1,
+});
+const litPoint = (paint: MapPointPaint, color: string): MapPointPaint => ({
+  ...paint,
+  color,
+  opacity: 1,
+});
+
+// Whether `x`, `y` lies more than `pad` pixels off feature `i`'s box.
+const off = (
+  bounds: Float64Array,
+  i: number,
+  x: number,
+  y: number,
+  pad: number,
+) =>
+  x < bounds[4 * i] - pad ||
+  y < bounds[4 * i + 1] - pad ||
+  x > bounds[4 * i + 2] + pad ||
+  y > bounds[4 * i + 3] + pad;
 
 /**
  * Polygons, lines and points on a {@link GeoMap}'s canvas, as `GeoVectorLayer` draws them in
  * the scene: the polygons' fills (and patterns) under their outlines, under the lines and points,
  * each kind in the data's order; points thinned by the same squares as the scene's
  * (`geoPointLevels`), at the depth the map's scale draws. What is off the map is passed over,
- * the rest cut to it and kept, flat, from one drawing to the next. What `GeoMapPolygons`,
+ * the rest cut to it and kept, flat, from one drawing to the next: what the pointer is tested
+ * against, as the scene's layer picks (`GeoMapFeatureInteraction`). What `GeoMapPolygons`,
  * `GeoMapLines`, `GeoMapPoints`, `GeoMapJsonLayer` and `GeoMapTubes` are. Internal.
  */
 export const GeoMapVectorLayer = <P,>({
@@ -200,6 +260,12 @@ export const GeoMapVectorLayer = <P,>({
   fade,
   minExtent,
   maxExtent,
+  onPointerEnter,
+  onPointerLeave,
+  onPointerMove,
+  onPointerClick,
+  highlight,
+  highlightColor = '#ffffff',
 }: GeoMapVectorLayerProps<P>) => {
   const all = useGeoFeatures(data);
   const withPolygons = polygons !== undefined;
@@ -267,22 +333,37 @@ export const GeoMapVectorLayer = <P,>({
 
   // The paths' store, grown once and kept; each feature's runs, for the features drawn.
   const paths = useMemo(() => new MapPixelPaths(), []);
-  const kept = useMemo<Kept>(
+  const kept = useMemo<Kept<P>>(
     () => ({
+      items: null,
       paths,
       first: new Int32Array(drawn.length),
       count: new Int32Array(drawn.length),
+      bounds: new Float64Array(4 * drawn.length),
       clip: [0, 0, 0, 0],
       box: [0, 0, 0, 0],
     }),
     [paths, drawn],
   );
 
+  // The feature highlighted, by its `index`, and in what: read as it draws, so a change draws
+  // the map again (`invalidate`) and makes nothing else again.
+  const lit = useRef({ index: -1, color: '#ffffff' });
+  const litPaints = useMemo(
+    () => ({
+      polygon: { from: null, color: '', to: null } as Lit,
+      line: { from: null, color: '', to: null } as Lit,
+      point: { from: null, color: '', to: null } as Lit,
+    }),
+    [],
+  );
+
   const draw = useCallback<GeoMapCanvasDraw>(
     (ctx, state) => {
-      const { first, count, clip, box } = kept;
+      const { first, count, bounds, clip, box } = kept;
       paths.clear();
       count.fill(0);
+      kept.items = null;
       const shown =
         layerExtentVisibilityAt(
           state.extent,
@@ -293,14 +374,17 @@ export const GeoMapVectorLayer = <P,>({
       const { view } = state;
       const [width, height] = view.size;
       const items = prepared(state.toXZ);
+      kept.items = items;
       const within = mapViewLonLatBox(view, state.toLonLat);
       clip[0] = -CLIP_MARGIN;
       clip[1] = -CLIP_MARGIN;
       clip[2] = width + CLIP_MARGIN;
       clip[3] = height + CLIP_MARGIN;
       const depth = thinned ? mapPointDepth(view.metresPerPixel) : 0;
+      const litIndex = lit.current.index;
+      const litColor = lit.current.color;
 
-      // Each feature in view, in pixels, cut to the map.
+      // Each feature in view, in pixels, cut to the map, and the box round it.
       for (let i = 0; i < items.length; i++) {
         const { feature, kind, paths: geo } = items[i];
         if (!lonLatBoxesMeet(feature.bounds, within)) continue;
@@ -323,6 +407,12 @@ export const GeoMapVectorLayer = <P,>({
             paths.addRing(view, geo[j].lonLat, geo[j].xz, clip);
         first[i] = at;
         count[i] = paths.count - at;
+        if (count[i] === 0) continue;
+        paths.boundsInto(at, count[i], box);
+        bounds[4 * i] = box[0];
+        bounds[4 * i + 1] = box[1];
+        bounds[4 * i + 2] = box[2];
+        bounds[4 * i + 3] = box[3];
       }
 
       // The polygons' fills and their patterns, in the data's order.
@@ -330,7 +420,10 @@ export const GeoMapVectorLayer = <P,>({
         for (let i = 0; i < items.length; i++) {
           const n = count[i];
           if (n === 0 || items[i].kind !== 'polygon') continue;
-          const paint = polygons(items[i].feature);
+          const feature = items[i].feature;
+          let paint = polygons(feature);
+          if (feature.index === litIndex)
+            paint = litPaint(litPaints.polygon, paint, litColor, litPolygon);
           const filled = paint.fillOpacity * shown;
           const pattern = paint.pattern;
           if (filled <= 0 && !pattern) continue;
@@ -342,11 +435,10 @@ export const GeoMapVectorLayer = <P,>({
             ctx.fill('evenodd');
           }
           if (pattern && pattern.opacity > 0) {
-            paths.boundsInto(first[i], n, box);
-            box[0] = Math.max(box[0], 0);
-            box[1] = Math.max(box[1], 0);
-            box[2] = Math.min(box[2], width);
-            box[3] = Math.min(box[3], height);
+            box[0] = Math.max(bounds[4 * i], 0);
+            box[1] = Math.max(bounds[4 * i + 1], 0);
+            box[2] = Math.min(bounds[4 * i + 2], width);
+            box[3] = Math.min(bounds[4 * i + 3], height);
             ctx.save();
             ctx.clip('evenodd');
             paintMapPattern(ctx, view, box, pattern, shown);
@@ -359,7 +451,10 @@ export const GeoMapVectorLayer = <P,>({
         for (let i = 0; i < items.length; i++) {
           const n = count[i];
           if (n === 0 || items[i].kind !== 'polygon') continue;
-          const paint = polygons(items[i].feature);
+          const feature = items[i].feature;
+          let paint = polygons(feature);
+          if (feature.index === litIndex)
+            paint = litPaint(litPaints.polygon, paint, litColor, litPolygon);
           if (paint.strokeOpacity <= 0 || paint.strokeWidth <= 0) continue;
           ctx.beginPath();
           paths.trace(ctx, first[i], n);
@@ -378,18 +473,26 @@ export const GeoMapVectorLayer = <P,>({
           const n = count[i];
           if (n === 0) continue;
           const { kind, feature } = items[i];
-          if (kind === 'line')
+          const isLit = feature.index === litIndex;
+          if (kind === 'line') {
+            let paint = lines!(feature);
+            if (isLit)
+              paint = litPaint(litPaints.line, paint, litColor, litLine);
             paintMapLine(
               ctx,
               paths,
               first[i],
               n,
-              lines!(feature),
+              paint,
               shown,
               view.metresPerPixel,
             );
-          else if (kind === 'point')
-            paintMapPoints(ctx, paths, first[i], n, points!(feature), shown);
+          } else if (kind === 'point') {
+            let paint = points!(feature);
+            if (isLit)
+              paint = litPaint(litPaints.point, paint, litColor, litPoint);
+            paintMapPoints(ctx, paths, first[i], n, paint, shown);
+          }
         }
       ctx.globalAlpha = 1;
     },
@@ -398,6 +501,7 @@ export const GeoMapVectorLayer = <P,>({
       paths,
       prepared,
       thinned,
+      litPaints,
       polygons,
       lines,
       points,
@@ -410,6 +514,90 @@ export const GeoMapVectorLayer = <P,>({
       maxExtent,
     ],
   );
-  useGeoMapCanvasLayer(draw, { order });
+
+  // What the pointer is over, from the last drawing, as the scene's layer picks it: a line or a
+  // point (the later first) over any outline, an outline over any fill, and the polygon it lies
+  // in, however faint its fill. The feature's `index`, or -1.
+  const hit = useCallback(
+    (x: number, y: number): number => {
+      const { items, first, count, bounds } = kept;
+      if (!items) return -1;
+      if (lines || points)
+        for (let i = items.length - 1; i >= 0; i--) {
+          const n = count[i];
+          if (n === 0) continue;
+          const { kind, feature } = items[i];
+          if (kind === 'line') {
+            const paint = lines!(feature);
+            const reach = paint.width / 2 + paint.casingWidth + PICK_SLACK;
+            if (off(bounds, i, x, y, reach)) continue;
+            if (paths.distanceTo(first[i], n, x, y) <= reach)
+              return feature.index;
+          } else if (kind === 'point') {
+            const paint = points!(feature);
+            const reach = 1.21 * (paint.size + paint.outlineWidth) + PICK_SLACK;
+            if (off(bounds, i, x, y, reach)) continue;
+            if (mapPointsHit(paths, first[i], n, paint, x, y, PICK_SLACK))
+              return feature.index;
+          }
+        }
+      if (!polygons) return -1;
+      for (let i = items.length - 1; i >= 0; i--) {
+        const n = count[i];
+        if (n === 0 || items[i].kind !== 'polygon') continue;
+        const paint = polygons(items[i].feature);
+        const width = paint.strokeWidth;
+        if (paint.strokeOpacity <= 0 || width <= 0) continue;
+        if (off(bounds, i, x, y, width + 0.5)) continue;
+        const d = paths.distanceTo(first[i], n, x, y);
+        if (d > width + 0.5) continue;
+        // On its outline (its soft edges counted): from its outer side inwards.
+        const pixels = paths.contains(first[i], n, x, y) ? d : -d;
+        const band = pixels + 0.5 * ALIGNS[paint.strokeAlign] * width;
+        if (band >= -0.5 && band <= width + 0.5) return items[i].feature.index;
+      }
+      for (let i = items.length - 1; i >= 0; i--) {
+        const n = count[i];
+        if (n === 0 || items[i].kind !== 'polygon') continue;
+        if (off(bounds, i, x, y, 0)) continue;
+        if (paths.contains(first[i], n, x, y)) return items[i].feature.index;
+      }
+      return -1;
+    },
+    [kept, paths, polygons, lines, points],
+  );
+
+  // The handlers, told the feature's `index` (what `hit` found) and the layer's data.
+  const pointer = useMemo<GeoMapCanvasPointer | null>(() => {
+    if (!onPointerEnter && !onPointerLeave && !onPointerMove && !onPointerClick)
+      return null;
+    const told = (handler: GeoMapFeatureInteraction['onPointerEnter']) =>
+      handler &&
+      ((id: number, at: GeoMapCanvasPointerEvent) =>
+        handler({ ...at, instanceIndex: id, ref: data }));
+    return {
+      hit,
+      onEnter: told(onPointerEnter),
+      onLeave: told(onPointerLeave),
+      onMove: told(onPointerMove),
+      onClick: told(onPointerClick),
+    };
+  }, [
+    hit,
+    data,
+    onPointerEnter,
+    onPointerLeave,
+    onPointerMove,
+    onPointerClick,
+  ]);
+
+  const handle = useGeoMapCanvasLayer(draw, { order, pointer });
+  const litColor = cssColor(highlightColor, '#ffffff');
+  useEffect(() => {
+    const index = highlight ?? -1;
+    if (lit.current.index === index && lit.current.color === litColor) return;
+    lit.current = { index, color: litColor };
+    handle.invalidate();
+  }, [handle, highlight, litColor]);
   return null;
 };

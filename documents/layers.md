@@ -655,6 +655,12 @@ So the layer is picked with its own shader, as it is drawn:
   drawn in a pick, so a layer drawn over another without handlers lets the pointer through to it.
 - **Highlight** (`highlight`, a feature's `index`; `highlightColor`, default white): its outline,
   line or point drawn in the colour, its fill tinted halfway with it. A uniform: nothing rebuilt.
+- **On a map** the twins (`GeoMapPolygons`, `GeoMapLines`, `GeoMapPoints`, `GeoMapJsonLayer`,
+  `GeoMapTubes`) take the same handlers and `highlight`, the feature hit found the same way on
+  the map's canvas (see [geo-map.md](./geo-map.md#pointer-events)). Type a shared handler on
+  `GeoFeaturePointerEvent` (`instanceIndex`, `ref`, `keys`, `button`, `domElement`) and one
+  object of props serves both; one typed on the scene's event (`position`, `camera`) is the
+  scene's alone.
 
 ## Lines: `GeoTubes`
 
