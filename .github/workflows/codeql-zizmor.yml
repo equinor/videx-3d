@@ -11,7 +11,7 @@ permissions: {}
 jobs:
   zizmor:
     name: Run zizmor
-    uses: equinor/ops-actions/.github/workflows/zizmor-codeql.yml@9f888bd4522bcfaf0cce912c78507079dcd0fc27 # v9.44.1
+    uses: equinor/ops-actions/.github/workflows/zizmor-codeql.yml@c27f515e0c14fd87b41d29d04e8b4d9e8082e63a # v9.44.3
     with:
       config_file: .github/zizmor.yml
     permissions:
