@@ -141,9 +141,10 @@ export function geoGridCovers(grid: GeoGrid, key: number): boolean {
   if (north - span > grid.north + cy || north < grid.north - height - cy)
     return false;
   if (span >= 360 - width - 2 * cx) return true;
-  // The tile's west side east of the grid's west, the short way round.
+  // The tile's west side east of the grid's west, the short way round; a tile wider than the
+  // way back may reach the grid round the other way, from its west.
   const x = eastOf(west, grid.west, width);
-  return x < width + cx && x + span > -cx;
+  return (x < width + cx && x + span > -cx) || x + span - 360 > -cx;
 }
 
 /**

@@ -434,9 +434,7 @@ export const GeoMap = forwardRef<GeoMapHandle, GeoMapProps>(
       layerIds,
     );
     useLayoutEffect(() => {
-      controller?.setRelief(
-        source ? { source, cellPixels, looks: looks.texture } : null,
-      );
+      controller?.setRelief({ source, cellPixels, looks: looks.texture });
     }, [controller, source, cellPixels, looks]);
     // Written in place: the relief has to be drawn again to show it.
     useEffect(() => controller?.invalidateRelief(), [controller, version]);

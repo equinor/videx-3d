@@ -27,6 +27,11 @@ import { DataProviderDecorator } from '../../../storybook/decorators/data-provid
 import { GeneratorsProviderDecorator } from '../../../storybook/decorators/generators-provider-decorator';
 import { SceneryGenerators } from '../../../storybook/decorators/scenery-generators';
 import { get } from '../../../storybook/dependencies/api';
+import {
+  useDemoHeatFlow,
+  useDemoKrigedHeatFlow,
+  useDemoSediments,
+} from '../../../storybook/components/demo-heat';
 import type { GeoPolygonStyle } from '../../Layers/GeoPolygons';
 import { GeoMap, type GeoMapProps } from './GeoMap';
 import {
@@ -41,6 +46,10 @@ import {
 } from './layers/GeoMapFeatureLayers';
 import { GeoMapGraticule } from './layers/GeoMapGraticule';
 import { GeoMapScenePoints } from './layers/GeoMapLayers';
+import {
+  GeoMapGridLayer,
+  GeoMapPointHeatMap,
+} from './layers/GeoMapValueLayers';
 
 // A map of its own, filling the page, with no 3D view: the demo reliefs about Volve (npm run
 // generate-relief), the discoveries on the Norwegian continental shelf (npm run
@@ -109,6 +118,7 @@ type GeoMapArgs = Pick<
   labels: boolean;
   pipelines: boolean;
   geojson: 'none' | 'sodir' | 'natural-earth';
+  heat: 'none' | 'sediments' | 'heat-flow' | 'kriged';
   pointer: boolean;
 };
 
@@ -200,9 +210,13 @@ const GeoMapStory = ({
   labels,
   pipelines,
   geojson,
+  heat,
   pointer,
   ...args
 }: GeoMapArgs) => {
+  const sediments = useDemoSediments(heat === 'sediments');
+  const heatFlow = useDemoHeatFlow(heat === 'heat-flow');
+  const kriged = useDemoKrigedHeatFlow(heat === 'kriged');
   const discovered = useDiscoveries();
   const pipes = useDemoPipelines();
   const facilities = useDemoFacilities();
@@ -232,6 +246,35 @@ const GeoMapStory = ({
           background="#0b1622"
           onViewChange={next => console.info('GeoMap: view', next)}
         >
+          {heat === 'sediments' && (
+            <GeoMapGridLayer
+              grid={sediments?.data ?? null}
+              colorRamp="plasma"
+              rampMin={0}
+              rampMax={10000}
+              opacity={0.85}
+            />
+          )}
+          {heat === 'heat-flow' && (
+            <GeoMapPointHeatMap
+              points={heatFlow?.data ?? null}
+              radius={50000}
+              minWeight={1.5}
+              colorRamp="rainbow"
+              rampMin={35}
+              rampMax={85}
+              opacity={0.85}
+            />
+          )}
+          {heat === 'kriged' && (
+            <GeoMapGridLayer
+              grid={kriged?.data ?? null}
+              colorRamp="rainbow"
+              rampMin={30}
+              rampMax={110}
+              opacity={0.85}
+            />
+          )}
           {graticule && <GeoMapGraticule latLon={latLng} utm={utm} labels />}
           {described.map(({ layer, label, props }) => (
             <PointedJson
@@ -290,7 +333,8 @@ const GeoMapStory = ({
 /**
  * `GeoMap` is a 2D map of the Earth that needs no 3D view: the relief drawn top-down from the
  * same data tiles a `GeoRelief` uses, in the scene's own map or a projection of the whole world,
- * with layers of its own over it (points, lines, polygons, symbols, labels, a graticule).
+ * with layers of its own over it (points, lines, polygons, symbols, labels, a graticule, value
+ * layers).
  * Outside a `World`, give it a `frame` and a `GeneratorsProvider` with the `dataTile`
  * generator.
  *
@@ -329,6 +373,13 @@ const meta = {
       options: ['none', 'sodir', 'natural-earth'],
       description:
         'The GeoJsonLayer story\u2019s data as its twins draw it (`GeoMapJsonLayer`): Sodir\u2019s structural elements (patterned), fields, faults (dashed boundaries) and wellbores (shapes, thinned), or Natural Earth\u2019s countries, rivers and towns.',
+      table: { category: 'Data' },
+    },
+    heat: {
+      control: { type: 'inline-radio' },
+      options: ['none', 'sediments', 'heat-flow', 'kriged'],
+      description:
+        'The GeoHeatMap story\u2019s value layers as their twins draw them, in the map\u2019s own WebGL context over the relief: GlobSed\u2019s sediment thickness (`GeoMapGridLayer`), the heat flow at the Global Heat Flow Database\u2019s sites (`GeoMapPointHeatMap`, 50 km), or kriged on a grid (`GeoMapGridLayer`).',
       table: { category: 'Data' },
     },
     pointer: {
@@ -403,6 +454,7 @@ const meta = {
     labels: true,
     pipelines: true,
     geojson: 'none',
+    heat: 'none',
     pointer: true,
     graticule: true,
     utm: false,

@@ -4,9 +4,14 @@ import {
   Color,
   type ColorRepresentation,
   CustomBlending,
+  DataTexture,
+  FloatType,
   Mesh,
+  NearestFilter,
   OneFactor,
+  OneMinusSrcAlphaFactor,
   OrthographicCamera,
+  RGBAFormat,
   Scene,
   ShaderMaterial,
   type Texture,
@@ -21,7 +26,10 @@ import {
   DATA_TILE_RELIEF,
   type DataTile,
 } from '../../../sdk/geometries/data-tile';
-import type { HeightFieldTile } from '../../../sdk/geometries/height-field-clip';
+import {
+  buildHeightFieldIndex,
+  type HeightFieldTile,
+} from '../../../sdk/geometries/height-field-clip';
 import { mapProjectionScale } from '../../../sdk/projection/map-projections';
 import {
   mapViewGrid,
@@ -37,8 +45,17 @@ import {
   geoTileDepthFor,
 } from '../../../sdk/tiles/geo-tile-select';
 import { TILE_MAP_LANE, type TileStore } from '../../../sdk/tiles/tile-store';
-import { TopDownTileSelection } from '../../../sdk/tiles/top-down-tile-selection';
+import {
+  TopDownTileSelection,
+  type TopDownTileChoice,
+} from '../../../sdk/tiles/top-down-tile-selection';
 import type { Vec2 } from '../../../sdk/types/common';
+import {
+  geoTileSlots,
+  type GeoTileContent,
+  type GeoTileFormat,
+  type GeoTileSlots,
+} from '../../Layers/geo-tile-layer';
 import { SceneryReliefAtlas } from '../../Scenery/scenery-relief-atlas';
 import {
   reliefStoreSlots,
@@ -46,6 +63,7 @@ import {
 } from '../../Scenery/scenery-relief-store';
 import { SceneryReliefTileTextures } from '../../Scenery/scenery-relief-tiles';
 import fragmentShader from './shaders/geo-map-fragment.glsl';
+import valueFragmentShader from './shaders/geo-map-value-fragment.glsl';
 import vertexShader from './shaders/geo-map-vertex.glsl';
 
 /** Cells along each side of a map's grid in the scene's map: the longitude and latitude are exact at its corners and interpolated between. */
@@ -150,6 +168,91 @@ export type GeoMapDrawnView = {
   opacity: number;
 };
 
+/**
+ * A value layer a map draws over its relief (`GeoMapGridLayer`, `GeoMapPointHeatMap`): its
+ * tiles' store — the `World`'s, shared with the scene's layer of the same source, or the
+ * layer's own (`own`), which the map flushes — their size and format (`GeoTileLayerSource`'s),
+ * and its look (geo-value-sample.glsl's uniforms, `useGeoValueLook`; its ramps the map's own).
+ */
+export type GeoMapValueLayer = {
+  store: TileStore<GeoTileContent>;
+  own: boolean;
+  size: number;
+  format: GeoTileFormat;
+  uniforms: Record<string, Uniform>;
+};
+
+/**
+ * Slots a map holds for a value layer's tiles (each some 17 KB, two half floats a texel), as
+ * many as the GPU's texture arrays allow; it draws from no more than half of them, the rest for
+ * the ancestors that stand in and the tiles a move brings in.
+ */
+export const GEO_MAP_VALUE_SLOTS = 256;
+// Device pixels a value tile's texel spans, at most: the tiles finer only where the slots allow.
+const VALUE_TEXEL_PIXELS = 2;
+// Where no value tile is: one entry, no slot.
+const NO_TILE = new Float32Array([0, 0, 1, -1]);
+
+// A value layer's index of the tiles drawn (as `SceneryReliefAtlas`'s, its tiles' textures
+// aside): which is drawn where, in degrees east and south of the view's middle.
+class GeoMapValueIndex {
+  readonly index = new Uniform(indexTexture(NO_TILE, 1, 1));
+  readonly region = new Uniform(new Vector4(0, 0, 1, 0));
+
+  set(tiles: HeightFieldTile[], region: [number, number, number, number]) {
+    const index = buildHeightFieldIndex(tiles, region);
+    if (!index) {
+      this.write(NO_TILE, 1, 1);
+      this.region.value.set(0, 0, 1, 0);
+      return;
+    }
+    const [nx, nz] = index.size;
+    this.write(index.data, nx, nz);
+    this.region.value.set(index.origin[0], index.origin[1], index.entry, 0);
+  }
+
+  dispose() {
+    this.index.value.dispose();
+  }
+
+  private write(data: Float32Array, width: number, height: number) {
+    const texture = this.index.value;
+    if (texture.image.width === width && texture.image.height === height) {
+      (texture.image.data as Float32Array).set(data);
+      texture.needsUpdate = true;
+      return;
+    }
+    texture.dispose();
+    this.index.value = indexTexture(data, width, height);
+  }
+}
+
+function indexTexture(data: Float32Array, width: number, height: number) {
+  const texture = new DataTexture(
+    data.slice(),
+    width,
+    height,
+    RGBAFormat,
+    FloatType,
+  );
+  texture.minFilter = NearestFilter;
+  texture.magFilter = NearestFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+// A value layer as a renderer draws it: its tiles in its slots, what it chooses of them, its
+// index, its opacity (its band's fade with it), and a mesh over each of the relief's grids.
+type ValueDrawn = {
+  layer: GeoMapValueLayer;
+  slots: GeoTileSlots;
+  selection: TopDownTileSelection<GeoTileContent>;
+  index: GeoMapValueIndex;
+  opacity: Uniform<number>;
+  meshes: Map<GeoMapMesh, Mesh>;
+};
+
 // A texture of this renderer's own over `shared`'s image: three ties a texture to every
 // renderer that uploads it with a listener on its `dispose`, which a renderer's own disposal
 // leaves behind, so a texture shared with the scene's renderer would keep every disposed
@@ -172,7 +275,7 @@ function syncShared(own: Texture, shared: Texture) {
 class GeoMapMesh {
   readonly mesh: Mesh;
   readonly cells: number;
-  private readonly geometry = new BufferGeometry();
+  readonly geometry = new BufferGeometry();
   // Every cell's two triangles at most: the cells kept are written to the front, and drawn.
   private readonly index: BufferAttribute;
   // Whether every cell is drawn now.
@@ -262,6 +365,22 @@ class GeoMapMesh {
   }
 }
 
+// Tile `key` in an index's coordinates about the middle (degrees east and south of it), from
+// `slot`: and across the far meridian (behind a pole in view), on its other side too, where the
+// shaders take a longitude past it the short way round.
+function placeTile(
+  tiles: HeightFieldTile[],
+  key: number,
+  slot: number,
+  centerLon: number,
+  centerLat: number,
+) {
+  const [minX, minZ, width] = geoTileSquareFrom(key, centerLon, centerLat);
+  tiles.push({ minX, minZ, width, slot });
+  if (minX < -180) tiles.push({ minX: minX + 360, minZ, width, slot });
+  if (minX + width > 180) tiles.push({ minX: minX - 360, minZ, width, slot });
+}
+
 /**
  * Draws a relief top-down on a canvas of its own, from a store of the relief's data tiles —
  * geographic, its layers merged over its base — their relief alone, chosen top-down for what
@@ -308,6 +427,10 @@ export class GeoMapRenderer {
   private own = false;
   // The size, in CSS pixels, the slots were last sized for.
   private size: Vec2 = [1, 1];
+  // The relief's own opacity (`GeoMapProps.opacity`): not the value layers'.
+  private reliefOpacity = 1;
+  // The value layers drawn over the relief, in their order.
+  private values: ValueDrawn[] = [];
 
   /**
    * @param looks the relief's looks (`SceneryReliefLooks.texture`); not disposed here, and
@@ -421,6 +544,109 @@ export class GeoMapRenderer {
     this.fitSlots();
   }
 
+  /** The relief's own opacity, 0 to 1: the value layers over it keep theirs. */
+  setReliefOpacity(opacity: number) {
+    this.reliefOpacity = opacity;
+  }
+
+  /**
+   * The value layers to draw over the relief, in their order (the last on top): another's
+   * selection, index and meshes let go, and its store's slots in this renderer where no layer
+   * left draws from it; a new one's made, and its tiles wanted as the view asks for them (see
+   * {@link setView}).
+   */
+  setValueLayers(layers: readonly GeoMapValueLayer[]) {
+    const kept: ValueDrawn[] = [];
+    for (const drawn of this.values)
+      if (layers.includes(drawn.layer)) kept.push(drawn);
+      else this.dropValue(drawn, layers);
+    this.values = layers.map(
+      layer =>
+        kept.find(drawn => drawn.layer === layer) ?? this.addValue(layer),
+    );
+    this.onTiles();
+  }
+
+  /** How much of a value layer shows, 0 to 1 (its opacity, its band's fade): none chosen at 0. */
+  setValueOpacity(layer: GeoMapValueLayer, opacity: number) {
+    const drawn = this.values.find(value => value.layer === layer);
+    if (drawn) drawn.opacity.value = opacity;
+  }
+
+  private addValue(layer: GeoMapValueLayer): ValueDrawn {
+    const { store } = layer;
+    const slots = geoTileSlots(
+      store,
+      this.renderer,
+      Math.min(GEO_MAP_VALUE_SLOTS, this.maxLayers),
+      layer.size,
+      layer.format,
+    );
+    const selection = new TopDownTileSelection<GeoTileContent>(store, {
+      info: tile => ({ leaf: tile.leaf }),
+      lane: layer.own ? 0 : TILE_MAP_LANE,
+      covers: key => store.has(key),
+    });
+    selection.onChange = () => this.onTiles();
+    const index = new GeoMapValueIndex();
+    const opacity = new Uniform(1);
+    const tiles = new Uniform(slots.textures.texture);
+    const tileSize = new Uniform(layer.size);
+    const meshes = new Map<GeoMapMesh, Mesh>();
+    for (const view of this.allMeshes()) {
+      const own = view.material.uniforms;
+      const material = new ShaderMaterial({
+        vertexShader,
+        fragmentShader: valueFragmentShader,
+        uniforms: {
+          ...layer.uniforms,
+          // The map's own ramps, in its context.
+          uGeoValueRamps: this.uniforms.uColorRamps,
+          uGeoTiles: tiles,
+          uGeoTileSize: tileSize,
+          uGeoValueIndex: index.index,
+          uGeoValueRegion: index.region,
+          uGeoValueOpacity: opacity,
+          // Placed as the grid's relief is: the same uniforms; its view's opacity its own.
+          uGeoMapLatitude: this.latitude,
+          uGeoMapProjection: own.uGeoMapProjection,
+          uGeoMapCone: own.uGeoMapCone,
+          uGeoMapExact: own.uGeoMapExact,
+          uGeoMapSphere: own.uGeoMapSphere,
+          uGeoMapOpacity: new Uniform(1),
+        },
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+        // Premultiplied, over the relief.
+        blending: CustomBlending,
+        blendSrc: OneFactor,
+        blendDst: OneMinusSrcAlphaFactor,
+        blendSrcAlpha: OneFactor,
+        blendDstAlpha: OneMinusSrcAlphaFactor,
+      });
+      const mesh = new Mesh(view.geometry, material);
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      meshes.set(view, mesh);
+    }
+    return { layer, slots, selection, index, opacity, meshes };
+  }
+
+  // A value layer let go of; its store's slots here too, unless one of `left` draws from it.
+  private dropValue(drawn: ValueDrawn, left: readonly GeoMapValueLayer[] = []) {
+    drawn.selection.dispose();
+    for (const mesh of drawn.meshes.values()) {
+      this.scene.remove(mesh);
+      (mesh.material as ShaderMaterial).dispose();
+    }
+    drawn.index.dispose();
+    const store = drawn.layer.store;
+    if (!left.some(layer => layer !== drawn.layer && layer.store === store))
+      store.releaseSlots(this.renderer, 'field');
+  }
+
   // More slots for a map grown larger or finer than they hold: the store's let go in this
   // renderer, and taken again as drawn. Never fewer while it lives. The map's own store keeps as
   // many tiles as most of them hold, the rest left for those loading.
@@ -498,6 +724,8 @@ export class GeoMapRenderer {
     const scales: { view: MapView; scale: number }[] = [];
     const used = { scene: 0, sceneWide: 0, projected: 0 };
     for (const mesh of this.allMeshes()) mesh.mesh.visible = false;
+    for (const value of this.values)
+      for (const mesh of value.meshes.values()) mesh.visible = false;
     list.forEach(({ view, opacity }, order) => {
       const projected = view.projected;
       const wide =
@@ -506,9 +734,18 @@ export class GeoMapRenderer {
       const kind = projected ? 'projected' : wide ? 'sceneWide' : 'scene';
       const mesh = this.meshes[kind][used[kind]++];
       const uniforms = mesh.material.uniforms;
-      mesh.mesh.visible = opacity > 0;
+      // No relief given: only its value layers drawn.
+      mesh.mesh.visible = opacity > 0 && !!this.selection;
       mesh.mesh.renderOrder = order;
-      uniforms.uGeoMapOpacity.value = opacity;
+      uniforms.uGeoMapOpacity.value = opacity * this.reliefOpacity;
+      // The value layers over this view's relief, over both views', in their order.
+      this.values.forEach((value, rank) => {
+        const over = value.meshes.get(mesh)!;
+        over.visible = opacity > 0 && value.opacity.value > 0;
+        over.renderOrder = 2 + 2 * rank + order;
+        (over.material as ShaderMaterial).uniforms.uGeoMapOpacity.value =
+          opacity;
+      });
       uniforms.uGeoMapProjection.value = projected
         ? PROJECTION_CODE[projected.plane.projection.name]
         : 0;
@@ -638,7 +875,7 @@ export class GeoMapRenderer {
     const selection = this.selection;
     const storeSlots = this.storeSlots;
     // Nothing of the scene's map holds in view: nothing to load.
-    if (!selection || !storeSlots || !(minLon <= maxLon)) return;
+    if (!(minLon <= maxLon)) return;
     // A pixel's margin, for the slope's neighbours at the edge.
     const padLon = (maxLon - minLon) / Math.max(first.size[0], 1);
     const padLat = (maxLat - minLat) / Math.max(first.size[1], 1);
@@ -663,19 +900,76 @@ export class GeoMapRenderer {
       centerLon + maxLon + padLon,
       north,
     ];
-    // As fine as asked at the middle, but no more tiles than half the slots hold: the rest
-    // are for the ancestors that stand in, and for the tiles a move brings in.
+    // In the indexes' coordinates: degrees east and south of the middle.
+    const region: [number, number, number, number] = [
+      minLon - padLon,
+      centerLat - north,
+      maxLon + padLon,
+      centerLat - south,
+    ];
+    if (selection && storeSlots) {
+      // No more tiles than half the slots hold: the rest are for the ancestors that stand in,
+      // and for the tiles a move brings in. A leaf's cells may be a third coarser than its
+      // data: a level more holds all of it.
+      const choice = this.tileChoice(
+        bounds,
+        scales,
+        devicePixel,
+        centerLat,
+        DATA_TILE_CELLS,
+        this.cellPixels,
+        Math.floor(storeSlots.textures.slots / 2),
+      );
+      choice.pastLeaf = 1;
+      const store = selection.store;
+      // A tile with no slot (all taken) is passed over: its ancestor stands in.
+      const draw = selection.choose(
+        choice,
+        (key, tile) => storeSlots.slotOf(key, tile) >= 0,
+      );
+      // The map's own store: no `World` flushes it. Its loads go on as they come back.
+      if (this.own) store.flush();
+      const tiles: HeightFieldTile[] = [];
+      for (const key of draw) {
+        const tile = store.get(key);
+        const slot = tile ? storeSlots.slotOf(key, tile) : -1;
+        if (slot >= 0) placeTile(tiles, key, slot, centerLon, centerLat);
+      }
+      this.atlas.set(tiles, region);
+    }
+    for (const value of this.values)
+      this.chooseValues(
+        value,
+        bounds,
+        region,
+        scales,
+        devicePixel,
+        centerLon,
+        centerLat,
+      );
+  }
+
+  // What a selection chooses over `bounds`: as fine as `cellPixels` device pixels a cell (`cells`
+  // to a tile) at the middle, but no more tiles than `most`. In a projection a pixel spans less
+  // ground where it scales the map up (Mercator toward the poles): a tile there is chosen as fine
+  // as its own scale asks, less the same cut.
+  private tileChoice(
+    bounds: [number, number, number, number],
+    scales: readonly { view: MapView; scale: number }[],
+    devicePixel: number,
+    centerLat: number,
+    cells: number,
+    cellPixels: number,
+    most: number,
+  ): TopDownTileChoice {
     const asked = geoTileDepthFor(
-      this.cellPixels * devicePixel,
-      DATA_TILE_CELLS,
+      cellPixels * devicePixel,
+      cells,
       MAX_DEPTH,
       centerLat,
     );
     let depth = asked;
-    const most = Math.floor(storeSlots.textures.slots / 2);
     while (depth > 0 && geoTileCountOver(bounds, depth) > most) depth--;
-    // In a projection a pixel spans less ground where it scales the map up (Mercator toward
-    // the poles): a tile there is chosen as fine as its own scale asks, less the same cut.
     const depthAt = scales.length
       ? (key: number) => {
           const [west, top, span] = geoTileRegion(key);
@@ -693,47 +987,56 @@ export class GeoMapRenderer {
               ((view.metresPerPixel / this.pixelRatio) * scale) / here;
             finest = Math.max(
               finest,
-              geoTileDepthFor(
-                this.cellPixels * ground,
-                DATA_TILE_CELLS,
-                MAX_DEPTH,
-                latitude,
-              ),
+              geoTileDepthFor(cellPixels * ground, cells, MAX_DEPTH, latitude),
             );
           }
           return Math.max(finest - (asked - depth), 0);
         }
       : undefined;
-    // A leaf's cells may be a third coarser than its data: a level more holds all of it.
-    const choice = { bounds, depth, depthAt, pastLeaf: 1 };
-    const store = selection.store;
-    // A tile with no slot (all taken) is passed over: its ancestor stands in.
+    return { bounds, depth, depthAt };
+  }
+
+  // A value layer's tiles over the view chosen, wanted and indexed: none while it is hidden. A
+  // tile with nothing on it is indexed with no slot (nothing is drawn there, nothing stands in).
+  private chooseValues(
+    value: ValueDrawn,
+    bounds: [number, number, number, number],
+    region: [number, number, number, number],
+    scales: readonly { view: MapView; scale: number }[],
+    devicePixel: number,
+    centerLon: number,
+    centerLat: number,
+  ) {
+    if (value.opacity.value <= 0) {
+      value.index.set([], region);
+      return;
+    }
+    const { layer, selection, slots } = value;
+    const store = layer.store;
+    const choice = this.tileChoice(
+      bounds,
+      scales,
+      devicePixel,
+      centerLat,
+      layer.size,
+      VALUE_TEXEL_PIXELS,
+      Math.floor(slots.textures.slots / 2),
+    );
     const draw = selection.choose(
       choice,
-      (key, tile) => storeSlots.slotOf(key, tile) >= 0,
+      (key, tile) => tile.empty || slots.slotOf(key, tile) >= 0,
     );
-    // The map's own store: no `World` flushes it. Its loads go on as they come back.
-    if (this.own) store.flush();
+    if (layer.own) store.flush();
     const tiles: HeightFieldTile[] = [];
     for (const key of draw) {
       const tile = store.get(key);
-      const slot = tile ? storeSlots.slotOf(key, tile) : -1;
-      if (slot < 0) continue;
-      const [minX, minZ, width] = geoTileSquareFrom(key, centerLon, centerLat);
-      tiles.push({ minX, minZ, width, slot });
-      // Across the far meridian (behind a pole in view): on its other side too, where the
-      // shader takes a longitude past it the short way round.
-      if (minX < -180) tiles.push({ minX: minX + 360, minZ, width, slot });
-      if (minX + width > 180)
-        tiles.push({ minX: minX - 360, minZ, width, slot });
+      // Not covered: nothing there.
+      if (!tile) continue;
+      const slot = tile.empty ? -1 : slots.slotOf(key, tile);
+      if (slot >= 0 || tile.empty)
+        placeTile(tiles, key, slot, centerLon, centerLat);
     }
-    // In the index's coordinates: degrees east and south of the middle.
-    this.atlas.set(tiles, [
-      minLon - padLon,
-      centerLat - north,
-      maxLon + padLon,
-      centerLat - south,
-    ]);
+    value.index.set(tiles, region);
   }
 
   private allMeshes() {
@@ -751,7 +1054,9 @@ export class GeoMapRenderer {
 
   dispose() {
     this.onTiles = () => {};
-    // The store's slots in this renderer given back with it.
+    // The stores' slots in this renderer given back with it.
+    for (const value of this.values) this.dropValue(value);
+    this.values = [];
     this.dropStore();
     this.placeholder.dispose();
     this.atlas.dispose();

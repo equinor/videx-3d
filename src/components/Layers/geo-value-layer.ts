@@ -117,12 +117,14 @@ export function resolveGeoValueContours(
 const lineColor = new Color();
 
 /**
- * A value layer's shader (geo-value-sample.glsl), its uniforms kept and set as the props change:
- * the tiles' values back over `range` (the data's, as they were made), `absolute` for tiles that
+ * A value layer's look (geo-value-sample.glsl's uniforms), kept and set as the props change: the
+ * tiles' values back over `range` (the data's, as they were made), `absolute` for tiles that
  * hold the value itself (`geoPointsAbsolute`: a sum, a density), faded under `minWeight`,
- * `bilinear` for linearly filtered tiles; and its contours resolved (for its labels).
+ * `bilinear` for linearly filtered tiles; and its contours resolved (for its labels). Free of
+ * R3F: a map's twin draws it in a context of its own (`uGeoValueRamps` is the page's ramps, which
+ * it replaces with its own).
  */
-export function useGeoValueShader(
+export function useGeoValueLook(
   {
     colorRamp = 'plasma',
     rampMin,
@@ -136,8 +138,7 @@ export function useGeoValueShader(
   minWeight: number,
   rampRange: readonly [number, number] = range,
   bilinear = true,
-): { shader: GeoTileLayerShader; contours: GeoValueContourLook } {
-  useSharedTextures();
+): { uniforms: Record<string, Uniform>; contours: GeoValueContourLook } {
   const uniforms = useMemo(
     () => ({
       uGeoValueRamps: new Uniform(colorRampTexture),
@@ -202,6 +203,30 @@ export function useGeoValueShader(
       );
     } else uniforms.uGeoValueContours.value.set(0, 0, 0, 0);
   }, [debug, uniforms, ramp, low, high, absolute, minWeight, look, bilinear]);
+  return { uniforms, contours: look };
+}
+
+/**
+ * A value layer's shader (geo-value-sample.glsl), its look kept and set as the props change
+ * ({@link useGeoValueLook}), in the scene's renderer.
+ */
+export function useGeoValueShader(
+  ramp: GeoValueRampProps,
+  range: readonly [number, number],
+  absolute: boolean,
+  minWeight: number,
+  rampRange: readonly [number, number] = range,
+  bilinear = true,
+): { shader: GeoTileLayerShader; contours: GeoValueContourLook } {
+  useSharedTextures();
+  const { uniforms, contours } = useGeoValueLook(
+    ramp,
+    range,
+    absolute,
+    minWeight,
+    rampRange,
+    bilinear,
+  );
   const shader = useMemo(() => ({ sample, uniforms }), [uniforms]);
-  return { shader, contours: look };
+  return { shader, contours };
 }

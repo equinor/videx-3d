@@ -1,6 +1,6 @@
 import type { GeoGrid } from '../../sdk/layers/geo-value-tiles';
 import { useGeoValueShader, type GeoValueRampProps } from './geo-value-layer';
-import { useGeoGridSource } from './geo-value-sources';
+import { GEO_GRID_MIN_WEIGHT, useGeoGridSource } from './geo-value-sources';
 import type { GeoTileLayerOptions } from './GeoTileLayer';
 import { GeoValueTileLayer } from './GeoValueContourLabels';
 
@@ -15,10 +15,6 @@ export type GeoGridLayerProps = GeoTileLayerOptions &
     /** between the nodes, bilinear; false, each node's value over its cell, as a block. Default true */
     interpolate?: boolean;
   };
-
-// A grid's weight under which it fades: at its edges and next to a node with none, over about
-// half a cell.
-const MIN_WEIGHT = 0.5;
 
 /**
  * Values on a grid of longitude and latitude — a sediment thickness, a heat flow, a porosity
@@ -62,7 +58,7 @@ export const GeoGridLayer = ({
     { colorRamp, rampMin, rampMax, reverseRamp, contours, debug },
     range,
     false,
-    MIN_WEIGHT,
+    GEO_GRID_MIN_WEIGHT,
     range,
     interpolate,
   );
@@ -77,7 +73,7 @@ export const GeoGridLayer = ({
       contours={contourLook}
       range={range}
       absolute={false}
-      minWeight={MIN_WEIGHT}
+      minWeight={GEO_GRID_MIN_WEIGHT}
     />
   );
 };

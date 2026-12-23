@@ -115,7 +115,7 @@ The globe is the `Scenery`'s; read it with `useWorld().globe` (or `useScenery`).
 | `GeoMap` | the map on its own: a full view over the 3D one, or a page of its own with no 3D view; panned and zoomed by the user |
 | `GeoMapCamera`, `GeoMapCameraMarker`, `GeoMapTargetMarker` | the camera on a map, following it, moved by dropping its markers |
 | `GeoMapScenePoints`, `GeoMapPolyline` | overlays at scene X/Z |
-| `GeoMapPolygons`, `GeoMapLines`, `GeoMapPoints`, `GeoMapJsonLayer`, `GeoMapTubes`, `GeoMapSymbols`, `GeoMapLabels`, `GeoMapGraticule`, `GeoMapTracks`, `GeoMapFields` | the scene's GIS layers on a map, from the same props |
+| `GeoMapPolygons`, `GeoMapLines`, `GeoMapPoints`, `GeoMapJsonLayer`, `GeoMapTubes`, `GeoMapSymbols`, `GeoMapLabels`, `GeoMapGraticule`, `GeoMapTracks`, `GeoMapFields`, `GeoMapGridLayer`, `GeoMapPointHeatMap` | the scene's GIS layers on a map, from the same props |
 | `Overlay`, `OverlayItem`, `AltitudeControl` | where the maps and gadgets sit over the 3D view |
 
 ### Elevation data (the store)

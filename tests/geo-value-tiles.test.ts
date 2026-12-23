@@ -172,6 +172,11 @@ describe('geoGridTile', () => {
     expect(geoGridCovers(grid, key)).toBe(true);
     // A root covers it, whichever.
     expect(geoGridCovers(grid, tileKey(0, 1, 0))).toBe(true);
+    // Across the prime meridian, its middle east of it: the western root reaches it round the
+    // other way.
+    const across = { ...grid, west: -2 };
+    expect(geoGridCovers(across, geoTileKeyAt(0, -1, 60))).toBe(true);
+    expect(geoGridCovers(across, geoTileKeyAt(2, -100, 60))).toBe(false);
   });
 
   it('is a leaf once its texels are at most half a cell', () => {

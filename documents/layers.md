@@ -71,6 +71,7 @@ wellbores; `Natural Earth`: the world's countries, rivers and towns in one colle
 | `GeoSymbols` | points as 3D symbols of any geometry, standing on the ground, their size as built (exaggerated), never narrower than a few pixels | one instanced mesh (`Symbols`) |
 | `GeoLabels` | a label per feature: a polygon's fitted inside it, broken into lines and turned along it where that fits better; by a point | a `LabelLayer`, placed on the globe |
 | `GeoMapPolygons`, `GeoMapLines`, `GeoMapPoints`, `GeoMapJsonLayer`, `GeoMapTubes`, `GeoMapSymbols`, `GeoMapLabels`, `GeoMapGraticule`, `GeoMapTracks` | the same data on a `GeoMap` or a `Minimap`, from the same props as the scene's layers | the map's canvas, carried to its map once (see [On a map](#on-a-map-the-twins)) |
+| `GeoMapGridLayer`, `GeoMapPointHeatMap` | the value layers (`GeoGridLayer`, `GeoPointHeatMap`) on a map, from the same props | the map's WebGL context, from the scene layer's tiles (see [heat-maps.md](./heat-maps.md#on-a-map)) |
 | `GeoTracks` | things that move: anything you render, a `Tanker` say | dead reckoning between fixes, an object moved per frame, stood upright on the globe where it is |
 
 The data is GeoJSON (`GeoJsonFeatureCollection`) or features read from it
@@ -1101,8 +1102,11 @@ shape) for the scene's map, and straight into a projection's plane in one, so da
 the scene lands where it is; those off the map passed over, vertices closer than a pixel
 dropped, what is left cut to the map and a margin (`traceMapPixels`), so the scene's own data
 is drawn as it is: no simpler copy is needed. `filter` leaves out what would clutter a small
-map (the `Pipelines` story's subsea templates). Nothing is mirrored: a map shows what is
-declared in it. See [geo-map.md](./geo-map.md#the-scenes-layers-on-a-map).
+map (the `Pipelines` story's subsea templates). The value layers' twins, `GeoMapGridLayer` (↔
+`GeoGridLayer`) and `GeoMapPointHeatMap` (↔ `GeoPointHeatMap`), draw in the map's WebGL context
+instead, from the scene layer's tiles (see [heat-maps.md](./heat-maps.md#on-a-map)). Nothing is
+mirrored: a map shows what is declared in it. See
+[geo-map.md](./geo-map.md#the-scenes-layers-on-a-map).
 
 ## Helpers (sdk)
 

@@ -9,6 +9,7 @@ import {
 import type { Vec2 } from '../../../sdk/types/common';
 import type { KeysPressed } from '../../EventEmitter/EventEmitterContext';
 import type { GeoMapController } from './geo-map-controller';
+import type { GeoMapValueLayer } from './geo-map-renderer';
 import type { GeoMapKind } from './geo-map-view';
 
 /**
@@ -261,6 +262,39 @@ export function useGeoMapFrame(callback: (state: GeoMapState) => void) {
     latest.current(store.state);
     return store.subscribe(state => latest.current(state));
   }, [controller]);
+}
+
+/**
+ * Draw a value layer over the enclosing {@link GeoMap}'s relief, in its WebGL context
+ * (`GeoMapGridLayer`, `GeoMapPointHeatMap`): added while `layer` is given, by `order`; `shown`
+ * (its opacity, its band at the map's extent) asked each time it draws. Internal.
+ *
+ * @returns a call that draws it again: its look changed
+ */
+export function useGeoMapValueLayer(
+  layer: GeoMapValueLayer | null,
+  order: number,
+  shown: (extent: number, heightPerExtent: number) => number,
+): () => void {
+  const controller = useController('useGeoMapValueLayer');
+  const latest = useRef(shown);
+  useEffect(() => {
+    latest.current = shown;
+  });
+  const handle = useRef<{ invalidate: () => void } | null>(null);
+  useEffect(() => {
+    if (!layer) return;
+    const added = controller.addValueLayer(layer, order, (extent, height) =>
+      latest.current(extent, height),
+    );
+    handle.current = added;
+    return () => {
+      handle.current = null;
+      added.remove();
+    };
+  }, [controller, layer, order]);
+  const [invalidate] = useState(() => () => handle.current?.invalidate());
+  return invalidate;
 }
 
 /**

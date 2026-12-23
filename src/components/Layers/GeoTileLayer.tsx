@@ -86,6 +86,7 @@ import {
   geoTilePlaceAnchor,
   geoTilePlaceInto,
   geoTileSlots,
+  geoTileStoreName,
   GeoTileTextures,
   GeoTilePickingMaterial,
   type GeoTileContent,
@@ -614,7 +615,11 @@ export const GeoTileLayer = ({
   const load = source?.load;
   const storeName =
     source && load && !squareBuilt
-      ? `field:${size}:${formatKey}:${source.key ?? `#${sourceId(source)}`}`
+      ? geoTileStoreName(
+          source.key ?? `#${sourceId(source)}`,
+          size,
+          JSON.parse(formatKey) as GeoTileFormat,
+        )
       : null;
   const createStore =
     source && load && !squareBuilt

@@ -179,14 +179,17 @@ scene's own map does not reach — the globe kept within its frame.
 
 ## Layers
 
-Children are drawn over the relief: on two 2D canvases, or in an SVG over them. Moving, the map
-draws them without a React render: they are told the map's state (`GeoMapState`: its view,
+Children are drawn over the relief: value layers in its WebGL context, then on two 2D canvases,
+or in an SVG over them. Moving, the map draws them without a React render: they are told the map's state (`GeoMapState`: its view,
 and the same about the map's middle for what spans the world (`worldView`, see Projection),
 extent, compass angle, projection, the frame's conversions, the camera with a
 `GeoMapCamera`, and `labelSpacer`, which every layer's labels on a canvas take their room
 from — so no label covers another, the layers drawn first winning, nor the map's own compass,
 buttons and labels).
 
+- **WebGL**: the value layers' twins (`GeoMapGridLayer`, `GeoMapPointHeatMap`), over the relief
+  and under the canvases, coloured per pixel from data tiles (see
+  [The scene's layers on a map](#the-scenes-layers-on-a-map)).
 - **The canvas** (`useGeoMapCanvasLayer(draw, { tier, order })`, `GeoMapCanvasLayer`): `draw(ctx,
   state)` in the map's CSS pixels, called when the map changes and when the layer asks
   (`invalidate`). Two tiers: `'features'`, drawn again when the map moves or a layer changes;
@@ -263,6 +266,8 @@ const discoveries = {
 | `GeoSymbols` | `GeoMapSymbols` | dots `radius` pixels across; a radius per feature |
 | `GeoLabels` | `GeoMapLabels` | text with a halo: a polygon's where it has the most room (`polygonLabelPoint`), a line's at its middle, a point's beside it; left out where one would cover another |
 | `GeoGraticule` | `GeoMapGraticule` | latitude and longitude by the same steps (`graticuleStep`), thinned toward the poles as the scene's are (`graticuleMeridianThinning`); the UTM zones' edges; the time zones' meridians; named along the edges and in the cells |
+| `GeoGridLayer` | `GeoMapGridLayer` | in the map's WebGL context over the relief, from the same tiles, interpolated and coloured per pixel through the same ramp; contour lines, not their labels |
+| `GeoPointHeatMap` | `GeoMapPointHeatMap` | as `GeoMapGridLayer`: the points made a field the same way (`aggregate`, `kernel`, `radius`) |
 | `GeoTracks` | `GeoMapTracks` | an arrow per track turned to its course, carried on between fixes by the same dead reckoning (`advanceTrack`), its annotation's text beside it; drawn again five times a second while they move |
 | the `World`'s fields | `GeoMapFields` | each `UtmArea` with a `boundary` where it lies now, and the anchored stage's area highlighted |
 
@@ -284,6 +289,14 @@ const discoveries = {
   share one canvas.
 - **Map-only options**: `filter` (what would clutter a small map: subsea templates under their
   platforms), `order`, the widths and radii in pixels.
+- **Value layers in the map's WebGL context.** `GeoMapGridLayer` and `GeoMapPointHeatMap` hold
+  data, not colours, as their scene layers do (see [heat-maps.md](./heat-maps.md)): in a
+  `World` they draw from the scene layer's tiles of the same source (the store is shared by its
+  name, `geoTileStoreName`), outside one from a store of their own. A tile is chosen until its
+  texels span at most two device pixels, no more tiles than half the slots hold (256 at most);
+  tiles with nothing on them are neither loaded nor drawn. They are drawn over the relief, by
+  `order`, and under every canvas layer; `opacity` and the band fade them. No relief is needed:
+  without one only they are drawn. The map's `opacity` is the relief's alone.
 - **Carried once.** A twin densifies its features every 0.05° and carries them to scene X/Z
   once, for the scene's map; in a projection they go straight into its plane. Each frame it
   passes over the features off the map (by their bounds) and the vertices closer than a pixel,
@@ -417,7 +430,9 @@ outline, and change the page only when their text does.
   sharing the scene's own would keep each disposed map's renderer alive.
 - Across the 180th meridian it takes the tiles either side, each about the view's middle the
   short way round (`geoTileSquareFrom`).
-- **Not done**: drawing the twins' data in the map's WebGL context for very large data sets,
-  and a rotation gesture.
+- **Value layers** take slots of their own in the map's context, up to 256 tiles of about
+  17 KB (some 4.4 MB) per store, let go with the last layer drawing from it.
+- **Not done**: drawing the vector twins in the map's WebGL context for very large data sets,
+  the value layers' contour labels, and a rotation gesture.
 - **Later, an idea**: a seamless zoom between a full-window `GeoMap` and the 3D view, handing
   over at a threshold at the same place: [map-3d-handoff.md](./map-3d-handoff.md).

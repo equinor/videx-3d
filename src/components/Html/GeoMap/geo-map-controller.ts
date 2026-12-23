@@ -25,6 +25,7 @@ import {
   GeoMapRenderer,
   type GeoMapAppearance,
   type GeoMapTileSource,
+  type GeoMapValueLayer,
 } from './geo-map-renderer';
 import {
   GEO_MAP_PROJECTION_FADE,
@@ -78,9 +79,12 @@ export type GeoMapOptions = {
   opacity: number;
 };
 
-/** What the map draws its relief from: where its tiles come from, how finely, and how it looks. */
+/**
+ * What the map draws its relief from: where its tiles come from (none: no relief, its value
+ * layers alone), how finely, and how it looks.
+ */
 export type GeoMapRelief = {
-  source: GeoMapTileSource;
+  source: GeoMapTileSource | null;
   /** device pixels a tile's cell spans, at most */
   cellPixels: number;
   /** `SceneryReliefLooks.texture`, not disposed by the controller */
@@ -98,6 +102,15 @@ export type GeoMapFollow = {
   extent?: number | null;
   /** a direction in scene X/Z to point up (a heading-up map), or null for the map's own */
   upScene?: Vec2 | null;
+};
+
+// A value layer drawn over the relief, by `order` then as it came; how much of it shows at an
+// extent.
+type ValueLayer = {
+  layer: GeoMapValueLayer;
+  order: number;
+  seq: number;
+  shown: (extent: number, heightPerExtent: number) => number;
 };
 
 type CanvasLayer = {
@@ -163,7 +176,12 @@ export class GeoMapController {
     Record<GeoMapCanvasTier, CanvasRenderingContext2D>
   > = {};
   private renderer: GeoMapRenderer | null = null;
+  // The looks and the source the renderer was made with and draws.
+  private rendererLooks: Texture | null = null;
+  private rendererSource: GeoMapTileSource | null = null;
   private relief: GeoMapRelief | null = null;
+  // The value layers over the relief, by order and then as they came.
+  private readonly values: ValueLayer[] = [];
   private options: GeoMapOptions | null = null;
 
   // The map's own view: where it is when it follows nothing.
@@ -319,7 +337,7 @@ export class GeoMapController {
     const before = this.options;
     this.options = options;
     this.frameLonLat = options.toLonLat?.(0, 0);
-    this.reliefSlot.style.opacity = String(options.opacity);
+    this.renderer?.setReliefOpacity(options.opacity);
     this.extentTarget = this.clamp(this.extentTarget);
     if (
       !before ||
@@ -332,21 +350,68 @@ export class GeoMapController {
   }
 
   /**
-   * Draw `relief`, or none (null). A renderer — a WebGL context — is made only for new looks:
-   * a new source or detail is set on the one there is.
+   * Draw `relief`, or none (null). A renderer — a WebGL context — is made while there is a
+   * relief or a value layer to draw, and again only for new looks: a new source or detail is set
+   * on the one there is.
    */
   setRelief(relief: GeoMapRelief | null) {
-    const was = this.relief;
     this.relief = relief;
     this.reliefDirty = true;
     this.schedule();
-    if (relief && was && this.renderer && relief.looks === was.looks) {
-      if (relief.source !== was.source) this.renderer.setSource(relief.source);
+    this.syncRenderer();
+  }
+
+  /**
+   * Draw a value layer over the relief, by `order` then in the order they came: its look (its
+   * uniforms) read as it draws, how much of it shows (`shown`, its opacity and its band at the
+   * map's extent) asked each time. Internal: see `useGeoMapValueLayer`.
+   */
+  addValueLayer(
+    layer: GeoMapValueLayer,
+    order: number,
+    shown: (extent: number, heightPerExtent: number) => number,
+  ): { invalidate: () => void; remove: () => void } {
+    const entry: ValueLayer = { layer, order, seq: this.seq++, shown };
+    this.values.push(entry);
+    this.values.sort((a, b) => a.order - b.order || a.seq - b.seq);
+    this.syncRenderer();
+    this.renderer?.setValueLayers(this.values.map(value => value.layer));
+    this.reliefDirty = true;
+    this.schedule();
+    return {
+      invalidate: () => {
+        this.reliefDirty = true;
+        this.schedule();
+      },
+      remove: () => {
+        const at = this.values.indexOf(entry);
+        if (at < 0) return;
+        this.values.splice(at, 1);
+        this.renderer?.setValueLayers(this.values.map(value => value.layer));
+        this.syncRenderer();
+        this.reliefDirty = true;
+        this.schedule();
+      },
+    };
+  }
+
+  // A renderer while there is a relief or a value layer to draw: made for the relief's looks
+  // (again for new ones), its source and detail set, its value layers given; none without.
+  private syncRenderer() {
+    const relief = this.relief;
+    if (!relief || (!relief.source && !this.values.length)) {
+      this.dropRenderer();
+      return;
+    }
+    if (this.renderer && this.rendererLooks === relief.looks) {
+      if (relief.source !== this.rendererSource) {
+        this.renderer.setSource(relief.source);
+        this.rendererSource = relief.source;
+      }
       this.renderer.setCellPixels(relief.cellPixels);
       return;
     }
     this.dropRenderer();
-    if (!relief) return;
     let renderer: GeoMapRenderer;
     try {
       renderer = new GeoMapRenderer(relief.looks);
@@ -355,6 +420,8 @@ export class GeoMapController {
       return;
     }
     this.renderer = renderer;
+    this.rendererLooks = relief.looks;
+    this.rendererSource = relief.source;
     // A tile came in: draw the relief again, and choose what it wants next.
     renderer.onTiles = () => {
       this.reliefDirty = true;
@@ -367,9 +434,13 @@ export class GeoMapController {
     );
     renderer.setSource(relief.source);
     renderer.setCellPixels(relief.cellPixels);
+    renderer.setValueLayers(this.values.map(value => value.layer));
     this.reliefSlot.appendChild(renderer.canvas);
     this.applySize();
-    if (this.options) renderer.setAppearance(this.options.appearance);
+    if (this.options) {
+      renderer.setAppearance(this.options.appearance);
+      renderer.setReliefOpacity(this.options.opacity);
+    }
   }
 
   /** Draw the relief again: its looks were written in place. */
@@ -694,6 +765,7 @@ export class GeoMapController {
     this.dropRenderer();
     this.relief = null;
     this.layers.length = 0;
+    this.values.length = 0;
     this.reliefSlot.remove();
     for (const canvas of Object.values(this.canvases)) canvas.remove();
   }
@@ -729,10 +801,10 @@ export class GeoMapController {
 
   private readonly onContextRestored = () => {
     // Its textures went with it: a renderer made again, its tiles loaded again.
-    const relief = this.relief;
     this.dropRenderer();
-    this.relief = null;
-    this.setRelief(relief);
+    this.syncRenderer();
+    this.reliefDirty = true;
+    this.schedule();
   };
 
   private dropRenderer() {
@@ -746,6 +818,8 @@ export class GeoMapController {
     renderer.canvas.remove();
     renderer.dispose();
     this.renderer = null;
+    this.rendererLooks = null;
+    this.rendererSource = null;
   }
 
   // The pointer's pixel on the map, from its top left.
@@ -1062,6 +1136,11 @@ export class GeoMapController {
     }
     const drawn = this.drawn ?? view;
     if (this.reliefDirty && this.renderer) {
+      for (const value of this.values)
+        this.renderer.setValueOpacity(
+          value.layer,
+          value.shown(this.extent, o.heightPerExtent),
+        );
       const fade = this.fade;
       // Eased: the new projection comes in, and the old goes, gently at both ends.
       const t = fade ? fade.t * fade.t * (3 - 2 * fade.t) : 1;

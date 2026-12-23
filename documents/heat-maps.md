@@ -12,7 +12,8 @@ Both lie on the relief by default (`drape`, `water: 'clear'`), or flat at a heig
 neither a relief nor a `Scenery`. Code: `src/sdk/layers/geo-value-tiles.ts` (the tiles),
 `src/components/Layers/geo-value-layer.ts` and `shaders/geo-value-sample.glsl` (the look). Story:
 `Components/Geo layers/GeoHeatMap`; the relief debug story's `heatMap` control draws them as a
-tile consumer.
+tile consumer. On a map, their twins (`GeoMapGridLayer`, `GeoMapPointHeatMap`; see
+[On a map](#on-a-map)).
 
 ## Data in the tiles, not colours
 
@@ -121,6 +122,32 @@ Every option is a uniform: nothing is made again as they change.
   second set, in metres. Keeping the two from clashing is the host's.
 - **Cost** (the kriged heat flow at 350 km, 1600 × 1000, 2026-12-16): lines and labels within the
   noise of the GPU's frame (4.7–5.0 ms either way).
+
+## On a map
+
+`GeoMapGridLayer` and `GeoMapPointHeatMap` draw the same layers on a `GeoMap` or a `Minimap`,
+from the same props (less the placement: `drape`, `height`, `maxGround`, `water`), so one object
+of props draws both:
+
+```tsx
+const sediments = { grid, colorRamp: 'plasma', rampMax: 10000, opacity: 0.85 };
+<GeoGridLayer {...sediments} />    // in the scene
+<GeoMapGridLayer {...sediments} /> // on a map
+```
+
+- **The same tiles.** In a `World` the twin draws from the scene layer's store (shared by its
+  source's key, size and format: `geoTileStoreName`), so nothing is made twice; outside one,
+  from a store of its own. The map holds them in slots of its own context (256 at most) and
+  chooses its own: until a tile's texels span at most two device pixels, the tiles with nothing
+  on them neither loaded nor drawn (`TopDownTileSelection`'s `covers`).
+- **The same look.** The same shader chunk (`geo-value-sample.glsl`, its uniforms from
+  `useGeoValueLook`) samples them, per pixel of the map, in the scene's map or a projection
+  (`geo-map-value-fragment.glsl`, placed as the relief is: `geo-map-place.glsl`): the ramp,
+  `minWeight`'s fade, the contour lines and the debug views alike. Contour labels are not drawn
+  on a map.
+- **Over the relief, under the rest.** Drawn in the map's WebGL context after its relief, by
+  `order`, under every canvas layer. No relief is needed. `opacity` and the band (`minExtent`,
+  `maxExtent`, or the heights) fade them; one faded out chooses and loads nothing.
 
 ## Debug views
 

@@ -1878,6 +1878,43 @@ describe('TopDownTileSelection', () => {
     expect(new Set(asked)).toEqual(new Set([...at(0), ...at(1), ...at(2)]));
     selection.dispose();
   });
+
+  it('neither wants nor goes into a tile its source does not cover, and stands nothing in for it', async () => {
+    const asked: number[] = [];
+    const store = new TileStore<object>(
+      {
+        key: 'covered',
+        load: async key => {
+          asked.push(key);
+          return {};
+        },
+        bytes: () => 1,
+      },
+      { room: 1000, concurrency: 2 },
+    );
+    // Only east of the prime meridian.
+    const east = (key: number) => geoTileRegion(key)[0] >= 0;
+    const selection = new TopDownTileSelection(store, {
+      info: () => ({ leaf: false }),
+      lane: 0,
+      covers: east,
+    });
+    const choice = { bounds: [-1, 55, 1, 56] as TileExtent, depth: 1 };
+    for (let i = 0; i < 2; i++) {
+      selection.choose(choice);
+      store.flush();
+      await settle();
+    }
+    // The western root among those drawn, not in: nothing there.
+    expect(new Set(selection.choose(choice))).toEqual(
+      new Set([geoTileKeyAt(0, -0.5, 55.5), geoTileKeyAt(1, 0.5, 55.5)]),
+    );
+    expect(asked).toEqual([
+      geoTileKeyAt(0, 0.5, 55.5),
+      geoTileKeyAt(1, 0.5, 55.5),
+    ]);
+    selection.dispose();
+  });
 });
 
 describe('geoTileCoverIndex', () => {

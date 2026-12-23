@@ -61,7 +61,8 @@ What a `GeoMap` shows, and as it takes it (see [geo-map.md](./geo-map.md)): the 
 (`projection`, `globalProjection`, `globalFrom`, `lambertParallels`), with the zone's outline
 (`zoneBounds`); its compass, its scale bar and its extent. Its layers are a `GeoMap`'s: the
 camera's markers, `GeoMapScenePoints`, `GeoMapPolyline`, the twins of the scene's layers
-(`GeoMapPolygons`, `GeoMapLines`, `GeoMapPoints`, `GeoMapJsonLayer`, `GeoMapTubes`, …: give them the same props as the scene's), your own.
+(`GeoMapPolygons`, `GeoMapLines`, `GeoMapPoints`, `GeoMapJsonLayer`, `GeoMapTubes`,
+`GeoMapGridLayer`, `GeoMapPointHeatMap`, …: give them the same props as the scene's), your own.
 
 - **Centred** on the camera, or on its **target** (`center`, `defaultCenter`,
   `onCenterChange`; the button showing the marker it is centred on toggles it): what the

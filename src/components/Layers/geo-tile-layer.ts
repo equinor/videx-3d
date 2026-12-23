@@ -107,6 +107,18 @@ export type GeoTileStoreSource = {
 };
 
 /**
+ * The name a `World` shares a geographic tile layer's store by: what its tiles are made from
+ * (`key`), their size and format. A scene layer and its map twin of the same source share one.
+ */
+export function geoTileStoreName(
+  key: string,
+  size: number,
+  format: GeoTileFormat = {},
+): string {
+  return `field:${size}:${JSON.stringify(format)}:${key}`;
+}
+
+/**
  * A geographic tile layer's tiles (`TileStore`): `name` says what they are made from, so
  * layers of the same name share them. No base level. An empty tile holds no texels, and is
  * counted as a few bytes. `room` is what they may hold outside a `World`; in one, the budget

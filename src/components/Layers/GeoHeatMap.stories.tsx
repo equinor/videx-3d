@@ -24,6 +24,12 @@ import { Canvas3dDecorator } from '../../storybook/decorators/canvas-3d-decorato
 import { DataProviderDecorator } from '../../storybook/decorators/data-provider-decorator';
 import { GeneratorsProviderDecorator } from '../../storybook/decorators/generators-provider-decorator';
 import { SceneryGenerators } from '../../storybook/decorators/scenery-generators';
+import { GeoMapCameraMarker } from '../Html/GeoMap/GeoMapMarkers';
+import {
+  GeoMapGridLayer,
+  GeoMapPointHeatMap,
+} from '../Html/GeoMap/layers/GeoMapValueLayers';
+import { Minimap } from '../Html/Minimap/Minimap';
 import { Overlay } from '../Html/Overlay/Overlay';
 import { OverlayItem } from '../Html/Overlay/OverlayItem';
 import { Scenery } from '../Scenery/Scenery';
@@ -74,6 +80,7 @@ type HeatMapArgs = {
   drape: boolean;
   height: number;
   legend: boolean;
+  minimap: boolean;
   sediments: boolean;
   sedimentsRamp: string;
   sedimentsMin: number;
@@ -187,6 +194,40 @@ const HeatMapStory = (args: HeatMapArgs) => {
     heatFlowHigh,
   ]);
 
+  // Each layer's props, the scene's and the minimap's alike.
+  const sedimentsProps = {
+    grid: sediments?.data ?? null,
+    colorRamp: args.sedimentsRamp,
+    rampMin: args.sedimentsMin,
+    rampMax: args.sedimentsMax,
+    reverseRamp: args.sedimentsReverse,
+    interpolate: args.sedimentsInterpolate,
+    opacity: args.sedimentsOpacity,
+    contours,
+  };
+  const heatFlowProps = {
+    points: heatFlow?.data ?? null,
+    aggregate,
+    percentile: args.heatFlowPercentile,
+    kernel: args.heatFlowKernel,
+    radius,
+    minWeight: args.heatFlowMinWeight,
+    colorRamp: args.heatFlowRamp,
+    rampMin: absolute ? undefined : args.heatFlowMin,
+    rampMax: absolute ? undefined : args.heatFlowMax,
+    reverseRamp: args.heatFlowReverse,
+    opacity: args.heatFlowOpacity,
+    contours,
+  };
+  const krigedProps = {
+    grid: kriged?.data ?? null,
+    colorRamp: args.heatFlowRamp,
+    rampMin: args.heatFlowMin,
+    rampMax: args.heatFlowMax,
+    reverseRamp: args.heatFlowReverse,
+    opacity: args.heatFlowOpacity,
+    contours,
+  };
   const placed = { drape, height: drape ? -DEPTH : height };
   return (
     <World frame={demoFrame}>
@@ -207,52 +248,33 @@ const HeatMapStory = (args: HeatMapArgs) => {
         )}
         {args.sediments && (
           <GeoGridLayer
-            grid={sediments?.data ?? null}
-            colorRamp={args.sedimentsRamp}
-            rampMin={args.sedimentsMin}
-            rampMax={args.sedimentsMax}
-            reverseRamp={args.sedimentsReverse}
-            interpolate={args.sedimentsInterpolate}
-            opacity={args.sedimentsOpacity}
-            contours={contours}
+            {...sedimentsProps}
             maxGround={args.sedimentsSeabedOnly ? 0 : undefined}
             {...placed}
           />
         )}
-        {args.heatFlow && (
-          <GeoPointHeatMap
-            points={heatFlow?.data ?? null}
-            aggregate={aggregate}
-            percentile={args.heatFlowPercentile}
-            kernel={args.heatFlowKernel}
-            radius={radius}
-            minWeight={args.heatFlowMinWeight}
-            colorRamp={args.heatFlowRamp}
-            rampMin={absolute ? undefined : args.heatFlowMin}
-            rampMax={absolute ? undefined : args.heatFlowMax}
-            reverseRamp={args.heatFlowReverse}
-            opacity={args.heatFlowOpacity}
-            contours={contours}
-            {...placed}
-          />
-        )}
-        {args.heatFlowKriged && (
-          <GeoGridLayer
-            grid={kriged?.data ?? null}
-            colorRamp={args.heatFlowRamp}
-            rampMin={args.heatFlowMin}
-            rampMax={args.heatFlowMax}
-            reverseRamp={args.heatFlowReverse}
-            opacity={args.heatFlowOpacity}
-            contours={contours}
-            {...placed}
-          />
-        )}
-        {args.legend && (
+        {args.heatFlow && <GeoPointHeatMap {...heatFlowProps} {...placed} />}
+        {args.heatFlowKriged && <GeoGridLayer {...krigedProps} {...placed} />}
+        {(args.legend || args.minimap) && (
           <Overlay>
-            <OverlayItem anchor="top-left">
-              <ValueLegend rows={rows} />
-            </OverlayItem>
+            {args.legend && (
+              <OverlayItem anchor="top-left">
+                <ValueLegend rows={rows} />
+              </OverlayItem>
+            )}
+            {args.minimap && (
+              <Minimap
+                layers={relief ? SCENERY_DEMO_RELIEF_LAYERS : []}
+                depth={DEPTH}
+                level={LEVEL}
+                anchor="bottom-right"
+              >
+                {args.sediments && <GeoMapGridLayer {...sedimentsProps} />}
+                {args.heatFlow && <GeoMapPointHeatMap {...heatFlowProps} />}
+                {args.heatFlowKriged && <GeoMapGridLayer {...krigedProps} />}
+                <GeoMapCameraMarker />
+              </Minimap>
+            )}
           </Overlay>
         )}
       </SceneryGenerators>
@@ -280,7 +302,8 @@ const ramp = (category: string) => ({
  *   Flow Database\u2019s sites (Release 2024, GFZ Data Services, CC BY 4.0).
  *
  * Both lie on the relief (`drape`) or flat at a height, and need neither a relief nor a
- * `Scenery`. Data: `public/data/heat/NOTICE.md`.
+ * `Scenery`. A `Minimap` draws the same layers from the same props (`GeoMapGridLayer`,
+ * `GeoMapPointHeatMap`), from the same tiles. Data: `public/data/heat/NOTICE.md`.
  */
 const meta = {
   title: 'Components/Geo layers/GeoHeatMap',
@@ -307,6 +330,7 @@ const meta = {
         drape: true,
         height: 0,
         legend: true,
+        minimap: true,
         sediments: true,
         sedimentsRamp: 'plasma',
         sedimentsMin: 0,
@@ -357,6 +381,11 @@ const meta = {
           description:
             'Each layer\u2019s ramp from its low end to its high end, and its data\u2019s credit.',
           table: { category: 'Placement' },
+        },
+        minimap: {
+          description:
+            'The same layers on a `Minimap`, from the same props as the scene\u2019s (`GeoMapGridLayer`, `GeoMapPointHeatMap`): drawn in the map\u2019s own WebGL context from the scene layers\u2019 tiles, the same ramp, contour lines without their labels.',
+          table: { category: 'Minimap' },
         },
         sediments: {
           description:

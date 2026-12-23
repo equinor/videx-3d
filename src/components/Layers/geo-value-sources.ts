@@ -37,6 +37,12 @@ export type GeoValueSource = {
 };
 
 /**
+ * A grid's weight under which it fades: at its edges and next to a node with none, over about
+ * half a cell.
+ */
+export const GEO_GRID_MIN_WEIGHT = 0.5;
+
+/**
  * A grid's tiles (`geoGridTile`): its values between the nodes bilinear, or with `interpolate`
  * false each node's over its cell, mapped over the grid's range. Made on this thread as they
  * are first drawn.

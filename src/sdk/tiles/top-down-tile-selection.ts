@@ -19,7 +19,16 @@ export type TopDownTileOptions<T> = {
   parts?: number;
   /** the lane it wants them in. Default `TILE_MAP_LANE` */
   lane?: number;
+  /**
+   * whether its source has anything over a tile (`TileStoreSource.covers`): one it does not is
+   * neither wanted nor gone into, and nothing stands in for it, as if it were in with nothing
+   * on it. Default all
+   */
+  covers?: (key: number) => boolean;
 };
+
+// A tile with nothing over it: drawn as nothing, nothing finer gone into.
+const NOTHING: GeoMapTileInfo = { leaf: true };
 
 /**
  * A top-down view's selection over a store (documents/tiles-redesign.md, "Tiles as a
@@ -50,18 +59,20 @@ export class TopDownTileSelection<T> {
   /**
    * The tiles to draw over `choice`, from the tiles in that `usable` takes (a texture slot
    * found for it, say: one not taken is passed over, its ancestor standing in); what it lacks
-   * wanted of the store.
+   * wanted of the store. A tile its source does not cover (`covers`) may be among them, not in.
    */
   choose(
     choice: TopDownTileChoice,
     usable?: (key: number, tile: T) => boolean,
   ): readonly number[] {
     const { store, options } = this;
+    const covers = options.covers;
     const selection = selectGeoMapTiles({
       ...choice,
       info: key => {
         const tile = store.get(key);
-        if (!tile || (usable && !usable(key, tile))) return undefined;
+        if (!tile) return covers && !covers(key) ? NOTHING : undefined;
+        if (usable && !usable(key, tile)) return undefined;
         return options.info(tile);
       },
     });
