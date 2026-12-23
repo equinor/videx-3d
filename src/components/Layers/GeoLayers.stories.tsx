@@ -298,7 +298,7 @@ const meta = {
           control: 'select',
           options: ['none', 'hatch', 'crosshatch', 'dots', 'by status'],
           description:
-            'Over each fill, in its outline\u2019s colour, laid on the map: it stays put as you pan and zoom, its spacing kept in pixels by powers of two. By status: producing plain, on its way to production hatched, shut down crosshatched, the rest dotted. Not on the minimap.',
+            'Over each fill, in its outline\u2019s colour, laid on the map: it stays put as you pan and zoom, its spacing kept in pixels by powers of two. By status: producing plain, on its way to production hatched, shut down crosshatched, the rest dotted.',
           table: { category: 'Style' },
         },
         patternAngle: {
