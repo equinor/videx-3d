@@ -3,7 +3,7 @@
 > **Status (2026-12-13): built.** `GeoRelief` draws the data tiles: one geographic quadtree of
 > the relief's data, each tile drawn with meshes made from its own data, shared by everything
 > that reads the ground. This is the system as built, the maintainers' reference; what a user
-> needs is in [relief.md](./relief.md), [data.md](./data.md), [layers.md](./layers.md),
+> needs is in [relief.md](./relief.md), [data.md](../data.md), [layers.md](./layers.md),
 > [scenery.md](./scenery.md) and the [zone stack's documents](./zone-stack/index.md). Why it is
 > built so, and what was tried and measured on the way, is [tiles-redesign.md](./tiles-redesign.md).
 > The relief's tiles before it (one patch per tile, stitched across depths, swapped region by
@@ -76,7 +76,7 @@ missing and changes only as finer tiles come in.
 
 ## 1. The relief contract
 
-Two data sets in the store (see [data.md](./data.md)):
+Two data sets in the store (see [data.md](../data.md)):
 
 ```ts
 /** `relief-meta`: one record per relief. */
@@ -541,7 +541,7 @@ The tiles are built by the `dataTile` and `dataTileMeshes` generators (keys in
 `scenery-defs.ts`, `generateDataTile` and `generateDataTileMeshes` in `generators`), which the
 nearest `GeneratorsProvider` answers. A host can nest a second provider around the `World`'s
 relief and the `Scenery`, on a worker of its own, so tiles never wait behind a column's build;
-it may hold a pool of workers ([generators.md](./generators.md#a-pool-of-workers)), each call
+it may hold a pool of workers ([generators.md](../generators.md#several-workers)), each call
 sent to the least busy. The stories do it with `SceneryGenerators`
 (`storybook/decorators/scenery-generators.tsx`). Each worker holds a reader per relief that
 prepares its layers once (their spacing, edge distance and detail) and keeps the blocks it read.
@@ -762,7 +762,7 @@ depth, never where it is drawn nor its colour (`relief-fragment.glsl`):
   wellbore's top — shows through the seabed there.
 - Both need a depth buffer that tells apart less than 1e-5 of the distance: a logarithmic one,
   or a reversed one drawn into a float depth texture. A linear one, or a reversed one with the
-  canvas's fixed-point buffer, ties them: [architecture.md, Depth buffers](./architecture.md#depth-buffers).
+  canvas's fixed-point buffer, ties them: [architecture.md, Depth buffers](./depth-buffers.md).
 - Both need the relief to meet the sea where the stage's sea does: each takes its view ray from
   the pixel's place on the screen (`sceneryViewRay`, scenery.glsl, its uniforms set for every
   draw by `SceneryMaterial.prepareDraw`), not from its drawn point less the camera, which 240 km

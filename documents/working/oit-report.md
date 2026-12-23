@@ -6,7 +6,7 @@ This document explains **why** videx-3d needs order-independent transparency, **
 the current implementation works, and the **design decisions and trade-offs** behind
 it. It is the technical companion to:
 
-- [oit-guide.md](./oit-guide.md) — practical "how do I use it" guide.
+- [oit-guide.md](./oit-reference.md) — practical "how do I use it" guide.
 - [oit-component-status.md](./oit-component-status.md) — which components are wired.
 
 ---

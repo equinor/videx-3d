@@ -1708,7 +1708,7 @@ looks, so no field has to be chosen.
   at any height but views straight down. Not done: orbit controls are for a field's scale, and
   a host showing regional or global views chooses controls for them, or constrains its own
   (`maxDistance`, a target kept on the ground). Documented for hosts
-  ([georeferencing.md, Going far](./georeferencing.md#8-going-far-camera-horizon-and-depth));
+  ([georeferencing.md, Going far](../georeferencing.md#far-from-the-field));
   helpers follow if a need shows.
 
 ### Considered, not chosen

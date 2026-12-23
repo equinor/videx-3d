@@ -1,5 +1,5 @@
 /* Cross-sections of the stratigraphic column model (zones.md §14.4).
-   Regenerate with: node documents/column-sketch.cjs  → documents/column-sketch.svg */
+   Regenerate with: node documents/working/column-sketch.cjs  → documents/working/column-sketch.svg */
 const fs = require('fs');
 const path = require('path');
 

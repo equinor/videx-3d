@@ -1,7 +1,7 @@
 /**
  * Fetches the demo heat map data into public/data/heat/, which is committed: two subsurface
  * datasets over the northern North Sea and southern Norway (0–12°E, 54–64°N), for the value
- * layers (`GeoGridLayer`, `GeoPointHeatMap`; documents/heat-maps.md).
+ * layers (`GeoGridLayer`, `GeoPointHeatMap`; documents/working/heat-maps.md).
  *
  *   npm run generate-heat-data
  *

@@ -8,7 +8,7 @@
  *   npm run generate-relief -- <id> [<id>…]    only those
  *   npm run generate-relief -- --force         again, even those already there
  *
- * Sources (see documents/tiles.md, "Online sources"):
+ * Sources (see documents/working/tiles.md, "Online sources"):
  *
  * - ETOPO 2022 Global Relief Model (ice surface), NOAA National Centers for
  *   Environmental Information, DOI 10.25921/fd45-gt74; public domain. From NOAA's

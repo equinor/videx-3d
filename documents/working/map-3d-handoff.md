@@ -2,7 +2,7 @@
 
 > **Status (2026-11-04): an idea, nothing of it built.** Saved to be picked up later; it gets a
 > plan and a review of its own before anything is built. What exists today and what it would
-> build on: [geo-map.md](./geo-map.md), [minimap.md](./minimap.md), [overlay.md](./overlay.md),
+> build on: [geo-map.md](./geo-map.md), [minimap.md](../minimap.md), [overlay.md](../overlay.md),
 > [camera.md](./camera.md) (`setCameraPose`, `CameraRest` in `src/sdk/utils/camera.ts`).
 
 - [The idea](#the-idea)
@@ -78,7 +78,7 @@ The handoff is seamless only if both views show the same picture at the moment t
 The `GeoMap` and the `Canvas` are siblings in the host's page: no context bridge is needed. The
 host holds which view shows and where; the map's view is controlled, and a component in the
 `Canvas` sets the camera (`setCameraPose`) and says when to hand back. Building blocks first, in
-the spirit of the `Overlay` ([overlay.md](./overlay.md)); a ready-made switch can come later.
+the spirit of the `Overlay` ([overlay.md](../overlay.md)); a ready-made switch can come later.
 
 ```tsx
 const [mode, setMode] = useState<'map' | '3d'>('map');

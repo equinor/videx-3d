@@ -1,70 +1,167 @@
 # Data
-The following table gives an overview of the data sets which are predefined in this library. The default [generators](./generators.md) depends on these data sets and structures. Components typically don't depend on data directly, but rather geometry provided by generators. If you are unable to map your own data to these structures, you'll need to create your own generators. You can use the source code of the default generators as a starting point if this is the case.
 
-Data type declarations can be found in `src/sdk/data/types/`
+The library reads your data through a **store** that you write. Components and [generators](./generators.md) ask it for data sets
+by name, and you turn the answers from your own API into the types listed here.
 
-| Key | Type | Description |
-|--|--|--|
-| position-logs | PositionLog | MSL normalized position log values containing delta easting, tvd MSL, delta northing, md MSL. For optimalization purposes this is stored as a `Float32Array` with a stride of 4, i.e.: [east_0, tvd_0, north_0, md_0, east_1, tvd_1, north_1, md_1, ...] |
-| wellbore-headers | WellboreHeader | Contains meta data for the wellbores. Additional user data can be put in the `properties` property. |
-| casings | Casing | Contains meta data and MD MSL depths for casings |
-| completion-tools | CompletionTool | Contains meta data and MD MSL depths for completion tools |
-| perforations | PerforationInterval | Contains meta data and MD MSL depth from perforation intervals |
-| picks | Pick | Contains meta data and MD MSL depths for picks |
-| formations | Formation | Contains formation meta data and entry/exit depths |
-| surface-meta | SurfaceMeta | Contains meta data about horizons/surface grids |
-| surface-values | Float32Array | Contains grid elevation data for surfaces. One value per grid node, row-major, matching `nx` * `ny` from the surface's `SurfaceMeta.header`. Prefer a transport your store can hand straight to a `Float32Array` — the demo store fetches raw little-endian float32 files, because parsing a field-scale grid from JSON costs a few hundred milliseconds per surface and a stack asks for dozens. |
-| strat-columns | StratColumn | Contains stratigraphy column meta and unit definitions |
-| wellbore-seismic-section | VerticalSlice | Seismic slice data along a wellbore path |
-| field-column-seismic-section | FieldColumnSeismicSection | Seismic along an arbitrary UTM path over a TVD range, queried with a `FieldColumnSeismicSectionQuery` as args. Used by `useFenceSeismicOverlay` for the seismic on a `ZoneStack` fence face (`ZoneFence.overlay`). One column per path position, rows from the top down. |
-| relief-meta | ReliefMeta | A relief for a `SceneryStage` (see [Relief](./relief.md)): its grid — origin, cell, size and rotation, laid out as an irapbin header lays it out — and the map it is laid out in (`crs`), as a proj4 definition, or a name proj4 knows (`EPSG:4326`). The relief's tiles read every layer in longitude and latitude on WGS84: one in another map is laid out in it once, held whole (`reprojectRelief`, at most 16 M nodes; see [Relief](./relief.md#data)). |
-| relief-values | Float32Array | The relief's heights: metres above mean sea level, positive up, `NaN` for none, row-major from the northern row. Asked for by window, a `ReliefWindow` as args: a level of the grid (each level holds, per 2 x 2 of the one below, the mean of the grid's values under it that hold data, `NaN` where fewer than half do) and a block of it; `reliefWindow` cuts one from a relief held in memory. |
+## The store
 
-## Store
-The `Store` interface is an abstraction added to separate data dependencies from components and generators. You can see this as an adaptor between the implementations in this library and the data layer of your project.
+A store has four methods. Most of the library uses only `get`, which asks for one record of a data set by its key:
 
-The reason we don't pass data directly to the components is to allow data to be fetched and processed by web workers, allowing to conserve memory and CPU resources from the main thread.
+```ts
+import { reliefWindow, type ReliefData, type Store } from '@equinor/videx-3d/sdk';
 
-The store can be conceptualized as a dictionary of _data sets_. Where each data set in turn is a dictionary of _data records_. How you implementat this interface will depend heavily on your project. The `Store` interface simply defines async functions for getting and setting data. You will need to make sure that the expected data is being fetched and mapped to the correct types. This is going to be the hard part!
+const api = 'https://example.com/api';
+const reliefs = new Map<string, ReliefData>();
 
-We may add a sample implementation for green field projects at a later stage. To get you started, you may have a look at the source code for the mock store used in the Storybook examples. 
+export class FieldStore implements Store {
+  async get<T>(dataType: string, key: string | number, args?: any) {
+    switch (dataType) {
+      case 'wellbore-headers':
+        return (await this.json(`${api}/wellbores/${key}`)) as T;
+      case 'position-logs': {
+        const stations: number[] = await this.json(`${api}/wellbores/${key}/path`);
+        return new Float32Array(stations) as T;
+      }
+      case 'relief-meta':
+        return (reliefs.get(String(key))?.meta ?? null) as T | null;
+      case 'relief-values': {
+        const relief = reliefs.get(String(key));
+        return (relief ? reliefWindow(relief, args) : null) as T | null;
+      }
+      default:
+        return null;
+    }
+  }
 
-## DataProvider
-This component provides the `Store` interface implementation as a context. The `GeneratorsProvider` and `useData` hook depends on it.
+  async all<T>(dataType: string) {
+    return dataType === 'wellbore-headers'
+      ? ((await this.json(`${api}/wellbores`)) as T[])
+      : null;
+  }
 
-```tsx
+  async query<T>() {
+    return [] as T[];
+  }
 
-const App = () => {
-  // if not using web workers
-  const store = useMemo<Store>(() => new StoreImpl(), [])
+  async set() {
+    return false;
+  }
 
-  return (
-    <DataProvider store={store}>
-      { ... }
-    </DataProvider>
-  )
+  private async json(url: string) {
+    const response = await fetch(url);
+    return response.ok ? response.json() : null;
+  }
 }
 ```
 
-## useData
-A hook that may be used if a component needs data directly from the store, without the need of processing:
+- Return `null` for data you do not have. The component then draws nothing.
+- Several components often ask for the same record. Keep what you have fetched, or use `DataLoader` from the SDK, which fetches each
+  record once.
+- Return a **copy** of a `Float32Array` you keep. Arrays are moved to the web worker that asked, and yours would become empty.
+
+## Making it available
+
+Give the store to a `DataProvider`, around everything that needs data:
 
 ```tsx
-  const MyComponent = () => {
-    const store = useData()
+import { DataProvider } from '@equinor/videx-3d';
+import type { Store } from '@equinor/videx-3d/sdk';
+import type { ReactNode } from 'react';
 
-    const [wellboreHeaders, setWellboreHeaders] = useState<WellboreHeader[]>([])
-    
-    useEffect(() => {
-      const headers = store.all<WellboreHeader>('wellbore-headers').then(response => {
-        if (response && Array.isArray(response)) {
-          setWellboreHeaders(response)
-        }
-      })
-    }, [])
+type Props = { store: Store; children: ReactNode };
 
-    return (
-      <></>
-    )
-  }
+export const Data = ({ store, children }: Props) => (
+  <DataProvider store={store}>{children}</DataProvider>
+);
 ```
+
+Create the store once, outside your component or with `useMemo`. It can also run in a web worker of its own: see
+[Getting started](./getting-started.md#use-web-workers).
+
+## Reading it in your own components
+
+`useData()` gives you the store:
+
+```tsx
+import { useData } from '@equinor/videx-3d';
+import type { WellboreHeader } from '@equinor/videx-3d/sdk';
+import { useEffect, useState } from 'react';
+
+export const useHeaders = () => {
+  const store = useData();
+  const [headers, setHeaders] = useState<WellboreHeader[]>([]);
+
+  useEffect(() => {
+    store
+      ?.all<WellboreHeader>('wellbore-headers')
+      .then(found => setHeaders(found ?? []));
+  }, [store]);
+
+  return headers;
+};
+```
+
+## Conventions
+
+- Lengths and depths are in **metres**.
+- Depths are positive downwards from **mean sea level** (MSL). `md` is measured depth along the wellbore, and `tvd` is vertical depth.
+- Eastings and northings are in the coordinate system of your [`UtmArea`](./georeferencing.md).
+
+## Data sets
+
+You only need those the components you use ask for. The [generators page](./generators.md#which-generators-you-need) lists them for each
+component. All types are exported from `@equinor/videx-3d/sdk`.
+
+### Wellbores
+
+The key is the wellbore's id.
+
+| Name | Type | Contents |
+| --- | --- | --- |
+| `wellbore-headers` | `WellboreHeader` | name, wellhead position, depths, parent and well |
+| `position-logs` | `PositionLog` | the path, see below |
+| `casings` | `CasingItem[]` | top, bottom and diameters of each casing |
+| `completion-tools` | `CompletionTool[]` | position, diameters and category of each tool |
+| `perforations` | `PerforationInterval[]` | perforated intervals |
+| `picks` | `Pick[]` | where the wellbore meets a stratigraphic boundary |
+| `formations` | `Formation[]` | the interval of each formation along the wellbore |
+| `wellbore-seismic-section` | `VerticalSlice` | seismic along the wellbore |
+| `field-column-seismic-section` | `FieldColumnSeismicSection` | seismic along any line, for a [fence](./fence.md#seismic-on-the-cut); the line and the depths come as arguments |
+
+A **position log** is a `Float32Array` with four numbers for each station: distance east of the wellhead, vertical depth, distance north of
+the wellhead, and measured depth.
+
+`[east0, tvd0, north0, md0, east1, tvd1, north1, md1, …]`
+
+### Stratigraphy
+
+| Name | Type | Contents |
+| --- | --- | --- |
+| `strat-columns` | `StratColumn` | a stratigraphic column: its units, with their ages, levels and colours |
+
+### Surfaces
+
+The key is the surface's id.
+
+| Name | Type | Contents |
+| --- | --- | --- |
+| `surface-meta` | `SurfaceMeta` | name, depth range, and the grid's position and size |
+| `surface-values` | `Float32Array` | the depths |
+
+**The depths are stored upside down**: each value is `max - depth`, where `max` is the deepest depth in the `SurfaceMeta`. The deepest point is
+then 0, and shallower points are positive. **−1 means no data.** The values are listed row by row, `nx * ny` in all, as in an IRAP grid.
+`parseIrapbin` from the SDK reads an IRAP binary file.
+
+Send surfaces from your server as binary data. Reading a large grid from JSON is slow.
+
+### Relief
+
+Elevation for a [`GeoRelief`](./relief.md) and for the [maps](./geo-map.md). The key is the id you give in `layers`.
+
+| Name | Type | Contents |
+| --- | --- | --- |
+| `relief-meta` | `ReliefMeta` | the grid's position, size and map projection |
+| `relief-values` | `Float32Array` | heights for a part of the grid, given by a `ReliefWindow` as arguments |
+
+Unlike surfaces, these are ordinary heights: metres above sea level, negative for the seabed, and `NaN` for no data. The rows go from north to
+south. The [relief guide](./relief.md#your-elevation-data) shows how to make them from what you have.

@@ -2,23 +2,29 @@
 
 ## Creating a React app
 
-First, we need a basic React web application running. Quickest and easiest way to do so it to use Vite:
+You need a React application. The easiest way to make one is with Vite:
 
 ```
-npm create vite@latest my-app --template react
+npm create vite@latest my-app --template react-ts
 cd my-app
 npm install
 npm run dev
 ```
 
-Note that we need react v18 or later, and typescript is recommended.
+The library needs React 18 or later. The examples here use TypeScript.
 
 ## Installing peer dependencies
 
-Besides React, we will also need to install react three fiber:
+Besides React, install Three.js, React Three Fiber and the other packages the library builds on:
 
 ```
-npm install three @react-three/fiber
+npm install three @react-three/fiber @react-three/drei comlink its-fine
+```
+
+With React 18, use version 8 of `@react-three/fiber` and version 9 of `@react-three/drei`:
+
+```
+npm install three @react-three/fiber@8 @react-three/drei@9 comlink its-fine
 ```
 
 ## Make a simple 3d scene
@@ -43,7 +49,7 @@ export const Test = () => {
 }
 ```
 
-Then import this file and render the Scene component in your app:
+Then import this file and render the component in your app:
 
 ```tsx
 // App.tsx
@@ -62,7 +68,7 @@ You should see the face of a white cube like this:
 
 ![Cube](cube.png)
 
-Let's review what we just done. The `Canvas` component adds a HTML Canvas DOM element and connects it to Three.js. This includes adding the `Scene` and `WebGLRenderer` instances from `Three.js`.
+Let's review what we just did. The `Canvas` component adds a HTML Canvas DOM element and connects it to Three.js. This includes adding the `Scene` and `WebGLRenderer` instances from `Three.js`.
 
 **Important**: You can only add react three fiber child components to the `Canvas` component. Adding HTML components, such as `<div />` will generate an error.
 
@@ -70,17 +76,11 @@ Next, we add a `mesh` element. This maps to the `Mesh` class in Three.js, and de
 
 We added a `boxGeometry` to the mesh, which will create a simple cube geometry and a `meshBasicMaterial` which, by default, will color the object white.
 
-Notice that the coloring is uniform across the entire shape and there is no percieved depth yet. We will fix that shortly.
+Notice that the colour is the same across the entire shape, so there is no sense of depth yet. We will fix that shortly.
 
 ### Camera controls
 
-First let's add a camera control, so we can interact with the 3d scene. You will find a number of camera controls as well as other usefull components from [drei](https://github.com/pmndrs/drei), so let's add that package:
-
-```
-npm i @react-three/drei
-```
-
-We can now update our `Test.tsx` file and add the `CameraControls` component:
+First let's add a camera control, so we can interact with the 3d scene. You will find a number of camera controls and other useful components in [drei](https://github.com/pmndrs/drei), which you have already installed. Update the `Test.tsx` file and add the `CameraControls` component:
 
 ```diff
 // Test.tsx
@@ -101,11 +101,11 @@ export const Test = () => {
 }
 ```
 
-You should now be able to control the rotatation, position and zoom of the camera.
+You should now be able to control the rotation, position and zoom of the camera.
 
 ### Lights
 
-We would like for our cube to appear more _3d_. We can use a different material to acheive this:
+We would like our cube to appear more _3d_. We can use a different material to achieve this:
 
 ```diff
   // Test.tsx
@@ -117,7 +117,7 @@ We would like for our cube to appear more _3d_. We can use a different material 
   </mesh>
 ```
 
-You might have noticed that our cube disapeared! This is because the `MeshStandardMaterial` required light to determine how the object should be shaded - and since we have not added any light, our cube is in the dark! 
+You might have noticed that our cube disappeared! This is because the `MeshStandardMaterial` requires light to determine how the object should be shaded - and since we have not added any light, our cube is in the dark! 
 
 Let's add some basic light:
 
@@ -134,7 +134,7 @@ Let's add some basic light:
     </mesh>
   </Canvas>
 ```
-The `ambientLight` is used to simulate basic light scattering, where light is cast from all directions with the same intensity. Alone, this would look similar to the `meshBasicMaterial`, so we also added a `directionalLight`, which will simulate a distant light source (such as the sun) with the direction derrived from the position we give it. Note that moving this light further away will not have any effect other than the angle of the light changing. 
+The `ambientLight` is used to simulate basic light scattering, where light is cast from all directions with the same intensity. Alone, this would look similar to the `meshBasicMaterial`, so we also added a `directionalLight`, which will simulate a distant light source (such as the sun) with the direction derived from the position we give it. Note that moving this light further away will not have any effect other than the angle of the light changing. 
 
 Our cube should now be illuminated and look something like this:
 
@@ -143,7 +143,7 @@ Our cube should now be illuminated and look something like this:
 ### Refactor
 When working with React we create components, and thanks to react three fiber we are able to do this also for our 3d objects. Let's do some refactoring and changes to see how this works!
 
-First, let's seperate our cube into its own compoent by creating a new file `Cube.tsx`:
+First, let's separate our cube into its own component by creating a new file `Cube.tsx`:
 
 ```tsx
 // Cube.tsx
@@ -175,7 +175,7 @@ We then update the `Test.tsx` to include this component:
   </Canvas>
 ```
 
-If we add multiple cubes, they will render on top of eachother, so let's add some props to our component to allow some control:
+If we add multiple cubes, they will render on top of each other, so let's add some props to our component to allow some control:
 
 ```tsx
 // Cube.tsx
@@ -254,7 +254,7 @@ This was a really basic introduction to React Three Fiber and Three.js. There ar
 - https://threejs.org/docs
 
 ## Add the videx-3d library
-While Three.js and React Three Fiber provides all you need to create 3d content for the web with React, the `@equinor/videx-3d` library adds ready to use components and features specifically targeting sub surface visualizations.
+While Three.js and React Three Fiber provide all you need to create 3d content for the web with React, the `@equinor/videx-3d` library adds ready to use components and features for subsurface data.
 
 Let's start by adding the package to our project:
 
@@ -263,15 +263,15 @@ Let's start by adding the package to our project:
 ```
 
 ### Example using the tube geometry
-We will start simple, and experiment with the `createTubeGeometry` function from the SDK. This is a very flexible procedure for generating tube shapes. It is based on the implementation of the `TubeGeometry` from Thee.js, but heavily adapted to the needs of this library as you will see.
+We will start simple, and experiment with the `createTubeGeometry` function from the SDK. This is a very flexible procedure for generating tube shapes. It is based on the implementation of the `TubeGeometry` from Three.js, but heavily adapted to the needs of this library as you will see.
 
-A tube is basically a curve with dimensions, and to define a smooth curve from a set of points we need to interpolate. The SDK (Software Developement Kit: `@equinor/videx-3d/sdk`) includes a function `getSplineCurve`, which takes a set of 3d coordinates and returns an interpolator as defined by the `Curve3D` interface. Our implementation is using the [curve-interpolator](https://github.com/kjerandp/curve-interpolator) library, which is set up to interpolate a chordal cubic Hermite spline curve. You can use your own interpolation implementation as long as it implements the `Curve3D` interface.
+A tube is basically a curve with dimensions, and to define a smooth curve from a set of points we need to interpolate. The SDK (`@equinor/videx-3d/sdk`) includes a function `getSplineCurve`, which takes a set of 3d coordinates and returns an interpolator as defined by the `Curve3D` interface. Our implementation is using the [curve-interpolator](https://github.com/kjerandp/curve-interpolator) library, which is set up to interpolate a chordal cubic Hermite spline curve. You can use your own interpolation implementation as long as it implements the `Curve3D` interface.
 
 In this example we will create a new component, which will generate a tube geometry and render it using the standard material from Three.js. Let's create a new file and component `Tube.tsx`:
 
 ```tsx
 import { useMemo } from 'react'
-import { createTubeGeometry, getSplineCurve, Vec3 } from '@equinor/videx-3d/sdk'
+import { createTubeGeometry, getSplineCurve, type Vec3 } from '@equinor/videx-3d/sdk'
 
 type Props = {
   points: Vec3[]
@@ -302,7 +302,7 @@ As you can see, we use the standard way of creating React components, with the f
 
 We pass those points to the `getSplineCurve` function to get our interpolator, which we then use to generate the tube geometry, using the `createTubeGeometry` function. Note that the `getSplineCurve` function may return `null` if the input is not valid.
 
-We return a mesh element, this time passing the generated geometry as a prop to the mesh element instead of as a child component like we did with the cube example. This acheives the same thing, as React Three Fiber will _attach_ a geometry element to the mesh object geoemetry property if present. We could do the same thing for the material, if we created an instance of a material like we did with the tube geometry.
+We return a mesh element, this time passing the generated geometry as a prop to the mesh element instead of as a child component like we did with the cube example. This achieves the same thing, as React Three Fiber will _attach_ a geometry element to the mesh's geometry property if present. We could do the same thing for the material, if we created an instance of a material like we did with the tube geometry.
 
 Let's replace the cubes from our earlier example with the new Tube component:
 
@@ -329,7 +329,7 @@ This will look a bit unexpected perhaps:
 
 ![tube](tube.png)
 
-This is because we didn't pass any options to the `createTubeGeometry` function. The obvious problems we see is that the curve is not smooth at all, and it doesn't seem to react to light. In fact, it's only illuminated by the ambient light. Objects need to include _normals_ for light calculations to work, and our function doesn't compute these by default.
+This is because we didn't pass any options to the `createTubeGeometry` function. The obvious problems we see are that the curve is not smooth at all, and it doesn't seem to react to light. In fact, it's only illuminated by the ambient light. Objects need to include _normals_ for light calculations to work, and our function doesn't compute these by default.
 
 The smoothness issue can be resolved by specifying a number of segments we would like per unit, which is, by convention of this library, given in meters. 
 
@@ -349,7 +349,7 @@ I've also added a higher than default number of radial segments to make the tube
 
 ![Smooth tube](smooth-tube.png)
 
-Let's see what else we can do. One thing you might have notices is the odd looking ends of the tube. It seems like something is missing, and indeed it is. We can fix this by adding _caps_:
+Let's see what else we can do. One thing you might have noticed is the odd looking ends of the tube. It seems like something is missing, and indeed it is. We can fix this by adding _caps_:
 
 ```diff
   {
@@ -365,7 +365,7 @@ And we get this:
 
 ![Tube with caps](tube-caps.png)
 
-By default, the radius of the tube is 1. We can obviously change that, but we can also modulate the radius by using the `radiusModifier` option. This works by passing an object containing modulation steps as well as modulation type, where steps is an array of radi along with the __normalized__ position on the curve (0..1):
+By default, the radius of the tube is 1. We can obviously change that, but we can also modulate the radius by using the `radiusModifier` option. This works by passing an object containing modulation steps as well as modulation type, where steps is an array of positions along the curve, __normalized__ (0..1), each with a radius:
 
 ```ts
 {
@@ -404,7 +404,7 @@ The radius can also be modulated without linear interpolation. You will then use
     type: 'stepped'
   }
 ```
-Which look like this:
+Which looks like this:
 
 ![Stepped modulation of radius](tube-stepped-radius-mod.png)
 
@@ -421,7 +421,7 @@ With `thickness` set to 0.3
 There are many more features available. You can play around in [this storybook](https://equinor.github.io/videx-3d/?path=/story/sdk-tube-geometry--default) and [reference the docs](https://equinor.github.io/videx-3d/docs/functions/sdk.createTubeGeometry.html).
 
 ### Adding a BoxGrid
-The grid components included in the `@equinor/videx-3d` library are not data dependant, so they should be easy to add to our test project. We'll have a look at the `BoxGrid` component, which will add 5 grid planes in a box configuration (imagine an open box with the top removed). This component is using the `Grid` component internally for the grid planes.
+The grid components included in the `@equinor/videx-3d` library do not depend on data, so they should be easy to add to our test project. We'll have a look at the `BoxGrid` component, which will add 5 grid planes in a box configuration (imagine an open box with the top removed). This component is using the `Grid` component internally for the grid planes.
 
 The `BoxGrid` component will only render the back sides of the grid planes. If the front face of a grid plane is in the camera's line of sight, it will be hidden, and not obstructing the view of objects inside the grid box. 
 
@@ -432,7 +432,7 @@ First import the component in the `Test.tsx` file:
   import { BoxGrid } from '@equinor/videx-3d'
 ```
 
-We can wrap our tube inside the box grid and set `autoSize` to true, which will dynamically adjust the grid to its content:
+We can wrap our tube inside the box grid and set `autoSize` to true, which will adjust the grid to its content:
 
 ```tsx
   // Test.tsx
@@ -459,18 +459,134 @@ We should now see a grid surrounding the tube:
 
 ![Box grid](box-grid.png)
 
-Let's look at a few features of the `BoxGrid`. The auto size feature we just enabled, is implemented using the lib's `ObservableGroup` component. This is simply a container (`Group` object in Three.js) that will observe it's child components and invoke a callback function when it's content boundary change position or size. The `BoxGrid` component will automatically adjusts its size and position to fit the child objects to the nearest grid unit, determined by the `cellSize` property (default 10). We can also add padding to this behaviour, using the `autoSizePadding` prop, which can either be a:
+Let's look at a few features of the `BoxGrid`. The auto size feature we just enabled uses the library's `ObservableGroup` component. This is a container (a `Group` in Three.js) that observes its children and calls a function when their bounds change position or size. The `BoxGrid` automatically adjusts its size and position to fit the child objects to the nearest grid unit, determined by the `cellSize` property (default 10). We can also add padding to this behaviour, using the `autoSizePadding` prop, which can either be a:
 - `number`: uniform padding in all directions
 - `Vec3`: uniform padding specified per axis
 - `BoxPadding`: padding specified per direction (x0, x1, y0, y1, z0, z1)
 
-Cross-referencing grid positions in 3d can be tricky using a perspective camera. The `Grid` component has the option to project objects onto the grid plane by adding the prop `enableProjection`, which is also available in the `BoxGrid`. This will draw a _shadow_ (customize the color using the `projectionColor` prop) of the tube on all the grid planes using an ortographic camera aligned with the grid plane normals:
+Cross-referencing grid positions in 3d can be tricky using a perspective camera. The `Grid` component has the option to project objects onto the grid plane by adding the prop `enableProjection`, which is also available in the `BoxGrid`. This will draw a _shadow_ (customize the color using the `projectionColor` prop) of the tube on all the grid planes using an orthographic camera aligned with the grid plane normals:
 
 ![Grid projection](grid-projection.png)
 
-## Now what?
-This was just a brief introduction with the purpose of getting you up and running. Using the data dependant components are a bit more involved, as you will need to set up a data provider and a generators registry.
+## Show your own data
+Components such as `Trajectory` and `Surface` get their data by themselves. You tell the library where to find it with a **store**, and which functions
+turn it into geometry with **generators**.
 
-Expect more examples to be added in due time, and while waiting, review the existing [documents listed here](https://equinor.github.io/videx-3d/docs/documents/index.html). Also, take a look at the source code to see how the [storybooks](https://github.com/equinor/videx-3d/tree/main/src/storybook) was implemented.
+This example draws one wellbore from a position log in memory. The log has four numbers for each station: distance east, vertical depth, distance north and
+measured depth.
 
-Use our library as you see best fit; whether it's using the components as-is or specific functions provided - or just use it as an inspiration or reference for your own creations. But remember to add credits where credits are due :-)
+```tsx
+// WellboreExample.tsx
+import {
+  BoxGrid,
+  DataProvider,
+  GeneratorsProvider,
+  Trajectory,
+  trajectory,
+  Wellbore,
+  WellboreBounds,
+  wellboreBounds,
+} from '@equinor/videx-3d';
+import {
+  calculateWellboreBounds,
+  generateTrajectory,
+} from '@equinor/videx-3d/generators';
+import { GeneratorRegistry, type Store } from '@equinor/videx-3d/sdk';
+import { CameraControls } from '@react-three/drei';
+import { Canvas } from '@react-three/fiber';
+
+const log = new Float32Array([
+  0, 0, 0, 0, 0, 1000, 0, 1000, 300, 1900, 200, 1975, 1200, 2500, 700, 3150,
+]);
+
+const store: Store = {
+  async get<T>(dataType: string) {
+    return dataType === 'position-logs' ? (log.slice() as T) : null;
+  },
+  async all() {
+    return null;
+  },
+  async query() {
+    return [];
+  },
+  async set() {
+    return false;
+  },
+};
+
+const registry = new GeneratorRegistry();
+registry.add(trajectory, generateTrajectory);
+registry.add(wellboreBounds, calculateWellboreBounds);
+
+export const WellboreExample = () => (
+  <Canvas camera={{ position: [3000, 1000, 3000], far: 20000 }}>
+    <CameraControls makeDefault />
+    <DataProvider store={store}>
+      <GeneratorsProvider registry={registry}>
+        <BoxGrid autoSize cellSize={500}>
+          <Wellbore id="well-1">
+            <WellboreBounds id="well-1">
+              <Trajectory color="tomato" radius={10} />
+            </WellboreBounds>
+          </Wellbore>
+        </BoxGrid>
+      </GeneratorsProvider>
+    </DataProvider>
+  </Canvas>
+);
+```
+
+[Data](./data.md) explains how to write a store for your own data, and [Generators](./generators.md) which generators each component needs.
+
+### Use web workers
+
+Fetching data and building geometry can take a while, and would make your page stop responding. Run the store and the generators in web workers instead. Each
+gets a file of its own, which exposes it with [Comlink](https://github.com/GoogleChromeLabs/comlink):
+
+```ts
+// store-worker.ts
+import { expose } from 'comlink';
+import { FieldStore } from './field-store'; // your own
+
+expose(new FieldStore());
+```
+
+```ts
+// generators-worker.ts
+import { trajectory, wellboreBounds } from '@equinor/videx-3d';
+import {
+  calculateWellboreBounds,
+  generateTrajectory,
+} from '@equinor/videx-3d/generators';
+import { GeneratorRegistry } from '@equinor/videx-3d/sdk';
+import { expose } from 'comlink';
+
+const registry = new GeneratorRegistry();
+registry.add(trajectory, generateTrajectory);
+registry.add(wellboreBounds, calculateWellboreBounds);
+
+expose(registry);
+```
+
+In your app, start the workers and give the providers what `wrap` returns. Everything else stays the same:
+
+```ts
+import type { GeneratorRegistry, Store } from '@equinor/videx-3d/sdk';
+import { wrap } from 'comlink';
+
+export const store = wrap<Store>(
+  new Worker(new URL('./store-worker.ts', import.meta.url), { type: 'module' }),
+);
+export const registry = wrap<GeneratorRegistry>(
+  new Worker(new URL('./generators-worker.ts', import.meta.url), {
+    type: 'module',
+  }),
+);
+```
+
+## Where to go next
+- [Tutorial: a field on the Earth](./field-tutorial.md) puts a well in its surroundings, with sea, land and a map.
+- [Wellbores](./wellbores.md) and [Surfaces](./surfaces.md) explain the components you will probably need first.
+- [All the documents](./index.md)
+- [Storybook](https://equinor.github.io/videx-3d/) shows every component, and its [source code](https://github.com/equinor/videx-3d/tree/main/src/storybook) is a
+  good place to look for examples.

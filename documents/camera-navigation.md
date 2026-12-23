@@ -57,8 +57,7 @@ stop, orbiting turns the view about what is in front of you.
 ### Fly mode
 
 Press F, and the mouse turns the view without moving the camera: the controls pause, and the
-pointer is captured where the browser allows it. The turn eases out over a moment
-(`lookSmoothing`, 0.05 s), as the mouse's movement reaches the frames unevenly. The moving keys
+pointer is captured where the browser allows it. The moving keys
 still work, so this is the way to fly through a scene. Esc or F leaves fly mode, and orbiting goes
 on about a point `distance` ahead. In target mode, it swings the target with the view (see
 below).
@@ -90,16 +89,14 @@ Ctrl+0–9 is not used, as browsers keep it for switching tabs.
 ## Over a World
 
 Inside a [`World`](./georeferencing.md), up, down and north are the globe's where the camera is,
-and the camera's up follows the globe as you move far, so the horizon stays level: each time it
-has drifted 0.2° from the globe's up, it is set to it and the controls' orbit re-based on it.
+and the camera's up follows the globe as you move far, so the horizon stays level.
 `followUp={false}` keeps the camera's up while moving; L levels it.
 
 - **Shift+click** follows the view down to the ground (the `GeoRelief`'s, as drawn) or the sea, and
   flies there; Shift+Ctrl+click goes there at once. The camera ends up `distance` from that
   point, about 30° above it, facing the way the click looks (looking steeply down, the way the
   top of the view faces, so the flight barely rolls), raised further where the ground in between
-  would hide it. The globe, the sea and the relief far off are drawn in the background, so this
-  follows the globe itself, wherever the click is. A Shift+click on an object the scene picks
+  would hide it. A Shift+click on an object the scene picks
   (one with a click handler, in an `EventEmitter`) is left to that object.
 - **Home** over a curved globe (`globe` on) flies out to the whole Earth from 4000 km (Ctrl+Home
   goes at once), orbiting about its centre and its poles. Backspace brings you back.
@@ -128,7 +125,7 @@ To do the same on the objects you pick (a surface, a zone), give them a click ha
 />
 ```
 
-The stories do this on their surfaces.
+The stories do this on their [surfaces](https://equinor.github.io/videx-3d/?path=/story/components-surfaces-surface--default).
 
 ## Changing the keys
 
@@ -198,3 +195,7 @@ Its methods (`home`, `previous`, `save`, `recall`, `level`, `faceNorth`, `jump`,
 `setTargetMode`, `cancel`) can be called from buttons of your own, and `flying` and `targeting`
 tell which modes are on; a `jump` can be gone back from with Backspace like any other.
 `setTargetMode(false)` keeps the target; `cancel()` puts it back.
+
+## See it
+
+- [Camera navigation](https://equinor.github.io/videx-3d/?path=/story/components-misc-cameranavigation--default)

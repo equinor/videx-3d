@@ -106,10 +106,10 @@ coordinates yourself.
   tiles under a `Scenery`: `tileDebug` tile and layer views, `tileStats`, the debug panel's places;
   `--short-far-plane`, `--earth`; dev Storybook only), `components-scenery-relief--default`,
   `debug-scenery-cloud-bench--default` (the 3D clouds alone, fixed 1280 × 720 at 1; time them
-  with `window.videx3d.cloudBench`: `pass`, `frames`, `count`, `ab` — documents/clouds.md,
+  with `window.videx3d.cloudBench`: `pass`, `frames`, `count`, `ab` — documents/working/clouds.md,
   "Measuring"), `debug-water-sea-bench--default` / `--stand-alone-ocean` (the Scenery's sea or
   the stand-alone `Water`, fixed 1920 × 1080 at 1; time each sea draw with
-  `window.videx3d.seaBench`: `frames`, `tour`, `ab` — documents/water.md, "Measuring"). ⚠️ The
+  `window.videx3d.seaBench`: `frames`, `tour`, `ab` — documents/working/water.md, "Measuring"). ⚠️ The
   sea's wave bake (`WaterMaterial.renderWaves`) draws outside the scene: no draw group times it,
   only `frame` holds it — judge a sea change by the frame too.
 - ⚠️ GPU A/B on the Iris Xe: the clock jumps between plateaus (one march 11→52 ms) and a program

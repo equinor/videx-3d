@@ -9,7 +9,7 @@ This folder is the developer documentation for that component family — what th
 pieces are, why they are shaped the way they are, and what happens between a
 `<Zone layers={...} />` in JSX and triangles on the screen.
 
-> `documents/zones.md` is a different document: it is the working design log for
+> `documents/working/zones.md` is a different document: it is the working design log for
 > this feature, written as decisions were taken, and it contains superseded
 > sections. Where the two disagree, this folder is the current one.
 
@@ -169,4 +169,4 @@ source of confusion when reading the code.
   `null`/`NaN` finds nothing.
 - Semi-transparent stacks need a rendering pipeline whose base pass is an
   `OITRenderPass`. Fully opaque stacks need nothing special. See
-  [../oit-guide.md](../oit-guide.md).
+  [../oit-guide.md](../oit-reference.md).

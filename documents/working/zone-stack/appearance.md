@@ -334,7 +334,7 @@ open the block.
 double-sided when opaque and front-only when transparent (a non-OIT
 self-transparency mitigation) — under OIT, `SurfaceMaterial` forces `DoubleSide` on
 its pass variants anyway. See
-[../oit-guide.md](../oit-guide.md).
+[../oit-guide.md](../oit-reference.md).
 
 ### Buried caps are skipped
 

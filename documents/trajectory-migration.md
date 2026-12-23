@@ -1,22 +1,14 @@
-# Migrating to the unified `Trajectory`
+# Migrating to `Trajectory`
 
-The new [`Trajectory`](./trajectory.md) component replaces the two-component approach for
-drawing a wellbore path. This guide covers upgrading existing code.
+[`Trajectory`](./trajectory.md) replaces `TubeTrajectory`, and the combination of `BasicTrajectory` and `TubeTrajectory` that was often used to draw a wellbore. This guide
+shows how to change your code.
 
-## What changes
+| Component | Do this |
+|--|--|
+| `TubeTrajectory` | It is deprecated. Use `Trajectory`. |
+| `BasicTrajectory` | Keep it where you want a thin line at any distance. |
 
-| Component | Status | Action |
-|--|--|--|
-| `TubeTrajectory` | **Deprecated** | Replace with `Trajectory`. |
-| `BasicTrajectory` | **Kept** | Still useful for a constant ~1 px line and as a fallback (see below). Now defaults to fully opaque with an `opacity` prop. |
-| `Trajectory` | **New** | The recommended trajectory component. |
-
-`TubeTrajectory` bakes `radius` and `radialSegments` into the generated geometry (so
-changing them regenerates it) and has no screen-space line floor, so the old approach
-paired it with an always-on `BasicTrajectory` line gated by `Distance`. `Trajectory`
-covers the same use case from a single geometry, with radius as a shader uniform and a
-~1 px field-scale floor. All of them support GPU picking and OIT; `Trajectory` adds a
-custom pick / highlight silhouette that matches its shader-displaced tube.
+If you use `Trajectory` already, all you may have to do is to remove `lodDistance`: see [Migrating to version 4](./migration-v4.md#removed).
 
 ## The common pattern
 
@@ -44,17 +36,16 @@ needed:
 </WellboreBounds>
 ```
 
-Keep the `WellboreBounds` — `Trajectory` needs it for the pixel-error LOD.
+Keep the `WellboreBounds`. `Trajectory` uses it to draw less detail far away.
 
 ### Prop mapping
 
 | Old | New |
 |--|--|
-| `TubeTrajectory radius` | `Trajectory radius` (now a live uniform, not baked). |
-| `TubeTrajectory radialSegments` | `Trajectory radialSegments` (most sides, up close) + `lowRadialSegments` (fewest, field scale). |
-| `Trajectory lodDistance` | `Trajectory lodPixelError` (CSS pixels; `0` = full detail). |
+| `TubeTrajectory radius` | `Trajectory radius`. Changing it is free. |
+| `TubeTrajectory radialSegments` | `Trajectory radialSegments` (up close) and `lowRadialSegments` (far away). |
 | `BasicTrajectory` (always-on 1 px line) | `Trajectory minPixelRadius` (default `1`). |
-| two generators (`basicTrajectory` + `tubeTrajectory`) | one generator (`trajectory`). |
+| the `tubeTrajectory` generator | the `trajectory` generator. Keep `basicTrajectory` if you still use `BasicTrajectory`. |
 
 ## It is not always a straight swap
 
@@ -94,9 +85,7 @@ a thin line among them:
 
 Draw it **always** — do not rely on the `CompletionTools` `fallback`, which only renders
 where completion data is missing (so the path would disappear wherever completion data
-exists). This is exactly why `BasicTrajectory` is kept: it is the lightweight "just draw
-the path" line for the near field.
-
+exists). 
 ### 3. Shared `Distance` blocks
 
 If a single `Distance` wrapped both the tube and other near-field components (e.g.
@@ -113,12 +102,6 @@ others in their existing range:
   </Distance>
 )}
 ```
-
-### 4. `BasicTrajectory` opacity
-
-`BasicTrajectory` previously forced a slight transparency (`opacity: 0.95`). It now
-defaults to **fully opaque** and exposes an `opacity` prop. If you relied on the old
-translucency, set `opacity={0.95}` explicitly.
 
 ## See also
 

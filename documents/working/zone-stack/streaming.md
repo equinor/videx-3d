@@ -4,7 +4,7 @@ How a zone can be drawn layer by layer while it is still being built, instead of
 all at once when the build returns.
 
 > **Status (2026-10-12):** Parts 1–5 are built: partial results for any generator
-> (see [generators.md](../generators.md#partial-results)), the zone generator's
+> (see [generators.md](../../../src/sdk/data/partial-results.ts)), the zone generator's
 > packets, `Zone` drawing them as they arrive with build progress, the caps
 > built in parallel on the stack worker pool, and a coarse preview that the real
 > zone replaces layer by layer.
