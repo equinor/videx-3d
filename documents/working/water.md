@@ -324,8 +324,9 @@ is in air, tested exactly each frame. What lies in the water is told by its box:
 the water but in its box, a material given its fog (`applyWaterFog`) fades as if in
 it. See [camera.md](./camera.md#over-the-water-exactly).
 
-**Your own meshes in the water.** The library's materials fade in the scene's water by
-themselves; a stock three.js material does not, and stands out clear and bright at any depth.
+**Your own meshes in the water.** The seabed, the zones and the geographic layers fade in
+the scene's water by themselves; the wellbores' materials, `SurfaceMaterial` and a stock three.js material
+do not, and stand out clear and bright at any depth.
 `applyWaterFog(material, sceneWaterBody(scene))` (sdk) gives it the same fog: `sceneWaterBody`
 is the scene's one body of water, kept in step by whichever sea is drawn in it (a `Water`, a
 `Scenery`'s, a `ZoneStack`'s), and holds no water while none is. Patch a material once, where

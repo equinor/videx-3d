@@ -15,8 +15,8 @@ export type WaterOptics = {
   /** the colour of water too deep to see through (CSS, sRGB). Default `#102c3a` */
   color?: string;
   /**
-   * how far one sees through it, metres: what lies this far away in the water keeps 5 % of
-   * its contrast. Default the preset's
+   * about how far one sees through it, metres: the mean of its red, green and blue extinction
+   * is ln 20 over this. Red goes well before it, and blue reaches well beyond. Default the preset's
    */
   clarity?: number;
 };
@@ -49,7 +49,7 @@ export const WATER_OPTICS_PRESETS: Record<
 export const DEFAULT_WATER_OPTICS: WaterOpticsPreset = 'realistic';
 
 /**
- * The optical depth at which what lies in the water keeps 5 % of its contrast: ln 20, so the
+ * The optical depth at which 5 % of the light comes through, at the mean extinction: ln 20, so the
  * mean extinction is this over the clarity.
  */
 export const WATER_FADE = Math.log(20);

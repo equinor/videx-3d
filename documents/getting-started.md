@@ -319,7 +319,7 @@ export const Test = () => {
       <ambientLight intensity={0.2}/>
       <directionalLight intensity={1.2} position={[1, 2, 3]}/>
       <CameraControls />
-      <Tube points={[[1.2, -3, 10], [2, -5, 15], [10, -5, 14.5], [12, -5, 17.5]]}/>
+      <Tube points={[[-10.2, -3, -10], [-2, -5, -15], [10, -5, -14.5], [12, -5, -17.5]]}/>
     </Canvas>
   )
 }
@@ -329,7 +329,7 @@ This will look a bit unexpected perhaps:
 
 ![tube](tube.png)
 
-This is because we didn't pass any options to the `createTubeGeometry` function. The obvious problems we see are that the curve is not smooth at all, and it doesn't seem to react to light. In fact, it's only illuminated by the ambient light. Objects need to include _normals_ for light calculations to work, and our function doesn't compute these by default.
+This is because we didn't pass any options to the `createTubeGeometry` function. The obvious problems we see are that the curve is not smooth at all, and that every side of the tube shows as a flat face. A mesh needs _normals_ to be shaded as a round shape, and our function doesn't compute these by default. Without them, Three.js shades each face as flat.
 
 The smoothness issue can be resolved by specifying a number of segments we would like per unit, which is, by convention of this library, given in meters. 
 

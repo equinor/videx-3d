@@ -124,7 +124,7 @@ Wrap the scene in a `World`, which says where on the Earth it is. Then add a `Sc
 ```tsx
 <World frame={frame} boundary={[-5000, -5000, 5000, 5000]}>
   <Scenery observer={{ date: new Date('2024-06-10T10:00:00Z') }}>
-    <ScenerySea depth={100} />
+    <ScenerySea depth={100} optics="clear" />
     <SceneryStage />
   </Scenery>
   <UtmArea crsInstance={crs}>{/* the wellbore */}</UtmArea>
@@ -133,7 +133,8 @@ Wrap the scene in a `World`, which says where on the Earth it is. Then add a `Sc
 
 - `observer` puts the sun where it was at that time.
 - `SceneryStage` makes the water lie in front of what is below it.
-- The first time, it takes a while before the sky appears.
+- `optics="clear"` lets you see down through the water. The default water is the North Sea's, which hides most of what is below it.
+- It can take 10 to 20 seconds before the sky appears. [Progress](./progress.md) shows how far the loading has come.
 
 Read more: [Scenery](./scenery.md), [Water](./water.md).
 
@@ -149,7 +150,7 @@ Add a `GeoRelief` in the `World`, beside the `Scenery`:
 />
 ```
 
-`fieldOpacity` makes the seabed see-through over your field, so that the wellbore shows. Zoom out to see the coast in the east.
+`fieldOpacity` makes the seabed see-through over your field. With the clear water above it, the wellbore shows. Zoom out to see the coast in the east.
 
 Read more: [Relief](./relief.md).
 
@@ -279,7 +280,7 @@ export const FieldView = () => (
         <GeneratorsProvider registry={registry}>
           <World frame={frame} boundary={[-5000, -5000, 5000, 5000]}>
             <Scenery observer={observer}>
-              <ScenerySea depth={100} />
+              <ScenerySea depth={100} optics="clear" />
               <SceneryStage />
             </Scenery>
             <GeoRelief

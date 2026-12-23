@@ -57,7 +57,8 @@ it moves as one.
 
 - `'realistic'` (default) is the North Sea, where one sees about 15 metres.
 - `'clear'` lets you see the seabed under deep water, which is often better for data.
-- `clarity` is in metres. Colours fade with depth as in real water, red first.
+- `clarity` is about how far one sees, in metres: the larger, the clearer. Colours fade with distance as in
+  real water, red first and blue last, so blue reaches well beyond it.
 
 `opacity` fades all of it. The surface reflects the sky of a [`Scenery`](./scenery.md), or the scene's
 `environment` map if you have one, and otherwise a simple gradient (`skyColor`, `horizonColor`). The
@@ -165,8 +166,9 @@ height of the water at any point.
 
 ## Your own meshes in the water
 
-The library's own components fade with depth and distance in the water. A standard three.js material
-does not, and looks unnaturally clear. `applyWaterFog` fixes that:
+The seabed, [zones](./zones.md) and [geographic layers](./layers.md) fade with depth and distance in the
+water by themselves. Wellbores, casings and `Surface` do not, nor does a standard three.js material: with
+the camera in the water they look unnaturally clear. `applyWaterFog` fixes that for your own materials:
 
 ```tsx
 import { applyWaterFog, sceneWaterBody } from '@equinor/videx-3d/sdk';

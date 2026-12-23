@@ -54,8 +54,8 @@ const { longitude, latitude } = geoFrameLocation(demoFrame);
 const FIELD_LON_LAT: LonLat = [longitude, latitude];
 
 /**
- * How to draw three.js meshes of your own under a `Scenery`. The library's components follow the
- * Earth's curve and fade in the sea by themselves. A mesh of yours knows nothing of either, so
+ * How to draw three.js meshes of your own under a `Scenery`. The seabed and the geographic layers
+ * follow the Earth's curve and fade in the sea by themselves. A mesh of yours knows nothing of either, so
  * far from the field it floats over the sea, and under water it stands out bright and clear.
  * Each helper here mends one of those:
  *
