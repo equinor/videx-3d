@@ -591,7 +591,7 @@ const meta = {
       description: {
         component:
           'A `ZoneStack` builds a solid block from depth surfaces. It holds what every `Zone` in it shares: the column (`surfaces`, shallowest first: the order of the array is the stratigraphic order), the boundary, the floor (`carrier`), the sea, and the section or fence that opens it. Each `Zone` draws its own `layers`: a surface, the colour of its cap, and the `fill` of the volume down to the next surface.\n\n' +
-          'Zones are built on a worker (see [Generators](/videx-3d/docs/documents/generators.html)), so they appear a moment after the scene loads. The order of the horizons and their colours are the host’s to choose: in the stories, the order comes from the demo field’s stratigraphic column.',
+          'Zones are built on a worker (see [Generators](https://equinor.github.io/videx-3d/docs/documents/generators.html)), so they appear a moment after the scene loads. The order of the horizons and their colours are the host’s to choose: in the stories, the order comes from the demo field’s stratigraphic column.',
       },
     },
   },

@@ -190,7 +190,7 @@ const GettingStarted = ({
  * the view and press ? for all of them.
  *
  * Everything is placed in one UTM area (`UtmArea`, `UtmPosition`). The data comes from the
- * story's own store: see [Data](/videx-3d/docs/documents/data.html) for how to connect yours.
+ * story's own store: see [Data](https://equinor.github.io/videx-3d/docs/documents/data.html) for how to connect yours.
  * The Components section has a page for each of these pieces; the other examples show more of
  * the library at once.
  */

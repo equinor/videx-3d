@@ -22,7 +22,7 @@ const TOWERS: [number, number, number, string][] = [
  *
  * Every story here has it already: the canvas decorator sets one up. This page turns that off
  * and shows the component on its own, its keys listed (`help`). Click in the view first, so the
- * keys reach it. See [Camera navigation](/videx-3d/docs/documents/camera-navigation.html).
+ * keys reach it. See [Camera navigation](https://equinor.github.io/videx-3d/docs/documents/camera-navigation.html).
  */
 const meta = {
   title: 'Components/Misc/CameraNavigation',

@@ -282,8 +282,8 @@ const ClippedSurfaceStory = ({
 /**
  * Depth surfaces (horizons) of the demo field. A `Surface` is a mesh of a regular grid of depths
  * (its `SurfaceMeta`, and its values from the data store: see
- * [Data](/videx-3d/docs/documents/data.html)), simplified within `maxError` metres and built by
- * a generator (see [Generators](/videx-3d/docs/documents/generators.html)). Its colour ramp and
+ * [Data](https://equinor.github.io/videx-3d/docs/documents/data.html)), simplified within `maxError` metres and built by
+ * a generator (see [Generators](https://equinor.github.io/videx-3d/docs/documents/generators.html)). Its colour ramp and
  * contour lines read the full grid, however coarse the mesh. Here it is placed in a `UtmArea`,
  * with a `UtmPosition` at its grid's origin.
  *
