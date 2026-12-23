@@ -320,6 +320,11 @@ const discoveries = {
   Chukotka, the Aleutians and Fiji. The field's data is cut only where the map's edge passes
   through it, at a world's extent with its middle on the far side; markers and the twins of
   symbols and labels stay about the frame (`view`).
+- **Where the scene's map tears.** Zoomed out far in the scene's own map, a transverse Mercator
+  (a UTM frame) tears across the equator opposite its meridian and is singular on the equator
+  90° either side of it. The graticule's lines are split in longitude and latitude where a step
+  spans more than 24 pixels, so they bend as the map does, and cut where one still jumps after
+  14 halvings (`mapViewLonLatRuns`): no line is drawn across the map.
 - **Nothing is mirrored for you.** A map shows what is declared in it: a minimap and a full
   map may show different layers of the same scene.
 

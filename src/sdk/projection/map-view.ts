@@ -214,8 +214,11 @@ export function mapViewNear(
 /**
  * A line of the Earth (longitude and latitude, each step taken the short way round) in pixels
  * on `view`, in runs: in a projection cut at the map's edge (`splitAtMapEdge`), each run drawn
- * to the edge on its own side, none across the map; in the scene's map (`toXZ`), one run. What
- * lines spanning the world (a graticule, zones) are drawn as.
+ * to the edge on its own side, none across the map; in the scene's map (`toXZ`), each step
+ * longer than a few pixels split in longitude and latitude so the line bends as the map does,
+ * and cut where the map tears or a point has no place (a transverse Mercator far from its
+ * meridian: across the equator opposite it, about its singular points), so no step jumps across
+ * the map. What lines spanning the world (a graticule, zones) are drawn as.
  *
  * @group Utils
  */
@@ -225,8 +228,7 @@ export function mapViewLonLatRuns(
   toXZ: (longitude: number, latitude: number) => Vec2,
 ): Vec2[][] {
   const projected = view.projected;
-  if (!projected)
-    return [line.map(([lon, lat]) => mapViewToPixel(view, ...toXZ(lon, lat)))];
+  if (!projected) return sceneMapLonLatRuns(view, line, toXZ);
   const { projection, meridian } = projected.plane;
   return splitAtMapEdge(line, meridian).map(run =>
     run.map(([dLon, lat]) => {
@@ -234,6 +236,77 @@ export function mapViewLonLatRuns(
       return mapViewPlaneToPixel(view, u, -n);
     }),
   );
+}
+
+// The most pixels a step of a line spans in the scene's map: a longer one is split.
+const SCENE_STEP_PIXELS = 24;
+// Halvings of a step before one still longer is taken for a tear in the scene's map, or a
+// point where it is singular: the line is cut there.
+const SCENE_STEP_SPLITS = 14;
+
+// mapViewLonLatRuns in the scene's own map.
+function sceneMapLonLatRuns(
+  view: MapView,
+  line: readonly Vec2[],
+  toXZ: (longitude: number, latitude: number) => Vec2,
+): Vec2[][] {
+  const runs: Vec2[][] = [];
+  let run: Vec2[] = [];
+  const cut = () => {
+    if (run.length > 1) runs.push(run);
+    run = [];
+  };
+  const pixel = (lonLat: Vec2): Vec2 | null => {
+    const [x, z] = toXZ(lonLat[0], lonLat[1]);
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+    return mapViewToPixel(view, x, z);
+  };
+  // A step off the map past one of its sides by half its size, both ends: never split.
+  const [w, h] = view.size;
+  const margin = Math.max(w, h) / 2;
+  const away = (a: Vec2, b: Vec2) =>
+    (a[0] < -margin && b[0] < -margin) ||
+    (a[0] > w + margin && b[0] > w + margin) ||
+    (a[1] < -margin && b[1] < -margin) ||
+    (a[1] > h + margin && b[1] > h + margin);
+  // From `a` (the run's last point, at `pa`) to `b` (at `pb`): the points after `a`.
+  const step = (a: Vec2, pa: Vec2, b: Vec2, pb: Vec2, splits: number) => {
+    if (
+      Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) <= SCENE_STEP_PIXELS ||
+      away(pa, pb)
+    ) {
+      run.push(pb);
+      return;
+    }
+    let dLon = b[0] - a[0];
+    dLon -= 360 * Math.round(dLon / 360);
+    const m: Vec2 = [a[0] + dLon / 2, (a[1] + b[1]) / 2];
+    const pm = splits < SCENE_STEP_SPLITS ? pixel(m) : null;
+    if (!pm) {
+      // Still that long, or the middle has no place: the map tears here.
+      cut();
+      run.push(pb);
+      return;
+    }
+    step(a, pa, m, pm, splits + 1);
+    step(m, pm, b, pb, splits + 1);
+  };
+  let last: Vec2 | null = null;
+  let lastPixel: Vec2 | null = null;
+  for (const point of line) {
+    const at = pixel(point);
+    if (!at) {
+      cut();
+      last = lastPixel = null;
+      continue;
+    }
+    if (last && lastPixel) step(last, lastPixel, point, at, 0);
+    else run.push(at);
+    last = point;
+    lastPixel = at;
+  }
+  cut();
+  return runs;
 }
 
 /**

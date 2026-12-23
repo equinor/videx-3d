@@ -27,6 +27,7 @@ import {
 } from '../src/sdk/layers/map-draw';
 import {
   mapViewLonLatAt,
+  mapViewLonLatRuns,
   mapViewLonLatToPixel,
   mapViewToPixel,
   type MapView,
@@ -306,6 +307,46 @@ describe('map drawing', () => {
     metresPerPixel: 1000,
     size: [200, 100],
   };
+
+  it('bends a line of the Earth as the scene\u2019s map does, and cuts it where the map tears', () => {
+    // 100 km a degree, bent north as it goes east; south of the equator torn 50° away.
+    const torn = (lon: number, lat: number): Vec2 => [
+      lon * 1e5,
+      -(lat < 0 ? lat - 50 : lat) * 1e5 - lon * lon * 2e4,
+    ];
+    const longest = (runs: Vec2[][]) =>
+      Math.max(
+        ...runs.flatMap(run =>
+          run
+            .slice(1)
+            .map((p, k) => Math.hypot(p[0] - run[k][0], p[1] - run[k][1])),
+        ),
+      );
+    // One step of 100 pixels, bent: split, on the curve.
+    const bent = mapViewLonLatRuns(
+      view,
+      [
+        [0, 0],
+        [1, 0],
+      ],
+      torn,
+    );
+    expect(bent).toHaveLength(1);
+    expect(longest(bent)).toBeLessThanOrEqual(24);
+    const [x, z] = torn(0.5, 0);
+    expect(bent[0]).toContainEqual(mapViewToPixel(view, x, z));
+    // Across the tear: two runs, neither jumping across the map.
+    const across = mapViewLonLatRuns(
+      view,
+      [
+        [0.2, 0.3],
+        [0.2, -0.3],
+      ],
+      torn,
+    );
+    expect(across).toHaveLength(2);
+    expect(longest(across)).toBeLessThanOrEqual(24);
+  });
 
   it('cuts a path to the map and its margin', () => {
     const clip = mapClipRect(view, 10);
