@@ -345,8 +345,8 @@ export class SceneryBaker {
 
   /**
    * Film a zone and project it to spherical harmonics on the GPU, reading back only them
-   * (`SphericalHarmonicsProjector`, asynchronous); resolves `null` if the baker is disposed
-   * meanwhile, or the bake is not finite. One at a time: they share a target.
+   * (`SphericalHarmonicsProjector`, asynchronous); resolves `null` if the baker is disposed or
+   * the context lost meanwhile, or the bake is not finite. One at a time: they share a target.
    */
   lightProbe(
     renderer: WebGLRenderer,
@@ -358,7 +358,7 @@ export class SceneryBaker {
       .project(renderer, this.probeTarget.texture, PROBE_RESOLUTION)
       .then(
         sh => {
-          if (generation !== this.generation) return null;
+          if (!sh || generation !== this.generation) return null;
           return sh.coefficients.every(
             c =>
               Number.isFinite(c.x) &&

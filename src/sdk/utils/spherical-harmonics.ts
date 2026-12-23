@@ -188,14 +188,14 @@ export class SphericalHarmonicsProjector {
 
   /**
    * The harmonics of `cube`, `size`² texels a face, into `target`; resolves once read back.
-   * Rejects if the context is lost meanwhile. `renderer`'s target is left as it was.
+   * Resolves `null` where the context is lost meanwhile. `renderer`'s target is left as it was.
    */
   project(
     renderer: WebGLRenderer,
     cube: CubeTexture | Texture,
     size: number,
     target = new SphericalHarmonics3(),
-  ): Promise<SphericalHarmonics3> {
+  ): Promise<SphericalHarmonics3 | null> {
     const uniforms = this.material.uniforms;
     uniforms.uCube.value = cube;
     uniforms.uSize.value = size;
@@ -205,6 +205,7 @@ export class SphericalHarmonicsProjector {
     });
     uniforms.uCube.value = null;
     return readFloatTargetAsync(renderer, this.target).then(pixels => {
+      if (!pixels) return null;
       const sh = target.zero();
       let total = 0;
       for (let f = 0; f < 6; f++) total += pixels[f * 9 * 4 + 3];

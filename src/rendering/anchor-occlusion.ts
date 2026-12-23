@@ -21,6 +21,7 @@ import {
 import fragmentShader from '../components/Annotations/shaders/annotations-frag.glsl';
 import vertexShader from '../components/Annotations/shaders/annotations-vert.glsl';
 import { logDepthFactor } from '../sdk/utils/depth-buffer';
+import { readTargetAsync } from '../sdk/utils/read-target-async';
 import { FullscreenRenderer } from './fullscreen-renderer';
 
 /** An anchor's bits in {@link AnchorOcclusion.test}'s result: hidden behind the scene. */
@@ -47,6 +48,9 @@ export class AnchorOcclusion {
   private buffer: Uint8Array;
   private material: ShaderMaterial;
   private fullscreen = new FullscreenRenderer();
+  // Counts the times it was disposed of: a read begun before the last is dropped, while one
+  // begun after (a pass StrictMode mounts again) counts.
+  private generation = 0;
 
   constructor(camera: Camera) {
     this.target = new WebGLRenderTarget(this.size, 1, {
@@ -107,7 +111,8 @@ export class AnchorOcclusion {
   /**
    * Test the anchors against `depthTexture` (`width` x `height`), seen by `camera`: the
    * bytes per anchor, in their order, once read back; null while a test is in flight or
-   * there are none.
+   * there are none. Resolves null where nothing came of it: disposed of meanwhile, or the
+   * context lost (as a Canvas unmounts).
    */
   test(
     renderer: WebGLRenderer,
@@ -115,7 +120,7 @@ export class AnchorOcclusion {
     depthTexture: Texture,
     width: number,
     height: number,
-  ): Promise<Uint8Array> | null {
+  ): Promise<Uint8Array | null> | null {
     if (this.busy || !this.count) return null;
     this.busy = true;
     const { uniforms } = this.material;
@@ -128,15 +133,30 @@ export class AnchorOcclusion {
     if (far > 0) uniforms.logDepthBufFC.value = logDepthFactor(far);
     uniforms.resolution.value.set(width, height);
     this.fullscreen.renderMaterial(renderer, this.target, this.material);
-    return renderer
-      .readRenderTargetPixelsAsync(this.target, 0, 0, this.size, 1, this.buffer)
-      .then(read => read as Uint8Array)
-      .finally(() => {
-        this.busy = false;
-      });
+    return this.read(renderer);
+  }
+
+  private async read(renderer: WebGLRenderer): Promise<Uint8Array | null> {
+    const { generation } = this;
+    try {
+      const read = await readTargetAsync(
+        renderer,
+        this.target,
+        this.size,
+        1,
+        this.buffer,
+      );
+      return generation === this.generation ? read : null;
+    } catch (error) {
+      if (generation !== this.generation) return null;
+      throw error;
+    } finally {
+      this.busy = false;
+    }
   }
 
   dispose() {
+    this.generation++;
     this.material.uniforms.dataTexture.value?.dispose();
     this.material.dispose();
     this.target.dispose();

@@ -1,5 +1,46 @@
-import { WebGLRenderer, WebGLRenderTarget } from 'three';
+import { TypedArray, WebGLRenderer, WebGLRenderTarget } from 'three';
 import { renderAside } from './render-aside';
+
+/**
+ * Read a render target back into `buffer` without stalling the page: `width` x `height` pixels
+ * from its first, in its own format, with three's `readRenderTargetPixelsAsync`. Use it for every
+ * such read, never three's own.
+ *
+ * Resolves `null` where there is nothing left to read for: the context is lost, already or while
+ * the read waits. R3F loses it as a Canvas unmounts (at once since 9.8, half a second later
+ * before), with what the last frame asked for still on its way, and three rejects that with no
+ * reason: unhandled, an `Uncaught (in promise) undefined`. three tells of a lost context itself.
+ * Rejects with an `Error` for anything else.
+ *
+ * @group SDK
+ */
+export async function readTargetAsync<T extends TypedArray>(
+  renderer: WebGLRenderer,
+  target: WebGLRenderTarget,
+  width: number,
+  height: number,
+  buffer: T,
+): Promise<T | null> {
+  const gl = renderer.getContext();
+  if (gl.isContextLost()) return null;
+  try {
+    const read = await renderer.readRenderTargetPixelsAsync(
+      target,
+      0,
+      0,
+      width,
+      height,
+      buffer,
+    );
+    // Nothing for a target never drawn into.
+    return read ? buffer : null;
+  } catch (error) {
+    if (gl.isContextLost()) return null;
+    throw error instanceof Error
+      ? error
+      : new Error('the GPU did not finish what was to be read');
+  }
+}
 
 /**
  * Read a float or half-float render target back without stalling the page: its pixels as
@@ -14,7 +55,7 @@ import { renderAside } from './render-aside';
  * 59 ms (Iris Xe, 2026-11-10). RGBA/FLOAT needs no asking: a float colour buffer can always be read
  * so (WebGL 2, with `EXT_color_buffer_float`, which three enables).
  *
- * Rejects if the context is lost meanwhile.
+ * Resolves `null` where the context is lost, already or meanwhile (see {@link readTargetAsync}).
  *
  * @group SDK
  */
@@ -22,8 +63,9 @@ export function readFloatTargetAsync(
   renderer: WebGLRenderer,
   target: WebGLRenderTarget,
   faces: readonly number[] = [0],
-): Promise<Float32Array> {
+): Promise<Float32Array | null> {
   const gl = renderer.getContext() as WebGL2RenderingContext;
+  if (gl.isContextLost()) return Promise.resolve(null);
   const { width, height } = target;
   const floats = width * height * 4;
   const buffer = gl.createBuffer();
@@ -45,14 +87,13 @@ export function readFloatTargetAsync(
   gl.flush();
 
   return new Promise((resolve, reject) => {
-    const done = (error?: Error) => {
-      if (sync && !gl.isContextLost()) gl.deleteSync(sync);
-      if (!gl.isContextLost()) gl.deleteBuffer(buffer);
-      if (error) reject(error);
-    };
     const poll = () => {
-      if (gl.isContextLost() || !sync)
-        return done(new Error('the context was lost'));
+      // Its buffer and its fence went with it.
+      if (gl.isContextLost()) return resolve(null);
+      if (!sync) {
+        gl.deleteBuffer(buffer);
+        return reject(new Error('no fence to wait for'));
+      }
       // Not blocking: the status is the one last seen between tasks.
       if (gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED) {
         setTimeout(poll, 4);
@@ -62,7 +103,8 @@ export function readFloatTargetAsync(
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
       gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      done();
+      gl.deleteSync(sync);
+      gl.deleteBuffer(buffer);
       resolve(pixels);
     };
     setTimeout(poll, 4);

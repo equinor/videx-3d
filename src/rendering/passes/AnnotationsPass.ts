@@ -60,6 +60,7 @@ export class AnnotationsPass extends Pass {
   private prevSizeX = 0;
   private prevSizeY = 0;
   private occlusionChanged = false;
+  private occlusionFailed = false;
 
   // Connector-length gate: suppress connector lines that stretch far beyond
   // what a resting connector plus reasonable per-frame motion (at
@@ -112,6 +113,21 @@ export class AnnotationsPass extends Pass {
       removeEventListener('annotations-position-changed', onPositionChanged);
     };
   }
+
+  // An occlusion test read back; null where nothing came of it (see AnchorOcclusion.test).
+  private onOcclusion = (read: Uint8Array | null) => {
+    if (read) this.updateAnnotationsData(read);
+  };
+
+  // Told once: the next frame tests again, and most likely fails again.
+  private onOcclusionFailed = (error: unknown) => {
+    if (this.occlusionFailed) return;
+    this.occlusionFailed = true;
+    console.error(
+      'AnnotationsPass: could not read which annotations are hidden',
+      error,
+    );
+  };
 
   updateAnnotationsData(buffer: Uint8Array) {
     const { annotationsData } = this;
@@ -327,7 +343,7 @@ export class AnnotationsPass extends Pass {
           buffer.width,
           buffer.height,
         )
-        ?.then(read => this.updateAnnotationsData(read));
+        ?.then(this.onOcclusion, this.onOcclusionFailed);
     }
     const visibleInstances = preprocessInstances(
       instances,

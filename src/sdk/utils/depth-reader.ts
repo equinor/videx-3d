@@ -13,6 +13,7 @@ import {
 import { DepthReadMaterial } from '../materials/depth-material';
 import { isReversedDepth } from './depth-buffer';
 import { unpackRGBAToDepth } from './packing';
+import { readTargetAsync } from './read-target-async';
 
 const postCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
 const postMaterial = new DepthReadMaterial();
@@ -72,14 +73,14 @@ export async function readDepth(
     renderer.render(postScene, postCamera);
     renderer.setRenderTarget(null);
 
-    await renderer.readRenderTargetPixelsAsync(
+    const read = await readTargetAsync(
+      renderer,
       renderTarget,
-      0, // x
-      0, // y
       width,
       height,
       pixelBuffer,
     );
+    if (!read) return null;
 
     // The material writes the linear (standard) depth, whatever the buffer.
     const reversed = isReversedDepth(camera);

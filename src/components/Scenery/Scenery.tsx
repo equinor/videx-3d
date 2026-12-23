@@ -2018,6 +2018,7 @@ export const Scenery = ({
         .then(sh => {
           if (sh) zoneProbes.current[probed] = sh;
         })
+        .catch(error => console.warn('Scenery: no light probe', error))
         .finally(() => {
           probeBusy.current = false;
         });

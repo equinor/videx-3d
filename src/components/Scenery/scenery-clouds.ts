@@ -38,6 +38,7 @@ import {
   WebGLRenderTarget,
 } from 'three';
 import { createClipSpaceCamera } from '../../sdk/utils/depth-buffer';
+import { readTargetAsync } from '../../sdk/utils/read-target-async';
 import { renderAside } from '../../sdk/utils/render-aside';
 import { LAYERS } from '../../layers/layers';
 import { conformalOffset } from '../../sdk/projection/conformal-sphere';
@@ -2305,16 +2306,17 @@ void main() {
     });
     this.sceneCoverReading = true;
     const pixel = this.sceneCoverPixel;
-    renderer
-      .readRenderTargetPixelsAsync(this.sceneCoverTarget, 0, 0, 1, 1, pixel)
-      .then(() =>
-        this.sceneCover.set(
-          pixel[0] / 255,
-          pixel[1] / 255,
-          pixel[2] / 255,
-          pixel[3] / 255,
-        ),
-      )
+    readTargetAsync(renderer, this.sceneCoverTarget, 1, 1, pixel)
+      .then(cover => {
+        if (cover)
+          this.sceneCover.set(
+            cover[0] / 255,
+            cover[1] / 255,
+            cover[2] / 255,
+            cover[3] / 255,
+          );
+        else read.map = null;
+      })
       .catch(() => {
         read.map = null;
       })

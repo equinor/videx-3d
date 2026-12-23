@@ -21,6 +21,7 @@ import {
   softCoverStatistics,
   type SoftCoverStatistics,
 } from '../../sdk/weather/soft-clouds';
+import { readTargetAsync } from '../../sdk/utils/read-target-async';
 import { renderAside } from '../../sdk/utils/render-aside';
 import { createSceneryGeometry } from './scenery-material';
 import volumeShader from './shaders/cloud-cover-volume.glsl';
@@ -251,35 +252,19 @@ export class CloudCoverVolume {
 
     if (done) {
       const buffer = new Float32Array(SAMPLES * SAMPLES * 4);
-      renderer
-        .readRenderTargetPixelsAsync(
-          this.samples,
-          0,
-          0,
-          SAMPLES,
-          SAMPLES,
-          buffer,
-        )
-        .then(() => {
-          if (this.key === key && !this.disposed) this.read = buffer;
+      readTargetAsync(renderer, this.samples, SAMPLES, SAMPLES, buffer)
+        .then(read => {
+          if (read && this.key === key && !this.disposed) this.read = read;
         })
         .catch(error =>
           console.warn('SceneryClouds: no cover statistics', error),
         );
       const rows = SPREAD_ROWS * CLOUD_COVER_LODS;
       const spread = new Float32Array(SAMPLES * rows * 4);
-      renderer
-        .readRenderTargetPixelsAsync(
-          this.spreadSamples,
-          0,
-          0,
-          SAMPLES,
-          rows,
-          spread,
-        )
-        .then(() => {
-          if (this.key !== key || this.disposed) return;
-          this.lost = lostSpread(spread);
+      readTargetAsync(renderer, this.spreadSamples, SAMPLES, rows, spread)
+        .then(read => {
+          if (!read || this.key !== key || this.disposed) return;
+          this.lost = lostSpread(read);
           // Its squares are read: let go of until the seed changes (drawn into again, three
           // makes it anew).
           this.moments.dispose();
