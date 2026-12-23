@@ -1,0 +1,116 @@
+import { Meta } from '@storybook/addon-docs/blocks';
+
+<Meta title="SDK/Overview" />
+
+# SDK
+
+The components draw your data. The SDK is what they are built from: functions and classes you call
+yourself, to get data in, to place it on the Earth, and to make geometry and materials of your
+own. None of them are React components or hooks.
+
+```ts
+import { createWellboreOutline, gridToRelief } from '@equinor/videx-3d/sdk';
+```
+
+This page lists the helpers worth knowing by what you want to do. Every export, with its
+parameters, is in the [API documentation](https://equinor.github.io/videx-3d/docs/modules/sdk.html).
+
+## Get data in
+
+Components and generators read from a data store that you write: see
+[Data](https://equinor.github.io/videx-3d/docs/documents/data.html) and
+[Generators](https://equinor.github.io/videx-3d/docs/documents/generators.html).
+
+- `DataLoader`: loads and caches one type of data in a store of your own
+- `GeneratorRegistry`: holds the generators, and runs them on a worker
+- `gridToRelief`: a grid of heights as land and seabed ([story](?path=/story/sdk-relief-sources--default))
+- `irapbinToRelief`: an IRAP binary file as land and seabed ([story](?path=/story/sdk-relief-sources--default))
+- `surfaceToRelief`: a depth surface from your store as land and seabed ([story](?path=/story/sdk-relief-sources--default))
+- `functionRelief`: a height function as land and seabed: test data, or a formula ([story](?path=/story/sdk-relief-sources--default))
+- `reliefWindow`: cuts the window of a relief a store is asked for
+- `clipReliefToOutline`: keeps the part of a relief inside an outline ([story](?path=/story/sdk-relief-sources--default))
+- `reprojectRelief`: lays a relief out in another map, ahead of time
+- `readIrapbin`, `parseIrapbin`: read an IRAP binary file, as stored or as a surface's values
+- `getTrajectory`: a wellbore's path from its position log
+- `getWellboreFormations`, `mergeFormationIntervals`, `getFormationMarkers`: the formations along a wellbore, from picks and a stratigraphic column
+
+## Place it on the Earth
+
+See [Georeferencing](https://github.com/equinor/videx-3d/blob/main/documents/georeferencing.md)
+for how the pieces fit together.
+
+- `CRS`: converts between UTM, longitude and latitude, and the scene
+- `getProjectionDefFromUtmZone`: the proj4 definition of a UTM zone
+- `geoFrameFromCrs`, `geoFrameAt`: where a scene lies on the Earth: a `World`'s `frame`, from a `CRS` or about a point
+- `geoFrameXZ`, `geoFrameLonLat`: longitude and latitude to the scene's X/Z, and back
+- `placeGeoPoint`, `placeMapPoint`: where a point of the Earth, or of a map, lies in a scene
+- `geoDistance`, `greatCircleSteps`: the distance between two points, and the straight route between them
+
+## Draw your own meshes under a Scenery
+
+- `applyGlobe`: makes a material follow the Earth's curve ([story](?path=/story/sdk-own-meshes-in-a-scenery--long-route))
+- `applyWaterFog`, `sceneWaterBody`: make a material fade in the sea ([story](?path=/story/sdk-own-meshes-in-a-scenery--in-the-water))
+- `geoFrameMatrix`, `globeUprightMatrix`, `setObjectMatrix`: stand an object on the Earth, far from the field ([story](?path=/story/sdk-own-meshes-in-a-scenery--far-away))
+- `rayGroundDistance`: how far along a ray the ground lies
+- `createBackgroundGradientTexture`: a gradient for `scene.background`, without a `Scenery`
+
+## Outlines and boundaries
+
+A boundary is a box, a turned box, a circle or a polygon, and is what a `World`, a `SceneryStage`
+and a `UtmArea` take.
+
+- `createWellboreOutline`: a field's outline from its wells ([story](?path=/story/sdk-outlines--wellbores))
+- `createSurfaceOutline`: the outline of where a surface has data ([story](?path=/story/sdk-outlines--surface-data))
+- `orientedBounds`, `enclosingCircle`: the smallest turned box, or circle, that holds a set of points ([story](?path=/story/sdk-outlines--wellbores))
+- `boundaryContains`, `boundaryBox`, `boundaryDisc`, `boundaryOutline`: ask any boundary what it holds, how large it is, and for its rings
+- `pointInPolygon`, `polygonArea`, `polygonRelation`: test a point, measure a polygon, compare two
+- `simplifyRing`, `simplifyPolyline`, `simplifyPolyline3D`: drop the points a line does not need
+
+## Make geometry
+
+- `PlanarGeometry`: points, lines and polygons in the horizontal plane, and shapes to fill or extrude ([story](?path=/story/sdk-planar-geometry--polygon))
+- `createTubeGeometry`: a tube along a curve: hollow, tapered, capped, or a part of it ([story](?path=/story/sdk-tube-geometry--default))
+- `getSplineCurve`, `getCurvePositions`, `calculateFrenetFrames`: a curve through points, points along it, and the directions across it
+- `createClippedSurface`: a surface cut to a polygon ([story](?path=/story/components-surfaces-surface--clipped))
+- `triangulateGridDelaunay`, `Delatin`: a grid of heights as few triangles, within a given error
+- `createWaterPlane`, `createWaterBox`, `createWaterEllipseBox`, `createWaterBoxFromSurface`, `createWaterBoxFromPolygon`: the shapes a `Water` is drawn on ([stories](?path=/docs/components-water-water--docs))
+- `createIndexedGeometry`, `computeUpwardNormals`, `computePlanarXZUv`, `refineInteriorEdges`: build, light, texture and refine a mesh of a surface
+- `packBufferGeometry`, `unpackBufferGeometry`: send a geometry from a worker without copying it
+- `ridgeRelief`, `duneRelief`, `rampRelief`, `domeRelief`, `evaluateRelief`: procedural landforms ([story](?path=/story/sdk-relief-sources--default&args=source:function))
+
+## Features, lines and tracks
+
+- `geoFeaturesFromGeoJson`, `parseGeoJsonFeature`: GeoJSON as features to draw or place
+- `projectGeoFeature`, `densifyPlanarGeometry`: carry a feature to another map, its edges kept in shape
+- `simplifyGeoLine`, `joinNearestEnd`: simplify a line in longitude and latitude, or close the gap to where it goes
+- `advanceTrack`, `courseToHeading`, `knots`: where a ship is now, from its last fix, course and speed
+
+## Move the camera
+
+- `CameraManager`: flies the camera to a place, keeps it on a target, and reports where it is
+- `CameraNavigator`: keyboard and mouse navigation, outside React ([Camera navigation](https://equinor.github.io/videx-3d/docs/documents/camera-navigation.html))
+- `setCameraPose`, `readCameraTarget`, `applyCameraUp`: set or read the view, whichever controls are installed
+- `earthView`, `overlookView`: the view of the whole Earth, and of a place on its ground
+- `carryCamera`: keeps the view still while a `World` changes its frame ([story](?path=/story/components-georeferencing-world--fields))
+
+## Sky, weather and water
+
+- `weatherPreset`, `cloudLayerPreset`: a weather, or one layer of clouds, by name: `'broken'`, `'cumulus'`
+- `WeatherClock`: the time that moves the clouds and the waves: run it, pause it or set it
+- `solarPosition`: where the sun stands at a date and place
+- `WATER_OPTICS_PRESETS`: the colour and clarity of the North Sea, and of clear water
+
+## Keep the main thread free
+
+- `Companion`, `exposeCompanion`: run per-frame work on a worker of its own ([Companion](https://equinor.github.io/videx-3d/docs/documents/companion.html))
+
+## Small helpers
+
+Plain functions, with no three.js objects in them unless they say so.
+
+- **Numbers**: `clamp`, `lerp`, `inverseLerp`, `remap`, `wrapAngle`, `PI`, `PI2`, `TAU`
+- **Units**: `feetToMeters`, `degreesToRadians`, `screenToNormalizedDevice`, `normalizedDeviceToScreen`
+- **Vectors**: on `[x, y]` and `[x, y, z]`: `addVec3`, `subVec3`, `dotVec3`, `crossVec3`, `normalizeVec3`, `rotateVec3`, `mixVec3`; most have a `Vec2` twin
+- **Bearings**: `directionFromCompass`, `compassBasis`
+- **Arrays**: `toFloat32Array`, `Typed2DArray`, `negate`, `multiply`
+- **Colours and text**: `idToHexColor`, `randomColor`, `toRGB`, `titleCase`, `calculateHashValue`

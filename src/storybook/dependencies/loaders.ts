@@ -22,6 +22,7 @@ import { DataLoader } from '../../sdk/data/DataLoader';
 import { VerticalSlice } from '../../sdk/data/types/VerticalSlice';
 import { demoCrs } from '../data/demo-crs';
 import { BAKED_RELIEF_PREFIX } from '../data/baked-reliefs';
+import { RELIEF_SOURCE_PREFIX, reliefFromSource } from '../data/relief-sources';
 import { STAGE_GROUND_PREFIX, stageGroundRelief } from '../data/stage-ground';
 import {
   isSyntheticSurfaceId,
@@ -197,7 +198,8 @@ const madeReliefs = new Map<KeyType, Promise<MadeRelief | null>>();
 function madeRelief(store: Store, held: HeldSynthetic, key: KeyType) {
   if (typeof key !== 'string') return null;
   const baked = key.startsWith(BAKED_RELIEF_PREFIX);
-  if (!baked && !key.startsWith(STAGE_GROUND_PREFIX)) return null;
+  const sourced = key.startsWith(RELIEF_SOURCE_PREFIX);
+  if (!baked && !sourced && !key.startsWith(STAGE_GROUND_PREFIX)) return null;
   // A generated surface baked for an earlier story stays made, but is served only while
   // the story's store holds it.
   const surface = baked ? key.slice(BAKED_RELIEF_PREFIX.length) : '';
@@ -208,7 +210,9 @@ function madeRelief(store: Store, held: HeldSynthetic, key: KeyType) {
     made = (
       baked
         ? bakeSurface(store, held, key)
-        : Promise.resolve(stageGroundRelief(key))
+        : sourced
+          ? reliefFromSource(key, store)
+          : Promise.resolve(stageGroundRelief(key))
     ).then(found => {
       if (!found) madeReliefs.delete(key);
       return found;

@@ -13,9 +13,13 @@ const unwatched = ['coverage', 'import', 'private', 'static'].map(
 const isBuild = process.argv.includes('build');
 
 const config: StorybookConfig = {
-  stories: isBuild
-    ? ['../src/**/!(debug|experiments)/*.stories.@(js|jsx|mjs|ts|tsx)']
-    : ['../src/**/*.stories.@(js|jsx|mjs|ts|tsx)'],
+  // Written pages (`.mdx`) are in both.
+  stories: [
+    '../src/**/*.mdx',
+    isBuild
+      ? '../src/**/!(debug|experiments)/*.stories.@(js|jsx|mjs|ts|tsx)'
+      : '../src/**/*.stories.@(js|jsx|mjs|ts|tsx)',
+  ],
   addons: ['@chromatic-com/storybook', '@storybook/addon-docs'],
 
   framework: {

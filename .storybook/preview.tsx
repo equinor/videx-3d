@@ -36,6 +36,7 @@ const preview: Preview = {
           ['Getting Started', '*'],
           'Components',
           'SDK',
+          ['Overview', '*'],
           'Debug',
           'Experiments',
         ],
