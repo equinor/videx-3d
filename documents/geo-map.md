@@ -444,6 +444,11 @@ outline, and change the page only when their text does.
   sharing the scene's own would keep each disposed map's renderer alive.
 - Across the 180th meridian it takes the tiles either side, each about the view's middle the
   short way round (`geoTileSquareFrom`).
+- **The graticule** carries its lines' points through the scene's map once (`cacheLonLatXZ`:
+  proj4, with a datum shift, is some 3 µs a point), on the same longitudes and latitudes
+  wherever the map is, so a pan or a zoom carries few anew. Zoomed out to the world in the
+  scene's map with the UTM zones (some 2400 lines and 1200 names), a frame took 117 ms before,
+  50 ms after (2026-12-23); most of what is left is drawing those lines and names.
 - **Value layers** take slots of their own in the map's context, up to 256 tiles of about
   17 KB (some 4.4 MB) per store, let go with the last layer drawing from it.
 - **Not done**: drawing the vector twins in the map's WebGL context for very large data sets,

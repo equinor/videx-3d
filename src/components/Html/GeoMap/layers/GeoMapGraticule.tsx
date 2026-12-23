@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { layerExtentVisibilityAt } from '../../../../sdk/layers/layer-visibility';
 import type { LayerExtentVisibility } from '../../../../sdk/layers/layer-visibility';
 import {
@@ -13,9 +13,11 @@ import {
   graticuleStep,
   type GraticuleStyle,
 } from '../../../../sdk/materials/graticule';
+import { cacheLonLatXZ } from '../../../../sdk/projection/geo-frame';
 import {
   mapViewLonLatRuns,
   mapViewLonLatToPixel,
+  type MapView,
 } from '../../../../sdk/projection/map-view';
 import type { Vec2 } from '../../../../sdk/types/common';
 import { graticuleLabelText } from '../../../Layers/graticule-labels';
@@ -31,7 +33,6 @@ import {
 import {
   useGeoMapCanvasLayer,
   type GeoMapCanvasDraw,
-  type GeoMapState,
 } from '../geo-map-context';
 import { METRES_PER_DEGREE } from '../geo-map-view';
 import { cssColor } from './geo-map-features';
@@ -48,8 +49,13 @@ export type GeoMapGraticuleProps = GeoGraticuleOptions &
     order?: number;
   };
 
-// Points along a line of latitude or longitude: enough for it to bend in any projection.
-const SEGMENTS = 48;
+// A line of latitude's points, as many to a step of the lines: on the same longitudes wherever
+// the map is, so a pan carries none of them through the scene's map again (`cacheLonLatXZ`).
+const PARALLEL_SAMPLES = 4;
+// The most points along a line of latitude: fewer, coarser, past it.
+const PARALLEL_POINTS = 512;
+
+type ToXZ = (longitude: number, latitude: number) => Vec2;
 
 // The points from `a` to `b` in longitude and latitude, `n` steps.
 function lonLatLine(a: Vec2, b: Vec2, n: number): Vec2[] {
@@ -61,24 +67,30 @@ function lonLatLine(a: Vec2, b: Vec2, n: number): Vec2[] {
   return points;
 }
 
-// A line spanning the world in pixels: runs cut at the map's edge, none drawn across the map.
-const runsOf = (state: GeoMapState, line: Vec2[]): Vec2[][] =>
-  mapViewLonLatRuns(state.worldView, line, state.toXZ);
-
 type Box = [number, number, number, number];
 
 // The lines of latitude and longitude every `step` degrees over `box`, the meridians thinned
-// toward the poles as the scene's graticule thins them; with where to name each.
-function latLonLines(state: GeoMapState, box: Box, step: number) {
+// toward the poles as the scene's graticule thins them; with where to name each. Their points
+// lie on the same longitudes and latitudes for a step wherever the map is: whole bands, a
+// line of latitude every quarter step.
+function latLonLines(view: MapView, toXZ: ToXZ, box: Box, step: number) {
+  const runsOf = (line: Vec2[]) => mapViewLonLatRuns(view, line, toXZ);
   const [west, south, east, north] = box;
   const lines: { runs: Vec2[][]; text: string; meridian: boolean }[] = [];
   const top = Math.min(north, 90);
   const bottom = Math.max(south, -90);
+  let along = step / PARALLEL_SAMPLES;
+  while (Math.ceil(east / along) - Math.floor(west / along) > PARALLEL_POINTS)
+    along *= 2;
+  const westmost = Math.floor(west / along);
+  const eastmost = Math.ceil(east / along);
   for (let k = Math.ceil(bottom / step); k * step <= top + 1e-9; k++) {
     const lat = k * step;
     if (Math.abs(lat) >= 90) continue;
+    const line: Vec2[] = [];
+    for (let i = westmost; i <= eastmost; i++) line.push([i * along, lat]);
     lines.push({
-      runs: runsOf(state, lonLatLine([west, lat], [east, lat], SEGMENTS)),
+      runs: runsOf(line),
       text: graticuleLabelText(lat, step, 'lat'),
       meridian: false,
     });
@@ -93,7 +105,7 @@ function latLonLines(state: GeoMapState, box: Box, step: number) {
     const flush = () => {
       if (run.length > 1) {
         lines.push({
-          runs: runsOf(state, run),
+          runs: runsOf(run),
           text: named ? '' : graticuleLabelText(wrap(lon), step, 'lon'),
           meridian: true,
         });
@@ -107,8 +119,8 @@ function latLonLines(state: GeoMapState, box: Box, step: number) {
         flush();
         continue;
       }
-      const from = Math.max(band * step, bottom, -90);
-      const to = Math.min((band + 1) * step, top, 90);
+      const from = Math.max(band * step, -90);
+      const to = Math.min((band + 1) * step, 90);
       if (to <= from) continue;
       const part = lonLatLine([lon, from], [lon, to], 8);
       run.push(...(run.length ? part.slice(1) : part));
@@ -120,6 +132,42 @@ function latLonLines(state: GeoMapState, box: Box, step: number) {
 
 const wrap = (longitude: number) =>
   longitude - 360 * Math.floor((longitude + 180) / 360);
+
+type ZoneMeridian = { id: number; line: Vec2[] };
+type ZoneCellLines = {
+  cell: GraticuleZoneCell;
+  meridians: [ZoneMeridian, ZoneMeridian];
+  south: Vec2[] | null;
+};
+
+// The zones' cells' edges in longitude and latitude, made once: each cell's two meridians, one
+// shared by two cells of a band the same (numbered, so drawn once), and, unless
+// `meridiansOnly`, its south.
+function zoneCellLines(
+  cells: GraticuleZoneCell[],
+  meridiansOnly: boolean,
+): ZoneCellLines[] {
+  const made = new Map<string, ZoneMeridian>();
+  const meridian = (lon: number, south: number, north: number) => {
+    const key = `${lon}:${south}`;
+    let line = made.get(key);
+    if (!line) {
+      line = { id: made.size, line: lonLatLine([lon, south], [lon, north], 8) };
+      made.set(key, line);
+    }
+    return line;
+  };
+  return cells.map(cell => ({
+    cell,
+    meridians: [
+      meridian(cell.west, cell.south, cell.north),
+      meridian(cell.east, cell.south, cell.north),
+    ],
+    south: meridiansOnly
+      ? null
+      : lonLatLine([cell.west, cell.south], [cell.east, cell.south], 8),
+  }));
+}
 
 /**
  * A `GeoGraticule`'s lines on a {@link GeoMap}: latitude and longitude following the map's
@@ -159,13 +207,20 @@ export const GeoMapGraticule = ({
       },
     };
   }, [optionsKey]);
-  const utmCells = useMemo(
-    () => (styles.utm ? utmZoneCells() : []),
+  const utmLines = useMemo(
+    () => (styles.utm ? zoneCellLines(utmZoneCells(), false) : []),
     [styles.utm],
   );
-  const timeCells = useMemo(
-    () => (styles.timeZones ? timeZoneCells() : []),
+  const timeLines = useMemo(
+    () => (styles.timeZones ? zoneCellLines(timeZoneCells(), true) : []),
     [styles.timeZones],
+  );
+  // The lines' points carried through the scene's map once, for as long as its frame lasts;
+  // and what each drawing keeps from the last: the meridians drawn, the cells shown.
+  const carried = useRef<{ toXZ: ToXZ; cached: ToXZ } | null>(null);
+  const [drawn, shownCells] = useMemo(
+    () => [new Set<number>(), [] as GraticuleZoneCell[]] as const,
+    [],
   );
 
   const draw = useCallback<GeoMapCanvasDraw>(
@@ -178,6 +233,12 @@ export const GeoMapGraticule = ({
       if (shown <= 0) return;
       // Lines spanning the world: drawn about the map's middle, cut at its edge.
       const view = state.worldView;
+      if (carried.current?.toXZ !== state.toXZ)
+        carried.current = {
+          toXZ: state.toXZ,
+          cached: cacheLonLatXZ(state.toXZ),
+        };
+      const toXZ = carried.current.cached;
       const [width, height] = view.size;
       const middle = view.lonLat ?? state.toLonLat(...view.center);
       const box: Box = mapViewLonLatBox(view, state.toLonLat) ?? [
@@ -188,7 +249,7 @@ export const GeoMapGraticule = ({
       ];
       const clip = mapClipRect(view);
       const trace = (line: Vec2[]) => {
-        for (const run of runsOf(state, line))
+        for (const run of mapViewLonLatRuns(view, line, toXZ))
           traceMapPixels(ctx, run, false, clip);
       };
       const spacer = state.labelSpacer;
@@ -214,36 +275,30 @@ export const GeoMapGraticule = ({
         );
 
       // The zones under latitude and longitude: their cells' edges, then their names.
+      const meets = (cell: GraticuleZoneCell, shift: number) =>
+        cell.west + shift <= box[2] && cell.east + shift >= box[0];
       const zones = (
-        cells: GraticuleZoneCell[],
+        cells: ZoneCellLines[],
         style: GraticuleStyle,
-        meridiansOnly: boolean,
         name: boolean,
       ) => {
         ctx.beginPath();
-        const seen = new Set<string>();
-        const shownCells: GraticuleZoneCell[] = [];
-        for (const cell of cells) {
+        drawn.clear();
+        shownCells.length = 0;
+        for (const { cell, meridians, south } of cells) {
           if (
             cell.north < box[1] ||
             cell.south > box[3] ||
-            ![0, 360, -360].some(
-              s => cell.west + s <= box[2] && cell.east + s >= box[0],
-            )
+            !(meets(cell, 0) || meets(cell, 360) || meets(cell, -360))
           )
             continue;
           shownCells.push(cell);
-          for (const lon of [cell.west, cell.east]) {
-            // A meridian shared by two cells of a band is drawn once.
-            const key = `${lon}:${cell.south}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            trace(lonLatLine([lon, cell.south], [lon, cell.north], 8));
+          for (const { id, line } of meridians) {
+            if (drawn.has(id)) continue;
+            drawn.add(id);
+            trace(line);
           }
-          if (!meridiansOnly)
-            trace(
-              lonLatLine([cell.west, cell.south], [cell.east, cell.south], 8),
-            );
+          if (south) trace(south);
         }
         stroke(style, 1);
         if (!name) return;
@@ -253,16 +308,15 @@ export const GeoMapGraticule = ({
             view,
             (cell.west + cell.east) / 2,
             (cell.south + cell.north) / 2,
-            state.toXZ,
+            toXZ,
           );
           if (at[0] < 0 || at[1] < 0 || at[0] > width || at[1] > height)
             continue;
           label(cell.text, at, color, 'center');
         }
       };
-      if (styles.utm) zones(utmCells, styles.utm, false, named.utm);
-      if (styles.timeZones)
-        zones(timeCells, styles.timeZones, true, named.timeZones);
+      if (styles.utm) zones(utmLines, styles.utm, named.utm);
+      if (styles.timeZones) zones(timeLines, styles.timeZones, named.timeZones);
 
       const latLonStyle = styles.latLon;
       if (latLonStyle) {
@@ -279,11 +333,11 @@ export const GeoMapGraticule = ({
               );
         if (step.weight > 0 && step.finer !== step.step) {
           ctx.beginPath();
-          for (const line of latLonLines(state, box, step.finer))
+          for (const line of latLonLines(view, toXZ, box, step.finer))
             for (const run of line.runs) traceMapPixels(ctx, run, false, clip);
           stroke(latLonStyle, step.weight);
         }
-        const lines = latLonLines(state, box, step.step);
+        const lines = latLonLines(view, toXZ, box, step.step);
         ctx.beginPath();
         for (const line of lines)
           for (const run of line.runs) traceMapPixels(ctx, run, false, clip);
@@ -316,8 +370,10 @@ export const GeoMapGraticule = ({
     [
       styles,
       named,
-      utmCells,
-      timeCells,
+      utmLines,
+      timeLines,
+      drawn,
+      shownCells,
       fontSize,
       visible,
       minHeight,

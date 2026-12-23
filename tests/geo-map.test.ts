@@ -15,6 +15,7 @@ import {
 } from '../src/components/Html/GeoMap/geo-map-view';
 import { geoMapTileSlots } from '../src/components/Html/GeoMap/geo-map-renderer';
 import { layerExtentVisibilityAt } from '../src/sdk/layers/layer-visibility';
+import { cacheLonLatXZ } from '../src/sdk/projection/geo-frame';
 import { mapProjectionBounds } from '../src/sdk/projection/map-projections';
 import {
   lonLatBoxesMeet,
@@ -308,7 +309,7 @@ describe('map drawing', () => {
     size: [200, 100],
   };
 
-  it('bends a line of the Earth as the scene\u2019s map does, and cuts it where the map tears', () => {
+  it('bends a line of the Earth as the scene\u2019s map does, cuts it where the map tears, and carries a point once through a cache', () => {
     // 100 km a degree, bent north as it goes east; south of the equator torn 50° away.
     const torn = (lon: number, lat: number): Vec2 => [
       lon * 1e5,
@@ -335,6 +336,36 @@ describe('map drawing', () => {
     expect(longest(bent)).toBeLessThanOrEqual(24);
     const [x, z] = torn(0.5, 0);
     expect(bent[0]).toContainEqual(mapViewToPixel(view, x, z));
+    // Drawn again through a cache: each point carried once; past its limit, again.
+    let asked = 0;
+    const counted = (lon: number, lat: number) => {
+      asked++;
+      return torn(lon, lat);
+    };
+    const cached = cacheLonLatXZ(counted, 1000);
+    const first = mapViewLonLatRuns(
+      view,
+      [
+        [0, 0],
+        [1, 0],
+      ],
+      cached,
+    );
+    const once = asked;
+    expect(
+      mapViewLonLatRuns(
+        view,
+        [
+          [0, 0],
+          [1, 0],
+        ],
+        cached,
+      ),
+    ).toEqual(first);
+    expect(asked).toBe(once);
+    const small = cacheLonLatXZ(counted, 2);
+    for (const lon of [0, 1, 2, 0]) small(lon, 0);
+    expect(asked).toBe(once + 4);
     // Across the tear: two runs, neither jumping across the map.
     const across = mapViewLonLatRuns(
       view,

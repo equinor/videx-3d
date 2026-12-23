@@ -117,6 +117,41 @@ export function geoFrameXZ(
 }
 
 /**
+ * `toXZ` (a frame's longitude and latitude to scene X/Z, as {@link geoFrameXZ} makes it) with
+ * what it gives kept: each point carried through it once, its X/Z handed back from then on, for
+ * what draws the same points again and again (a map's graticule, through proj4 a few
+ * microseconds a point). Past `limit` points it starts over. The tuples it returns are kept: do
+ * not change them.
+ *
+ * @group Utils
+ */
+export function cacheLonLatXZ(
+  toXZ: (longitude: number, latitude: number) => Vec2,
+  limit = 100000,
+): (longitude: number, latitude: number) => Vec2 {
+  const kept = new Map<number, Map<number, Vec2>>();
+  let count = 0;
+  return (longitude, latitude) => {
+    let row = kept.get(longitude);
+    const found = row?.get(latitude);
+    if (found) return found;
+    if (count >= limit) {
+      kept.clear();
+      count = 0;
+      row = undefined;
+    }
+    if (!row) {
+      row = new Map();
+      kept.set(longitude, row);
+    }
+    const xz = toXZ(longitude, latitude);
+    row.set(latitude, xz);
+    count++;
+    return xz;
+  };
+}
+
+/**
  * Whether `a` and `b` are the same map about the same point: the same projection and
  * origin. Their offsets are not compared.
  *
