@@ -118,19 +118,21 @@ export function getProjectionDefFromUtmZone(
   return `+proj=utm +zone=${number}${south ? ' +south' : ''} ${datumDef(datum)} +units=m +no_defs`;
 }
 
+/**
+ * The UTM zone a point lies in, from its longitude and latitude in degrees: its number and
+ * hemisphere, `'31N'` or `'5S'`, as {@link getProjectionDefFromUtmZone} takes it. Zones are 6° of
+ * longitude wide, but for two places: south-west Norway (56–64° N), where zone 32 begins at
+ * 3° E, and Svalbard (72–84° N), which has zones 31, 33, 35 and 37 alone.
+ *
+ * @group Utils
+ */
 export function getUtmZoneFromLatLng([lng, lat]: [number, number]) {
-  // Special Cases for Norway & Svalbard
-  if (lat > 55 && lat < 64 && lng > 2 && lng < 6) {
-    return '32N';
-  }
-  if (lat > 71 && lng >= 6 && lng < 9) {
-    return '31N';
-  }
-  if (lat > 71 && ((lng >= 9 && lng < 12) || (lng >= 18 && lng < 21))) {
-    return '33N';
-  }
-  if (lat > 71 && ((lng >= 21 && lng < 24) || (lng >= 30 && lng < 33))) {
-    return '35N';
+  if (lat >= 56 && lat < 64 && lng >= 3 && lng < 12) return '32N';
+  if (lat >= 72 && lat <= 84 && lng >= 0 && lng < 42) {
+    if (lng < 9) return '31N';
+    if (lng < 21) return '33N';
+    if (lng < 33) return '35N';
+    return '37N';
   }
   // Rest of the world
   if (lng >= -180 && lng <= 180) {

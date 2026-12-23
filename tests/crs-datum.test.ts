@@ -72,6 +72,27 @@ describe('getProjectionDefFromUtmZone', () => {
   });
 });
 
+describe('getUtmZoneFromLatLng', () => {
+  it.each<[string, number, number, string]>([
+    ['Volve', 1.887, 58.441, '31N'],
+    ['Johan Sverdrup, west of where zone 32 begins', 2.5, 58.85, '31N'],
+    ['where zone 32 begins', 3, 58.85, '32N'],
+    ['Bergen, in what is zone 31 elsewhere', 5.3, 60.4, '32N'],
+    ['south of the exception', 5.3, 55.99, '31N'],
+    ['its southern edge', 5.3, 56, '32N'],
+    ['its northern edge', 5.3, 64, '31N'],
+    ['south of Svalbard\u2019s zones', 7, 71.9, '32N'],
+    ['Svalbard, west', 8.9, 72, '31N'],
+    ['Longyearbyen', 15.6, 78.2, '33N'],
+    ['Svalbard, east', 21, 79, '35N'],
+    ['Svalbard, in what is zone 36 elsewhere', 34, 80, '37N'],
+    ['Houston', -95.4, 29.8, '15N'],
+    ['the date line', 180, 10, '1N'],
+  ])('%s', (_, lng, lat, zone) => {
+    expect(getUtmZoneFromLatLng([lng, lat])).toBe(zone);
+  });
+});
+
 describe('placeMapPoint', () => {
   const scene: GeoFrame = {
     projection: getProjectionDefFromUtmZone('31N', 'WGS84'),
