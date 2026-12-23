@@ -3,6 +3,7 @@ import { MapLabelSpacer } from '../../../sdk/layers/map-draw';
 import type { MapProjection } from '../../../sdk/projection/map-projections';
 import {
   easeMapExtent,
+  easeMapRotation,
   mapViewLonLatAt,
   mapViewLonLatToPixel,
   mapViewNear,
@@ -10,6 +11,7 @@ import {
 } from '../../../sdk/projection/map-view';
 import type { Vec2 } from '../../../sdk/types/common';
 import type { Rect2 } from '../../../sdk/utils/clip-2d';
+import { wrapAngle } from '../../../sdk/utils/trigonometry';
 import type { KeysPressed } from '../../EventEmitter/EventEmitterContext';
 import {
   GeoMapStore,
@@ -61,7 +63,7 @@ export type GeoMapOptions = {
   /** the least and the most metres across it zooms to */
   minExtent: number;
   maxExtent: number;
-  /** seconds a change in zoom takes to close all but 1/e of it; 0 for none */
+  /** seconds a change in zoom, or an eased turn, takes to close all but 1/e of it; 0 for none */
   smoothing: number;
   /** drag (or a finger) pans it */
   pan: boolean;
@@ -71,6 +73,8 @@ export type GeoMapOptions = {
   doubleClickZoom: boolean;
   /** with the map focused, the arrow keys pan it and + and − zoom it */
   keyboard: boolean;
+  /** two fingers twisted, the right button or Ctrl with the left dragged, Shift with ← and → turn it */
+  rotate: boolean;
   /** the most device pixels the relief is drawn with: past it, at a lower pixel ratio */
   maxPixels: number;
   /** metres of map across per metre of a camera's height, for the layers' bands */
@@ -134,6 +138,15 @@ type Gesture =
       distance: number;
       extent: number;
       lonLat: Vec2;
+      // The fingers' angle on screen: where the twist is measured from, then the last move's.
+      angle: number;
+      // Twisted past TWIST_START: turning the map too.
+      turning: boolean;
+    }
+  | {
+      kind: 'turn';
+      // The pointer's angle about the map's middle at the last move; NaN while held there.
+      angle: number;
     };
 
 // The seconds a panned map following something takes to close all but 1/e of the way back.
@@ -147,6 +160,14 @@ const WHEEL_IDLE_MS = 250;
 const MAX_PIXEL_RATIO = 2;
 // What a key's pan moves, of the map's size.
 const KEY_PAN = 0.125;
+// What a key's turn turns, radians.
+const KEY_TURN = Math.PI / 12;
+// A twist of the fingers past this, radians, turns the map; less is a pinch's wobble.
+const TWIST_START = 0.17;
+// A turn let go this close to north, radians, turns it north up.
+const NORTH_SNAP = (7 * Math.PI) / 180;
+// Pixels about the map's middle where a turn with the mouse holds: the angle there is unsteady.
+const TURN_HOLD_PIXELS = 12;
 // A click: a press let go within this many ms and pixels of where it began.
 const CLICK_MS = 300;
 const CLICK_PIXELS = 10;
@@ -186,7 +207,10 @@ export class GeoMapController {
 
   // The map's own view: where it is when it follows nothing.
   private center: Vec2 = [0, 0];
+  // Radians clockwise from north to up, drawn; and what it eases toward (a snap to north, the
+  // compass, a key). A gesture sets both.
   private rotation = 0;
+  private rotationTarget = 0;
   // The extent shown, easing toward the one asked for: the zoom, ground metres across at the
   // frame's latitude (GeoMapView.extent), which a pan leaves as it is.
   private extent = NaN;
@@ -292,6 +316,7 @@ export class GeoMapController {
       labelSpacer: new MapLabelSpacer(1),
     });
     element.addEventListener('wheel', this.onWheel, { passive: false });
+    element.addEventListener('contextmenu', this.onContextMenu);
     this.resize = new ResizeObserver(entries => {
       const box = entries[entries.length - 1]?.contentRect;
       if (box) this.setSize(box.width, box.height);
@@ -329,7 +354,7 @@ export class GeoMapController {
     return {
       center: this.centerNow(),
       extent: this.extentTarget,
-      rotation: this.rotation,
+      rotation: this.rotationTarget,
     };
   }
 
@@ -449,10 +474,11 @@ export class GeoMapController {
     this.schedule();
   }
 
-  /** Set the map's own view: at once, or eased into (`animate`, the zoom). */
+  /** Set the map's own view: at once, or eased into (`animate`, the zoom and the rotation). */
   setView(view: GeoMapView, animate = false) {
     this.center = [view.center[0], view.center[1]];
-    this.rotation = view.rotation ?? 0;
+    this.rotationTarget = wrapAngle(view.rotation ?? 0);
+    if (!animate) this.rotation = this.rotationTarget;
     this.extentTarget = this.clamp(view.extent);
     if (!animate) this.extent = this.extentTarget;
     this.anchor = null;
@@ -523,9 +549,9 @@ export class GeoMapController {
     else this.zoomBy(direction > 0 ? 0.5 : 2, pixel);
   }
 
-  /** Turn the map's own view to north up. */
+  /** Turn the map's own view to north up, eased. */
   resetRotation() {
-    this.rotation = 0;
+    this.rotationTarget = 0;
     this.viewChanged = true;
     this.markAll();
   }
@@ -575,7 +601,10 @@ export class GeoMapController {
 
   // ---- gestures, from the map's element ----
 
-  /** A press on the map: a pan begins, or with a second finger a pinch. */
+  /**
+   * A press on the map: a pan begins, or with a second finger a pinch; with the right button,
+   * or Ctrl and the left, a turn.
+   */
   pointerDown(event: PointerEvent) {
     // A click, if let go soon where it began: on the map itself, its own items aside.
     const [x, y] = this.local(event);
@@ -584,13 +613,19 @@ export class GeoMapController {
         ? { pointerId: event.pointerId, x, y, at: performance.now() }
         : null;
     const o = this.options;
-    if (!o?.pan || this.frozen || !this.drawn) return;
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (!o || this.frozen || !this.drawn) return;
     // The map's own buttons are pressed, not the map.
     if ((event.target as Element | null)?.closest?.('button')) return;
+    const mouse = event.pointerType === 'mouse';
+    const turn =
+      mouse &&
+      !this.pointers.size &&
+      this.canTurn() &&
+      (event.button === 2 || (event.button === 0 && event.ctrlKey));
+    if (!turn && (!o.pan || (mouse && event.button !== 0))) return;
     this.element.setPointerCapture(event.pointerId);
     this.pointers.set(event.pointerId, [x, y]);
-    this.beginGesture();
+    this.beginGesture(turn);
   }
 
   pointerMove(event: PointerEvent) {
@@ -620,6 +655,13 @@ export class GeoMapController {
         o.toLonLat,
       );
       this.moveCentre(centre);
+    } else if (g.kind === 'turn') {
+      // The ground follows the pointer round the middle; held near it, taken up again outside.
+      const [x, y] = this.pointers.values().next().value as Vec2;
+      const angle = this.turnAngle(x, y);
+      if (Number.isFinite(angle) && Number.isFinite(g.angle))
+        this.turnTo(this.rotation - wrapAngle(angle - g.angle));
+      g.angle = angle;
     } else {
       const [a, b] = [...this.pointers.values()];
       const distance = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -630,6 +672,18 @@ export class GeoMapController {
         );
         this.anchor = { lonLat: g.lonLat, pixel: mid };
         this.viewChanged = true;
+      }
+      // Twisted: the map turns with the fingers, about their middle (the zoom's anchor).
+      if (this.canTurn()) {
+        const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        const twist = wrapAngle(angle - g.angle);
+        if (g.turning) {
+          this.turnTo(this.rotation - twist);
+          g.angle = angle;
+        } else if (Math.abs(twist) > TWIST_START) {
+          g.turning = true;
+          g.angle = angle;
+        }
       }
     }
     this.schedule();
@@ -656,6 +710,10 @@ export class GeoMapController {
     if (!this.pointers.delete(event.pointerId)) return;
     if (this.element.hasPointerCapture(event.pointerId))
       this.element.releasePointerCapture(event.pointerId);
+    // A turn let go near north: north up.
+    const g = this.gesture;
+    if (g?.kind === 'turn' || (g?.kind === 'pinch' && g.turning))
+      this.snapNorth();
     // The fingers left go on with what they do now.
     if (this.pointers.size) this.beginGesture();
     else {
@@ -690,7 +748,19 @@ export class GeoMapController {
       ArrowDown: [0, h * KEY_PAN],
     };
     const pan = pans[event.key];
-    if (pan && o.pan && !this.follow) {
+    const turn =
+      event.shiftKey && this.canTurn()
+        ? event.key === 'ArrowRight'
+          ? KEY_TURN
+          : event.key === 'ArrowLeft'
+            ? -KEY_TURN
+            : 0
+        : 0;
+    if (turn) {
+      this.rotationTarget = wrapAngle(this.rotationTarget + turn);
+      this.snapNorth();
+      this.viewChanged = true;
+    } else if (pan && o.pan && !this.follow) {
       this.moveCentre(
         mapViewLonLatAt(this.drawn, w / 2 + pan[0], h / 2 + pan[1], o.toLonLat),
       );
@@ -760,6 +830,7 @@ export class GeoMapController {
     this.hoverRaf = 0;
     this.hovered = null;
     this.element.removeEventListener('wheel', this.onWheel);
+    this.element.removeEventListener('contextmenu', this.onContextMenu);
     this.resize.disconnect();
     this.intersection?.disconnect();
     this.dropRenderer();
@@ -938,14 +1009,19 @@ export class GeoMapController {
     };
   }
 
-  private beginGesture() {
+  private beginGesture(turn = false) {
     const o = this.options;
     const view = this.drawn;
     if (!view || !o?.toLonLat) return;
     const points = [...this.pointers.values()];
     this.anchor = null;
     if (points.length === 1) {
-      this.gesture = { kind: 'pan', view, x: points[0][0], y: points[0][1] };
+      const [x, y] = points[0];
+      if (turn) {
+        // Taken from where it is: an eased turn stops.
+        this.rotationTarget = this.rotation;
+        this.gesture = { kind: 'turn', angle: this.turnAngle(x, y) };
+      } else this.gesture = { kind: 'pan', view, x, y };
       return;
     }
     const [a, b] = points;
@@ -955,8 +1031,40 @@ export class GeoMapController {
       distance: Math.max(Math.hypot(b[0] - a[0], b[1] - a[1]), 1),
       extent: this.extent,
       lonLat: mapViewLonLatAt(view, mid[0], mid[1], o.toLonLat),
+      angle: Math.atan2(b[1] - a[1], b[0] - a[0]),
+      turning: false,
     };
   }
+
+  // Whether the user may turn the map: allowed, and not turned to a heading it follows.
+  private canTurn() {
+    return !!this.options?.rotate && !this.frozen && !this.follow?.upScene;
+  }
+
+  // The pointer's angle about the map's middle on screen; NaN too near it to tell.
+  private turnAngle(x: number, y: number) {
+    const dx = x - this.size[0] / 2;
+    const dy = y - this.size[1] / 2;
+    return Math.hypot(dx, dy) < TURN_HOLD_PIXELS ? NaN : Math.atan2(dy, dx);
+  }
+
+  // The map turned by the user, at once.
+  private turnTo(rotation: number) {
+    this.rotation = this.rotationTarget = wrapAngle(rotation);
+    this.viewChanged = true;
+  }
+
+  // Near north: turned north up, eased.
+  private snapNorth() {
+    if (Math.abs(this.rotationTarget) < NORTH_SNAP) this.rotationTarget = 0;
+  }
+
+  // No menu over a map the right button turns.
+  private readonly onContextMenu = (event: MouseEvent) => {
+    if (!this.canTurn()) return;
+    if ((event.target as Element | null)?.closest?.('button')) return;
+    event.preventDefault();
+  };
 
   // The map's middle moved to `centre` by the user: its own, or, following, how far off it is.
   private moveCentre(centre: Vec2) {
@@ -1021,6 +1129,15 @@ export class GeoMapController {
         o.smoothing,
       );
       animating = this.extent !== this.extentTarget;
+    }
+    if (this.rotation !== this.rotationTarget) {
+      this.rotation = easeMapRotation(
+        this.rotation,
+        this.rotationTarget,
+        dt,
+        o.smoothing,
+      );
+      if (this.rotation !== this.rotationTarget) animating = true;
     }
     if (
       this.follow &&

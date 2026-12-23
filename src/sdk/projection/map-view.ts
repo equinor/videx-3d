@@ -4,6 +4,7 @@ import {
   type MapPlane,
 } from './map-projections';
 import type { Vec2, Vec3 } from '../types/common';
+import { wrapAngle } from '../utils/trigonometry';
 
 // ⚠️ Free of three.js, like the frames: this is plain 2D math.
 
@@ -474,6 +475,27 @@ export function easeMapExtent(
       (Math.log(target) - Math.log(current)) * (1 - Math.exp(-dt / seconds)),
   );
   return Math.abs(next / target - 1) < 1e-3 ? target : next;
+}
+
+/**
+ * Ease a map's rotation `current` toward `target` (radians) over `seconds` of frames of `dt`
+ * seconds, frame-rate independently, the short way round. Lands on `target` once within a
+ * ten-thousandth of a radian; the result is in (−π, π].
+ *
+ * @param seconds the time to close all but 1/e of the turn; 0 or less jumps
+ *
+ * @group Utils
+ */
+export function easeMapRotation(
+  current: number,
+  target: number,
+  dt: number,
+  seconds: number,
+): number {
+  const left = wrapAngle(target - current);
+  if (seconds <= 0 || Math.abs(left) < 1e-4) return wrapAngle(target);
+  const next = left * Math.exp(-dt / seconds);
+  return Math.abs(next) < 1e-4 ? wrapAngle(target) : wrapAngle(target - next);
 }
 
 /**

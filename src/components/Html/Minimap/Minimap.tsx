@@ -82,6 +82,7 @@ export type MinimapProps = Omit<
   | 'pan'
   | 'doubleClickZoom'
   | 'keyboard'
+  | 'rotate'
   | 'children'
   | 'style'
 > & {
@@ -527,6 +528,8 @@ const MinimapBody = ({
       pan={pan}
       doubleClickZoom={false}
       keyboard={false}
+      // Its compass turns it north up or heading up: not turned by hand.
+      rotate={false}
       minExtent={levels[0]}
       maxExtent={levels[levels.length - 1]}
       smoothing={autoZoomSmoothing}

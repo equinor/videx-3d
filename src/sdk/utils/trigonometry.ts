@@ -7,6 +7,15 @@ export const PI4 = Math.PI / 4; // quarter PI
 export const PI8 = Math.PI / 8; // eight PI
 
 /**
+ * An angle in radians brought into (−π, π]: the same direction, the short way round from 0.
+ *
+ * @group Utils
+ */
+export function wrapAngle(angle: number): number {
+  return angle - TAU * Math.round(angle / TAU);
+}
+
+/**
  * Given a 2D rectangle and an angle off the center, find the point
  * of the closest corner. Used for anchoring connector lines
  * to annotation labels.

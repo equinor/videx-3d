@@ -111,8 +111,9 @@ scene's own map does not reach — the globe kept within its frame.
   a pan turns the globe and never takes it out of the frame. The scene's own map is left as it
   is: it holds about its frame only.
 - **North up**: in the scene's map, its grid north; in a projection, true north. The compass
-  turns with the map; a click on it turns the map north up again (`onCompassClick` to do
-  otherwise, as a minimap toggles heading-up).
+  turns with the map; a click on it turns the map north up again, eased (`onCompassClick` to do
+  otherwise, as a minimap toggles heading-up). A rotation set (`view`, `setView` with
+  `animate`) is eased into the short way round, as the zoom is (`smoothing`).
 
 ## Interaction
 
@@ -125,7 +126,15 @@ scene's own map does not reach — the globe kept within its frame.
   and double), or not at all (`wheel`). A trackpad's flicks add up to a step.
 - **Pinch** zooms about the fingers' middle; **a double click** zooms in about the pointer, with
   Shift out (`doubleClickZoom`).
-- **Keys**, the map focused (`keyboard`): the arrows pan an eighth of it, + and − step the zoom.
+- **Turn** (`rotate`, on by default; a `Minimap` turns only by its compass): two fingers twisted
+  past about 10° turn it with them, about their middle, as they pinch; a drag with the right
+  button, or with Ctrl and the left, turns it about the map's middle, the ground following the
+  pointer round it (the browser's menu is not shown over the map); Shift with ← and → turns it
+  15°. Let go within 7° of north, it eases north up; the compass eases it there from anywhere.
+  A map turned to a camera's heading (`headingUp`) is not turned by hand. `onViewChange` is told
+  the rotation once it has settled.
+- **Keys**, the map focused (`keyboard`): the arrows pan an eighth of it, + and − step the zoom,
+  Shift with ← and → turn it.
   The map is an `application` to assistive technology (`aria-roledescription="map"`).
 - **Hover and click** on its layers' features: see [Pointer events](#pointer-events).
 - **The scene does not hear it.** Over the 3D view, in an `Overlay` or a `CanvasHtml`, a press,
@@ -433,6 +442,6 @@ outline, and change the page only when their text does.
 - **Value layers** take slots of their own in the map's context, up to 256 tiles of about
   17 KB (some 4.4 MB) per store, let go with the last layer drawing from it.
 - **Not done**: drawing the vector twins in the map's WebGL context for very large data sets,
-  the value layers' contour labels, and a rotation gesture.
+  and the value layers' contour labels.
 - **Later, an idea**: a seamless zoom between a full-window `GeoMap` and the 3D view, handing
   over at a threshold at the same place: [map-3d-handoff.md](./map-3d-handoff.md).

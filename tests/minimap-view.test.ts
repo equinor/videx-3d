@@ -18,6 +18,7 @@ import {
   setMarkerAltitude,
   setMarkerHeight,
   easeMapExtent,
+  easeMapRotation,
   mapViewFromPixel,
   mapViewGrid,
   mapViewMetresPerPixel,
@@ -167,6 +168,21 @@ describe('zoom', () => {
     expect(out).toBeLessThan(4000);
     expect(easeMapExtent(1000, 1000.5, 0.1, 0.25)).toBe(1000.5);
     expect(easeMapExtent(1000, 4000, 0.1, 0)).toBe(4000);
+  });
+
+  it('eases a rotation the short way round, across ±π, and lands on its target', () => {
+    const deg = Math.PI / 180;
+    // 170° to −170°: 20° on, through 180°, not 340° back.
+    const next = easeMapRotation(170 * deg, -170 * deg, 0.1, 0.25);
+    const turned = next > 0 ? next - 170 * deg : next + 190 * deg;
+    expect(turned).toBeGreaterThan(0);
+    expect(turned).toBeLessThan(20 * deg);
+    expect(Math.abs(next)).toBeLessThanOrEqual(Math.PI);
+    expect(easeMapRotation(0.5, 0.50005, 0.1, 0.25)).toBe(0.50005);
+    expect(easeMapRotation(170 * deg, -170 * deg, 0.1, 0)).toBeCloseTo(
+      -170 * deg,
+      12,
+    );
   });
 });
 

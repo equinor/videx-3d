@@ -106,6 +106,7 @@ type GeoMapArgs = Pick<
   | 'globalProjection'
   | 'wheel'
   | 'pan'
+  | 'rotate'
   | 'cellPixels'
   | 'maxPixels'
 > & {
@@ -435,6 +436,11 @@ const meta = {
       description: 'Drag (or a finger) pans it.',
       table: { category: 'Interaction' },
     },
+    rotate: {
+      description:
+        'Turn it: two fingers twisted, a drag with the right button or Ctrl and the left, Shift with \u2190 and \u2192. Let go near north, it turns north up; the compass turns it back.',
+      table: { category: 'Interaction' },
+    },
     cellPixels: {
       control: { type: 'range', min: 1, max: 8, step: 0.5 },
       description:
@@ -465,6 +471,7 @@ const meta = {
     globalProjection: 'web-mercator',
     wheel: 'smooth',
     pan: true,
+    rotate: true,
     cellPixels: 2,
     maxPixels: 4000000,
   },

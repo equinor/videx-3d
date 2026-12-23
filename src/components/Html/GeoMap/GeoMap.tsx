@@ -153,7 +153,7 @@ export type GeoMapProps = ReliefSourceProps &
     minExtent?: number;
     /** the most extent (`GeoMapView.extent`) it zooms out to. Default 40 000 000 */
     maxExtent?: number;
-    /** seconds a zoom takes to close all but 1/e of the way; 0 for none. Default 0.2 */
+    /** seconds a zoom, or a turn eased (to north, by a key), takes to close all but 1/e of the way; 0 for none. Default 0.2 */
     smoothing?: number;
     /** drag the map (one finger) to pan it. Default true */
     pan?: boolean;
@@ -166,6 +166,13 @@ export type GeoMapProps = ReliefSourceProps &
     doubleClickZoom?: boolean;
     /** focused, the arrow keys pan the map, + and − zoom it. Default true */
     keyboard?: boolean;
+    /**
+     * the user turns the map: two fingers twisted (about their middle), a drag with the right
+     * button or with Ctrl and the left (about the map's middle; the browser's menu is not shown
+     * over the map), Shift with ← and → (15° a press). Let go within 7° of north, it turns north
+     * up. Not while it turns to a camera's heading (`GeoMapCamera`'s `headingUp`). Default true
+     */
+    rotate?: boolean;
     /** asked for a step in (`1`) or out (`-1`) by the buttons, the keys or a `'steps'` wheel: zoom levels of the host's. Default half or double */
     onStepZoom?: (direction: 1 | -1) => void;
 
@@ -356,6 +363,7 @@ export const GeoMap = forwardRef<GeoMapHandle, GeoMapProps>(
       wheel = 'smooth',
       doubleClickZoom = true,
       keyboard = true,
+      rotate = true,
       onStepZoom,
       controls = true,
       buttons,
@@ -468,6 +476,7 @@ export const GeoMap = forwardRef<GeoMapHandle, GeoMapProps>(
         wheel,
         doubleClickZoom,
         keyboard,
+        rotate,
         maxPixels,
         heightPerExtent,
         opacity,
@@ -493,6 +502,7 @@ export const GeoMap = forwardRef<GeoMapHandle, GeoMapProps>(
         wheel,
         doubleClickZoom,
         keyboard,
+        rotate,
         maxPixels,
         heightPerExtent,
         opacity,
