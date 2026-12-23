@@ -774,8 +774,14 @@ at the water's edge (relief.md, "Colour and contours").
 
 ### The ground under the camera, and from below
 
-- **The ground under the camera:** read each frame from the finest tile in under it
-  (`DataTilesView.heightAt`), the camera site's ground probe ([camera.md](./camera.md#where-the-camera-is)).
+- **The ground under the camera:** read each frame as it is drawn there (`DataTilesView.heightUnder`,
+  `DataTileSelection.drawnAt`), the camera site's ground probe
+  ([camera.md](./camera.md#where-the-camera-is)), not from the data: a wide triangle's far corners blend
+  toward the coarser mesh however near the camera is to its middle, so a flat seabed was drawn 0.2-0.5 m
+  under its data 19 cm over the camera, which then saw through the gap from below. It is taken lower by
+  the near plane's reach (`nearPlaneReach`), which would cut the ground away over a camera any closer
+  under it; in that strip the water is seen without its seabed. What lies in the water is told the same
+  (`WaterBody.cameraAboveBed`).
   Below the sea it is the sky's `seaGround` wherever no occupant's seabed is under the camera,
   at whatever depth: the sky knows the camera is under the ground anywhere the relief has data,
   and the lighting, the water and the subsurface follow. Over the ground in a trench, below the

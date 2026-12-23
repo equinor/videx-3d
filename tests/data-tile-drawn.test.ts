@@ -5,20 +5,32 @@
 // triangle itself: its vertices placed on the globe at their heights, met by the point's vertical.
 // On the demo reliefs (`npm run generate-relief`), drawn as DataTileHarness draws them.
 
-import { Vector2, Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { Matrix4, PerspectiveCamera, Vector2, Vector3 } from 'three';
+import { describe, expect, it, vi } from 'vitest';
 import { dataTileUnder } from '../src/components/Scenery/data-tile-account';
 import {
+  buildDataTile,
   DATA_TILE_CELLS,
+  DATA_TILE_PARTS,
+  type DataTile,
+  dataTileBytes,
   dataTileMeshSurface,
 } from '../src/sdk/geometries/data-tile';
 import type { DataTileDraw } from '../src/sdk/tiles/data-tile-draws';
 import { DataTileDrawnPoints } from '../src/sdk/tiles/data-tile-drawn-points';
 import {
+  DataTileSelection,
   dataTileVertexOffset,
   type DataTileDrawnPoint,
 } from '../src/sdk/tiles/data-tile-selection';
-import { geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
+import { geoTileKeyAt, geoTileRegion } from '../src/sdk/tiles/geo-tile-keys';
+import { TileStore } from '../src/sdk/tiles/tile-store';
+import {
+  geoReliefTileHeightAt,
+  ReliefReader,
+} from '../src/sdk/geometries/relief-tiles';
+import { Globe } from '../src/sdk/projection/globe';
+import { demoFrame } from '../src/storybook/data/demo-crs';
 import { DataTileHarness } from './data-tile-harness';
 import { HAS_RELIEF_DATA, type Pose } from './relief-demo-harness';
 import { V1, V2 } from './relief-session';
@@ -55,6 +67,71 @@ const ground = new Vector3();
 const up = new Vector3();
 const ab = new Vector3();
 const ac = new Vector3();
+
+describe('drawn answers on a flat seabed', { tags: ['heavy'] }, () => {
+  it('has a camera just under the data over the ground as drawn: its triangles’ far corners blend toward the coarser mesh', async () => {
+    const globe = new Globe();
+    globe.setFrame(demoFrame);
+    globe.setDisc({ centre: [0, 0], radius: 8000 });
+    const camera = new PerspectiveCamera(60, 2079 / 1257, 0.1, 3e6);
+    const eye = camera.position.set(121.812, -60.189, -174.031);
+    camera.lookAt(90.591, -69.475, -79.485);
+    camera.updateMatrixWorld();
+    const { latitude, longitude } = globe.geographic(eye, {
+      latitude: 0,
+      longitude: 0,
+    });
+    const store = new TileStore<DataTile>(
+      {
+        key: 'flat',
+        baseDepth: 0,
+        load: key =>
+          buildDataTile(
+            new ReliefReader(async () => null),
+            { layers: [], base: -60 },
+            key,
+          ),
+        bytes: dataTileBytes,
+        parts: { all: DATA_TILE_PARTS, of: tile => tile.parts },
+        heightAt: (tile, lon, lat) =>
+          geoReliefTileHeightAt(tile.relief, lon, lat, true),
+      },
+      { room: 1e9 },
+    );
+    const selection = new DataTileSelection(store, { pixelError: 2 });
+    const keys = [0, 1, 2, 3, 4, 5, 6].map(depth =>
+      geoTileKeyAt(depth, longitude, latitude),
+    );
+    store.use(
+      store,
+      keys,
+      keys.map((key, i) => ({ key, priority: 10 - i })),
+    );
+    await vi.waitFor(
+      () => {
+        store.flush();
+        expect(store.baseReady && keys.every(key => store.has(key))).toBe(true);
+      },
+      { timeout: 20_000 },
+    );
+    selection.choose({
+      now: 0,
+      globe,
+      eye,
+      view: new Matrix4().multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+      reversedDepth: false,
+      perUnit: 1257 / (2 * Math.tan(Math.PI / 6)),
+      seen: 8060,
+    });
+    const drawn = selection.drawnAt(longitude, latitude, eye, globe)!.current;
+    expect(store.heightAt(longitude, latitude)).toBe(-60);
+    expect(drawn).toBeLessThan(eye.y);
+    expect(drawn).toBeGreaterThan(-60.5);
+  });
+});
 
 describe.skipIf(!HAS_RELIEF_DATA)(
   'drawn answers on the demo data tiles',

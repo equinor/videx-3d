@@ -450,3 +450,13 @@ export class CameraUpTransition {
     this.active = false;
   }
 }
+
+/**
+ * How far from a perspective camera its near plane reaches, at its corners: what lies nearer may
+ * be cut away in front of it. 0 for any other camera.
+ */
+export function nearPlaneReach(camera: Camera): number {
+  if (!(camera as PerspectiveCamera).isPerspectiveCamera) return 0;
+  const e = camera.projectionMatrix.elements;
+  return (camera as PerspectiveCamera).near * Math.hypot(1, 1 / e[0], 1 / e[5]);
+}

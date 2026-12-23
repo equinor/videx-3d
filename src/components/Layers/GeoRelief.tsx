@@ -43,6 +43,7 @@ import {
   CAMERA_PROBE_ORDER,
   type CameraProbe,
 } from '../../sdk/utils/camera-site';
+import { nearPlaneReach } from '../../sdk/utils/camera';
 import type { ProgressReport } from '../Progress/progress-store';
 import { dataTileAccount, dataTileUnder } from '../Scenery/data-tile-account';
 import { DataTileGround } from '../Scenery/data-tile-ground';
@@ -862,15 +863,18 @@ export const GeoRelief = ({
     );
   };
 
-  // The ground under the camera, for the camera site and the sky (`underground`).
+  // The ground under the camera as drawn, for the camera site and the sky (`underground`): lower by
+  // the near plane's reach, which would cut the ground away over a camera any closer under it, and
+  // show what lies above it.
   const level = scenery?.level ?? globe?.level ?? 0;
   const groundAt = useMemo(() => ({ latitude: 0, longitude: 0 }), []);
   const groundProbe = useCallback<CameraProbe>(
-    site => {
+    (site, probeCamera) => {
       if (!view || !globe?.frame) return;
       const at = globe.geographic(site.position, groundAt);
-      const height = view.heightAt(at.longitude, at.latitude);
-      if (height === null) return;
+      const drawn = view.heightUnder(at.longitude, at.latitude, site.position);
+      if (drawn === null) return;
+      const height = drawn - nearPlaneReach(probeCamera);
       site.ground = level + height;
       site.underground = globe.altitude(site.position) < height;
     },

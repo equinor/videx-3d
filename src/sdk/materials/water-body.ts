@@ -146,6 +146,17 @@ export class WaterBody {
   }
 
   /**
+   * Whether the camera is known to be above the seabed as drawn, which may lie a little under its
+   * data: then it is in the water even where the data has it below the seabed. Default false
+   */
+  get cameraAboveBed(): boolean {
+    return this.uniforms.uWaterBodyFloor.value.w > 0.5;
+  }
+  set cameraAboveBed(value: boolean) {
+    this.uniforms.uWaterBodyFloor.value.w = value ? 1 : 0;
+  }
+
+  /**
    * The seabed's heights (`buildSurfaceDepthMap`'s packing: R the height, G the validity):
    * `toUv` takes world X/Z to its uv, and a height `h` is `yScale·h + yOffset` in the world.
    * Where it covers, the water ends at it; elsewhere at {@link depth}. `null`, none.
@@ -213,6 +224,7 @@ export class WaterBody {
     this.setGround(null);
     this.extent = null;
     this.cameraOver = true;
+    this.cameraAboveBed = false;
   }
 }
 

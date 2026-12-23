@@ -12,7 +12,8 @@
 uniform vec4 uWaterBody;
 // x how far down the seabed lies under the surface where no bed map says (1e30 none),
 // y the daylight (0 night, 1 day), z whether the camera is over the water's footprint and above
-// its seabed (as its sea works it out: WaterBody.cameraOver), w unused.
+// its seabed (as its sea works it out: WaterBody.cameraOver), w whether it is known to be above
+// the seabed as drawn, whatever its data says (WaterBody.cameraAboveBed).
 uniform vec4 uWaterBodyFloor;
 // Per channel per world unit; nil, no water.
 uniform vec3 uWaterBodyExtinction;
@@ -94,7 +95,7 @@ float waterBodyPath(vec3 world, float floorDepth) {
 // its surface's height, it is in air.
 bool waterBodyCameraIn() {
   float depth = uWaterBody.w - dot(cameraPosition, uWaterBody.xyz);
-  return depth > 0.0 && uWaterBodyFloor.z > 0.5 && depth < waterBodyFloorAt(cameraPosition);
+  return depth > 0.0 && uWaterBodyFloor.z > 0.5 && (uWaterBodyFloor.w > 0.5 || depth < waterBodyFloorAt(cameraPosition));
 }
 
 // Whether `world` lies over the water: in its extent.

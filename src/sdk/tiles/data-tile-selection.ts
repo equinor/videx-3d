@@ -528,13 +528,14 @@ export class DataTileSelection {
    * it, its vertices placed as the relief's vertex shader (data-tile-mesh-vertex.glsl) places
    * them — each blended toward the coarser mesh by its distance from `eye`, and from where a
    * swap starts it, but on the tile's border its own height always — curve and all; null where
-   * nothing is drawn.
+   * nothing is drawn. Into `target` where given.
    */
   drawnAt(
     longitude: number,
     latitude: number,
     eye: Vector3,
     globe: Globe,
+    target = {} as DataTileDrawnHeights,
   ): DataTileDrawnHeights | null {
     const point = this.locate(longitude, latitude, scratchPoint);
     if (!point) return null;
@@ -569,15 +570,14 @@ export class DataTileSelection {
     }
     globe.sphereOffset(latitude, longitude, scratchAt);
     const to = drawnPlane(globe, toHeights, scratchAt);
-    if (!starts) return { from: to, to, current: to };
+    target.from = target.to = target.current = to;
+    if (!starts) return target;
     for (let k = 0; k < 3; k++)
       nowHeights[k] =
         fromHeights[k] + (toHeights[k] - fromHeights[k]) * draw.blend;
-    return {
-      from: drawnPlane(globe, fromHeights, scratchAt),
-      to,
-      current: drawnPlane(globe, nowHeights, scratchAt),
-    };
+    target.from = drawnPlane(globe, fromHeights, scratchAt);
+    target.current = drawnPlane(globe, nowHeights, scratchAt);
+    return target;
   }
   /** Where a tile lies on the globe as it is, as the relief's vertex shader takes it. */
   placeOf(key: number, globe: Globe): DataTilePlace {

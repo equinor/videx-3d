@@ -23,7 +23,10 @@ import type {
   DataTileFrameInput,
   DataTileFrameOutput,
 } from '../../sdk/tiles/data-tile-frame';
-import type { DataTileSelection } from '../../sdk/tiles/data-tile-selection';
+import type {
+  DataTileDrawnHeights,
+  DataTileSelection,
+} from '../../sdk/tiles/data-tile-selection';
 import {
   dataTileSkirtScratch,
   dataTileSkirtsInto,
@@ -131,6 +134,7 @@ const NO_SOURCE = [0, 0, 1, -1];
 const SEEN_STEP = Math.log(1.05);
 const scratchLon = new Float32Array(2);
 const scratchChi = new Float32Array(3);
+const underEye = {} as DataTileDrawnHeights;
 const scratchSquare: [number, number, number] = [0, 0, 0];
 // What a pooled draw record holds past the end of the draws: no tile.
 const NO_TILE = {} as DataTile;
@@ -420,6 +424,23 @@ export class DataTilesView {
   /** The ground's height under a point, from the finest tile in there; null where none is. */
   heightAt(longitude: number, latitude: number): number | null {
     return this.store.heightAt(longitude, latitude);
+  }
+
+  /**
+   * The ground's height under a camera at `eye`, as drawn, or the data's where nothing is drawn. A
+   * wide triangle's far corners blend toward the coarser mesh however near the camera is to its
+   * middle, so the ground there is drawn up to metres off its data: a camera between the two is
+   * on the side it is drawn on.
+   */
+  heightUnder(
+    longitude: number,
+    latitude: number,
+    eye: Vector3,
+  ): number | null {
+    return (
+      this.selection.drawnAt(longitude, latitude, eye, this.globe, underEye)
+        ?.current ?? this.heightAt(longitude, latitude)
+    );
   }
 
   /**

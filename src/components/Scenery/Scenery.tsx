@@ -1784,6 +1784,8 @@ export const Scenery = ({
     material.seaGround = sceneryGroundOf(site);
     material.seaBuried = site.buried;
     material.seaTrench = site.trench;
+    sceneWater.cameraAboveBed =
+      sceneryGroundOf(site) !== null && !site.underground;
     // The camera in its sea's water where there is water.
     const cameraWet = material.seaWater;
     // From the sea surface down the layer is clear everywhere (scenerySeaSurfaceLayer), and
