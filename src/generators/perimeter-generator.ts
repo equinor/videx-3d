@@ -8,6 +8,11 @@ import {
   packBufferGeometry,
 } from '../sdk';
 
+/**
+ * A tube about a wellbore, for `Perimeter`. Reads `position-logs`.
+ *
+ * @group Generators
+ */
 export async function generatePerimeterGeometry(
   this: ReadonlyStore,
   id: string,

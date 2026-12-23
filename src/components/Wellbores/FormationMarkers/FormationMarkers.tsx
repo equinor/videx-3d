@@ -29,10 +29,15 @@ const color = new Color();
  * @expand
  */
 export type FormationMarkerProps = CommonComponentProps & {
+  /** The number of sides of each marker. Default 8. */
   radialSegments?: number;
+  /** The markers' radius, in metres. Default 10. */
   baseRadius?: number;
+  /** Which requests to the generators go first when they are busy: the higher ones. Default 0. */
   priority?: number;
+  /** The stratigraphic column to take the units from. */
   stratColumnId: string;
+  /** Write each unit's name, in the annotation layer `formation-markers`. Default true. */
   showAnnotations?: boolean;
 };
 

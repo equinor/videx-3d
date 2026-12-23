@@ -25,7 +25,12 @@ import {
  * @expand
  */
 export type WellboreBoundsProps = {
+  /** The wellbore's id in the store. */
   id: string;
+  /**
+   * The depth to measure it from: measured depth below mean sea level, in metres. Default its
+   * top.
+   */
   fromMsl?: number;
   /**
    * How far the simplified trajectory the distance is measured to may stray from the
@@ -39,16 +44,28 @@ export type WellboreBoundsProps = {
   exactWithin?: number;
   /** Subtracted from the distance, as if the wellbore were this thick, in metres. Default 0. */
   boundsPadding?: number;
+  /** Draw the sphere and the simplified path, for debugging. Default false. */
   visible?: boolean;
+  /** Which requests to the generators go first when they are busy: the higher ones. Default 0. */
   priority?: number;
+  /** What depends on the distance. */
   children?: ReactNode;
 };
 
+/**
+ * A sphere around a wellbore.
+ */
 export type WellboreBoundingSphere = {
+  /** Its middle. */
   center: Vec3;
+  /** Its radius, in metres. */
   radius: number;
 };
 
+/**
+ * What the `wellboreBounds` generator returns: a sphere around the wellbore, and a simplified
+ * path.
+ */
 export type WellboreBoundsType = {
   /** encloses the whole trajectory */
   main: WellboreBoundingSphere;

@@ -12,9 +12,13 @@ import type { GridPolygon } from './triangulate-grid-delaunay';
  * @group Geometries
  */
 export type SurfaceClipHeader = {
+  /** Columns. */
   nx: number;
+  /** Rows. */
   ny: number;
+  /** Metres between the columns. */
   xinc: number;
+  /** Metres between the rows. */
   yinc: number;
   /** grid rotation in degrees (CCW about the origin corner, matching IRAP) */
   rot: number;
@@ -134,9 +138,13 @@ export function gridToGridTransform(
  * @group Geometries
  */
 export type SurfaceGridBounds = {
+  /** The first column. */
   col0: number;
+  /** The first row. */
   row0: number;
+  /** The last column. */
   col1: number;
+  /** The last row. */
   row1: number;
 };
 

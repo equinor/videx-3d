@@ -11,7 +11,7 @@ const E = Math.sqrt(WGS84_E2);
  * ellipsoid maps onto conformally (angles kept), at scale 1 at `latitude0` and growing only
  * with the square of the distance from it. Latitudes go to its conformal latitudes χ, and
  * longitudes are scaled by `n`. The sphere oblique stereographic projections are built on
- * (EPSG 9809, proj's `sterea`). See `documents/world.md`, step 6.
+ * (EPSG 9809, proj's `sterea`). See `documents/working/world.md`, step 6.
  *
  * @group Utils
  */

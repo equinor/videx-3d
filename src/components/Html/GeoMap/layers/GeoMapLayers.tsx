@@ -23,9 +23,11 @@ import {
 export type GeoMapScenePoint = {
   /** scene X/Z */
   at: Vec2;
+  /** The dot's colour. Default the layer's. */
   color?: string;
   /** pixels. Default the layer's */
   radius?: number;
+  /** A text beside the dot. */
   label?: string;
 };
 
@@ -34,6 +36,7 @@ export type GeoMapScenePoint = {
  * @expand
  */
 export type GeoMapScenePointsProps = {
+  /** The points. */
   points: GeoMapScenePoint[];
   /** default colour. Default `'#ff5a36'` */
   color?: string;
@@ -218,6 +221,7 @@ export type GeoMapSvgLayerProps = {
    * into it however you like (move what you made, redraw it)
    */
   onFrame: (group: SVGGElement, state: GeoMapState) => void;
+  /** SVG elements. */
   children?: ReactNode;
 };
 

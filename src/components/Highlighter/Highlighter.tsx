@@ -16,8 +16,14 @@ import { useHighlightState } from './highlight-state';
 
 const instanceMatrix = new Matrix4();
 
+/**
+ * Highlighter props
+ * @expand
+ */
 export type HighlighterProps = {
+  /** The highlight's colour. */
   color?: string | number | Color;
+  /** How it is blended. Default additive, which brightens what it covers. */
   blending?: Blending;
   /**
    * Opacity of the default ghost material (0..1, default `1`). Components that supply
@@ -25,6 +31,7 @@ export type HighlighterProps = {
    * and are not affected by this.
    */
   opacity?: number;
+  /** The `renderOrder` of the highlights. */
   renderOrder?: number;
 };
 

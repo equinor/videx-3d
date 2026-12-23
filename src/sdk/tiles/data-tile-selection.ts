@@ -1,4 +1,4 @@
-// The camera's selection of the relief's data tiles (documents/tiles.md, "Choosing"). Internal.
+// The camera's selection of the relief's data tiles (documents/working/tiles.md, "Choosing"). Internal.
 
 import { Vector2, Vector3 } from 'three';
 import {
@@ -166,7 +166,7 @@ function sameDraws(
 }
 
 /**
- * A view's selection over a store of data tiles (documents/tiles-redesign.md, "Tiles as a
+ * A view's selection over a store of data tiles (documents/working/tiles-redesign.md, "Tiles as a
  * service"): what the view wants loaded, as the frame on the companion answers it
  * (`DataTileFrame`, fed by {@link input} and {@link take}), and what it draws from the tiles in
  * (`DataTileDrawing`, {@link choose} and {@link advance}), with where a swap's vertices start

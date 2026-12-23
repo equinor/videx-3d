@@ -17,6 +17,12 @@ const upVector = new Vector3(0, 1, 0);
 const transformationMatrix = new Matrix4();
 const rotationMatrix = new Matrix4().makeRotationX(PI2);
 
+/**
+ * A marker at every so many metres along a wellbore, for `PositionMarkers`. Reads
+ * `position-logs`.
+ *
+ * @group Generators
+ */
 export async function generatePositionMarkers(
   this: ReadonlyStore,
   id: string,

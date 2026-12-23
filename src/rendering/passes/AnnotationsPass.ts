@@ -38,8 +38,17 @@ const _size: [number, number] = [0, 0];
 const byDistanceFarFirst = (a: AnnotationInstance, b: AnnotationInstance) =>
   b.state.distance - a.state.distance;
 
+/**
+ * Draws the annotations' anchors and connector lines, and tests which are hidden behind the
+ * scene. Add it to a `RenderingPipeline` after the scene's pass, with `<Annotations
+ * autoUpdate={false}>`.
+ *
+ * @group Rendering
+ */
 export class AnnotationsPass extends Pass {
+  /** The most annotations considered at a time. */
   maxVisible: number;
+  /** The camera the scene is drawn with. */
   camera: PerspectiveCamera;
   clock: Clock;
   pointer: Vector2;
@@ -315,6 +324,7 @@ export class AnnotationsPass extends Pass {
     this.dataTextureNeedsUpdate = false;
   }
 
+  /** Free what it holds on the GPU. It cannot be used after. */
   dispose() {
     this.unsubscribeListeners();
     this.occlusion.dispose();

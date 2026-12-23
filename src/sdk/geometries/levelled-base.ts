@@ -74,7 +74,9 @@ export type LevelledBaseOptions = {
 export type LevelledBaseMetrics = {
   /** lowest / highest / mean terrain height sampled under the footprint */
   min: number;
+  /** The greatest height of the ground under it. */
   max: number;
+  /** The mean height of the ground under it. */
   mean: number;
   /**
    * Share of the sampled points that hit the surface at all (0..1). Below 1 the

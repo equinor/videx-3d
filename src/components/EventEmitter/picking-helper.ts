@@ -26,14 +26,25 @@ const defaults = {
 /** Polls after which a read back still not done is given up (a wedged or lost GPU). */
 const PICK_MAX_FRAMES = 120;
 
+/**
+ * What a pick hit.
+ */
 export type PickedObject = {
+  /** The emitter hit. */
   emitter: Emitter;
+  /** The instance hit. */
   index: number;
 };
 
+/**
+ * The result of a pick.
+ */
 export type PickResult = {
+  /** What was hit; null for nothing. */
   match: PickedObject | null;
+  /** The point hit, in the world. */
   position: Vec3;
+  /** Where the pointer was, from −1 to 1 each way. */
   point: Vec2;
 };
 
@@ -310,15 +321,18 @@ export class PickingHelper {
     }
   };
 
+  /** Register an object. */
   addListener = (listener: Listener) => {
     this._listeners.set(listener.object.id, listener);
     this._version++;
   };
 
+  /** A registered object, by its id. */
   getListener = (id: number) => {
     return this._listeners.get(id);
   };
 
+  /** Remove a registered object. */
   removeListener = (id: number) => {
     const listener = this._listeners.get(id);
     if (listener) {
@@ -603,6 +617,7 @@ export class PickingHelper {
     return result;
   }
 
+  /** Free what it holds on the GPU. It cannot be used after. */
   dispose() {
     this._target.dispose();
     const gl = this._gl;

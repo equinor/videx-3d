@@ -12,6 +12,7 @@ const _cam = new Vector3();
  * @expand
  */
 export type BoundsProps = BoundsShape & {
+  /** What is inside it. */
   children?: ReactNode;
 };
 

@@ -397,6 +397,7 @@ export class CasingMaterial extends MeshStandardMaterial {
     makeOitCompatible(this, { shareUniforms: ['uniforms'] });
   }
 
+  /** How many times wider than it is it is drawn. */
   get sizeMultiplier() {
     return this.uniforms.sizeMultiplier.value;
   }
@@ -405,6 +406,7 @@ export class CasingMaterial extends MeshStandardMaterial {
     this.uniforms.sizeMultiplier.value = v;
   }
 
+  /** The outer radius, in metres. */
   get radius() {
     return this.uniforms.radius.value;
   }
@@ -413,6 +415,7 @@ export class CasingMaterial extends MeshStandardMaterial {
     this.uniforms.radius.value = v;
   }
 
+  /** The inner radius, in metres. */
   get innerRadius() {
     return this.uniforms.innerRadius.value;
   }
@@ -421,6 +424,7 @@ export class CasingMaterial extends MeshStandardMaterial {
     this.uniforms.innerRadius.value = v;
   }
 
+  /** Which way the opening is turned, in radians. */
   get sliceOffset() {
     return this.uniforms.sliceOffset.value;
   }
@@ -429,6 +433,7 @@ export class CasingMaterial extends MeshStandardMaterial {
     this.uniforms.sliceOffset.value = v;
   }
 
+  /** The size of the opening, in radians. */
   get sliceAngle() {
     return this.uniforms.sliceAngle.value;
   }
@@ -437,6 +442,7 @@ export class CasingMaterial extends MeshStandardMaterial {
     this.uniforms.sliceAngle.value = v;
   }
 
+  /** Keep the opening turned to the camera. */
   get autoSlicePosition() {
     return this.uniforms.autoSlicePosition.value;
   }

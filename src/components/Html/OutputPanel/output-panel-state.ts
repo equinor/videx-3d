@@ -1,5 +1,8 @@
 import { create } from 'zustand';
 
+/**
+ * Labelled values under a row of an `OutputPanel`, by a name for each.
+ */
 export type OutputPanelDetails = Record<
   string,
   {
@@ -8,21 +11,35 @@ export type OutputPanelDetails = Record<
   }
 >;
 
+/**
+ * A row of an `OutputPanel`, and what it opens to.
+ */
 export type OutputPanelGroup = {
+  /** What the value is. */
   label: string;
+  /** The value. */
   value?: string | number;
+  /** More values, shown under it. */
   details?: OutputPanelDetails;
+  /** The colour of its label. */
   color?: string;
+  /** Where it stands among the others: the lowest first. */
   order?: number;
 };
 
+/**
+ * What an `OutputPanel` shows. Use `useOutputPanel` to change it.
+ */
 export type OutputPanelState = {
+  /** The rows, by id. */
   groups: Record<string, OutputPanelGroup>;
+  /** Change the state. */
   set: (
     partial:
       | ((state: OutputPanelState) => Partial<OutputPanelState>)
       | Partial<OutputPanelState>,
   ) => void;
+  /** Whether there is a row with this id. */
   has: (id: string) => boolean;
 };
 

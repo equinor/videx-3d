@@ -53,16 +53,16 @@ const DEFAULT_STYLE = {};
  * and is left out with `false`. A `GeometryCollection`, and a feature with no geometry, is not
  * drawn.
  *
- * One `GeoTileLayer`, as `GeoPolygons`, `GeoLines` and `GeoPoints` each are: every kind is in the
- * same vector cells, worked out per pixel (documents/layers.md, "Vector layers"). Polygons' fills
- * lie under every line and point; lines and points are drawn in the data's order. For tubes and
- * symbols sized in metres, standing in the scene, see `GeoTubes` and `GeoSymbols`.
+ * One layer is drawn once, whatever kinds it has: cheaper than a `GeoPolygons`, a `GeoLines` and
+ * a `GeoPoints` of the same data. Polygons' fills lie under every line and point; lines and
+ * points are drawn in the data's order. For tubes and symbols sized in metres, standing in the
+ * scene, see `GeoTubes` and `GeoSymbols`.
  *
  * Inside an `EventEmitter`, it answers the pointer (`onPointerEnter` and the like): the feature
  * drawn on top there, of any kind, its `index` the events' `instanceIndex`; `highlight` shows one
  * (see `GeoFeatureInteraction`).
  *
- * See `documents/layers.md`.
+ * See [Geographic layers](/videx-3d/docs/documents/layers.html).
  *
  * @example
  * <World frame={frame}>

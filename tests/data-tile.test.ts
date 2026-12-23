@@ -1,4 +1,4 @@
-// The prototype's data tiles (documents/tiles-redesign.md) on the demo reliefs: neighbours
+// The prototype's data tiles (documents/working/tiles-redesign.md) on the demo reliefs: neighbours
 // meet, at one depth and a level apart, and a tile holding all the data there is is refined
 // finer than its own error. Needs the demo reliefs (`npm run generate-relief`).
 

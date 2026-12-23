@@ -28,9 +28,13 @@ extend({ ThreeLine: Line });
  */
 export type BasicTrajectoryProps = CommonComponentProps &
   CustomMaterialProps & {
+    /** The line's colour. Default red. */
     color?: string;
     /** Line opacity (1 = fully opaque, the default). Values < 1 render semi-transparent. */
     opacity?: number;
+    /**
+     * Which requests to the generators go first when they are busy: the higher ones. Default 0.
+     */
     priority?: number;
   };
 

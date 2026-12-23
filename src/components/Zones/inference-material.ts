@@ -138,7 +138,7 @@ export function createInferenceMaterial(
     // opaque and drawn in the opaque pass — where the shader's alpha is never
     // applied and the whole mesh comes out solid black. A per-fragment alpha has no
     // honest scalar summary; see the `shaderAlpha` follow-up in
-    // `documents/oit-guide.md` §8, which would let this stop pretending.
+    // `documents/working/oit-reference.md` §8, which would let this stop pretending.
     opacity: Math.min(strength * opacity, 0.999),
     // It shares its geometry with the mesh underneath, so it must neither write
     // depth nor fight for it.

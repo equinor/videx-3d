@@ -108,10 +108,8 @@ export type CloudsQualityLevel = {
   lightSamples: number;
   /**
    * reads of the shape volume a step through cloud takes: 2, the second turned and broader so no
-   * tile's period shows over a deck; 1, its lumps as stable but plainer, a sixth less of the march
-   * (2026-11-17). A march program of its own (`CLOUD_SHAPE_READS`), compiled as the quality
-   * switches to it: as a uniform's branch the second read's code stayed in, and the code a march
-   * holds costs it however rarely it runs
+   * tile's period shows over a deck; 1, its lumps as stable but plainer, and a sixth cheaper.
+   * Each is a program of its own, compiled as the quality switches to it
    */
   shapeReads: 1 | 2;
   /** how the march reuses what it drew over the last frames */
@@ -127,12 +125,12 @@ export type CloudsQualityLevel = {
 
 /**
  * The qualities a `SceneryClouds` draws at (`quality`), so what they cost depends only on what
- * is in view (`documents/clouds.md`, "Quality"). Low and medium march a quarter of the pixels a
- * frame however the camera moves (`temporal: 'moving'`); high and ultra every pixel while it
- * moves, and a quarter a frame while it holds still with the clock running (`'still'`). Low and
- * medium read the shape once a step, high and ultra twice (`shapeReads`: a march program each,
- * compiled as the quality switches to it). Low and medium draw their shadows 512² texels, high
- * and ultra 1024² (`shadowSize`).
+ * is in view (see [Clouds](/videx-3d/docs/documents/clouds.html)). Low and medium march a
+ * quarter of the pixels a frame however the camera moves (`temporal: 'moving'`); high and ultra
+ * every pixel while it moves, and a quarter a frame while it holds still with the clock running
+ * (`'still'`). Low and medium read the shape once a step, high and ultra twice (`shapeReads`: a
+ * march program each, compiled as the quality switches to it). Low and medium draw their shadows
+ * 512² texels, high and ultra 1024² (`shadowSize`).
  *
  * @group Components
  */
@@ -709,7 +707,7 @@ const createCoverTable = () => {
 };
 
 /**
- * The 3D clouds of a `SceneryClouds` (see `documents/clouds.md`): up to three levels of a
+ * The 3D clouds of a `SceneryClouds` (see `documents/working/clouds.md`): up to three levels of a
  * local weather, or of a global one's weather systems, each rounded masses from a map of the
  * cover fixed to the Earth drawn as its type's look says, marched along each pixel's view at a
  * share of the screen's resolution, and laid over the scene at the depth of their front every

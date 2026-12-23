@@ -1,9 +1,34 @@
 import { Vec2 } from '../types/common';
 
+/**
+ * π
+ *
+ * @group Utils
+ */
 export const PI = Math.PI;
+/**
+ * 2π: a full turn.
+ *
+ * @group Utils
+ */
 export const TAU = 2 * Math.PI; // two PI
+/**
+ * π / 2: a quarter turn.
+ *
+ * @group Utils
+ */
 export const PI2 = Math.PI / 2; // half PI
+/**
+ * π / 4
+ *
+ * @group Utils
+ */
 export const PI4 = Math.PI / 4; // quarter PI
+/**
+ * π / 8
+ *
+ * @group Utils
+ */
 export const PI8 = Math.PI / 8; // eight PI
 
 /**

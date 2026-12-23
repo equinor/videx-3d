@@ -12,6 +12,7 @@ import {
  * @expand
  */
 export type SceneryGroundSideProps = {
+  /** The content on that side of the ground. */
   children?: ReactNode;
 };
 

@@ -101,7 +101,7 @@ const wrapDegrees = (degrees: number) =>
  * ⚠️ Not for thousands of tracks: each is an object of its own (instance them yourself for
  * a fleet).
  *
- * See `documents/layers.md`.
+ * See [Geographic layers](/videx-3d/docs/documents/layers.html).
  *
  * @example
  * <GeoTracks tracks={ships}>

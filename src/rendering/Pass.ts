@@ -19,7 +19,14 @@ export type PassBuffers = {
   swap(): WebGLRenderTarget;
 };
 
+/**
+ * A step of a `RenderingPipeline`: it draws into the pipeline's buffer, or reads it. Extend it
+ * for a pass of your own.
+ *
+ * @group Rendering
+ */
 export abstract class Pass {
+  /** Draw to the screen instead of the buffer. */
   writeToScreen: boolean = false;
 
   /**
@@ -30,10 +37,13 @@ export abstract class Pass {
    * `null` the pass falls back to the renderer's current clear colour/alpha.
    */
   clearColor: Color | null = null;
+  /** The opacity to clear to, with `clearColor`. */
   clearAlpha: number = 1;
 
+  /** Called with the buffer's size when it changes. */
   setSize?(width: number, height: number, pixelRatio: number): void;
 
+  /** Called when the pipeline no longer needs the pass. */
   dispose?(): void;
 
   /**

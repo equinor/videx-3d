@@ -30,6 +30,7 @@ import waterBodyShader from './shaderLib/water-body.glsl';
  * @group Materials
  */
 export class WaterBody {
+  /** What a shader reads the water by. */
   readonly uniforms: {
     uWaterBody: IUniform<Vector4>;
     uWaterBodyFloor: IUniform<Vector4>;

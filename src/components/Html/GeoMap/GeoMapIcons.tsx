@@ -6,6 +6,7 @@
 export type GeoMapIconProps = {
   /** its length in pixels */
   size: number;
+  /** The icon's colour. */
   color: string;
 };
 

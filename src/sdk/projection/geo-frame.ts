@@ -10,7 +10,7 @@ import { CRS, wgs84Def } from './crs';
  * and Z south. Plain data, so a worker can read it. A `World` is given the scene's; a
  * `UtmArea` takes its from it, or its own; a `GeoRelief` takes it from it.
  *
- * See `documents/world.md`.
+ * See [Georeferencing](/videx-3d/docs/documents/georeferencing.html).
  *
  * @group Utils
  */

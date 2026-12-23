@@ -19,8 +19,14 @@ import { depthMarkers } from './depth-markers-defs';
  * @expand
  */
 export type DepthMarkersProps = {
+  /**
+   * Where depths are counted from: mean sea level (`'MSL'`, the default) or the rotary table
+   * (`'RT'`).
+   */
   depthReferencePoint?: DepthReferencePoint;
+  /** Metres between the markers. Default 100. */
   interval?: number;
+  /** Which requests to the generators go first when they are busy: the higher ones. Default 0. */
   priority?: number;
 };
 

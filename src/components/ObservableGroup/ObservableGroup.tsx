@@ -47,16 +47,27 @@ function expandByObject(object: any, box: Box3) {
  * ObservableGroup state
  */
 export type ObservableGroupState = {
+  /** The middle of its content. */
   center: Vec3;
+  /** The size of its content along each axis. */
   size: Vec3;
 };
 
+/**
+ * Room around a box, on each of its sides, in world units.
+ */
 export type BoxPadding = {
+  /** Toward −X. */
   x0?: number;
+  /** Toward +X. */
   x1?: number;
+  /** Toward −Y. */
   y0?: number;
+  /** Toward +Y. */
   y1?: number;
+  /** Toward −Z. */
   z0?: number;
+  /** Toward +Z. */
   z1?: number;
 };
 
@@ -65,10 +76,15 @@ export type BoxPadding = {
  * @expand
  */
 export type ObservableGroupProps = ThreeElements['group'] & {
+  /** Room added around the content: on every side, along each axis, or on each side by itself. */
   padding?: number | Vec3 | BoxPadding;
+  /** Round the bounds out to a multiple of this. */
   snapTo?: number;
+  /** How often it looks, in milliseconds. Default 1000. */
   updateRate?: number;
+  /** Keep looking. Default true. */
   enabled?: boolean;
+  /** Called with the bounds when they have changed. */
   onChange?: (state: ObservableGroupState) => void;
 };
 

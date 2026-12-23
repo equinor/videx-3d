@@ -71,8 +71,9 @@ export function cloudLevelOf(type: CloudType): CloudLevel {
 }
 
 /**
- * One layer of cloud, the same everywhere around the scene (see `documents/clouds.md`). The
- * clouds draw one at each {@link CloudLevel} ({@link cloudLayersByLevel}).
+ * One layer of cloud, the same everywhere around the scene (see
+ * [Clouds](/videx-3d/docs/documents/clouds.html)). The clouds draw one at each {@link
+ * CloudLevel} ({@link cloudLayersByLevel}).
  *
  * @group Weather
  */
@@ -172,9 +173,9 @@ export type WeatherWind = {
 };
 
 /**
- * The weather away from the scene: weather systems — fronts and cyclones, clear highs,
- * fields of cellular convection — over the whole Earth: a global weather's cloud, everywhere
- * (see `documents/clouds.md`, "The weather far off").
+ * The weather away from the scene: weather systems — fronts and cyclones, clear highs, fields of
+ * cellular convection — over the whole Earth: a global weather's cloud, everywhere (see
+ * [Weather](/videx-3d/docs/documents/weather.html)).
  *
  * @group Weather
  */
@@ -233,6 +234,7 @@ export type WeatherLocal = {
    * `World`'s anchor lies as the local weather is first drawn: kept there as the anchor moves
    */
   latitude?: number;
+  /** Where its middle lies (WGS84, degrees). */
   longitude?: number;
   /**
    * how far its layers reach from its middle (metres), their cover thinning out over the
@@ -290,9 +292,11 @@ export type WeatherAir = {
  * @group Weather
  */
 export type WeatherState = {
+  /** The wind over the sea. */
   wind?: WeatherWind;
   /** swells from weather far away, in any order */
   swell?: WeatherSwell[];
+  /** How clear the air is. */
   air?: WeatherAir;
   /** its cloud layers, in any order: drawn while it is local */
   clouds?: CloudLayer[];
@@ -500,7 +504,9 @@ export type SkyPreset =
  * @group Weather
  */
 export type SkyPresetWeather = {
+  /** Its clouds. */
   layers: readonly CloudLayer[];
+  /** Its wind. */
   wind: WeatherWind;
 };
 

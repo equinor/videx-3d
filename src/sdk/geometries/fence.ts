@@ -3,6 +3,11 @@ import { Vec2 } from '../types/common';
 import { simplifyCurve2D } from '../utils/trajectory';
 import { distanceVec2 } from '../utils/vector-operations';
 
+/**
+ * A vertical curtain along a line in the horizontal plane (`[x, z]`), from height `y0` to `y1`.
+ *
+ * @group Geometries
+ */
 export function createFenceGeometry(positions: Vec2[], y0: number, y1: number) {
   const simplifiedPositions = simplifyCurve2D(positions);
 

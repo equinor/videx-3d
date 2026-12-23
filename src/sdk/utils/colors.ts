@@ -1,8 +1,18 @@
 import { Color, ColorRepresentation } from 'three';
 
+/**
+ * A number as a hexadecimal colour, so that each id has a colour of its own.
+ *
+ * @group Utils
+ */
 export const idToHexColor = (num: number) =>
   `#${num.toString(16).padStart(6, '0')}`;
 
+/**
+ * A random colour.
+ *
+ * @group Utils
+ */
 export function randomColor(): string {
   const letters = '123456789ABCDEF';
   let color = '#';

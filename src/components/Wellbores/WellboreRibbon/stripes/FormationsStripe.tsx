@@ -21,9 +21,13 @@ import vertexShader from '../shaders/vertex.glsl';
  * @expand
  */
 export type FormationsStripeProps = {
+  /** The stripe's width. */
   width: number;
+  /** How far to the side of the wellbore it lies. */
   offset: number;
+  /** The formations to show. */
   formationData: Formation[] | null;
+  /** Show only the units at this level of the stratigraphic column. */
   level?: number;
 };
 

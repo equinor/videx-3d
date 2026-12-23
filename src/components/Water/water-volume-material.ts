@@ -20,6 +20,9 @@ import { SEA_LAYER_UNIFORMS, type WaterMaterial } from './water-material';
 import fragmentShader from './shaders/volume-fragment.glsl';
 import vertexShader from './shaders/volume-vertex.glsl';
 
+/**
+ * The parameters of a `WaterVolumeMaterial`.
+ */
 export type WaterVolumeMaterialParameters = ShaderMaterialParameters & {
   waveCount?: number;
   /**
@@ -146,6 +149,7 @@ export class WaterVolumeMaterial extends ShaderMaterial {
     }
   }
 
+  /** The time its waves are at, in seconds. */
   get time(): number {
     return this.uniforms.uTime.value;
   }
@@ -215,6 +219,7 @@ export class WaterVolumeMaterial extends ShaderMaterial {
     this.uniforms.uShimmer.value = value;
   }
 
+  /** Its opacity, 0 to 1. */
   get masterOpacity(): number {
     return this.uniforms.uMasterOpacity.value;
   }

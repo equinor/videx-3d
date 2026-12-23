@@ -65,7 +65,7 @@ import {
   type WaterWaveTuning,
 } from '../water-material';
 
-// The sea alone, to time it (documents/water.md, "Measuring"): the stand-alone `Water` or a
+// The sea alone, to time it (documents/working/water.md, "Measuring"): the stand-alone `Water` or a
 // `Scenery`'s endless sea, with the same sun, wind and poses, in a canvas of a fixed size at a
 // fixed pixel ratio. The panel (top right) runs `window.videx3d.seaBench`
 // (src/storybook/debug/sea-bench.ts) and shows what it measured, with the conditions.

@@ -4,11 +4,17 @@ const nullHeight = -1000;
  * Copyright (c) 2019, Michael Fogleman, Vladimir Agafonkin
  */
 export class Delatin {
+  /** The heights. */
   data: Float32Array;
+  /** Columns of the grid. */
   width: number;
+  /** Rows of the grid. */
   height: number;
+  /** x and y of each vertex, in columns and rows. */
   coords: number[] = []; // vertex coordinates (x, y)
+  /** Three vertices for each triangle. */
   triangles: number[] = []; // mesh triangle indices
+  /** The value that means no data. */
   nullValue: number;
 
   private _queue: number[] = [];
@@ -83,6 +89,7 @@ export class Delatin {
   }
 
   // refine the mesh until its maximum error gets below the given one
+  /** Add vertices until the mesh is within `maxError` of the grid everywhere. */
   run(maxError = 1) {
     while (this.getMaxError() > maxError) {
       this.refine();
@@ -150,6 +157,7 @@ export class Delatin {
   }
 
   // Removes triangles where one or more vertices contains a null value (nullValue)
+  /** Remove the triangles that lie where there is no data. */
   removeInvalidTriangles() {
     const validTriangles: number[] = [];
     for (let i = 0; i < this.triangles.length; i += 3) {
@@ -195,17 +203,20 @@ export class Delatin {
   }
 
   // refine the mesh with a single point
+  /** Add the vertex where the mesh is farthest off. */
   refine() {
     this._step();
     this._flush();
   }
 
   // max error of the current mesh
+  /** How far off the mesh is at most now. */
   getMaxError() {
     return this._errors[0];
   }
 
   // root-mean-square deviation of the current mesh
+  /** How far off the mesh is on average (root mean square). */
   getRMSD() {
     return this._rmsSum > 0
       ? Math.sqrt(this._rmsSum / (this.width * this.height))
@@ -213,6 +224,7 @@ export class Delatin {
   }
 
   // height value at a given position
+  /** The height at a column and row. */
   heightAt(x: number, y: number) {
     const h = this.data[this.width * y + x];
     return h === this.nullValue ? nullHeight : h;

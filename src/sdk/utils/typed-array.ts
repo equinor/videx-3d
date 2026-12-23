@@ -1,5 +1,10 @@
 import { Vec3 } from '../types/common';
 
+/**
+ * Points as one array of numbers.
+ *
+ * @group Utils
+ */
 export function toFloat32Array(arrayOfVectors: Vec3[]) {
   const array = new Float32Array(arrayOfVectors.length * 3);
 

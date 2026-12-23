@@ -30,7 +30,7 @@ import { ScenerySea } from './ScenerySea';
 import { SceneryStage } from './SceneryStage';
 import type { SceneryStageBounds } from './scenery-stage';
 
-// See documents/scenery.md.
+// See documents/working/scenery.md.
 
 // The field's water depth: the sea's seabed.
 const DEPTH = storyArgs.waterDepth;

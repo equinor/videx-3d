@@ -1,4 +1,4 @@
-// Value layers' tiles (documents/heat-maps.md): a value field over the Earth — a grid's
+// Value layers' tiles (documents/working/heat-maps.md): a value field over the Earth — a grid's
 // (`GeoGridLayer`) or one made from scattered points (`GeoPointHeatMap`) — as geographic tiles
 // of two half floats a texel, so a shader interpolates the data rather than its colours and
 // maps it through a colour ramp whose ends move without any tile made again.
@@ -29,11 +29,13 @@ const METRES_PER_DEGREE = 111194.93;
 export type GeoGrid = {
   /** the first node's longitude and latitude, degrees: its north-western one */
   west: number;
+  /** The first node's latitude, in degrees. */
   north: number;
   /** degrees between nodes: one for both ways, or along longitude and along latitude */
   cell: number | readonly [number, number];
   /** nodes along a row (west to east) and along a column (north to south) */
   nx: number;
+  /** Nodes along a column, from north to south. */
   ny: number;
   /** `nx` × `ny` values, row-major from the north; NaN where there is none */
   values: ArrayLike<number>;
@@ -233,13 +235,16 @@ export function geoGridTile(
 }
 
 /**
- * A value at a point on the Earth, for {@link GeoPointHeatMap}: a measurement where it was made.
+ * A value at a point on the Earth, for `GeoPointHeatMap`: a measurement where it was made.
  *
  * @group Layers
  */
 export type GeoValuePoint = {
+  /** WGS84 degrees. */
   longitude: number;
+  /** WGS84 degrees. */
   latitude: number;
+  /** What was measured there. */
   value: number;
 };
 
@@ -322,9 +327,13 @@ export type GeoPointsKernelShape =
  * @group Layers
  */
 export type GeoPointsKernel = {
+  /** How far a point reaches, in metres. */
   radius: number;
+  /** What a place takes of the points about it. */
   aggregate: GeoPointsAggregate;
+  /** How a point's weight falls with distance. */
   shape?: GeoPointsKernelShape;
+  /** Which percentile, for `'percentile'`. */
   percentile?: number;
 };
 
@@ -339,11 +348,11 @@ export function geoPointsAbsolute(aggregate: GeoPointsAggregate): boolean {
 }
 
 /**
- * How far a Gaussian point reaches, in kernel widths: its weight falls to 0 there (`geoPointsTile`). Far
- * enough that its share of a mean is nothing by then, wherever the mean is drawn: a mean is a
- * ratio, and where every point's weight is small a point's share fell to 0 over a few kilometres
- * at 3σ — a crease or a ridge in the field along its reach, a site's value against its
- * neighbours' (2026-12-16).
+ * How far a Gaussian point reaches, in kernel widths: its weight falls to 0 there
+ * (`geoPointsTile`). Far enough that its share of a mean is nothing by then, wherever the mean
+ * is drawn: a mean is a ratio, and where every point's weight is small a point's share fell to 0
+ * over a few kilometres at 3σ — a crease or a ridge in the field along its reach, a site's value
+ * against its neighbours'.
  *
  * @group Layers
  */
@@ -440,8 +449,8 @@ function reachDegrees(reach: number, latitude: number): [number, number] {
  * field averaged over each of its texels, as the eye sees it from where the tile is drawn — the
  * kernel `radius` wide widened by a texel's box, √(σ² + t²/12) for texels t metres along a
  * meridian. Up close (texels a tenth of σ) under 0.1 % wider; a coarse tile far out shows the
- * points blurred over its texels, not sampled between them, so no level of detail has a floor
- * (until 2026-12-17 tiles with texels over σ/5 were never drawn: from afar, nothing was).
+ * points blurred over its texels, not sampled between them, so the points are drawn however far
+ * out.
  *
  * @group Layers
  */
@@ -495,6 +504,7 @@ export class GeoValuePointIndex {
     }
   }
 
+  /** How many points it holds. */
   get count(): number {
     return this.points.length / 3;
   }

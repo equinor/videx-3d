@@ -15,14 +15,19 @@ import {
  */
 export interface Curve3D {
   // get a point at the normalized position (time) along the full curve (0 = start, 1 = end)
+  /** The point at a place along the curve, 0 to 1. */
   getPointAt: (pos: number) => Vec3;
   // get a number of samples along the curve, optionally specifying a start and end position
+  /** Points evenly along the curve, or along a part of it. */
   getPoints: (nSamples: number, from?: number, to?: number) => Vec3[];
   // get the tangent at the normalized position (time) along the full curve (0 = start, 1 = end)
+  /** The way the curve runs at a place along it. */
   getTangentAt: (pos: number) => Vec3;
   // get a normal at the normalized position (time) along the full curve (0 = start, 1 = end)
+  /** A direction square to the curve at a place along it. */
   getNormalAt: (pos: number) => Vec3;
   // get the bounding box of the full curve or optinally the segment between a from and/or to position
+  /** The box that holds the curve, or a part of it. */
   getBoundingBox: (
     from?: number,
     to?: number,
@@ -31,14 +36,17 @@ export interface Curve3D {
     max: Vec3;
   };
   // get the position, point and distance to this point from an abritary point
+  /** The point of the curve nearest to a point, and where along the curve it is. */
   nearest: (point: Vec3) => {
     position: number;
     point: Vec3;
     distance: number;
   };
   // the calculated length of the curve
+  /** Its length. */
   length: number;
   // when enabled, the curve will be closed having it's end point and start point joined
+  /** Whether it ends where it begins. */
   closed: boolean;
 }
 
@@ -86,11 +94,21 @@ export function getSplineCurve(points: Vec3[], closed = false): Curve3D | null {
 }
 
 // Caclulated values of Frenet frames
+/**
+ * A place along a curve, and three directions square to each other there.
+ *
+ * @group Geometries
+ */
 export type FrenetFrame = {
+  /** Where along the curve, 0 to 1. */
   curvePosition: number;
+  /** The point. */
   position: Vec3;
+  /** Along the curve. */
   tangent: Vec3;
+  /** Square to the curve. */
   normal: Vec3;
+  /** Square to both. */
   binormal: Vec3;
 };
 

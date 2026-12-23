@@ -118,6 +118,7 @@ export class GpuTimer {
     return out;
   }
 
+  /** Free what it holds on the GPU. It cannot be used after. */
   dispose() {
     if (this.active) {
       this.gl.endQuery(this.ext!.TIME_ELAPSED_EXT);

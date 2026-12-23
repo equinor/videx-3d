@@ -148,11 +148,11 @@ export type GeoReliefProps = {
   maxDepth?: number;
   /**
    * The base level: every tile down to this depth (2 tiles at 0, four times as many each level
-   * further) is loaded first and kept for good, the least detail drawn anywhere. Nothing is drawn
-   * before all of it is in. Deeper, the ground from afar is finer before any other tile loads,
-   * at a cost: on the demo reliefs 42 tiles (7 MB, 1.2 s to build on one thread) at 2, 170
-   * (27 MB, 2.4 s) at 3, 682 (108 MB, 7.3 s) at 4, some 2 700 (430 MB) at 5. No deeper than
-   * `maxDepth`. A change loads every tile again. Default 3 (tiles 22.5° across)
+   * further) is loaded first and kept for good, the least detail drawn anywhere. Nothing is
+   * drawn before all of it is in. Deeper, the ground from afar is finer before any other tile
+   * loads, at a cost that grows four times a level: some 40 tiles (7 MB) at 2, 170 (27 MB) at 3,
+   * 680 (108 MB) at 4, 2 700 (430 MB) at 5. No deeper than `maxDepth`. A change loads every tile
+   * again. Default 3 (tiles 22.5° across)
    */
   baseDepth?: number;
   /**
@@ -283,15 +283,14 @@ export type GeoReliefProps = {
 };
 
 /**
- * The ground — land and seabed — from the store, drawn from tiles: Earth data, as the
- * geographic layers are, placed on the enclosing `World`'s globe by latitude and longitude.
- * Its layers are merged — global, regional, local — onto data tiles of one geographic quadtree,
- * each drawn as a mesh of its own data (documents/tiles.md): as fine as the data where
- * the camera is and no finer anywhere else, covering everything out to the horizon; where none
- * has data the seabed lies flat at `depth`. The globe's coarse tiles are loaded first and kept
- * (the base level): nothing is drawn before they are in, and each square of the ground is then
- * drawn from the finest tile in over it. With no layers it is that flat seabed alone. See
- * `documents/relief.md`.
+ * The ground — land and seabed — from the store, drawn from tiles: Earth data, as the geographic
+ * layers are, placed on the enclosing `World`'s globe by latitude and longitude. Its layers are
+ * merged — global, regional, local — onto data tiles of one geographic quadtree, each drawn as a
+ * mesh of its own data: as fine as the data where the camera is and no finer anywhere else,
+ * covering everything out to the horizon; where none has data the seabed lies flat at `depth`.
+ * The globe's coarse tiles are loaded first and kept (the base level): nothing is drawn before
+ * they are in, and each square of the ground is then drawn from the finest tile in over it. With
+ * no layers it is that flat seabed alone. See [Relief](/videx-3d/docs/documents/relief.html).
  *
  * Its tiles are the `World`'s (a store and the camera's selection of it, `RELIEF_TILES` and
  * `RELIEF_TILES_MAIN`): what to load is chosen on the companion (`dataTileFrameTask`, among the

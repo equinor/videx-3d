@@ -7,7 +7,9 @@ import type { Vec2, Vec3 } from '../../../sdk/types/common';
  * @group Components
  */
 export type GeoMapHome = {
+  /** Where the camera is, in the scene. */
   position: Vec3;
+  /** What it looks at. */
   target: Vec3;
 };
 

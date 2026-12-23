@@ -42,6 +42,7 @@ export type UtmAreaProps = {
    * registered with, say.
    */
   id?: string;
+  /** The area's map and origin. Instead of `utmZone` and `origin`. */
   crsInstance?: CRS;
   /** the area's UTM zone, `'31N'` (with `origin`), in `datum` */
   utmZone?: string;
@@ -49,7 +50,12 @@ export type UtmAreaProps = {
   datum?: UtmDatum;
   /** with `utmZone`: the map point at the area's origin, in `originUnits` */
   origin?: [number, number];
+  /**
+   * What `origin` is given in: map coordinates (`'utm'`, the default) or longitude and
+   * latitude.
+   */
   originUnits?: 'utm' | 'lnglat';
+  /** Moves the area in the scene. Default none. */
   offset?: Vec3;
   /**
    * A proj4 definition of the area's map, instead of `utmZone` and `datum`'s (with `origin`):

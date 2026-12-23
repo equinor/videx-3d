@@ -20,14 +20,23 @@ export const cameraLookAtEventType = 'camera-look-at' as const;
  */
 export const cameraFlyToEventType = 'camera-fly-to' as const;
 
+/**
+ * What a `CameraFocusAtPointEvent` asks for.
+ */
 export interface CameraFocusAtPointEventDetails {
+  /** What to look at, in the world. */
   point: Vec3;
+  /** How far from it to end up. Default 200. */
   distance?: number;
   /** fly there. Default true; false goes there at once. */
   transition?: boolean;
+  /** Called when the camera is there. */
   callback?: () => void;
 }
 
+/**
+ * What a `CameraLookAtEvent` asks for.
+ */
 export interface CameraLookAtEventDetails {
   /** where the camera goes */
   position: Vec3;
@@ -35,10 +44,15 @@ export interface CameraLookAtEventDetails {
   target: Vec3;
   /** animate there. Default true; false lands exactly, in one frame. */
   transition?: boolean;
+  /** Called when the camera is there. */
   callback?: () => void;
 }
 
+/**
+ * What a `CameraFlyToEvent` asks for.
+ */
 export interface CameraFlyToEventDetails extends CameraFlyPlan {
+  /** Called when the flight has ended. */
   callback?: () => void;
 }
 

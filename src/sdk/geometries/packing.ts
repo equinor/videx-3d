@@ -7,21 +7,44 @@ import {
   Vector3,
 } from 'three';
 // TODO: Add support for InterleavedBufferAttribute and InstancedBufferGeometry
+/**
+ * A stretch of a geometry's indices.
+ *
+ * @group Geometries
+ */
 export type BufferAttributeDrawRange = {
   start: number;
   count: number;
 };
 
+/**
+ * Stretches of a geometry's indices, each with a material of its own.
+ *
+ * @group Geometries
+ */
 export type BufferAttributeGroups = (BufferAttributeDrawRange & {
   materialIndex?: number | undefined;
 })[];
 
+/**
+ * A vertex attribute without three.js.
+ *
+ * @group Geometries
+ */
 export type BufferAttributeLike = {
+  /** The numbers. */
   array: TypedArray;
+  /** How many belong to a vertex. */
   itemSize: number;
+  /** Integers that stand for −1 to 1, or 0 to 1. */
   normalized?: boolean;
 };
 
+/**
+ * A geometry without three.js, for `packBufferGeometryLike`.
+ *
+ * @group Geometries
+ */
 export type BufferGeometryLike = {
   [index: string]: any;
   drawRange?: BufferAttributeDrawRange | undefined;
@@ -31,6 +54,11 @@ export type BufferGeometryLike = {
   userData?: any;
 };
 
+/**
+ * A vertex attribute, packed for sending between threads.
+ *
+ * @group Geometries
+ */
 export type PackedBufferAttribute = {
   buffer: ArrayBufferLike;
   attributeType: string;
@@ -39,6 +67,11 @@ export type PackedBufferAttribute = {
   normalized?: boolean;
 };
 
+/**
+ * Packed vertex attributes, by name.
+ *
+ * @group Geometries
+ */
 export type PackedAttributes = Record<string, PackedBufferAttribute>;
 
 /**
@@ -56,21 +89,44 @@ export type PackedBounds = {
   };
 };
 
+/**
+ * A geometry, packed for sending between threads. `unpackBufferGeometry` makes a geometry of it
+ * again.
+ *
+ * @group Geometries
+ */
 export type PackedBufferGeometry = {
+  /** What of it is drawn. */
   drawRange: BufferAttributeDrawRange;
+  /** Its groups. */
   groups: BufferAttributeGroups;
+  /** Its attributes. */
   attributes: PackedAttributes;
+  /** Its indices. */
   index: ArrayBufferLike | undefined;
+  /** The typed array the indices are. */
   indexType: string | undefined;
+  /** Its `userData`. */
   userData?: any;
+  /** Its bounding box and sphere, where it has them. */
   bounds?: PackedBounds;
 };
 
+/**
+ * Packed geometries, by name.
+ *
+ * @group Geometries
+ */
 export type PackedBufferGeometryCollection = Record<
   string,
   PackedBufferGeometry
 >;
 
+/**
+ * The name of a typed array's class, such as `'Float32Array'`.
+ *
+ * @group Geometries
+ */
 export function getTypedArrayType(array: ArrayBufferLike | TypedArray) {
   if (array.constructor === Uint8Array) return 'Uint8Array';
   if (array.constructor === Uint16Array) return 'Uint16Array';
@@ -83,6 +139,11 @@ export function getTypedArrayType(array: ArrayBufferLike | TypedArray) {
   throw Error('Unsupported typed array!');
 }
 
+/**
+ * A typed array over a buffer, by the name of its class.
+ *
+ * @group Geometries
+ */
 export function getTypedArrayFromBuffer(buffer: ArrayBufferLike, type: string) {
   switch (type) {
     case 'Uint8Array':
@@ -106,6 +167,11 @@ export function getTypedArrayFromBuffer(buffer: ArrayBufferLike, type: string) {
   }
 }
 
+/**
+ * A typed array as a packed vertex attribute.
+ *
+ * @group Geometries
+ */
 export function packAttribute(
   typedArray: TypedArray,
   itemSize: number = 1,
@@ -161,6 +227,11 @@ function unpackBounds(
   }
 }
 
+/**
+ * As `packBufferGeometry`, for a geometry made without three.js.
+ *
+ * @group Geometries
+ */
 export function packBufferGeometryLike(
   geometry: BufferGeometryLike,
 ): [PackedBufferGeometry, ArrayBufferLike[]] {
@@ -188,6 +259,12 @@ export function packBufferGeometryLike(
   return [packed, transferrables];
 }
 
+/**
+ * Pack a geometry for sending between threads. Returns it and the buffers to hand to Comlink's
+ * `transfer`, which moves them rather than copies them.
+ *
+ * @group Geometries
+ */
 export function packBufferGeometry(
   bufferGeometry: BufferGeometry,
 ): [PackedBufferGeometry, ArrayBufferLike[]] {
@@ -226,6 +303,11 @@ export function packBufferGeometry(
   return [packed, transferrables];
 }
 
+/**
+ * Pack several geometries, by name, and gather their buffers.
+ *
+ * @group Geometries
+ */
 export function packBufferGeometries(
   bufferGeometries: Record<string, BufferGeometry>,
 ) {
@@ -248,6 +330,12 @@ export function packBufferGeometries(
  *   geometries that shared attributes when packed: structured clone keeps a shared
  *   BUFFER shared, but three uploads per attribute OBJECT, so wrapping it anew per
  *   geometry uploads it once per geometry.
+ */
+/**
+ * Make a geometry of one packed with `packBufferGeometry`. Dispose of it when you no longer
+ * need it.
+ *
+ * @group Geometries
  */
 export function unpackBufferGeometry(
   packed: PackedBufferGeometry,
@@ -305,6 +393,11 @@ export function unpackBufferGeometry(
   return bufferGeometry;
 }
 
+/**
+ * Make geometries of those packed with `packBufferGeometries`.
+ *
+ * @group Geometries
+ */
 export function unpackBufferGeometries(data: PackedBufferGeometryCollection) {
   const geometries: Record<string, BufferGeometry> = {};
 

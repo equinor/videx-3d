@@ -27,26 +27,51 @@ import {
 import fragmentShader from './shaders/surface-frag.glsl';
 import vertexShader from './shaders/surface-vert.glsl';
 
+/**
+ * The parameters of a `SurfaceMaterial`.
+ */
 export type SurfaceMaterialParameters = ShaderMaterialParameters &
   MeshLambertMaterialParameters & {
+    /** Colour by depth, along a colour ramp. */
     useColorRamp?: boolean;
+    /** How strong the ramp's colours are: 1 as they are, 0 grey. */
     saturation?: number;
+    /** How bright the ramp's colours are: 1 as they are. */
     brightness?: number;
+    /** The ramp: its row in `colorRampTexture`. */
     colorRampIndex?: number;
+    /** Run the ramp the other way. */
     colorRampReverse?: boolean;
+    /** The depth at the ramp's start. */
     colorRampMin?: number;
+    /** The depth at the ramp's end. */
     colorRampMax?: number;
+    /** The depth the grid's values are measured up from: the surface's `max`. */
     referenceDepth?: number;
+    /** Draw contour lines. */
     showContours?: boolean;
+    /** Metres between the lines. */
     contoursInterval?: number;
+    /** Every how many a heavier line; 0 for none. */
     contoursMajor?: number;
+    /** The lines' width, in pixels each side. */
     contoursThickness?: number;
+    /** How a line changes the colour under it. */
     contoursColorMode?: ContourColorMode;
+    /** How strongly, 0 to 1. */
     contoursColorModeFactor?: number;
+    /** The lines' colour, for `ContourColorMode.mixed`. */
     contoursColor?: string | number | Color;
+    /** The grid's depths. */
     elevationTexture?: Texture;
+    /** The grid's normals, where they are prepared. */
     normalTexture?: Texture;
+    /** Read the normals from `normalTexture`, instead of working them out from the depths. */
     usePrecomputedNormals?: boolean;
+    /**
+     * Draw the mesh where the grid has no data too, for a mesh that knows better than the grid,
+     * as a zone's.
+     */
     geometryFallback?: boolean;
     /** procedural relief (see {@link SurfaceMaterial.detail}). Default none */
     detail?: SurfaceDetail | null;

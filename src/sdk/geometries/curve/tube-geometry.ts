@@ -16,34 +16,71 @@ import {
   getCurvePositions,
 } from './curve-3d';
 
+/**
+ * Changes a tube's radius along it.
+ *
+ * @group Geometries
+ */
 export type RadiusModifier = {
+  /** `'linear'` goes evenly from one step to the next; `'stepped'` changes at each step. */
   type: 'linear' | 'stepped';
+  /** Places along the curve, 0 to 1, each with a radius. */
   steps: Tuplet<number>[];
 };
 
+/**
+ * Which attributes a tube's geometry gets besides its positions.
+ *
+ * @group Geometries
+ */
 export type AttributeOptions = {
+  /** `normal`, which lit materials need. */
   computeNormals?: boolean;
+  /** `uv`, for textures. */
   computeUvs?: boolean;
+  /** `curveLength`: how far along the curve each vertex is. */
   computeLengths?: boolean;
+  /** `curveRelativeLength`: the same, 0 to 1 along the tube. */
   computeRelativeLengths?: boolean;
+  /** The point on the curve each vertex belongs to. */
   computeCenterPoints?: boolean;
+  /** `curveNormal`: the curve's normal there. */
   computeCurveNormals?: boolean;
+  /** The curve's tangent there. */
   computeCurveTangents?: boolean;
+  /** The curve's binormal there. */
   computeCurveBinormals?: boolean;
 };
 
+/**
+ * Options for `createTubeGeometry`.
+ *
+ * @group Geometries
+ */
 export type TubeGeometryOptions = AttributeOptions & {
+  /** The number of sides. */
   radialSegments?: number;
+  /** Where along the curve it begins, 0 to 1. Default 0. */
   from?: number;
+  /** Where along the curve it ends, 0 to 1. Default 1. */
   to?: number;
+  /** Close it at its beginning. */
   startCap?: boolean;
+  /** Close it at its end. */
   endCap?: boolean;
+  /** Its radius. Default 1. */
   radius?: number;
+  /** How finely it follows the curve. */
   segmentsPerMeter?: number;
+  /** Changes the radius along it. */
   radiusModifier?: RadiusModifier;
+  /** Above 0, points are left out where the curve is nearly straight. */
   simplificationThreshold?: number;
+  /** Makes it hollow, with this radius inside. */
   innerRadius?: number;
+  /** Makes it hollow, with a wall this thick. */
   thickness?: number;
+  /** Give the outside, the inside and the caps a group each, for materials of their own. */
   addGroups?: boolean;
 };
 
@@ -742,6 +779,12 @@ export function createTubeGeometries(
   return geometries;
 }
 
+/**
+ * A tube along a curve: hollow, tapered, capped, or along a part of it. Null if there is
+ * nothing to draw.
+ *
+ * @group Geometries
+ */
 export function createTubeGeometry(
   curve: Curve3D,
   options: TubeGeometryOptions = {},

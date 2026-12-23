@@ -2,6 +2,9 @@ import { create } from 'zustand';
 import { calculateWellSegments, WellboreHeader } from '../../../sdk';
 import { DarkTheme, WellMapStyles } from './themes';
 
+/**
+ * Room around a `WellMap`'s tracks, in pixels.
+ */
 export type WellMapPadding = {
   top: number;
   bottom: number;
@@ -9,40 +12,73 @@ export type WellMapPadding = {
   right: number;
 };
 
+/**
+ * The sizes a `WellMap` is drawn by, in pixels.
+ */
 export type WellMapMeasures = {
+  /** Its width. */
   svgWidth: number;
+  /** Its height. */
   svgHeight: number;
+  /** The width of all the tracks. */
   tracksWidth: number;
+  /** The width of one track. */
   trackWidth: number;
+  /** The room around the tracks. */
   padding: WellMapPadding;
+  /** How much of its full size a track has: 1 where there is room. */
   ratio: number;
+  /** Where the depth axis begins and ends. */
   range: [number, number];
+  /** The middle of a track, from the left. */
   getSlotPosition: (slot: number) => number;
 };
 
+/**
+ * What a `WellMap` and its add-ons share. Read it with `useWellMapState`.
+ */
 export type WellMapState = {
   _allWellbores: WellboreHeader[];
+  /** The wellbores shown: those that are drilled. */
   wellbores: WellboreHeader[];
+  /** Their ids. */
   wellboreIds: string[];
+  /** Every wellbore of the well, by name. */
   wellboresByName: Record<string, WellboreHeader>;
+  /** Every wellbore of the well, by id. */
   wellboresById: Record<string, WellboreHeader>;
+  /** For each wellbore, the depth it is drawn from, and its place in the order. */
   segments: Record<string, [number, number]>;
+  /** The ids, from left to right. */
   tracksOrder: string[];
+  /** Which track each wellbore is in. */
   slotsById: Record<string, number>;
+  /** How deep each wellbore is in use. */
   activeDepths: Record<string, number>;
+  /** The depth of the cursor. */
   depth?: number;
+  /** The least and the greatest depth shown. */
   domain: [number, number];
+  /** The sizes it is drawn by. */
   measures: WellMapMeasures;
+  /** Its colours. */
   styles: WellMapStyles;
+  /** Change its colours. */
   setStyles: (theme: WellMapStyles) => void;
+  /** Move the cursor. */
   setDepth: (depth: number | undefined) => void;
+  /** Tell it its size. */
   setMeasure: (width: number, height: number) => void;
+  /** Give it a well's wellbores. */
   setWellbores: (wellboreHeaders: WellboreHeader[]) => void;
 };
 
 const maxWidth = 50;
 const depthAxisWidth = 30;
 
+/**
+ * Make the state of a `WellMap`. The component makes its own.
+ */
 export const createWellMapState = () =>
   create<WellMapState>((set, get) => ({
     _allWellbores: [],

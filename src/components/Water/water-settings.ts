@@ -58,13 +58,11 @@ export type WaterSettings = {
    */
   swells?: SeaSwell[];
   /**
-   * ⚠️ Tuning, to be settled and then removed: the wave model's open choices, to compare by
-   * eye ({@link WaterWaveTuning}).
+   * Experimental, and may change: details of the wave model, to try by eye (`WaterWaveTuning`).
    */
   waveTuning?: WaterWaveTuning;
   /**
-   * ⚠️ Tuning, to be settled and then removed: the foam's shaping, to compare by eye
-   * ({@link WaterFoamTuning}).
+   * Experimental, and may change: how the foam is shaped, to try by eye (`WaterFoamTuning`).
    */
   foamTuning?: WaterFoamTuning;
   /** @deprecated the waves spread about the wind as the spectrum has them; ignored */
@@ -80,10 +78,10 @@ export type WaterSettings = {
    */
   displacement?: boolean;
   /**
-   * How the water looks, one model for every sea ({@link WaterOptics}, documents/water.md):
-   * a preset's name (`'realistic'`, `'clear'`) or the colour of deep water and how far one
-   * sees through it. Default as the deprecated `deepColor`, and `bodyFogDensity` or
-   * `waterOpacity`, give it, else `'realistic'`.
+   * How the water looks, one model for every sea (`WaterOptics`): a preset's name
+   * (`'realistic'`, `'clear'`) or the colour of deep water and how far one sees through it.
+   * Default as the deprecated `deepColor`, and `bodyFogDensity` or `waterOpacity`, give it, else
+   * `'realistic'`.
    */
   optics?: WaterOptics | WaterOpticsPreset;
   /**

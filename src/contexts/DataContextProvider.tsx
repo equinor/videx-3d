@@ -8,7 +8,9 @@ import { DataContext } from './DataContext';
  * @expand
  */
 export type DataProviderProps = {
+  /** Your store, or a Comlink proxy of one in a worker. Keep it the same between renders. */
   store: Store | Remote<Store>;
+  /** What uses the data. */
   children: ReactNode;
 };
 

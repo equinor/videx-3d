@@ -86,7 +86,9 @@ export function chartedSeaHeights(
  * metres a few kilometres out. Without one, the frame's own X and Z.
  */
 export type WaterPlane = {
+  /** East, in the world. */
   east: Vector3;
+  /** North, in the world. */
   north: Vector3;
 };
 

@@ -1,3 +1,8 @@
+/**
+ * Join intervals that begin where another ends. Sorts `intervals`.
+ *
+ * @group Utils
+ */
 export function toSegments<T>(
   intervals: T[],
   start: (item: T) => number,

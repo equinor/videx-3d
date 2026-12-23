@@ -58,15 +58,16 @@ const toHex = (value: ColorRepresentation) => scratch.set(value).getHex();
 
 /**
  * 3D clouds over a {@link Scenery}'s sky (see {@link SceneryCloudsProps} and
- * `documents/clouds.md`): a local weather's layers, one at each level, each drawn as its type
- * looks; or a global weather's weather systems over the whole Earth, each level's cover and
- * types from their map. Marched through on the globe at a share of the screen's resolution (as
- * much of it a frame as its `quality` says) and drawn over the scene, so what lies in front of
- * them hides them and they hide what lies behind. Fixed to the Earth, each level drifting with
- * its wind on the enclosing `Weather`'s clock. Anywhere under the `Scenery`; it compiles its own
- * programs and draws its noise and, for a global weather, its map of the weather systems, and
- * shows once they are ready. The scenery's bakes of the air and its sea's reflection take them
- * in, its light is dimmed by them, and their shadows fall on the sea and the relief.
+ * [Clouds](/videx-3d/docs/documents/clouds.html)): a local weather's layers, one at each level,
+ * each drawn as its type looks; or a global weather's weather systems over the whole Earth, each
+ * level's cover and types from their map. Marched through on the globe at a share of the
+ * screen's resolution (as much of it a frame as its `quality` says) and drawn over the scene, so
+ * what lies in front of them hides them and they hide what lies behind. Fixed to the Earth, each
+ * level drifting with its wind on the enclosing `Weather`'s clock. Anywhere under the `Scenery`;
+ * it compiles its own programs and draws its noise and, for a global weather, its map of the
+ * weather systems, and shows once they are ready. The scenery's bakes of the air and its sea's
+ * reflection take them in, its light is dimmed by them, and their shadows fall on the sea and
+ * the relief.
  *
  * @example
  * <Weather weather={weatherPresetOf('scattered')}>

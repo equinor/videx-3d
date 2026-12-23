@@ -1,4 +1,4 @@
-// The relief store's tiles as what draws or reads them in a renderer takes them (documents/tiles.md,
+// The relief store's tiles as what draws or reads them in a renderer takes them (documents/working/tiles.md,
 // "The store"). Internal.
 
 import {

@@ -24,6 +24,12 @@ const transformationMatrix = new Matrix4();
 const rotationMatrix = new Matrix4().makeRotationX(PI2);
 const color = new Color();
 
+/**
+ * A marker where a wellbore enters each unit, for `FormationMarkers`. Reads the formations and
+ * `position-logs`.
+ *
+ * @group Generators
+ */
 export async function generateFormationMarkers(
   this: ReadonlyStore,
   wellboreId: string,

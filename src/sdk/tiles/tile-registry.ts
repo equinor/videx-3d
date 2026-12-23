@@ -1,5 +1,5 @@
 // A `World`'s tiles: its stores and selections, and the units that run on them each frame in the
-// order of what they read (documents/tiles.md, "The World's tiles"). Internal: how a host would
+// order of what they read (documents/working/tiles.md, "The World's tiles"). Internal: how a host would
 // add a source of its own is open (tiles-redesign.md, "Open").
 
 import { TILE_BUDGET, type TileStoreLike } from './tile-store';
@@ -73,7 +73,7 @@ export class PublishedTileSelection implements TileSelectionLike {
 }
 
 /**
- * The tiles of a `World` (documents/tiles-redesign.md, "Tiles as a service"): its stores and
+ * The tiles of a `World` (documents/working/tiles-redesign.md, "Tiles as a service"): its stores and
  * selections by name (`relief`, `relief/main`; stores shared by what their tiles are made from,
  * `field:…`), the units that run on them each frame, and the budget all stores share.
  * {@link frame} runs once a frame: every unit, each after the units it reads, then each store

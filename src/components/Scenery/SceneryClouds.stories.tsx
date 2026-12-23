@@ -33,7 +33,7 @@ import {
   type ScenerySun,
 } from './scenery-model';
 
-// See documents/clouds.md.
+// See documents/working/clouds.md.
 
 const DEPTH = 100;
 // The clock's rates, in weather seconds a second: real time to an hour a second.

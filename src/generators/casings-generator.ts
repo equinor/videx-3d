@@ -99,6 +99,11 @@ function calculateSegments(
   return Float32Array.from(attributesArray);
 }
 
+/**
+ * The casings of a wellbore, for `Casings`. Reads `casings` and `position-logs`.
+ *
+ * @group Generators
+ */
 export async function generateCasings(
   this: ReadonlyStore,
   id: string,

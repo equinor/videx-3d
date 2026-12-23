@@ -14,9 +14,17 @@ import {
 import fragmentShader from './shaders/copy-frag.glsl';
 import vertexShader from './shaders/copy-vert.glsl';
 
+/**
+ * Draws a material or a texture over a whole render target.
+ *
+ * @group Rendering
+ */
 export class FullscreenRenderer {
+  /** The camera it draws with. */
   camera: Camera;
+  /** The triangle that covers the target. */
   mesh: Mesh;
+  /** What `renderTexture` draws with. */
   copyMaterial: RawShaderMaterial;
 
   constructor() {
@@ -49,11 +57,13 @@ export class FullscreenRenderer {
     this.copyMaterial = _copyMaterial;
   }
 
+  /** Free what it holds on the GPU. It cannot be used after. */
   dispose() {
     this.mesh.geometry.dispose();
     this.copyMaterial.dispose();
   }
 
+  /** Draw `material` over `buffer`, or the screen for null. */
   renderMaterial(
     renderer: WebGLRenderer,
     buffer: WebGLRenderTarget | null,
@@ -65,6 +75,7 @@ export class FullscreenRenderer {
     renderer.render(this.mesh, this.camera);
   }
 
+  /** Draw `texture` over `buffer`, or the screen for null. */
   renderTexture(
     renderer: WebGLRenderer,
     buffer: WebGLRenderTarget | null,

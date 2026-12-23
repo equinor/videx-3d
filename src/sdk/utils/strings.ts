@@ -1,3 +1,8 @@
+/**
+ * A number made from a text: the same for the same text.
+ *
+ * @group Utils
+ */
 export function calculateHashValue(str?: string) {
   let hash: number = 0,
     i: number,
@@ -12,6 +17,11 @@ export function calculateHashValue(str?: string) {
   return hash;
 }
 
+/**
+ * A text with a capital letter in each word.
+ *
+ * @group Utils
+ */
 export function titleCase(str: string) {
   return str.replace(/(^|\s)\S/g, t => t.toUpperCase());
 }

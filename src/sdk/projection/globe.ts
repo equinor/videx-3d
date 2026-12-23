@@ -134,20 +134,19 @@ export type GlobeState = {
 };
 
 /**
- * The Earth as the scene draws it: a sphere fixed in the scene whose cap over a disc is
- * cut flat by the sea's level plane, its centre just far enough below for the plane to
- * meet the sphere exactly on the disc's edge. A field on the disc lies on the plane, as
- * drawn flat; beyond it the ground is the sphere. Off, it is the level plane everywhere.
- * See `documents/world.md`, step 2.
+ * The Earth as the scene draws it: a sphere fixed in the scene whose cap over a disc is cut flat
+ * by the sea's level plane, its centre just far enough below for the plane to meet the sphere
+ * exactly on the disc's edge. A field on the disc lies on the plane, as drawn flat; beyond it
+ * the ground is the sphere. Off, it is the level plane everywhere. See
+ * [Georeferencing](/videx-3d/docs/documents/georeferencing.html).
  *
- * Given the map the scene's X/Z are in ({@link setFrame}, a `World`'s), it lies on the
- * Earth: the sphere is the WGS84 ellipsoid's Gauss conformal sphere matched at the disc's
- * centre, in the map's units there, turned to true north, and a latitude and longitude
- * have one place on it at any distance ({@link geodetic}), the far side of the Earth
- * included. Near the field it meets the map to 3 cm 5.5 km out, 11 cm 11 km out: the
- * map's own scale changing across the field (UTM's, away from its meridian). Without one,
- * the map's X/Z are carried onto the sphere from the plane, along the line from its
- * centre, which holds for a region only (world.md, step 6).
+ * Given the map the scene's X/Z are in ({@link setFrame}, a `World`'s), it lies on the Earth:
+ * the sphere is the WGS84 ellipsoid's Gauss conformal sphere matched at the disc's centre, in
+ * the map's units there, turned to true north, and a latitude and longitude have one place on it
+ * at any distance ({@link geodetic}), the far side of the Earth included. Near the field it
+ * meets the map to 3 cm 5.5 km out, 11 cm 11 km out: the map's own scale changing across the
+ * field (UTM's, away from its meridian). Without one, the map's X/Z are carried onto the sphere
+ * from the plane, along the line from its centre, which holds for a region only.
  *
  * Plain math, in 64-bit floats but written as a shader must in 32 (`globe.glsl` is its
  * twin): about the disc's centre, in forms that subtract no near-equal numbers. And the

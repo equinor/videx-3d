@@ -122,6 +122,7 @@ export type WorldProps = {
    * chosen coarser. Changing it loads nothing again. Default 512 MB
    */
   tileBudget?: number;
+  /** What is placed in it. */
   children?: ReactNode;
 };
 
@@ -139,7 +140,7 @@ export type WorldProps = {
  * - a `SceneryStage` takes `boundary`, and the `relief` (a `GeoRelief`) is read in the frame.
  *
  * Renders nothing of its own: with or without a `Scenery`, everything is placed the same. See
- * `documents/world.md`.
+ * [Georeferencing](/videx-3d/docs/documents/georeferencing.html).
  *
  * Switching the anchored field is changing `frame` and `boundary` together, when the host
  * chooses: everything is placed anew before the next frame is drawn, `onFrameChange` says
@@ -253,7 +254,7 @@ export const World = ({
     [stable, boundary, globe],
   );
 
-  // The tiles' stores and selections, shared by all in it (documents/tiles-redesign.md, "Tiles as
+  // The tiles' stores and selections, shared by all in it (documents/working/tiles-redesign.md, "Tiles as
   // a service"): the data tiles' only, for now.
   const [tileRegistry] = useState(
     () => new TileRegistry<RootState>(tileBudget),

@@ -32,6 +32,7 @@ export function isOverlayDock(
  * @group Components
  */
 export type OverlayPlacement = {
+  /** Where the item goes. Default where it asks to be. */
   anchor?: OverlayAnchor;
   /** among the items of its anchor: lower is nearer the edge. Default 0 */
   order?: number;
@@ -63,6 +64,7 @@ export function useOverlay() {
 
 /** What an item placed by an {@link OverlayItem} knows of where it is. */
 export type OverlayItemState = {
+  /** Where the item sits. */
   anchor: OverlayAnchor;
   /** in a dock, it takes the height the dock's other items leave */
   stretch: boolean;

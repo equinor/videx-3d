@@ -27,9 +27,13 @@ const origin = new Vector3();
  * @expand
  */
 export type ShoesProps = CommonComponentProps & {
+  /** The number of sides of each shoe. Default 16. */
   radialSegments?: number;
+  /** How many times larger than they are they are drawn. Default 10. */
   sizeMultiplier?: number;
+  /** Their colour. Default orange. */
   color?: string | number | Color;
+  /** Which requests to the generators go first when they are busy: the higher ones. Default 0. */
   priority?: number;
 };
 

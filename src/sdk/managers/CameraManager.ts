@@ -204,7 +204,14 @@ function setPosition(point: Vec3, controls: CameraControls) {
   normalizeRotations(controls);
 }
 
+/**
+ * Moves the camera through drei's `CameraControls`: to a point, about it, or to a view that
+ * shows a box. Anything can ask it for a move with an event, such as `CameraFocusAtPointEvent`.
+ *
+ * @group Managers
+ */
 export class CameraManager {
+  /** The controls it moves; null before they are given. */
   controls: CameraControls | null = null;
   removeEventlisteners: (() => void) | null = null;
   /**
@@ -650,6 +657,7 @@ export class CameraManager {
     });
   }
 
+  /** Move sideways, so that a point is in the middle of the view at the same distance. */
   async setTarget(target: Vec3) {
     const controls = this.controls;
     if (controls) {
@@ -692,6 +700,7 @@ export class CameraManager {
     this.watchInput(controls);
   }
 
+  /** Free what it holds on the GPU. It cannot be used after. */
   dispose() {
     this.controls = null;
     this.flying = false;

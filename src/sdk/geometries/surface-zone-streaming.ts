@@ -16,7 +16,7 @@ import type { SurfaceStackShared } from './surface-stack-geometry';
 /**
  * The first packet of a streamed zone: what its caps share, plus the walls and
  * the section, which are built before any cap (see `SurfaceStackOptions.stream`
- * and `documents/zone-stack/streaming.md`).
+ * and `documents/working/zone-stack/streaming.md`).
  *
  * @group Geometries
  */

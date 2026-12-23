@@ -371,8 +371,8 @@ export type SpecStackResult = {
   /** per-layer share of the footprint covered only by bounded fill */
   layerFilled: number[];
   /**
-   * Per layer: it has no data ANYWHERE the zone is drawn, so it was voided — no
-   * cap, and neither interval it bounds is filled. See `documents/zones.md` §9.9.
+   * Per layer: it has no data ANYWHERE the zone is drawn, so it was voided — no cap, and neither
+   * interval it bounds is filled.
    */
   layerVoided: boolean[];
   /**
@@ -1342,10 +1342,9 @@ function toAssembleLayers(
  * back to the main thread. Only the (much smaller) triangulated geometry crosses
  * the boundary.
  *
- * Pass `onPartial` to have the zone STREAMED instead: the shared parts, walls
- * and section first, then each cap as soon as it is built (see
- * `SurfaceZonePacket` and `documents/zone-stack/streaming.md`). The
- * return value then carries only the metrics, flagged `streamed`.
+ * Pass `onPartial` to have the zone STREAMED instead: the shared parts, walls and section first,
+ * then each cap as soon as it is built (see `SurfaceZonePacket`). The return value then carries
+ * only the metrics, flagged `streamed`.
  *
  * @group Generators
  */

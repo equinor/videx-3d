@@ -1,4 +1,4 @@
-// A map's top-down selection of a store's tiles (documents/tiles.md, "Maps"). Internal.
+// A map's top-down selection of a store's tiles (documents/working/tiles.md, "Maps"). Internal.
 
 import {
   selectGeoMapTiles,
@@ -31,7 +31,7 @@ export type TopDownTileOptions<T> = {
 const NOTHING: GeoMapTileInfo = { leaf: true };
 
 /**
- * A top-down view's selection over a store (documents/tiles-redesign.md, "Tiles as a
+ * A top-down view's selection over a store (documents/working/tiles-redesign.md, "Tiles as a
  * service"): a map's, beside the main view's selection of the same store. It draws from the
  * tiles in — whoever loaded them, the base level standing in until finer ones come — and wants
  * what it lacks in a lane of its own, below the main view's, with only the parts it draws (a map

@@ -108,11 +108,17 @@ const FIT_BUDGET = 4;
  * @group Layers
  */
 export type GeoLabelPlace = {
+  /** The text, broken into lines for this place. */
   text: string;
+  /** The middle of the place, in longitude and latitude. */
   at: Vec2;
+  /** How it is turned, in radians from east. */
   angle: number;
+  /** The room along the text, in metres. */
   width: number;
+  /** The room across it, in metres. */
   height: number;
+  /** The size of the text that fits, in metres. */
   size: number;
 };
 
@@ -303,7 +309,7 @@ const NO_PLACES: ReadonlyMap<object, GeoLabelPlace[]> = new Map();
  * farther than `maxDistance` (150 km), and the whole layer while the camera is in the ground
  * under them (`layerShownAt`).
  *
- * See `documents/layers.md`.
+ * See [Geographic layers](/videx-3d/docs/documents/layers.html).
  *
  * @example
  * <GeoLabels data={discoveries} text={f => f.properties.name} maxHeight={150000} />

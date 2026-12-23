@@ -16,6 +16,12 @@ import {
   mergeFormationIntervals,
 } from '../sdk/data/helpers/formations-helpers';
 
+/**
+ * A coloured tube for each formation along a wellbore, for `WellboreFormationColumn`. Reads the
+ * formations and `position-logs`.
+ *
+ * @group Generators
+ */
 export async function generateWellboreFormationColumnGeometries(
   this: ReadonlyStore,
   wellboreId: string,

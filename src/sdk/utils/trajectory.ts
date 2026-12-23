@@ -43,6 +43,11 @@ export interface Trajectory {
   getPositionAtDepth: (md: number, clamped?: boolean) => number | null;
 }
 
+/**
+ * A wellbore's path in the horizontal plane; null where there is none.
+ *
+ * @group Utils
+ */
 export type ProjectedTrajectory = {
   positions: Vec2[];
   length: number;

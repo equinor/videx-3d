@@ -638,7 +638,7 @@ export type SurfaceStackOptions = {
    * kept at its grid height along the rings and the layer at its own on the nodes,
    * and on the grid's side of the level everywhere (`StackOwnSampleOptions.levels`).
    * A sea bed's coastline, so the cap meets a flat sea lid exactly where the grid
-   * puts the shore rather than within `maxError` of it (`documents/zones.md` §6).
+   * puts the shore rather than within `maxError` of it (`documents/working/zones.md` §6).
    */
   levelLines?: {
     layer: number;
@@ -654,7 +654,7 @@ export type SurfaceStackOptions = {
   coverageCrossings?: (Uint32Array | undefined)[];
   /**
    * Hooks to hand the build on WHILE it runs: what the layers share once, then
-   * each cap as soon as it is built (see `documents/zone-stack/streaming.md`).
+   * each cap as soon as it is built (see `documents/working/zone-stack/streaming.md`).
    */
   stream?: SurfaceStackStream;
   /**

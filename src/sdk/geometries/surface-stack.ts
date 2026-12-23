@@ -241,7 +241,7 @@ export type StackTessellation = {
    *
    * ⚠️ Containment, NOT a partition — two zones whose footprints overlap both
    * contain the triangles in the overlap, which is the truth. Which of them draws
-   * there is decided before the build (`documents/zones.md` §10.1.9); this only
+   * there is decided before the build (`documents/working/zones.md` §10.1.9); this only
    * reports where the other one reaches. Exact rather than approximate because a
    * cut is CONSTRAINED, so no triangle straddles it.
    */
@@ -920,7 +920,7 @@ export function previewStackCandidates(
  * This replaced `trimPolygonToCoverage`, which used the same tally to cut the
  * outline back to the data. Coverage is a per-LAYER property and the outline is
  * the user's crop; conflating them made one layer's survey edge silently reshape
- * the whole zone (`documents/zones.md` §10.1.8).
+ * the whole zone (`documents/working/zones.md` §10.1.8).
  *
  * @param reference the common domain from {@link buildStackReference}
  * @param polygon the requested outline (scene XZ)

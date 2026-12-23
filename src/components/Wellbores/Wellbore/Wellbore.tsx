@@ -18,13 +18,23 @@ import {
  * @expand
  */
 export type WellboreProps = {
+  /** The wellbore's id in the store. */
   id: string;
+  /**
+   * The depth to draw it from: measured depth below mean sea level, in metres. Default its top.
+   */
   fromMsl?: number;
+  /** How finely its parts follow the path, in points per metre. Default 0.1. */
   segmentsPerMeter?: number;
+  /** Above 0, points are left out where the path is nearly straight. Default 0. */
   simplificationThreshold?: number;
+  /** Where its head is, in its parent's coordinates. Default the origin. */
   position?: Vec3;
+  /** Draw it. Default true. */
   visible?: boolean;
+  /** How far beside it still counts as a hit by the pointer, in pixels. Default 3. */
   emitterThreshold?: number;
+  /** Its parts: `Trajectory`, `Casings` and so on. */
   children?: ReactNode;
 } & PointerEvents;
 

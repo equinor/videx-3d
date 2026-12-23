@@ -1,4 +1,4 @@
-// A data tile's account (documents/tiles.md, "Debug"). Internal; its summary's type is exported
+// A data tile's account (documents/working/tiles.md, "Debug"). Internal; its summary's type is exported
 // (`DataTilePick`, in `GeoReliefStats`).
 // ⚠️ Free of React: a debugging aid, what `GeoRelief` logs for an Alt+click with `debug`.
 

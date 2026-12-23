@@ -15,10 +15,12 @@ import { Pass, type PassBuffers } from '../Pass';
 export class FXAAPass extends Pass {
   private resolver = new FxaaResolver();
 
+  /** Called with the buffer's size when it changes. */
   setSize(width: number, height: number) {
     this.resolver.setSize(width, height);
   }
 
+  /** Free what it holds on the GPU. It cannot be used after. */
   dispose() {
     this.resolver.dispose();
   }

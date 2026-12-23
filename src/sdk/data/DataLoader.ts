@@ -16,14 +16,23 @@ export type BatchQueueEntry = {
  * Loader Config
  */
 export type LoaderConfig = {
+  /** Everything is loaded at once by `init`, and is then what `all` returns. */
   preloaded?: boolean;
+  /** Gather single requests into one `batchLoad`. */
   batched?: boolean;
+  /** The most requests in a batch. Default 10. */
   batchSize?: number;
+  /** How long to wait for more, in milliseconds. Default 25. */
   batchMaxDelay?: number;
+  /** Load a record each time it is asked for, rather than keep it. */
   noCache?: boolean;
+  /** Changes a record as it is handed out: makes a copy of an array, say. */
   transform?: (record: any) => any;
+  /** Loads every record. */
   init?: <T>(...args: any[]) => Promise<[KeyType, T][]>;
+  /** Loads one record. */
   load?: <T>(id: KeyType, args?: any) => Promise<T | null>;
+  /** Loads several records, from an array of their keys. */
   batchLoad?: <T>(...args: any[]) => Promise<[KeyType, T][]>;
 };
 
@@ -42,8 +51,11 @@ export type LoaderConfig = {
  * - promise sharing of multiple requests for the same data record
  */
 export class DataLoader {
+  /** The store it belongs to. */
   store: Store;
+  /** Its options. */
   config: LoaderConfig;
+  /** The records it keeps. */
   cached: Map<KeyType, unknown> = new Map();
 
   private _activeLoaders: Record<string, Promise<any>> = {};
@@ -66,6 +78,7 @@ export class DataLoader {
     this._flushScheduled = null;
   }
 
+  /** Load every record, with `config.init`. Returns whether it went well. */
   async init(...args: any[]) {
     if (this.config.init) {
       try {
@@ -82,6 +95,7 @@ export class DataLoader {
     return false;
   }
 
+  /** Every record. Only for a `preloaded` data set. */
   async all<T>(): Promise<T[] | null> {
     if (this.config.preloaded) {
       if (this.config.transform) {
@@ -172,6 +186,7 @@ export class DataLoader {
     }
   }
 
+  /** A record, loaded the first time it is asked for. */
   async get<T>(key: KeyType, args?: any): Promise<T | null> {
     if (this.cached.has(key)) {
       if (this.config.transform) {
@@ -221,10 +236,12 @@ export class DataLoader {
     return null;
   }
 
+  /** Keep a record. */
   set<T>(key: KeyType, value: T): void {
     this.cached.set(key, value);
   }
 
+  /** Forget every record. */
   clear(): void {
     this.cached.clear();
   }

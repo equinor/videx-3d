@@ -27,6 +27,11 @@ export type CompanionTask<
 };
 
 // Any task, whatever it takes and gives.
+/**
+ * A task of any kind.
+ *
+ * @group Companion
+ */
 export type AnyCompanionTask = CompanionTask<any, any, any, any>;
 
 /**
@@ -174,7 +179,9 @@ export function createCompanionHost(
 
 /** Where a companion's host listens and answers: a worker's global scope, or a port. */
 export type CompanionScope = {
+  /** Send a message to the main thread. */
   postMessage: (message: unknown, transfer: Transferable[]) => void;
+  /** Listen for messages from it. */
   addEventListener: (
     type: 'message',
     listener: (event: MessageEvent) => void,
@@ -182,9 +189,9 @@ export type CompanionScope = {
 };
 
 /**
- * Make this worker a companion running `tasks`: call it in the host's worker file (see
- * documents/companion.md), with the library's own (`LIBRARY_COMPANION_TASKS`) and any of the
- * host's.
+ * Make this worker a companion running `tasks`: call it in the host's worker file (see [The
+ * companion worker](/videx-3d/docs/documents/companion.html)), with the library's own
+ * (`LIBRARY_COMPANION_TASKS`) and any of the host's.
  *
  * @group Companion
  */

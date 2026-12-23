@@ -8,6 +8,11 @@ import {
 } from 'three';
 import { crossVec3, normalizeVec3, rotateVec3, subVec3, Vec3 } from '../../sdk';
 
+/**
+ * The direction a triangle faces.
+ *
+ * @group Utils
+ */
 export function triangleNormal(p0: Vec3, p1: Vec3, p2: Vec3) {
   const a = subVec3(p0, p1);
   const b = subVec3(p0, p2);

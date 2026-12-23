@@ -1,16 +1,34 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 
+/**
+ * A vertex attribute as plain numbers.
+ *
+ * @group Geometries
+ */
 export type GeometryAttribute = {
+  /** The numbers. */
   array: number[];
+  /** How many belong to a vertex. */
   itemSize: number;
+  /** The typed array it becomes, such as `'Float32Array'`. */
   type: string;
 };
 
+/**
+ * A mesh as plain numbers.
+ *
+ * @group Geometries
+ */
 export type GeometryData = {
+  /** x, y and z of each vertex. */
   positions: number[];
+  /** Three for each triangle. */
   indices: number[];
+  /** How many vertices. */
   vertexCount: number;
+  /** How many indices. */
   indexCount: number;
+  /** The other attributes, by name. */
   attributes: Record<string, GeometryAttribute>;
 };
 
@@ -37,6 +55,12 @@ function getTypedArrayFromBuffer(buffer: number[], type: string) {
   }
 }
 
+/**
+ * Join meshes into one, with a group for each if asked for. They must have the same attributes.
+ * Null for none.
+ *
+ * @group Geometries
+ */
 export function mergeGeometries(geometries: GeometryData[], useGroups = false) {
   if (!geometries.length) return null;
 
@@ -101,6 +125,11 @@ export function mergeGeometries(geometries: GeometryData[], useGroups = false) {
   return { geometry: mergedGeometry, groups };
 }
 
+/**
+ * Join meshes into one three.js geometry, with a group for each if asked for. Null for none.
+ *
+ * @group Geometries
+ */
 export function toBufferGeometry(
   geometries: GeometryData[],
   useGroups = false,

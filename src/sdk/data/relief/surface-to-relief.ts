@@ -15,7 +15,9 @@ export type SurfaceToReliefOptions = {
   id?: string;
   /** Default the surface's */
   name?: string;
+  /** A description to show for it. */
   description?: string;
+  /** The credit the source asks for. */
   attribution?: string;
   /**
    * The map the surface's grid is laid out in: a proj4 definition, or a name proj4

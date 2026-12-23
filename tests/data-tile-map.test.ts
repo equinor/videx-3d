@@ -1,4 +1,4 @@
-// A minimap beside the main view, on the same store (documents/tiles-redesign.md, "Tiles as a
+// A minimap beside the main view, on the same store (documents/working/tiles-redesign.md, "Tiles as a
 // service"): the contracts' session (relief-session) with a minimap following the camera
 // (`TopDownTileSelection`, as `GeoMap` draws from the World's data tiles) against the same
 // session without one. The tiles only the map draws are built with their relief alone, in a

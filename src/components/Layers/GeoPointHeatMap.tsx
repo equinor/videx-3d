@@ -63,7 +63,7 @@ export type GeoPointHeatMapProps = GeoTileLayerOptions &
  * Its tiles are made by the `geoValuePoints` generator where one is registered
  * (`generateGeoValuePoints`), else on the main thread, from the points within reach of each
  * (`GeoValuePointIndex`). With `contours`, lines over the values, and their labels (see
- * `GeoValueContours`). See `documents/heat-maps.md`.
+ * `GeoValueContours`). See [Heat maps](/videx-3d/docs/documents/heat-maps.html).
  *
  * @example
  * <World frame={frame}>

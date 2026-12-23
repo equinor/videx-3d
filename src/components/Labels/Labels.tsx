@@ -53,6 +53,7 @@ export function useLabelGroup(): LabelGroup {
  * @expand
  */
 export type LabelsProps = {
+  /** Its layers (`LabelLayer`). */
   children?: ReactNode;
   /** pixels kept between labels on screen. Default 1 */
   margin?: number;

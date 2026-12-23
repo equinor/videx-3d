@@ -11,7 +11,9 @@ import type { SceneryReliefTileOccupants } from '../Scenery/scenery-relief-tiles
  * drawn (a stage's occupant, say): told it as a `HeightFieldClip`, and null once there is none.
  */
 export type WorldReliefGroundRequest = {
+  /** The region, in world X/Z: `[minX, minZ, maxX, maxZ]`. */
   bounds: [number, number, number, number];
+  /** Called with the ground, or null while there is none. */
   onGround: (clip: HeightFieldClip | null) => void;
 };
 

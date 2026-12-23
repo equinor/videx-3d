@@ -6,6 +6,12 @@ import {
   WellboreHeader,
 } from '../sdk';
 
+/**
+ * The name of a wellbore, and where to write it, for `WellboreLabel`. Reads `wellbore-headers`
+ * and `position-logs`.
+ *
+ * @group Generators
+ */
 export async function generateWellboreLabel(
   this: ReadonlyStore,
   id: string,

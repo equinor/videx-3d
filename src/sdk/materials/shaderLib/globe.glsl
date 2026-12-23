@@ -2,7 +2,7 @@
 // uniforms. A sphere fixed in the scene whose cap over a disc is cut flat by the sea's level
 // plane, its centre just far enough below for the plane to meet the sphere on the disc's
 // edge; off (uGlobe.w 0), the level plane everywhere. In 32-bit floats: about the disc's
-// centre, in forms that subtract no near-equal numbers (see documents/world.md, step 2).
+// centre, in forms that subtract no near-equal numbers (see documents/working/world.md, step 2).
 // Angles that become places by atanPrecise: the GPU's own atan and asin are off by tens of
 // metres to hundreds on the Earth (precise-angles.glsl).
 #include ./precise-angles.glsl

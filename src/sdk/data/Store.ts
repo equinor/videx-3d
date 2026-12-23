@@ -1,3 +1,8 @@
+/**
+ * What a record in a store is found by.
+ *
+ * @group Data
+ */
 export type KeyType = string | number;
 
 /**
@@ -20,12 +25,19 @@ export type KeyType = string | number;
  */
 export interface Store {
   // get a single record by key from a data set
+  /**
+   * One record of a data set, by its key; null for none. Some data sets take arguments, such as
+   * the part of a grid that is wanted.
+   */
   get: <T>(dataType: string, key: KeyType, args?: any) => Promise<T | null>;
   // add a single record to a data set with the specified key
+  /** Keep a record. Returns whether it was. */
   set: <T>(dataType: string, key: KeyType, value: T) => Promise<boolean>;
   // get all records from a data set
+  /** Every record of a data set; null if it has none, or does not list them. */
   all: <T>(dataType: string) => Promise<T[] | null>;
   // get records matching the query partial object from a data set
+  /** The records of a data set that match. */
   query: <T>(dataType: string, query: Partial<T>) => Promise<T[]>;
 }
 

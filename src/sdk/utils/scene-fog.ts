@@ -16,6 +16,7 @@ export const SCENE_FOG_PRIORITY = {
  * wants any. The fog draws the highest priority claim wanting one.
  */
 export type SceneFogClaim = {
+  /** Which claim is used where there are several: the highest. */
   readonly priority: number;
   /**
    * Fog toward `color`, from `near` to `far` from the camera, along its view (three's linear

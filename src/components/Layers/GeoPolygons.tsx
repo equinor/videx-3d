@@ -55,16 +55,15 @@ const DEFAULT_STYLE: GeoPolygonStyle = {};
  * own. A {@link GeoTileLayer}: placed on the globe by their latitudes and longitudes, no relief
  * needed. {@link GeoJsonLayer} draws them with lines and points.
  *
- * Worked out per pixel from their edges (documents/layers.md, "Vector layers"): per
- * geographic square, the edges over it in a grid of cells (`buildVectorCells`), built by the
- * `vectorCells` generator where one is registered (`generateVectorCells`), else on the main
- * thread. Edges stay sharp at any zoom and angle, outlines keep their width in pixels (astride
- * the edge by default, `strokeAlign`), patterns their spacing (within a factor of two) and their
- * place on the map. Draped, on the relief's own squares, a draw each
- * (`GeoTileLayerSource.perSquare`): the tile choice's options (`texelPixels`, `fallbackPixels`,
- * `transition`) are not used; a square still building is drawn from its nearest ancestor built.
- * Flat, on tiles of its own about 512 pixels across (`texelPixels` 8 by default: 8 pixels a
- * texel of their 64).
+ * Worked out per pixel from their edges: per geographic square, the edges over it in a grid of
+ * cells (`buildVectorCells`), built by the `vectorCells` generator where one is registered
+ * (`generateVectorCells`), else on the main thread. Edges stay sharp at any zoom and angle,
+ * outlines keep their width in pixels (astride the edge by default, `strokeAlign`), patterns
+ * their spacing (within a factor of two) and their place on the map. Draped, on the relief's own
+ * squares, a draw each (`GeoTileLayerSource.perSquare`): the tile choice's options
+ * (`texelPixels`, `fallbackPixels`, `transition`) are not used; a square still building is drawn
+ * from its nearest ancestor built. Flat, on tiles of its own about 512 pixels across
+ * (`texelPixels` 8 by default: 8 pixels a texel of their 64).
  *
  * By default (`water` 'clear') drawn on top of the see-through objects, after them (on
  * `LAYERS.OVERLAY` with an `OITRenderPass`), tested against what is opaque: what stands in
@@ -75,7 +74,7 @@ const DEFAULT_STYLE: GeoPolygonStyle = {};
  * drawn on top there, its `index` the events' `instanceIndex`; `highlight` shows one (see
  * `GeoFeatureInteraction`).
  *
- * See `documents/layers.md`.
+ * See [Geographic layers](/videx-3d/docs/documents/layers.html).
  *
  * @example
  * <World frame={frame}>

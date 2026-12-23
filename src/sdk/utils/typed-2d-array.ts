@@ -16,14 +16,34 @@ export type TypedArrayArrayType =
   | Uint16Array
   | Uint32Array;
 
+/**
+ * An array to write a result in.
+ *
+ * @group Utils
+ */
 export type TypedArrayOutputArray = TypedArrayArrayType | undefined;
 
+/**
+ * Values to write.
+ *
+ * @group Utils
+ */
 export type TypedArrayInputArray = number[];
 
+/**
+ * Turns the value of a cell into another.
+ *
+ * @group Utils
+ */
 export type TypedArrayMapFunction = (
   input: number | TypedArrayArrayType,
 ) => number | TypedArrayArrayType;
 
+/**
+ * A value between the four corners of a cell, `a` to `d`, at `t1` across and `t2` down.
+ *
+ * @group Utils
+ */
 export type InterpolationFunction = (
   a: number,
   b: number,
@@ -33,10 +53,20 @@ export type InterpolationFunction = (
   t2: number,
 ) => number;
 
+/**
+ * A flat typed array read and written as a grid, with one or more numbers for each cell
+ * (`stride`). Columns and rows may have decimals: the value is then interpolated.
+ *
+ * @group Utils
+ */
 export class Typed2DArray {
+  /** The numbers, row by row. */
   data: TypedArrayArrayType;
+  /** Columns. */
   columns: number;
+  /** Rows. */
   rows: number;
+  /** Numbers for each cell. */
   stride: number;
   private _rowLength: number;
   private _lerpFn: InterpolationFunction[] = [];
@@ -170,23 +200,23 @@ export class Typed2DArray {
   //   return array;
   // }
 
-  // alias for columns
+  /** The same as `columns`. */
   get width() {
     return this.columns;
   }
-  // alias for rows
+  /** The same as `rows`. */
   get height() {
     return this.rows;
   }
 
-  // get the array index to the first component from the provided column and row indices
+  /** Where in `data` a cell begins. Throws outside the grid. */
   index(col: number, row: number): number {
     if (col < 0 || row < 0 || col >= this.columns || row >= this.rows)
       throw Error('Index out of bounds!');
     return row * this._rowLength + col * this.stride;
   }
 
-  // get the column and row at the beginning of the item according to stride from an index into the data array
+  /** The column and row of a place in `data`; undefined outside it. */
   positionOf(index: number) {
     if (index < 0 || index > this.data.length) return undefined;
     const offset = index % this.stride;
@@ -195,13 +225,13 @@ export class Typed2DArray {
     return { row, col };
   }
 
-  // allow you to set a custom interpolation function per component, which are used when interpolating values
+  /** How values are interpolated: one function for each number of a cell, or one for all. */
   setInterpolator(...interpolatorFunction: InterpolationFunction[]) {
     this._lerpFn = interpolatorFunction;
     return this;
   }
 
-  // get the configured interpolation function for the given component index
+  /** How a number of a cell is interpolated. */
   getInterpolator(component: number) {
     if (this._lerpFn.length > 0) {
       return this._lerpFn[Math.min(component, this._lerpFn.length - 1)];
@@ -209,7 +239,7 @@ export class Typed2DArray {
     return Typed2DArray.linearInterp;
   }
 
-  // convenience function for reading an entire column
+  /** A whole column. */
   col(col: number, out: TypedArrayOutputArray) {
     return this.readBlock(
       Math.floor(col),
@@ -222,7 +252,7 @@ export class Typed2DArray {
     );
   }
 
-  // convenience function for reading an entire row
+  /** A whole row. */
   row(row: number, out: TypedArrayOutputArray) {
     const from = this.index(0, Math.floor(row));
 
@@ -235,7 +265,7 @@ export class Typed2DArray {
     return this.data.subarray(from, from + this._rowLength);
   }
 
-  // set a single value into the provided column and row
+  /** Set the numbers of a cell. */
   setValue(col: number, row: number, ...value: TypedArrayInputArray) {
     const i = this.index(col, row);
 
@@ -245,7 +275,7 @@ export class Typed2DArray {
     return this;
   }
 
-  // read all the values within the provided block dimension
+  /** A part of the grid, stretched to another number of columns and rows if given. */
   readBlock(
     fromCol: number,
     fromRow: number,
@@ -293,7 +323,7 @@ export class Typed2DArray {
     return out;
   }
 
-  // upscale grid using the current interpolation method
+  /** Give the grid more columns and rows, interpolated. */
   upscale(newColumns: number, newRows: number) {
     if (newColumns < this.columns || newRows < this.rows)
       throw Error(
@@ -316,7 +346,7 @@ export class Typed2DArray {
     return this;
   }
 
-  // write values into a given block dimension
+  /** Write a part of the grid. */
   writeBlock(
     fromCol: number,
     fromRow: number,
@@ -347,7 +377,7 @@ export class Typed2DArray {
     return this;
   }
 
-  // fills the block with a single value
+  /** Fill a part of the grid with a value, or with what a function gives for each cell. */
   fillBlock(
     fromCol: number,
     fromRow: number,
@@ -395,7 +425,7 @@ export class Typed2DArray {
     return this;
   }
 
-  // get the value corresponding to the specified index according to stride
+  /** The value of the cell a place in `data` belongs to. */
   valueOf(index: number, out?: TypedArrayOutputArray) {
     const { stride, data: d } = this;
     if (stride > 1) {
@@ -409,8 +439,7 @@ export class Typed2DArray {
     return d[index];
   }
 
-  // get the calue at the requested column and row, which may be given as fractions, which in case
-  // bilinear filtering will be applied to interpolate values (for each component) in between columns and rows
+  /** The value at a column and row, interpolated if they have decimals. */
   valueAt(col: number, row: number, out?: TypedArrayOutputArray) {
     const { columns, rows, stride, data: d } = this;
 
@@ -457,7 +486,7 @@ export class Typed2DArray {
     return d[i];
   }
 
-  // swap all values from one row with all values from another row
+  /** Swap two rows. */
   swapRows(r1: number, r2: number, temp: TypedArrayArrayType) {
     temp = temp || this.arrayConstructor(this._rowLength);
     this.row(r1, temp);
@@ -470,7 +499,7 @@ export class Typed2DArray {
     return this;
   }
 
-  // invert all rows (top-bottom to bottom-top)
+  /** Turn the grid upside down. */
   invertRows() {
     const rowsToFlip = Math.floor(this.rows / 2);
     const temp = this.arrayConstructor(this._rowLength);
@@ -480,6 +509,7 @@ export class Typed2DArray {
     return this;
   }
 
+  /** Copy the grid, or a part of it, into another array. */
   copyInto(
     target: TypedArrayArrayType,
     fromCol = 0,
@@ -503,7 +533,7 @@ export class Typed2DArray {
     return this;
   }
 
-  // return a multi-dimensional javascript array of the data (main purpose for debugging)
+  /** The grid as ordinary arrays. */
   toJsArray() {
     const arr = new Array(this.rows);
 

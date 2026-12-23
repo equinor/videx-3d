@@ -28,7 +28,7 @@ import { SceneryStage } from './SceneryStage';
 import { ScenerySubsurface } from './ScenerySubsurface';
 import type { SceneryStageBounds } from './scenery-stage';
 
-// See documents/scenery.md, the subsurface.
+// See documents/working/scenery.md, the subsurface.
 
 // The field's water depth: the sea's seabed, the subsurface's lid.
 const DEPTH = storyArgs.waterDepth;

@@ -48,7 +48,7 @@ import { registerVidex3d } from './videx3d';
  *
  * Every result carries the {@link BenchConditions} it was measured under: compare only results
  * whose conditions match. ⚠️ One GPU timer at a time: no other profiler open meanwhile.
- * documents/clouds.md, "Measuring".
+ * documents/working/clouds.md, "Measuring".
  */
 export type CloudBench = {
   conditions: () => BenchConditions;

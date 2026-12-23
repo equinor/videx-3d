@@ -9,7 +9,9 @@ import { GlyphsContext, GlyphsContextProps } from './GlyphsContext';
  * @expand
  */
 export type GlyphsProviderProps = {
+  /** Where the font's image is: a multi-channel distance field (MSDF) atlas. */
   fontAtlasUrl: string;
+  /** Where the JSON that describes the atlas is. */
   fontConfigUrl: string;
 };
 

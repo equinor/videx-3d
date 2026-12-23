@@ -26,14 +26,23 @@ import {
  * @expand
  */
 export type WellboreFormationColumnProps = CommonComponentProps & {
+  /** The stratigraphic column to take the units from. */
   stratColumnId: string;
+  /** Draw only the units with these names. */
   units?: string[];
+  /** Draw only the units of these types. */
   unitTypes?: string[];
+  /** Draw the inside of the tube, so that the wellbore in it shows. Default true. */
   inverted?: boolean;
+  /** How solid it is, 0 to 1. Default 1. */
   opacity?: number;
+  /** The number of sides. Default 16. */
   radialSegments?: number;
+  /** Added to `formationWidth` for the tube's radius, in metres. Default 0.5. */
   startRadius?: number;
+  /** Added to `startRadius` for the tube's radius, in metres. Default 1. */
   formationWidth?: number;
+  /** Which requests to the generators go first when they are busy: the higher ones. Default 0. */
   priority?: number;
 };
 

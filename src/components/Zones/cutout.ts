@@ -52,25 +52,32 @@ export type WellboreCutoutOptions = Omit<WellboreOutlineOptions, 'shapeFn'> & {
 };
 
 /**
- * A pluggable source for a zone's cut boundary. Either an explicit polygon, or a
- * set of wellbores whose trajectories are turned into a boundary (see the SDK
- * `createWellboreOutline` pipeline). Mirrors the design in `documents/zones.md`
- * §4.1.
+ * A pluggable source for a zone's cut boundary. Either an explicit polygon, or a set of
+ * wellbores whose trajectories are turned into a boundary (see the SDK `createWellboreOutline`
+ * pipeline). See [Zones](/videx-3d/docs/documents/zones.html).
  *
  * @group Components
  */
 export type PolygonCutoutSource = {
+  /** A polygon. */
   kind: 'polygon';
+  /** The outline, in scene X/Z. */
   polygon: PlanarPolygonGeometry;
 };
 
 /** A wellbore-derived cut source (see {@link CutoutSource}). */
 export type WellboreCutoutSource = {
+  /** A set of wellbores. */
   kind: 'wellbores';
+  /** Their ids. */
   wellbores: string[];
+  /** How the outline is drawn around them. */
   options?: WellboreCutoutOptions;
 };
 
+/**
+ * What a zone's outline is made from: a polygon, or a set of wellbores.
+ */
 export type CutoutSource = PolygonCutoutSource | WellboreCutoutSource;
 
 /**
@@ -83,8 +90,11 @@ export type CutoutSource = PolygonCutoutSource | WellboreCutoutSource;
  * @group Components
  */
 export type WellboreCutoutOverride = {
+  /** A set of wellbores. */
   kind: 'wellbores';
+  /** Their ids. Default the stack's. */
   wellbores?: string[];
+  /** Options to change from the stack's. */
   options?: WellboreCutoutOptions;
 };
 

@@ -1,5 +1,10 @@
 import { Object3D, Scene } from 'three';
 
+/**
+ * The first object in a scene with a value in its `userData`; null for none.
+ *
+ * @group Utils
+ */
 export function getObjectByCustomProperty(
   propName: string,
   value: any,

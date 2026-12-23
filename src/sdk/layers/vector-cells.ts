@@ -23,6 +23,11 @@ export const VECTOR_CELLS_MAX_GRID = 32;
  * (`GEO_VECTOR_MAX_ENTRIES`, `GEO_VECTOR_MAX_EDGES`, geo-vector-sample.glsl), kept alike.
  */
 export const VECTOR_CELLS_MAX_ENTRIES = 32;
+/**
+ * The most edges listed in one cell of a vector tile.
+ *
+ * @group Layers
+ */
 export const VECTOR_CELLS_MAX_EDGES = 256;
 
 /**

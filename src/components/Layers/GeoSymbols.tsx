@@ -149,7 +149,7 @@ function createGeoSymbolMaterial(
  * and from any angle. Its own material is seen through the sea as the seabed is (`water`).
  * For their names, a `GeoLabels`.
  *
- * See `documents/layers.md`.
+ * See [Geographic layers](/videx-3d/docs/documents/layers.html).
  *
  * @example
  * <GeoSymbols data={facilities} style={f => ({ color: 'yellow', size: 80 })} minPixels={8} />

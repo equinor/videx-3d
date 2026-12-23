@@ -5,12 +5,10 @@ import { Vec2 } from '../types/common';
  * A rock/sediment "type" a surface can be drawn with, adding subtle procedural surface
  * relief up close.
  *
- * ⭐ The library ships the presets but never ASSIGNS one — which surface is sand
- * and which is shale is company-specific knowledge, exactly like colour (see the
- * "colour is config" rule in `documents/zones.md`). The host maps its own
- * classification onto these names; the generated `SedimentClass` in
- * `surface-column.ts` uses the same vocabulary so a generated scenario can be
- * mapped straight through.
+ * ⭐ The library ships the presets but never ASSIGNS one — which surface is sand and which is
+ * shale is company-specific knowledge, exactly like colour. The host maps its own classification
+ * onto these names; the generated `SedimentClass` in `surface-column.ts` uses the same
+ * vocabulary so a generated scenario can be mapped straight through.
  *
  * `seabed` is the odd one out: it is not a sediment class but the sand-dune relief
  * the `Water` sea bed draws, for a surface that IS a sea bed.

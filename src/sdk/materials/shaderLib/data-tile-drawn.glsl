@@ -1,4 +1,4 @@
-// Points on what a data tile selection draws (DataTileDrawnPoints, documents/tiles-redesign.md,
+// Points on what a data tile selection draws (DataTileDrawnPoints, documents/working/tiles-redesign.md,
 // "Tiles as a service"): a point's height on the triangle drawn over it, its vertices placed as
 // the relief's vertex shader places them (data-tile-mesh-vertex.glsl) — blended toward the
 // coarser mesh by their distance, and from where a swap starts them — and met by the point's

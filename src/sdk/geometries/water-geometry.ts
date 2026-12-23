@@ -60,7 +60,7 @@ export type WaterBoxOptions = WaterGeometryOptions & {
    */
   waterDepth?: number;
   /**
-   * Sea-bed depth variation in meters (±) around {@link waterDepth}. With the
+   * Sea-bed depth variation in meters (±) around `waterDepth`. With the
    * defaults the bed varies between 100 m and 200 m. Default 50.
    */
   depthVariation?: number;
@@ -341,7 +341,7 @@ export type WaterEllipseOptions = Omit<
    */
   waterDepth?: number;
   /**
-   * Sea-bed depth variation in meters (±) around {@link waterDepth}. With the
+   * Sea-bed depth variation in meters (±) around `waterDepth`. With the
    * defaults the bed varies between 100 m and 200 m. Default 50.
    */
   depthVariation?: number;
@@ -743,7 +743,7 @@ export function createWaterBoxFromSurface(
 export type WaterBoxFromPolygonOptions = {
   /** Mean water depth in meters (bed sits at `y = -waterDepth` on average). Default 150. */
   waterDepth?: number;
-  /** Sea-bed depth variation in meters (±) around {@link waterDepth}. Default 50. */
+  /** Sea-bed depth variation in meters (±) around `waterDepth`. Default 50. */
   depthVariation?: number;
   /** Seed for the procedural sea-bed variation. Default 0. */
   seed?: number;

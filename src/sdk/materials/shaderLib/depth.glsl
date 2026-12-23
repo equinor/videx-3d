@@ -1,5 +1,5 @@
 // The depth buffer as three sets it up, for shaders that place, write or read depth
-// themselves (see documents/architecture.md, "Depth buffers"):
+// themselves (see documents/working/depth-buffers.md):
 // - linear: near at 0, far at 1, clip z from -w to w;
 // - logarithmic (USE_LOGARITHMIC_DEPTH_BUFFER): written per fragment, log2 of 1 + w
 //   (logdepthbuf_fragment); clipped as linear;

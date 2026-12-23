@@ -344,7 +344,12 @@ export const colorRamps = colorRampInterpolators.map(interp =>
  *
  * @group Utils
  */
-export type ColorRampStop = { at: number; color: ColorRepresentation };
+export type ColorRampStop = {
+  /** Where along the ramp: 0 to 1. */
+  at: number;
+  /** The colour there. */
+  color: ColorRepresentation;
+};
 
 /**
  * A colour ramp: colours along a line, for mapping values to colours. Registered

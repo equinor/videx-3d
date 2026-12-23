@@ -78,7 +78,7 @@ import type { SceneryStageBounds } from '../scenery-stage';
 import { useLevelHorizon, type LevelHorizonMode } from '../useLevelHorizon';
 
 // The relief drawn from tiles, to debug their choice, their levels of detail, their seams and the
-// overview past them (documents/tiles.md). The demo reliefs are made on demand by
+// overview past them (documents/working/tiles.md). The demo reliefs are made on demand by
 // `npm run generate-relief`.
 
 const LEVEL = 0;
@@ -469,7 +469,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
  * the relief's tiles: the demo pipelines, facilities and discoveries on it, and a minimap. Under
  * Camera, turn off the keys'
  * navigation turning the camera's up to the globe's as it moves (`followUp`), or level the
- * horizon (`levelHorizon`). Documented in documents/tiles.md.
+ * horizon (`levelHorizon`). Documented in documents/working/tiles.md.
  */
 const meta = {
   title: 'Debug/Scenery/Relief tiles',

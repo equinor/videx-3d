@@ -760,6 +760,7 @@ export class OITRenderPass extends Pass {
     return material;
   }
 
+  /** Called with the buffer's size when it changes. */
   setSize(width: number, height: number) {
     this.width = Math.max(1, Math.floor(width));
     this.height = Math.max(1, Math.floor(height));
@@ -776,6 +777,7 @@ export class OITRenderPass extends Pass {
     this.fxaa?.setSize(this.width, this.height);
   }
 
+  /** Free what it holds on the GPU. It cannot be used after. */
   dispose() {
     // Release the borrowed shared depth texture first. Three's
     // deallocateRenderTarget disposes a target's depthTexture, so disposing the

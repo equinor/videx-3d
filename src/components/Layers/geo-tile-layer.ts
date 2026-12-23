@@ -78,6 +78,7 @@ export type GeoTileFormat = {
  * @group Layers
  */
 export type GeoTileContent = {
+  /** The tile. */
   key: number;
   /** the texels, of the layer's format; empty when nothing is drawn on it. May stop short of a whole tile: what is left out is never read */
   data: Uint8Array | Uint16Array | Float32Array;

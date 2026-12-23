@@ -34,14 +34,25 @@ import {
  */
 export type WellboreSeismicSectionProps = CommonComponentProps &
   PointerEvents & {
+    /** The wellbore's id in the store. */
     id: string;
+    /** How solid it is, 0 to 1. Default 1. */
     opacity?: number;
+    /** Metres between the columns of the seismic. Default 3. */
     stepSize?: number;
+    /** The least it is long, in metres. Default 0. */
     minSize?: number;
+    /** How far it runs on past the end of the wellbore, in metres. Default 0. */
     extension?: number;
+    /** Widens (above 0) or narrows (below 0) the range of values the colours span. Default 0. */
     rangeOffset?: number;
+    /** The colour ramp: its place in `builtInColorRamps`. Default 6, `'seismic'`. */
     colorRampIndex?: number;
+    /** The way it runs where the wellbore is vertical and shows none, in degrees. Default 0. */
     defaultExtensionAngle?: number;
+    /**
+     * Which requests to the generators go first when they are busy: the higher ones. Default 0.
+     */
     priority?: number;
   };
 

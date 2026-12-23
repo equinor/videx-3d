@@ -9,7 +9,7 @@ import {
 import { geoTileRegion } from '../tiles/geo-tile-keys';
 import { tileDepth } from '../tiles/tile-keys';
 
-// The relief's data tiles: one tile's relief and meshes (documents/tiles.md, "A data tile").
+// The relief's data tiles: one tile's relief and meshes (documents/working/tiles.md, "A data tile").
 // Internal; its types are exported, for the generators' answers (`generateDataTile`).
 
 /** Cells along a data tile's side its heights are read at, densely: its meshes' grid. */

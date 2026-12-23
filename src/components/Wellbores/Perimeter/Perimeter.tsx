@@ -31,11 +31,19 @@ import vertexShader from './shaders/vertex.glsl';
  */
 export type PerimeterProps = CommonComponentProps &
   CustomMaterialProps & {
+    /** Its colour. Default green. */
     color?: string | Color | number;
+    /** Its radius, in metres. */
     radius: number;
+    /** Where it begins: measured depth below mean sea level, in metres. */
     from: number;
+    /** Where it ends: measured depth below mean sea level, in metres. */
     to: number;
+    /** How solid it is, 0 to 1. Default 0.5. */
     opacity?: number;
+    /**
+     * Which requests to the generators go first when they are busy: the higher ones. Default 0.
+     */
     priority?: number;
   };
 

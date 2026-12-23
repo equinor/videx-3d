@@ -30,8 +30,8 @@ export type GeoGridLayerProps = GeoTileLayerOptions &
  * past that there is nothing finer to see. With `contours`, lines over the values, and their
  * labels (see `GeoValueContours`).
  *
- * Its tiles are made on the main thread as they are first drawn (64 texels a side: a fraction of
- * a millisecond each). See `documents/heat-maps.md`.
+ * Its tiles are made on the main thread as they are first drawn. See [Heat
+ * maps](/videx-3d/docs/documents/heat-maps.html).
  *
  * @example
  * <World frame={frame}>

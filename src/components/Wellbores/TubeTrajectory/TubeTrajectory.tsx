@@ -19,9 +19,15 @@ import {
  */
 export type TubeTrajectoryProps = CommonComponentProps &
   CustomMaterialProps & {
+    /** The tube's radius, in metres. */
     radius?: number;
+    /** The tube's colour. */
     color?: string;
+    /** The number of sides. */
     radialSegments?: number;
+    /**
+     * Which requests to the generators go first when they are busy: the higher ones. Default 0.
+     */
     priority?: number;
   };
 

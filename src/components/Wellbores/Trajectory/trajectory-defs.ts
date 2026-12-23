@@ -1,5 +1,10 @@
 import { Vec3 } from '../../../sdk';
 
+/**
+ * The name of the generator for `Trajectory`.
+ *
+ * @group Generators
+ */
 export const trajectory = 'trajectory';
 
 /**
@@ -18,10 +23,15 @@ export const trajectory = 'trajectory';
  * used as the datum for depth-marker bands.
  */
 export type TrajectorySegmentsType = {
+  /** The points along the path, for the shader. */
   attributesBuffer: Float32Array;
+  /** How many segments the full path has. */
   segments: number;
+  /** The path's length, in metres. */
   measuredLength: number;
+  /** The measured depth the path begins at, in metres. */
   measuredTop: number;
+  /** A sphere around the path. */
   boundingSphere: {
     center: Vec3;
     radius: number;
@@ -37,11 +47,19 @@ export type TrajectorySegmentsType = {
  * positions are always kept.
  */
 export type TrajectoryLevel = {
+  /** How far it may stray from the full path, in metres. */
   tolerance: number;
+  /** The points along it, for the shader. */
   attributesBuffer: Float32Array;
+  /** How many segments it has. */
   segments: number;
 };
 
+/**
+ * What the `trajectory` generator returns: the path, at several levels of detail.
+ *
+ * @group Generators
+ */
 export type TrajectoryGeneratorResponse = TrajectorySegmentsType | null;
 
 /**

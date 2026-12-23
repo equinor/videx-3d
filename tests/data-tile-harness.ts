@@ -1,4 +1,4 @@
-// The data tiles (documents/tiles-redesign.md) on a simulated clock: a session
+// The data tiles (documents/working/tiles-redesign.md) on a simulated clock: a session
 // (relief-session) over the demo reliefs, screen and globe (relief-demo-harness).
 // The frame (`DataTileFrame`, what to load) runs as on the companion, its answer taken the frame
 // after it was sent, one run out at a time; the store (`TileStore`) and the camera's selection

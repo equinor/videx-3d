@@ -9,8 +9,11 @@ import { UtmAreaContext, UtmAreaContextProps } from './UtmAreaContext';
  * @expand
  */
 export type Wgs84PositionProps = {
+  /** The longitude (WGS84, degrees east). */
   long: number;
+  /** The latitude (WGS84, degrees north). */
   lat: number;
+  /** Metres over the sea; negative below it. Default 0. */
   altitude?: number;
 };
 

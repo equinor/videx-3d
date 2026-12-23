@@ -140,7 +140,7 @@ const LAY_AGAIN = 0.5;
  * the relief's heights are; the rest of a new lay is made ready aside a few ms a frame (its
  * nodes found on the triangles drawn, their ground read) and drawn in place of the last at once.
  *
- * See `documents/layers.md`.
+ * See [Geographic layers](/videx-3d/docs/documents/layers.html).
  *
  * @example
  * <World frame={frame} boundary={boundary}>

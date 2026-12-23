@@ -21,6 +21,9 @@ export type ZoneDetailPreset = SurfaceDetailPreset;
  */
 export type ZoneDetail = SurfaceDetail;
 
+/**
+ * The names a zone layer's `detail` can have.
+ */
 export const ZONE_DETAIL_PRESET_NAMES = SURFACE_DETAIL_PRESET_NAMES;
 
 export const zoneDetailKey = surfaceDetailKey;

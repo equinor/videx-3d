@@ -11,12 +11,11 @@ export type WorldReliefHeightsTiles = Pick<
 >;
 
 /**
- * The heights of a `World`'s relief where its tiles are in: the data answer
- * (documents/tiles-redesign.md, "The answers"), for what reads the ground rather than meets it
- * as drawn — the sea's depth under what floats, labels lifted over land, symbols on the ground,
- * the camera's navigation. From the `World`'s relief store (`RELIEF_TILES`, a `GeoRelief`'s data
- * tiles). Null where no tile is in, and everywhere without a store (a `Scenery` outside a
- * `World`).
+ * The heights of a `World`'s relief where its tiles are in, for what reads the ground rather
+ * than meets it as drawn — the sea's depth under what floats, labels lifted over land, symbols
+ * on the ground, the camera's navigation. From the `World`'s relief store (`RELIEF_TILES`, a
+ * `GeoRelief`'s data tiles). Null where no tile is in, and everywhere without a store (a
+ * `Scenery` outside a `World`).
  */
 export class WorldReliefHeights {
   private readonly tiles: WorldReliefHeightsTiles | null;

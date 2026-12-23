@@ -12,8 +12,11 @@ import { ComputedRelief, functionRelief } from './function-relief';
  * @group Data
  */
 export type StackLayerToReliefOptions = {
+  /** The relief's id. */
   id: string;
+  /** A name to show for it. */
   name: string;
+  /** A description to show for it. */
   description?: string;
   /** the grid, in `frame.projection`'s map. `rotation` is ignored: the layer has none */
   grid: Omit<ReliefMeta['grid'], 'rotation'>;

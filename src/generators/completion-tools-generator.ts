@@ -72,6 +72,12 @@ function createGenericShape(
   return geometry;
 }
 
+/**
+ * The completion of a wellbore as one mesh, for `CompletionTools`. Reads `completion-tools` and
+ * `position-logs`.
+ *
+ * @group Generators
+ */
 export async function generateCompletionTools(
   this: ReadonlyStore,
   id: string,

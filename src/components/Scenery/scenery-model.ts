@@ -89,12 +89,11 @@ export type SceneryStars = {
 
 /**
  * How much a {@link SceneryCloudsProps}'s clouds spend for how they look (`CLOUDS_QUALITY`),
- * from `'low'` (a laptop's integrated GPU) to `'ultra'` (powerful GPUs). `'medium'` takes some
- * 5–6.5 ms a frame at 1920 × 1080 on a laptop's RTX A1000 as the camera moves about the clouds.
- * Low and medium read the clouds' shape once a step, high and ultra twice: a march program each,
- * compiled off the main thread as the quality switches to it, the clouds drawn as they were
- * meanwhile. Low and medium draw their shadows on the ground 512² texels, high and ultra 1024²,
- * as sharp from some 6.5 km up as 512² from 2 km.
+ * from `'low'` (a laptop's integrated GPU) to `'ultra'` (powerful GPUs). `'medium'` suits a
+ * laptop with a graphics card of its own. Low and medium read the clouds' shape once a step,
+ * high and ultra twice: a march program each, compiled off the main thread as the quality
+ * switches to it, the clouds drawn as they were meanwhile. Low and medium draw their shadows on
+ * the ground 512² texels, high and ultra 1024², as sharp from some 6.5 km up as 512² from 2 km.
  */
 export type SceneryCloudsQuality = 'low' | 'medium' | 'high' | 'ultra';
 
@@ -121,9 +120,9 @@ export type SceneryCloudsTemporal = 'off' | 'still' | 'moving';
 export type SceneryCloudsDebug = {
   view?: 'cost' | 'unlit' | 'map' | 'temporal';
   air?: boolean;
-  /** Being chosen (2026-11-09), then removed: a global weather's level looks as its place along its chain of types (true) or as the chain's first type. Default true */
+  /** a global weather's level looks as its place along its chain of types (true), or as the chain's first type. Default true */
   types?: boolean;
-  /** Being chosen, then removed: the low cloud's thickness sets how deep and dense a global weather's cloud is (true), or its type alone. Default true */
+  /** the low cloud's thickness sets how deep and dense a global weather's cloud is (true), or its type alone. Default true */
   thickness?: boolean;
 };
 
@@ -158,15 +157,15 @@ export type SceneryCloudLook = {
 };
 
 /**
- * 3D clouds over a {@link Scenery} (see `documents/clouds.md`): a local weather's layers, one at
- * each level (low, middle, high), or a global weather's weather systems over the whole Earth,
- * each level its type's rounded masses marched through on the globe, lit by the sun, or the
- * moon, where they lie, the levels over a cloud shading it, and drawn over the scene at the
- * depth of their front: marched again only as the view, the clock or the light change. Fixed to
- * the Earth, each level drifting with its wind, its clouds forming and fading on the weather's
- * clock. The scenery's bakes of the air and its sea's reflection take them in, the scene's light
- * is dimmed by the share of it they let through, and their shadows fall on the sea and the
- * relief.
+ * 3D clouds over a {@link Scenery} (see [Clouds](/videx-3d/docs/documents/clouds.html)): a local
+ * weather's layers, one at each level (low, middle, high), or a global weather's weather systems
+ * over the whole Earth, each level its type's rounded masses marched through on the globe, lit
+ * by the sun, or the moon, where they lie, the levels over a cloud shading it, and drawn over
+ * the scene at the depth of their front: marched again only as the view, the clock or the light
+ * change. Fixed to the Earth, each level drifting with its wind, its clouds forming and fading
+ * on the weather's clock. The scenery's bakes of the air and its sea's reflection take them in,
+ * the scene's light is dimmed by the share of it they let through, and their shadows fall on the
+ * sea and the relief.
  */
 export type SceneryCloudsProps = {
   /** false hides them, still compiled, so showing them again is instant. Default true */
@@ -218,10 +217,10 @@ export type SceneryCloudsProps = {
   /**
    * a local weather's clouds lit from light maps — for each level, how much of its cloud lies
    * toward the light from anywhere in it, drawn a few rows a frame and faded in — rather than
-   * marched toward the light from every point lit. A moving view or clock costs some 12–15 %
-   * less, for some 25 MB and about 1 ms a frame while a map is drawn anew: as the clouds form
-   * and fade and the sun moves, so under a fast clock (a timelapse) the light lags and the maps
-   * are drawn on and on. A global weather's are marched. Default false
+   * marched toward the light from every point lit. A moving view or clock then costs less, for
+   * some 25 MB and a little time each frame while a map is drawn anew: as the clouds form and
+   * fade and the sun moves, so under a fast clock (a timelapse) the light lags and the maps are
+   * drawn on and on. A global weather's are marched. Default false
    */
   lightMap?: boolean;
   /**
@@ -234,10 +233,10 @@ export type SceneryCloudsProps = {
   /**
    * their shadows on the sea and the relief: a map about the camera, drawn anew as the camera
    * moves on (some 1.2 times a second 1–2 km up), the light turns or the clouds form and fade
-   * (every frame under a fast clock). A drawing costs some 0.5 ms at the quality's 512² (`low`,
-   * `medium`) and 1.2–1.7 ms at 1024² (`high`, `ultra`) on an RTX A1000, about three times that on
-   * an integrated GPU; reading it, nothing measurable. Off, nothing is drawn or compiled for them,
-   * and the scene's light stays dimmed by the share they let through everywhere. Default true
+   * (every frame under a fast clock). A drawing costs some three times as much at the 1024² of
+   * `high` and `ultra` as at the 512² of `low` and `medium`; reading it costs next to nothing.
+   * Off, nothing is drawn or compiled for them, and the scene's light stays dimmed by the share
+   * they let through everywhere. Default true
    */
   shadows?: boolean;
 };
@@ -438,9 +437,9 @@ export const SCENERY_SUBSURFACE_FALLOFF_INDEX: Record<
 };
 
 /**
- * The water settings an endless sea shares with the `Water` component, under the same
- * names. The sun and the reflected sky come from the {@link Scenery}. Its waves shoal and
- * break, and its surf stands, by the depth of the scene's ground under it (`documents/scenery.md`).
+ * The water settings an endless sea shares with the `Water` component, under the same names. The
+ * sun and the reflected sky come from the {@link Scenery}. Its waves shoal and break, and its
+ * surf stands, by the depth of the scene's ground under it.
  */
 export type ScenerySeaWater = Omit<
   WaterSettings,
@@ -605,7 +604,9 @@ export function sceneryWaterDimming(depth: number, fogDensity: number) {
 
 /** A {@link ScenerySubsurfaceEnvironment} with its defaults filled in, as colours in the working space. */
 export type ScenerySubsurfaceColors = {
+  /** Straight up. */
   top: Color;
+  /** Straight down. */
   bottom: Color;
   /** the panels above the horizon, colour times intensity */
   above: Color;
@@ -664,6 +665,9 @@ export function scenerySubsurfaceLightPosition(
  */
 export const SCENERY_EARTH_RADIUS = EARTH_RADIUS;
 
+/**
+ * The defaults of a `Scenery` and its parts.
+ */
 export const sceneryDefaults = {
   sun: {
     azimuth: 200,

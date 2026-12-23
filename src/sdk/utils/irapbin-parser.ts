@@ -3,14 +3,23 @@
  * lies, its spacing and its rotation (degrees counter-clockwise about that node).
  */
 export type IrapbinHeader = {
+  /** Rows. */
   ny: number;
+  /** The easting of the first node. */
   xori: number;
+  /** The easting of the last node. */
   xmax: number;
+  /** The northing of the first node. */
   yori: number;
+  /** The northing of the last node. */
   ymax: number;
+  /** Metres between the columns. */
   xinc: number;
+  /** Metres between the rows. */
   yinc: number;
+  /** Columns. */
   nx: number;
+  /** The grid's rotation, in degrees. */
   rot: number;
 };
 

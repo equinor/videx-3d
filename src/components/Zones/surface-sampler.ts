@@ -292,6 +292,7 @@ export function useSurfaceSampler(): SurfaceSampler | null {
 export type SurfaceFootprintOptions = {
   /** centre of the footprint, in scene XZ */
   x: number;
+  /** Its middle, in world Z. */
   z: number;
   /** sample this surface alone; omitted, the highest drawn one answers */
   surface?: string;
@@ -329,6 +330,7 @@ export type SurfaceFootprint = {
   coverage: number;
   /** lowest and highest sample, i.e. how uneven the ground under it is */
   min: number;
+  /** The greatest height under it. */
   max: number;
 };
 

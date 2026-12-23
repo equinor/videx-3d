@@ -66,7 +66,9 @@ export type PanelProps = {
   height?: number;
   /** outside an `Overlay`: pixels in from its corner. Default `[10, 10]` */
   offset?: [number, number];
+  /** How solid the background is, 0 to 1. */
   opacity?: number;
+  /** Room inside its edges, in pixels. */
   padding?: number;
   /** Root font size in px. Everything inside is sized in `em`, so this scales it all. */
   fontSize?: number;
@@ -118,6 +120,7 @@ export type PanelProps = {
   open?: boolean;
   /** whether it starts open, when not controlled. Default true */
   defaultOpen?: boolean;
+  /** Told when the user closes or opens it. */
   onOpenChange?: (open: boolean) => void;
   /** a closable panel's close button, top right. `false` for a close of your own (see `usePanel`). Default true */
   closeButton?: boolean;
@@ -125,6 +128,7 @@ export type PanelProps = {
   collapsed?: PanelCollapsed;
   /** keep the children mounted while closed, hidden. Default false */
   keepMounted?: boolean;
+  /** A class for its element, for styles of your own. */
   className?: string;
   /** styles over its own */
   style?: CSSProperties;

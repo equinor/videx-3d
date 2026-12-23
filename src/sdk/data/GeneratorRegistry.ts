@@ -2,15 +2,33 @@ import { releaseProxy, Remote, wrap } from 'comlink';
 import pLimit from 'p-limit';
 import { KeyType, ReadonlyStore } from '../data/Store';
 
+/**
+ * Options for a `GeneratorRegistry`.
+ *
+ * @group Data
+ */
 export type RegistryConfig = {
+  /** The most calls to the store at a time. Default 0: no limit. */
   concurrentStoreCalls?: number;
 };
 
+/**
+ * A generator: an async function that reads what it needs from the store, `this`, and returns
+ * what a component asked for.
+ *
+ * @group Data
+ */
 export type GeneratorFunction = (
   this: ReadonlyStore,
   ...args: any[]
 ) => Promise<any>;
 
+/**
+ * Holds the generators, by name, and runs them. Make one on the main thread, or in a worker and
+ * `expose` it with Comlink, and give it to a `GeneratorsProvider`.
+ *
+ * @group Data
+ */
 export class GeneratorRegistry {
   protected store: ReadonlyStore | null = null;
   protected storeProxy: Remote<ReadonlyStore> | null = null;
@@ -37,10 +55,15 @@ export class GeneratorRegistry {
     }
   }
 
+  /**
+   * Add a generator under a name: the one its component asks for, exported from
+   * `@equinor/videx-3d`.
+   */
   add(key: string, generator: GeneratorFunction) {
     this.generators.set(key, generator);
   }
 
+  /** Set the store the generators read from. The `GeneratorsProvider` does. */
   setStore(store: ReadonlyStore) {
     this.store = store;
     // ⭐ A generator is bound to this object for the whole of its run, so it must
@@ -86,6 +109,7 @@ export class GeneratorRegistry {
     }
   }
 
+  /** Connect to a store in another thread. The `GeneratorsProvider` does. */
   async connectRemoteStore(port: MessagePort) {
     // Every provider mount opens a NEW channel. The previous proxy has to be
     // released — otherwise the store keeps answering on a port nothing reads, and
@@ -116,6 +140,7 @@ export class GeneratorRegistry {
     if (this.pendingRelease.delete(proxy)) proxy[releaseProxy]();
   }
 
+  /** Run a generator. */
   async invoke<T>(key: string, ...args: any[]): Promise<T> {
     if (!this.store || !this.facade) throw Error('No available store!');
 

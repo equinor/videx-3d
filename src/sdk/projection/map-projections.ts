@@ -337,6 +337,7 @@ export function mapProjectionScale(
  * @group Utils
  */
 export type MapPlane = {
+  /** Which projection it is. */
   projection: MapProjection;
   /** the plane's central meridian: the middle of the map, so the antimeridian is its edge */
   meridian: number;

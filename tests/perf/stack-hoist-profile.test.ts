@@ -21,7 +21,7 @@ import {
 } from '../../src/sdk/geometries/surface-stack-candidates';
 
 /**
- * Opt-in measurement for the question `documents/zones.md` §11 leaves open: what
+ * Opt-in measurement for the question `documents/working/zones.md` §11 leaves open: what
  * would it cost to hoist the tessellation from the ZONE to the STACK?
  *
  *   PROFILE_HOIST=1 npx vitest run tests/perf/stack-hoist-profile.test.ts

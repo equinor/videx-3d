@@ -7,6 +7,7 @@ import type { Vec3 } from '../../sdk/types/common';
  * own; it fades out as its plane turns edge-on and is hidden from behind.
  */
 export type Label = {
+  /** What it says; `\n` for a new line. */
   text: string;
   /** its text's centre, in its layer's frame (its parent's) */
   position: Vec3;
@@ -53,8 +54,11 @@ export type Label = {
 export type LabelPlace = {
   /** its text there, its lines broken by `\n` */
   text?: string;
+  /** Its text's middle. Default the label's. */
   position?: Vec3;
+  /** The side it is read from. Default the label's. */
   normal?: Vec3;
+  /** The way it reads. Default the label's. */
   direction?: Vec3;
   /** its room there, `[width, height]` (see `Label.bounds`) */
   bounds?: [number, number];
@@ -207,9 +211,11 @@ export type LabelStyle = {
 
 /** What a {@link LabelsProvider} is given: the view the labels are drawn for. */
 export type LabelsView = {
+  /** The camera. */
   camera: Camera;
   /** the view's size, in CSS pixels */
   width: number;
+  /** The view's height, in pixels. */
   height: number;
 };
 

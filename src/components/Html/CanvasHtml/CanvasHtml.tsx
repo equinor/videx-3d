@@ -73,7 +73,7 @@ const stop = (event: Event) => event.stopPropagation();
  *   <Minimap inline layers={layers} />
  * </CanvasHtml>
  *
- * @see `documents/overlay.md`
+ * @see [Overlay](/videx-3d/docs/documents/overlay.html)
  * @group Components
  */
 export const CanvasHtml = (props: CanvasHtmlProps) => (

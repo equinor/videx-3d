@@ -10,8 +10,11 @@ import vertexShader from '../shaders/vertex.glsl';
  * @expand
  */
 export type MeasuredDepthStripeProps = {
+  /** The stripe's width. */
   width: number;
+  /** How far to the side of the wellbore it lies. */
   offset: number;
+  /** Metres between the depths written on it. */
   stepSize?: number;
 };
 

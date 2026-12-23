@@ -1618,7 +1618,7 @@ export type ReliefSampleGrid = {
  * at the coarsest of its levels no coarser than the grid's spacing, faded in over its
  * `feather` from where its data ends, and merged over the base in turn, the finest last
  * (see `ReliefLayer.priority`). Row by row,
- * metres above mean sea level. See documents/tiles.md, "Sampling the same ground
+ * metres above mean sea level. See documents/working/tiles.md, "Sampling the same ground
  * elsewhere".
  *
  * @group Geometries
@@ -1657,7 +1657,7 @@ export async function sampleReliefSource(
  * A relief's heights at `count` points evenly along a line of longitude and latitude, from
  * `from` (longitude, latitude) a `step` at a time, each merged from the layers read at their
  * finest levels: one height for a point, whatever asks for it — as a geographic tile's border
- * points must have, so tiles of any depth meet there (documents/tiles-redesign.md).
+ * points must have, so tiles of any depth meet there (documents/working/tiles-redesign.md).
  *
  * @group Geometries
  */
@@ -1776,7 +1776,7 @@ function tileHeightAt(
  * wholly is not read. Its nodes lie on a grid of longitude and latitude, column by column east
  * and row by row south from its north-west corner. Its normals' X and Z are east and south
  * where each node lies, and its error and cells are in metres: a tile is the same whatever
- * frame the scene is drawn in. See documents/tiles.md, "A relief tile", and documents/world.md,
+ * frame the scene is drawn in. See documents/working/tiles.md, "A relief tile", and documents/working/world.md,
  * step 6.
  *
  * @param key the tile (see `geoTileKeyAt`)

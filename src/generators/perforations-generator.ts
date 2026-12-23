@@ -28,6 +28,12 @@ const upVector = new Vector3(0, 1, 0);
 const transformationMatrix = new Matrix4();
 const rotationMatrix = new Matrix4().makeRotationX(PI2);
 
+/**
+ * A symbol for each open perforation, for `Perforations`. Reads `perforations` and
+ * `position-logs`.
+ *
+ * @group Generators
+ */
 export async function generatePerforations(
   this: ReadonlyStore,
   id: string,

@@ -7,13 +7,23 @@ import type { PlanarPolygonGeometry } from './planar-geometry';
 export type BoundaryBox = [number, number, number, number];
 
 /** A circle about `centre`, `[x, z]`. */
-export type BoundaryCircle = { centre: Vec2; radius: number };
+export type BoundaryCircle = {
+  /** Its middle, X and Z. */
+  centre: Vec2;
+  /** Its radius, in metres. */
+  radius: number;
+};
 
 /**
  * A box turned about its middle by `rotation`: radians, counter-clockwise seen from above
  * (+X toward −Z), as three.js turns about +Y. `box` is its extent before it is turned.
  */
-export type BoundaryRotatedBox = { box: BoundaryBox; rotation: number };
+export type BoundaryRotatedBox = {
+  /** Its extent before it is turned. */
+  box: BoundaryBox;
+  /** Radians, counter-clockwise seen from above. */
+  rotation: number;
+};
 
 /**
  * Where something lies, in X/Z: a stage's area, a field's. One of

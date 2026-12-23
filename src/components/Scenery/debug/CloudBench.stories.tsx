@@ -42,7 +42,7 @@ import type {
   SceneryCloudsTemporal,
 } from '../scenery-model';
 
-// The 3D clouds alone, to time them (documents/clouds.md, "Measuring"): a bare Scenery (no sky
+// The 3D clouds alone, to time them (documents/working/clouds.md, "Measuring"): a bare Scenery (no sky
 // drawn behind them, no sea, stage, bakes or relief unless asked for) and its
 // SceneryClouds, in a canvas of a fixed size at a fixed pixel ratio, from named poses. The
 // panel (top right) runs `window.videx3d.cloudBench` (src/storybook/debug/cloud-bench.ts) and

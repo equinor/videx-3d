@@ -145,6 +145,7 @@ export type GeoMapCanvasLayerHandle = {
   invalidate: () => void;
   /** keep the map drawing every frame while on (something on it moves by itself) */
   animate: (on: boolean) => void;
+  /** Take the layer off the map. */
   remove: () => void;
 };
 
@@ -159,6 +160,7 @@ export type GeoMapCanvasPointerEvent = {
   pixel: Vec2;
   /** the longitude and latitude there */
   lonLat: Vec2;
+  /** The modifier keys held. */
   keys: KeysPressed;
   /** which button clicked (`PointerEvent.button`): on a click only */
   button?: number;
@@ -182,8 +184,11 @@ export type GeoMapCanvasPointer = {
    * drawing: an id of its own, 0 or more (a feature's index, say), or -1 for nothing
    */
   hit: (x: number, y: number) => number;
+  /** Called when the pointer comes over something the layer drew, with its id. */
   onEnter?: (id: number, event: GeoMapCanvasPointerEvent) => void;
+  /** Called as the pointer moves over it. */
   onMove?: (id: number, event: GeoMapCanvasPointerEvent) => void;
+  /** Called when the pointer leaves it. */
   onLeave?: (id: number, event: GeoMapCanvasPointerEvent) => void;
   /** with one, the pointer's cursor over what it hits is a hand */
   onClick?: (id: number, event: GeoMapCanvasPointerEvent) => void;

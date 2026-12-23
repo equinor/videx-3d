@@ -43,9 +43,13 @@ export type UseTargetAnchorOptions = TargetAnchorOptions & {
  * `onFrameChange`, spread as they are; and the field anchored, its `id`, or null over none.
  */
 export type TargetAnchorState = {
+  /** Give it to the `World` as its `frame`. */
   frame: GeoFrame;
+  /** Give it to the `World` as its `boundary`. */
   boundary: Boundary | undefined;
+  /** The id of the field the scene is built around now; null for none. */
   field: string | null;
+  /** Give it to the `World` as its `onFrameChange`: it carries the camera. */
   onFrameChange: (change: WorldFrameChange) => void;
 };
 
@@ -65,9 +69,9 @@ const target = new Vector3();
  * Levelling the horizon is left to `useLevelHorizon`.
  *
  * ⚠️ It anchors at the controls' target as it is. Orbit controls zoomed far out, orbited and
- * panned, carry their target far from what is seen, under the ground too (1 985 km below the sea
- * from 602 km up, measured): constrain them (`maxDistance`), keep their target on the ground, or
- * use globe controls for wide views. See documents/georeferencing.md, Going far.
+ * panned, carry their target far from what is seen, under the ground too: constrain them
+ * (`maxDistance`), keep their target on the ground, or use globe controls for wide views. See
+ * [Georeferencing](/videx-3d/docs/documents/georeferencing.html).
  *
  * Inside the `Canvas`, above the `World` it anchors:
  *

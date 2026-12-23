@@ -10,6 +10,11 @@ import {
 } from 'three';
 import { Vec3 } from '../types/common';
 
+/**
+ * A character of a font atlas.
+ *
+ * @group Utils
+ */
 export type Glyph = {
   position: [number, number];
   dimension: [number, number];
@@ -17,17 +22,32 @@ export type Glyph = {
   spacing: number;
 };
 
+/**
+ * A text as the places of its characters in a font.
+ *
+ * @group Utils
+ */
 export type EncodedTextSegment = {
   indices: number[];
   width: number;
 };
 
+/**
+ * Texts as a texture, for a shader to write.
+ *
+ * @group Utils
+ */
 export type EncodedTextTexture = {
   texture: DataTexture;
   textPointersOffset: number;
   textPointersCount: number;
 };
 
+/**
+ * A font for shaders: where each character is in its image, and how to encode a text.
+ *
+ * @group Utils
+ */
 export type GlyphConfig = {
   glyphsCount: number;
   glyphData: UniformsGroup;
@@ -36,6 +56,11 @@ export type GlyphConfig = {
   dispose: () => void;
 };
 
+/**
+ * The JSON that comes with a multi-channel distance field (MSDF) font atlas.
+ *
+ * @group Utils
+ */
 export interface MsdfFontJson {
   info: {
     size: number;
@@ -63,6 +88,11 @@ export interface MsdfFontJson {
   };
 }
 
+/**
+ * Make a `GlyphConfig` from the JSON of a font atlas.
+ *
+ * @group Utils
+ */
 export function createConfig(json: MsdfFontJson): GlyphConfig {
   const charMap = new Map(
     json.chars.map((c, i) => [c.id, { index: i, spacing: c.xadvance }]),

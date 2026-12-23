@@ -1,5 +1,5 @@
 // Draped layers drawn into a screen-space overlay that the relief composites
-// (documents/layers.md, "Draped on the relief"). Internal.
+// (documents/working/layers.md, "Draped on the relief"). Internal.
 
 import {
   Color,

@@ -134,7 +134,7 @@ const there = { latitude: 0, longitude: 0 };
  *   <GeoGraticule utm={{ color: '#ffd23f' }} labels={{ latLon: true, utm: true }} />
  * </World>
  *
- * See `documents/layers.md`.
+ * See [Geographic layers](/videx-3d/docs/documents/layers.html).
  *
  * @group Components
  */

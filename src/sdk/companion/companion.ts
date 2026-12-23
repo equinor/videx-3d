@@ -13,15 +13,23 @@ import {
  * @group Companion
  */
 export type CompanionWorker = {
+  /** Send a message to the worker. */
   postMessage: (message: unknown, transfer: Transferable[]) => void;
+  /** Listen for its messages and errors. */
   addEventListener: (
     type: 'message' | 'error' | 'messageerror',
     listener: (event: Event) => void,
   ) => void;
+  /** Stop it. */
   terminate: () => void;
 };
 
 /** @group Companion */
+/**
+ * Options for a `Companion`.
+ *
+ * @group Companion
+ */
 export type CompanionOptions = {
   /** a new worker running {@link exposeCompanion}; without one, the tasks run here */
   worker?: () => CompanionWorker;
@@ -33,6 +41,11 @@ export type CompanionOptions = {
 };
 
 /** @group Companion */
+/**
+ * Options for opening a task.
+ *
+ * @group Companion
+ */
 export type CompanionOpenOptions<Input> = {
   /**
    * the next input, built when the instance is due and has nothing in flight: from the
@@ -47,11 +60,13 @@ export type CompanionOpenOptions<Input> = {
 
 /** A run's output, as an instance hands it over ({@link CompanionInstance.take}). */
 export type CompanionResult<Output> = {
+  /** What the task returned. */
   output: Output;
   /** the run, counted from 1 per instance */
   seq: number;
   /** when its input was built, and when its output came back (`performance.now()`) */
   sentAt: number;
+  /** When it came back (`performance.now()`). */
   arrivedAt: number;
   /** ms it ran in the worker */
   ms: number;
@@ -86,7 +101,9 @@ export class CompanionInstance<Init, Input, Output> {
   /** @internal */
   constructor(
     private readonly companion: Companion,
+    /** Its number. */
     readonly id: number,
+    /** The name of its task. */
     readonly task: string,
     private init: Init,
     private readonly options: CompanionOpenOptions<Input>,
@@ -218,9 +235,10 @@ export class CompanionInstance<Init, Input, Output> {
 }
 
 /**
- * A companion to the main thread: tasks run in a worker of their own, each owner's with its
- * own state, inputs sent one at a time and built when they go (documents/companion.md). Without
- * a worker, the same tasks run here, as asynchronously.
+ * A companion to the main thread: tasks run in a worker of their own, each owner's with its own
+ * state, inputs sent one at a time and built when they go (see [The companion
+ * worker](/videx-3d/docs/documents/companion.html)). Without a worker, the same tasks run here,
+ * as asynchronously.
  *
  * @group Companion
  */

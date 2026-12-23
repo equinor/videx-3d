@@ -1,4 +1,4 @@
-// What the data tiles draw, chosen on the main thread from the tiles in (documents/tiles.md,
+// What the data tiles draw, chosen on the main thread from the tiles in (documents/working/tiles.md,
 // "Choosing"). Internal.
 
 import { Frustum, Matrix4, Vector3, WebGLCoordinateSystem } from 'three';
@@ -139,7 +139,7 @@ export type DataTileVerdict = {
 };
 
 /**
- * What the data tiles draw (documents/tiles-redesign.md, "The design"), on the main thread, from
+ * What the data tiles draw (documents/working/tiles-redesign.md, "The design"), on the main thread, from
  * the tiles in: each square the view chooses (as `DataTileFrame` chooses what to load, by the
  * same rules) drawn from the finest tile in over it — its own, or the deepest ancestor in (a
  * fill) — so nothing is drawn coarser than the tiles in allow, and nothing waits on a worker. A

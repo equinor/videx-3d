@@ -74,7 +74,7 @@ vec3 reliefAlbedo(float height, float weight, int look, float edge) {
 // distance: some ten times what the depth buffer tells apart (a logarithmic one some 1e-6 of
 // the distance, fp32's log2 a little more; a reversed one drawn into a float depth texture some
 // 1e-7), so the land wins the tie. A linear or a reversed fixed-point one cannot tell it, and
-// the coast's land sinks under the sea (documents/architecture.md, "Depth buffers"). ⚠️ Not
+// the coast's land sinks under the sea (documents/working/depth-buffers.md). ⚠️ Not
 // more: the 3D clouds (SceneryClouds) lie a few hundred metres over the sea, and land drawn
 // 1e-4 of 20 000 km nearer (2 km) cut through them from space.
 #define RELIEF_DEPTH_TIE 1e-5
@@ -437,7 +437,7 @@ void main() {
     // in front of the sea was put behind it). That takes water shallower than some 1e-4 of the
     // camera's height (15 m from 150 km up, 10 cm from 1 km). ⚠️ What lies between the seabed
     // and that depth — buried less than 1e-4 of the distance under shallow seabed — would show
-    // through it (documents/tiles.md, "Land past the horizon stays behind").
+    // through it (documents/working/tiles.md, "Land past the horizon stays behind").
     if(altitude > 0.0 && dist < sea * 1.0001)
       gl_FragDepth = reliefDepthAt(dir, sea * 1.0001);
   } else if(altitude > 0.0 || !water) {

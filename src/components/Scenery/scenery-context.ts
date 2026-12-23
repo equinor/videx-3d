@@ -9,6 +9,7 @@ import type { WorldReliefHeights } from '../World/world-relief-heights';
 export type SceneryState = {
   /** world-space direction toward the sun, normalised */
   sunDirection: Vector3;
+  /** The sun's colour now, reddened near the horizon. */
   sunColor: Color;
   /** 0 (night) to 1 (day) */
   daylight: number;

@@ -3,27 +3,43 @@ import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { AnnotationInstance, AnnotationLayer, AnnotationProps } from './types';
 
+/**
+ * The state shared by the annotations, their layers and what draws them. Use `Annotations`,
+ * `AnnotationsLayer` and `useAnnotations` rather than this.
+ */
 export type AnnotationsState = {
+  /** Whether any annotation is shown. */
   visible: boolean;
   update: {
     required: boolean;
     ref: ReturnType<typeof setTimeout> | null;
     setRef: (v: ReturnType<typeof setTimeout>) => void;
   };
+  /** The layers, by id. */
   layers: Record<string, AnnotationLayer>;
+  /** The annotations of each layer, by the layer's id. */
   annotations: Record<string, AnnotationProps[]>;
+  /** The annotations as they are placed on screen. */
   instances: AnnotationInstance[];
+  /** Show or hide all annotations. */
   toggleVisibility: () => void;
+  /** Remove every layer and annotation. */
   clear: () => void;
+  /** Add a layer. Returns a function that removes it. */
   createLayer: (newLayer: AnnotationLayer) => () => void;
+  /** Change some of a layer's options. */
   updateLayer: (id: string, updatedLayer: Partial<AnnotationLayer>) => void;
+  /** Whether there is a layer with this id. */
   layerExist: (id: string) => boolean;
+  /** Add annotations to a layer, under a scope. What the scope had there is replaced. */
   addLayerAnnotations: (
     layerId: string,
     scope: string,
     annotations: AnnotationProps[],
   ) => void;
+  /** Remove a scope's annotations from a layer, or without a scope all of them. */
   removeLayerAnnotations: (layerId: string, scope?: string) => void;
+  /** Used by the component that places them. */
   setInstances: (newInstances: AnnotationInstance[]) => void;
 };
 

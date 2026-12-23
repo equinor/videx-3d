@@ -43,16 +43,15 @@ const DEFAULT_STYLE: GeoPointStyle = {};
  * outline. A {@link GeoTileLayer}: placed on the globe by their latitudes and longitudes, no relief
  * needed.
  *
- * Worked out per pixel, as `GeoPolygons` are (documents/layers.md, "Vector layers"), so as
- * many as a dataset holds cost little. Dense points are thinned as the view zooms out
- * (`spacing`), by the data's order or `priority`: the same on neighbouring squares, more coming in
- * as the view closes in. A point is never cut by the squares it lies across; one far larger than
- * about 30 pixels is drawn smaller where its square is seen most squeezed. For symbols standing in
- * the scene, sized in metres, see `GeoSymbols`. Inside an `EventEmitter`, it answers the pointer
- * (`onPointerEnter` and the like), a point hit a few pixels past it; `highlight` shows one (see
- * `GeoFeatureInteraction`).
+ * Worked out per pixel, as `GeoPolygons` are, so as many as a dataset holds cost little. Dense
+ * points are thinned as the view zooms out (`spacing`), by the data's order or `priority`: the
+ * same on neighbouring squares, more coming in as the view closes in. A point is never cut by
+ * the squares it lies across; one far larger than about 30 pixels is drawn smaller where its
+ * square is seen most squeezed. For symbols standing in the scene, sized in metres, see
+ * `GeoSymbols`. Inside an `EventEmitter`, it answers the pointer (`onPointerEnter` and the
+ * like), a point hit a few pixels past it; `highlight` shows one (see `GeoFeatureInteraction`).
  *
- * See `documents/layers.md`.
+ * See [Geographic layers](/videx-3d/docs/documents/layers.html).
  *
  * @example
  * <World frame={frame}>

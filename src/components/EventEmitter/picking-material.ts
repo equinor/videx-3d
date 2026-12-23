@@ -15,11 +15,17 @@ import { RenderableObject } from './EventEmitter';
 import fragmentShader from './shaders/pick_frag.glsl';
 import vertexShader from './shaders/pick_vertex.glsl';
 
+/**
+ * The uniforms every picking material has.
+ */
 export const pickingMaterialUniforms = {
   emitterId: new Uniform(0),
   side: new Uniform(2),
 };
 
+/**
+ * Draws an object's id instead of its colour, for GPU picking.
+ */
 export class PickingMaterial extends ShaderMaterial {
   constructor() {
     super({
@@ -66,6 +72,10 @@ export class PickingMaterial extends ShaderMaterial {
   }
 }
 
+/**
+ * A picking material with a vertex shader of your own, for an object whose shape is made in its
+ * shader. Give it to the object as `userData.emitterMaterial`.
+ */
 export class CustomPickingMaterial extends PickingMaterial {
   constructor(shader?: string, uniforms?: Record<string, Uniform>) {
     super();

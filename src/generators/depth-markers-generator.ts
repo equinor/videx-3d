@@ -9,6 +9,12 @@ import {
   WellboreHeader,
 } from '../sdk';
 
+/**
+ * A label at every so many metres along a wellbore, for `DepthMarkers`. Reads `position-logs`,
+ * and `wellbore-headers` for depths from the rotary table.
+ *
+ * @group Generators
+ */
 export async function generateDepthMarkers(
   this: ReadonlyStore,
   id: string,

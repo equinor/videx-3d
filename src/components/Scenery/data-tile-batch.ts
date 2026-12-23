@@ -1,4 +1,4 @@
-// The relief's data tiles in one batched draw (`GeoRelief`, documents/tiles.md, "The batch"). Internal.
+// The relief's data tiles in one batched draw (`GeoRelief`, documents/working/tiles.md, "The batch"). Internal.
 
 import {
   BatchedMesh,

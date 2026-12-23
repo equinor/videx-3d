@@ -144,17 +144,23 @@ import {
 } from '../../sdk/utils/camera-site';
 import { SceneryCubeView } from './SceneryCubeView';
 
+/**
+ * How the sky lights materials that take an environment map.
+ */
 export type SceneryEnvironmentOptions = {
   /** `scene.environmentIntensity` while the sky provides the environment. Default 1 */
   intensity?: number;
   /**
-   * cube face size of the bake. Only smooth, glossy materials lit by it show the difference:
-   * 128 or more for sharper reflections, at more of the GPU each bake (its prefilter 3.6 ms
-   * against 2.0 at 64, RTX A1000). A change recompiles every material it lights. Default 64
+   * cube face size of the bake. Only smooth, glossy materials lit by it show the difference: 128
+   * or more for sharper reflections, at more of the GPU each bake (nearly twice as much at 128).
+   * A change recompiles every material it lights. Default 64
    */
   resolution?: number;
 };
 
+/**
+ * How the sky lights materials through a light probe.
+ */
 export type SceneryLightProbeOptions = {
   /** Default 1 */
   intensity?: number;
@@ -210,6 +216,7 @@ export type SceneryDebug = {
  * @expand
  */
 export type SceneryProps = {
+  /** The sun: where it is and how it looks. */
   sun?: ScenerySun;
   /**
    * Where and when the sky is seen from: the sun and the moon — with its phase, up by
@@ -219,6 +226,7 @@ export type SceneryProps = {
    * sun, the moon is a full one opposite it and the stars are procedural.
    */
   observer?: SceneryObserver | null;
+  /** The sky's colours, instead of the default ones. */
   colors?: SceneryColors;
   /** the world's up direction. Default `[0, 1, 0]` */
   up?: Vec3;

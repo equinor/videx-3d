@@ -90,7 +90,7 @@ const pivot = new Vector3();
  *   <AltitudeControl anchor="left-center" maxSpeed={200} />
  * </Overlay>
  *
- * @see `documents/overlay.md`
+ * @see [Overlay](/videx-3d/docs/documents/overlay.html)
  * @group Components
  */
 export const AltitudeControl = ({

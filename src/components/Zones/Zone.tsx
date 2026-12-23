@@ -297,6 +297,7 @@ export type ZoneProps = {
    * is usually the more useful one for a progress bar.
    */
   onBuildStateChange?: (state: ZoneBuildState) => void;
+  /** What stands on it. It can use `useSurfaceSampler`. */
   children?: ReactNode;
 } & PointerEvents;
 

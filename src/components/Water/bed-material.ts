@@ -12,6 +12,9 @@ import { WaterBody } from '../../sdk/materials/water-body';
 import fragmentShader from './shaders/bed-fragment.glsl';
 import vertexShader from './shaders/bed-vertex.glsl';
 
+/**
+ * The parameters of a `BedMaterial`.
+ */
 export type BedMaterialParameters = ShaderMaterialParameters;
 
 /**
@@ -70,6 +73,7 @@ export class BedMaterial extends ShaderMaterial {
     surface.water.bind(this.uniforms);
   }
 
+  /** The bed's colour. */
   get color(): Color {
     return this.uniforms.uColor.value;
   }
@@ -96,6 +100,7 @@ export class BedMaterial extends ShaderMaterial {
     this.legacyTint.strength = value;
   }
 
+  /** Toward the sun, in the world. */
   get sunDirection(): Vector3 {
     return this.uniforms.uSunDirection.value;
   }
@@ -103,6 +108,7 @@ export class BedMaterial extends ShaderMaterial {
     this.uniforms.uSunDirection.value.copy(value).normalize();
   }
 
+  /** The sun's colour, its intensity in it. */
   get sunColor(): Color {
     return this.uniforms.uSunColor.value;
   }
@@ -126,6 +132,7 @@ export class BedMaterial extends ShaderMaterial {
     this.uniforms.uOpacity.value = value;
   }
 
+  /** Its opacity, 0 to 1. */
   get masterOpacity(): number {
     return this.uniforms.uMasterOpacity.value;
   }

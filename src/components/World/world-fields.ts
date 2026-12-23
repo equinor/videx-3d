@@ -8,7 +8,9 @@ import type { Boundary } from '../../sdk/geometries/boundary';
  * apart reads its place from `object.matrixWorld` each time: a switch of the anchor moves it.
  */
 export type WorldField = {
+  /** The group its data is drawn in. */
   object: Object3D;
+  /** Its area, in its own X/Z. */
   boundary: Boundary;
 };
 
@@ -17,6 +19,7 @@ export type WorldField = {
  * neighbours alike, in the order they came.
  */
 export type WorldFieldsState = {
+  /** The fields, each a `UtmArea` with a `boundary`. */
   fields: readonly WorldField[];
   /** A field tells it is loaded (a `UtmArea` with a `boundary`); returns the release. */
   addField: (field: WorldField) => () => void;

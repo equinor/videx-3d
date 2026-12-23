@@ -2,23 +2,47 @@ import { Color } from 'three';
 import { Vec3 } from '../../../sdk';
 import { CasingEffects } from './CasingMaterial';
 
+/**
+ * The name of the generator for `Casings`.
+ *
+ * @group Generators
+ */
 export const casings = 'casings';
 
+/**
+ * One casing, prepared for drawing.
+ *
+ * @group Generators
+ */
 export type CasingSectionType = {
+  /** Its type, as in the data. */
   type: string;
+  /** Its outer radius, in metres. */
   radius: number;
+  /** Its inner radius, in metres. */
   innerRadius: number;
+  /** Where it begins along the path, 0 to 1. */
   top: number;
+  /** Where it ends along the path, 0 to 1. */
   bottom: number;
+  /** Its length, in metres. */
   length: number;
+  /** The points along it, for the shader. */
   attributesBuffer: Float32Array;
+  /** How many segments it is drawn in. */
   segments: number;
+  /** A sphere around it. */
   boundingSphere: {
     center: Vec3;
     radius: number;
   };
 };
 
+/**
+ * What the `casings` generator returns: the casings, or null where there are none.
+ *
+ * @group Generators
+ */
 export type CasingsGeneratorResponse = CasingSectionType[];
 
 /**

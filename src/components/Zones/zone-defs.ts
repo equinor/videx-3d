@@ -235,8 +235,11 @@ export type ZoneBuildState = 'building' | 'ready' | 'empty' | 'failed';
  * @group Components
  */
 export type ZoneBuildProgress = {
+  /** What is being done. */
   phase: SurfaceZonePhase;
+  /** How much of it is done. */
   done: number;
+  /** How much there is. */
   total: number;
   /** an estimate of how far this zone's whole build has come, 0 to 1 */
   estimate: number;
@@ -254,6 +257,7 @@ export type ZoneProgressEntry = {
   index: number;
   /** `ZoneProps.name`, when given */
   name?: string;
+  /** How the zone is going. */
   state: ZoneBuildState;
   /** the step it is on, while building and once it has reported one */
   step?: ZoneBuildProgress;
@@ -386,7 +390,7 @@ export type ZoneLayer = {
   /**
    * Leave this layer's CAP whole under the section and the fence, while the unit below
    * it is cut as usual: the cap stays as a sheet over the removed half. What
-   * {@link ZoneStackSea.keepBed} does for the sea bed, without needing a sea. Default false.
+   * `ZoneStackSea.keepBed` does for the sea bed, without needing a sea. Default false.
    */
   keepCap?: boolean;
   /**
@@ -593,7 +597,7 @@ export type ZoneCarrier = StackCarrier & {
   material?: string;
   /**
    * The floor's procedural detail, as a layer's `detail`. Only used with
-   * {@link material}: without one the floor is drawn as the fill of the unit
+   * `material`: without one the floor is drawn as the fill of the unit
    * resting on it, detail included.
    */
   detail?: ZoneDetail;
@@ -789,7 +793,9 @@ export type ZoneFenceOverlayShading = 'lit' | 'flat' | 'facing';
  * @group Components
  */
 export type ZoneFenceOverlay = {
+  /** What to draw while the left side is removed. */
   left?: FenceOverlayTexture | null;
+  /** What to draw while the right side is removed. */
   right?: FenceOverlayTexture | null;
   /** 1-row colour lookup the values are mapped through, e.g. `colorRampPalette(6)`. Caller-owned. */
   palette: Texture;
@@ -1346,10 +1352,9 @@ export type ZoneResolveOptions = {
 /**
  * Default {@link ZoneResolveOptions.maxFill}, in metres.
  *
- * Chosen against the demo field, whose interior holes are 0.06–0.23 km² (a radius
- * of 140–270 m) apart from three far larger ones: small enough to leave those
- * alone, large enough to bridge the everyday ones. It is one dataset, so treat it
- * as a starting point rather than a constant of nature.
+ * Large enough to bridge the small holes a mapped surface often has (a radius of 140–270 m),
+ * small enough to leave the large ones alone. It is one dataset, so treat it as a starting point
+ * rather than a constant of nature.
  *
  * ⚠️ Applies even when `resolve` is omitted — the common grid is built either
  * way, and how far its fill is trusted is a property of that grid rather than of

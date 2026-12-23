@@ -9,10 +9,12 @@ import { Pass } from '../Pass';
  *
  * Because tone mapping is deferred to this single pass, scene materials must render
  * linear (`toneMapped: false`) or they double-tone-map, and the per-material
- * `toneMapped = false` opt-out is not honored. See documents/oit-guide.md §7.
+ * `toneMapped = false` opt-out is not honored. See the [transparency guide](/videx-3d/docs/documents/oit-guide.html).
  */
 export class OutputPass extends Pass {
+  /** What it draws with. */
   fullscreenRenderer = new FullscreenRenderer();
+  /** The material it draws the picture with. */
   material = new MeshBasicMaterial({
     transparent: true,
     depthTest: false,
@@ -35,6 +37,7 @@ export class OutputPass extends Pass {
     );
   }
 
+  /** Free what it holds on the GPU. It cannot be used after. */
   dispose() {
     this.material.dispose();
     this.fullscreenRenderer.dispose();

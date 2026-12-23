@@ -48,6 +48,7 @@ import { TrajectoryMaterial } from './TrajectoryMaterial';
  */
 export type TrajectoryProps = CommonComponentProps &
   CustomMaterialProps & {
+    /** The tube's colour. Default red. */
     color?: string;
     /** Real-world tube radius in metres. Applied as a shader uniform (no rebuild). */
     radius?: number;
@@ -130,6 +131,9 @@ export type TrajectoryProps = CommonComponentProps &
      * detail. Default 0.5.
      */
     lodPixelError?: number;
+    /**
+     * Which requests to the generators go first when they are busy: the higher ones. Default 0.
+     */
     priority?: number;
   };
 

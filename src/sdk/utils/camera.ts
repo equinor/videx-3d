@@ -16,8 +16,11 @@ import type { Vec3 } from '../types/common';
  * @group Utils
  */
 export type CameraView = {
+  /** Where the camera is. */
   position: Vec3;
+  /** What it looks at. */
   target: Vec3;
+  /** Which way is up in the view. Default the camera's. */
   up?: Vec3;
 };
 

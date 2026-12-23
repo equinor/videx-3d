@@ -49,7 +49,7 @@ export type CloudWeatherUniforms = {
  * meanwhile, a few strips a frame — the next ahead, or anew for another weather (its seed, cover
  * or decks), other ground or a jump of the clock. The march reads the older and the newer each
  * where its cloud has drifted to since it was drawn, and the older gives way to the newer place
- * by place (`documents/clouds.md`, "Motion").
+ * by place (`documents/working/clouds.md`, "Motion").
  */
 export class CloudWeather {
   private renderer: WebGLRenderer | null = null;

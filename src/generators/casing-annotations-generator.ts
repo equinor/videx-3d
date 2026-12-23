@@ -6,6 +6,11 @@ import {
   ReadonlyStore,
 } from '../sdk';
 
+/**
+ * A label for each casing, for `CasingAnnotations`. Reads `casings` and `position-logs`.
+ *
+ * @group Generators
+ */
 export async function generateCasingAnnotations(
   this: ReadonlyStore,
   id: string,

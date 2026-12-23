@@ -1,4 +1,4 @@
-// The skirts a data tile's draw hangs below its sides (documents/tiles.md, "Skirts"). Internal.
+// The skirts a data tile's draw hangs below its sides (documents/working/tiles.md, "Skirts"). Internal.
 
 import { DATA_TILE_EDGE_LEVELS, type DataTile } from '../geometries/data-tile';
 import { tileAncestorsInto } from './tile-cover';

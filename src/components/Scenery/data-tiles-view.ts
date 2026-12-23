@@ -1,4 +1,4 @@
-// The relief drawn from data tiles (`GeoRelief`, documents/tiles.md, "Drawing the relief"). Internal.
+// The relief drawn from data tiles (`GeoRelief`, documents/working/tiles.md, "Drawing the relief"). Internal.
 
 import {
   Group,
@@ -148,7 +148,7 @@ export function dataTilesViewOf(
 
 /**
  * The relief's data tiles drawn (`GeoRelief`), through the `World`'s tiles
- * (documents/tiles-redesign.md, "Tiles as a service"): the relief's store and its main
+ * (documents/working/tiles-redesign.md, "Tiles as a service"): the relief's store and its main
  * selection, driven here, and the drawing of what it selects. Two steps a frame, in the
  * relief's unit of the World's tiles (`relief/main`, which what reads its drawing runs after):
  * {@link select} takes the companion's answer (what to load, chosen there for a view wider than

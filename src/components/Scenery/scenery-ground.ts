@@ -88,7 +88,7 @@ const FINE: GroundLevelSpec = {
 const INDEX_COLUMNS = 64;
 
 /**
- * The tiles a {@link SceneryGround} draws its maps from (documents/tiles.md): a store's tiles in,
+ * The tiles a {@link SceneryGround} draws its maps from (documents/working/tiles.md): a store's tiles in,
  * their heights in
  * texture slots of the renderer it draws with. The Earth's map is drawn from the base level (no
  * deeper than depth 3), the maps about the camera from the finest tile in over each square of

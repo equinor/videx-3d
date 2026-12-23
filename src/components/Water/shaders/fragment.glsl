@@ -8,7 +8,7 @@
 // Reflections are of the scene's sky (WaterMaterial.setSky: a Scenery's, else the scene's
 // environment, else a procedural gradient), by Fresnel over the water down to the
 // seabed under the surface (water-body.glsl's waterBodySurfaceWater), through which what lies
-// under it shows: one water model with every sea's (documents/water.md). The material is OIT-compatible: it includes
+// under it shows: one water model with every sea's (documents/working/water.md). The material is OIT-compatible: it includes
 // the shared oit.glsl chunk and routes its final colour through oitProcess() so
 // it composites correctly with the other transparent subsurface geometry.
 

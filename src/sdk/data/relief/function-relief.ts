@@ -14,6 +14,7 @@ import {
  * @group Data
  */
 export type ComputedRelief = {
+  /** What describes it: a store answers `relief-meta` with this. */
   meta: ReliefMeta;
   /** a window of one of its levels (see {@link ReliefWindow}) */
   window: (window: ReliefWindow) => Float32Array;
@@ -25,7 +26,9 @@ export type ComputedRelief = {
  * @group Data
  */
 export type FunctionReliefMeta = Omit<ReliefMeta, 'min' | 'max'> & {
+  /** The least height. Default estimated. */
   min?: number;
+  /** The greatest height. Default estimated. */
   max?: number;
 };
 

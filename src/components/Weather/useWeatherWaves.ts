@@ -11,10 +11,15 @@ import type { WeatherSea } from './weather-sea';
  * own (the weather filling in what it leaves out); given none, it draws the weather's.
  */
 export type WaterWaveProps = {
+  /** The sea's own wind speed. */
   windSpeed?: number;
+  /** The sea's own wind direction. */
   windDirection?: Vec2;
+  /** The sea's own swells. */
   swells?: SeaSwell[];
+  /** The sea's own wave amplitude. */
   amplitude?: number;
+  /** The sea's own wave model. */
   waveTuning?: WaterWaveTuning;
 };
 

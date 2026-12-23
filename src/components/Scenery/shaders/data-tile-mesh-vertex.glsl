@@ -1,4 +1,4 @@
-// The relief drawn from data tiles (GeoRelief, documents/tiles.md): the vertex shader of the
+// The relief drawn from data tiles (GeoRelief, documents/working/tiles.md): the vertex shader of the
 // relief's tile materials (relief-fragment.glsl, relief-plain-fragment.glsl). One batched draw
 // (three's BatchedMesh): per draw, its parameters in `uDataDraws` (DataTileBatch), a row of 6
 // texels:

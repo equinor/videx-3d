@@ -12,9 +12,11 @@ const DEG = Math.PI / 180;
  * @group Layers
  */
 export type Track = {
+  /** Which thing it is: the same for each of its reports. */
   id: string | number;
   /** WGS84 degrees */
   longitude: number;
+  /** WGS84 degrees. */
   latitude: number;
   /** over the ground, metres per second. Default 0 */
   speed?: number;

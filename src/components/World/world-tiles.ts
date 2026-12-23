@@ -39,7 +39,7 @@ export function layerTilesName(id: string): string {
   return `layer/${id}`;
 }
 
-/** The tiles of the enclosing `World` (documents/tiles-redesign.md, "Tiles as a service"). */
+/** The tiles of the enclosing `World` (documents/working/tiles-redesign.md, "Tiles as a service"). */
 export const WorldTilesContext = createContext<TileRegistry<RootState> | null>(
   null,
 );

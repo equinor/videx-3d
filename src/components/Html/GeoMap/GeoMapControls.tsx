@@ -56,6 +56,7 @@ const GEO_MAP_DEFAULT_LAYOUT: Record<GeoMapItem, Required<AnchorPlacement>> = {
 export type GeoMapExtraItem = {
   /** names it in the map's `layout` */
   id: string;
+  /** What to show. */
   node: ReactNode;
   /** where it goes unless the layout says */
   placement: Required<AnchorPlacement>;

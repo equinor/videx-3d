@@ -30,8 +30,11 @@ export type GeoJsonGeometry =
  */
 export type GeoJsonFeature<P = Record<string, unknown>> = {
   type: 'Feature';
+  /** Its id, if it has one. */
   id?: string | number;
+  /** Its shape; null for none. */
   geometry: GeoJsonGeometry | null;
+  /** Its properties. */
   properties: P;
 };
 
@@ -42,6 +45,7 @@ export type GeoJsonFeature<P = Record<string, unknown>> = {
  */
 export type GeoJsonFeatureCollection<P = Record<string, unknown>> = {
   type: 'FeatureCollection';
+  /** The features. */
   features: GeoJsonFeature<P>[];
 };
 
@@ -57,6 +61,7 @@ export type GeoFeature<P = Record<string, unknown>> = {
   id: string | number;
   /** where it is in its collection: what an overlay's styles refer to */
   index: number;
+  /** Its properties, as in the GeoJSON. */
   properties: P;
   /** in longitude and latitude */
   geometry: PlanarGeometry;
@@ -128,7 +133,9 @@ export function geoFeaturesFromGeoJson<P>(
  * @group Layers
  */
 export type PlanarFeature<P = Record<string, unknown>> = {
+  /** Its properties, as in the GeoJSON. */
   properties: P;
+  /** Its shape. */
   geometry: PlanarGeometry;
 };
 

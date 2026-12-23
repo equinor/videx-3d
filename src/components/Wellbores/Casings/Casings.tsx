@@ -26,8 +26,11 @@ import { CasingSection } from './CasingSection';
  * @expand
  */
 export type CasingSectionMaterialOptions = {
+  /** The outside. */
   primary: CasingMaterialParameters;
+  /** The inside. Default as the outside. */
   inner?: CasingMaterialParameters;
+  /** The faces of the cut. Default as the outside. */
   slice?: CasingMaterialParameters;
 };
 
@@ -45,14 +48,23 @@ export type MaterialOptions = (
  */
 export type CasingProps = PointerEvents &
   CommonComponentProps & {
+    /** What to draw where the wellbore has no casings. */
     fallback?: () => ReactElement<Object3D>;
+    /** The number of sides. Default 16. */
     radialSegments?: number;
+    /** The size of the opening, in radians: 0 closed, π half. Default 0. */
     sliceAngle?: number;
+    /** Which way the opening is turned, in radians. Default 0. */
     sliceOffset?: number;
+    /** Keep the opening turned to the camera. Default false. */
     autoSlicePosition?: boolean;
+    /** How many times wider than they are they are drawn. Default 1. */
     sizeMultiplier?: number;
+    /** How many times wider than its casing a shoe is at its foot. Default 1. */
     shoeFactor?: number;
+    /** Points per metre along them. Default the `Wellbore`'s. */
     overrideSegmentsPerMeter?: number;
+    /** How straight a stretch must be for its points to be left out. Default the `Wellbore`'s. */
     overrideSimplificationThreshold?: number;
     /** Schematic (diagram) mode: an unlit, flat-shaded look for a clean "cutaway
      * schematic" rather than realism. Locks the slice to a half-cut that always faces
@@ -69,7 +81,11 @@ export type CasingProps = PointerEvents &
      * which is the main cause of sluggish casing updates. Defaults to a stable
      * module-level function. */
     materialOptions?: MaterialOptions;
+    /** How solid they are, 0 to 1. Default 1. */
     opacity?: number;
+    /**
+     * Which requests to the generators go first when they are busy: the higher ones. Default 0.
+     */
     priority?: number;
     /** Grouped casing stylization effects (silhouette outline, section edge shading,
      * procedural weathering, per-section variation and micro-normal surface detail).

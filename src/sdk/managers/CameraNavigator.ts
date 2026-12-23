@@ -23,9 +23,13 @@ import {
  * @group Managers
  */
 export type NavigableControls = {
+  /** Whether they take the user's input. */
   enabled: boolean;
+  /** Where the camera is, or with `receiveEndValue` where it is going. */
   getPosition(out: Vector3, receiveEndValue?: boolean): Vector3;
+  /** What the camera looks at, or with `receiveEndValue` what it will. */
   getTarget(out: Vector3, receiveEndValue?: boolean): Vector3;
+  /** Move the camera and what it looks at. */
   setLookAt(
     positionX: number,
     positionY: number,
@@ -201,7 +205,7 @@ const raycaster = new Raycaster();
  * level and north are then the globe's where the camera is, and the camera's up follows it
  * as it moves (`followUp`).
  *
- * @see documents/camera-navigation.md
+ * @see [Camera navigation](/videx-3d/docs/documents/camera-navigation.html)
  *
  * @group Managers
  */
@@ -239,7 +243,9 @@ export class CameraNavigator {
   readonly marker = new Vector3();
 
   constructor(
+    /** The camera it moves. */
     readonly camera: Camera,
+    /** The controls it moves it with. */
     readonly controls: NavigableControls,
     options: CameraNavigatorOptions = {},
   ) {

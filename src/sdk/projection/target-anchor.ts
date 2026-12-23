@@ -17,7 +17,9 @@ import { EARTH_RADIUS } from './globe';
 export type TargetAnchorField = {
   /** the host's name for it */
   id: string;
+  /** Its map and origin, as its `UtmArea` has them. */
   frame: GeoFrame;
+  /** Its area, in its own X/Z. */
   boundary: Boundary;
 };
 

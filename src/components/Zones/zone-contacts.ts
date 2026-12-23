@@ -57,6 +57,7 @@ export type ZoneContact = {
   surface: SurfaceMeta;
   /** picks a default colour; carries no behaviour */
   type?: ZoneContactType;
+  /** The line's colour. Default by its `type`. */
   color?: ColorRepresentation;
   /** line width, in pixels or metres per {@link ZoneContact.widthSpace} */
   width?: number;

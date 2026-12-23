@@ -36,7 +36,7 @@ Components and generators read from a data store that you write: see
 
 ## Place it on the Earth
 
-See [Georeferencing](https://github.com/equinor/videx-3d/blob/main/documents/georeferencing.md)
+See [Georeferencing](https://equinor.github.io/videx-3d/docs/documents/georeferencing.html)
 for how the pieces fit together.
 
 - `CRS`: converts between UTM, longitude and latitude, and the scene
@@ -47,6 +47,8 @@ for how the pieces fit together.
 - `geoDistance`, `greatCircleSteps`: the distance between two points, and the straight route between them
 
 ## Draw your own meshes under a Scenery
+
+A `Scenery` is the sky, sea and ground around your data: see [Scenery](https://equinor.github.io/videx-3d/docs/documents/scenery.html).
 
 - `applyGlobe`: makes a material follow the Earth's curve ([story](?path=/story/sdk-own-meshes-in-a-scenery--long-route))
 - `applyWaterFog`, `sceneWaterBody`: make a material fade in the sea ([story](?path=/story/sdk-own-meshes-in-a-scenery--in-the-water))
@@ -68,6 +70,10 @@ and a `UtmArea` take.
 
 ## Make geometry
 
+For what the components draw themselves, see [Wellbores](https://equinor.github.io/videx-3d/docs/documents/wellbores.html),
+[Surfaces](https://equinor.github.io/videx-3d/docs/documents/surfaces.html) and
+[Zones](https://equinor.github.io/videx-3d/docs/documents/zones.html).
+
 - `PlanarGeometry`: points, lines and polygons in the horizontal plane, and shapes to fill or extrude ([story](?path=/story/sdk-planar-geometry--polygon))
 - `createTubeGeometry`: a tube along a curve: hollow, tapered, capped, or a part of it ([story](?path=/story/sdk-tube-geometry--default))
 - `getSplineCurve`, `getCurvePositions`, `calculateFrenetFrames`: a curve through points, points along it, and the directions across it
@@ -80,12 +86,16 @@ and a `UtmArea` take.
 
 ## Features, lines and tracks
 
+For drawing them over the Earth, see [Geographic layers](https://equinor.github.io/videx-3d/docs/documents/layers.html).
+
 - `geoFeaturesFromGeoJson`, `parseGeoJsonFeature`: GeoJSON as features to draw or place
 - `projectGeoFeature`, `densifyPlanarGeometry`: carry a feature to another map, its edges kept in shape
 - `simplifyGeoLine`, `joinNearestEnd`: simplify a line in longitude and latitude, or close the gap to where it goes
 - `advanceTrack`, `courseToHeading`, `knots`: where a ship is now, from its last fix, course and speed
 
 ## Move the camera
+
+See [Camera](https://equinor.github.io/videx-3d/docs/documents/camera.html) for the camera's part in a scene.
 
 - `CameraManager`: flies the camera to a place, keeps it on a target, and reports where it is
 - `CameraNavigator`: keyboard and mouse navigation, outside React ([Camera navigation](https://equinor.github.io/videx-3d/docs/documents/camera-navigation.html))
@@ -94,6 +104,9 @@ and a `UtmArea` take.
 - `carryCamera`: keeps the view still while a `World` changes its frame ([story](?path=/story/components-georeferencing-world--fields))
 
 ## Sky, weather and water
+
+See [Weather](https://equinor.github.io/videx-3d/docs/documents/weather.html), [Clouds](https://equinor.github.io/videx-3d/docs/documents/clouds.html)
+and [Water](https://equinor.github.io/videx-3d/docs/documents/water.html).
 
 - `weatherPreset`, `cloudLayerPreset`: a weather, or one layer of clouds, by name: `'broken'`, `'cumulus'`
 - `WeatherClock`: the time that moves the clouds and the waves: run it, pause it or set it

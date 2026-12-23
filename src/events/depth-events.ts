@@ -5,9 +5,15 @@ import { DepthReferencePoint } from '../sdk';
  */
 export const depthChangedType = 'depth-changed' as const;
 
+/**
+ * What a `DepthChangedEvent` tells.
+ */
 export interface DepthChangedEventDetails {
+  /** The depth, in metres. */
   depth: number;
+  /** What it is counted from. */
   referencePoint: DepthReferencePoint;
+  /** Who changed it. */
   source: string;
 }
 

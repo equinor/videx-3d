@@ -66,9 +66,13 @@ export type CameraNavigationBindings = Record<
   CameraNavigationKeyAction,
   CameraKey[]
 > & {
+  /** Held to move faster. */
   boost: CameraModifier | null;
+  /** Held to move slower. */
   precision: CameraModifier | null;
+  /** Held while clicking, to go there. */
   goThere: CameraModifier | null;
+  /** Held to go there at once. */
   instant: CameraModifier | null;
 };
 
@@ -81,14 +85,19 @@ export type CameraNavigationBindings = Record<
 export type CameraNavigationBindingsInput = {
   [A in CameraNavigationKeyAction]?: CameraKey | CameraKey[] | false;
 } & {
+  /** Held to move faster; false for none. */
   boost?: CameraModifier | false;
+  /** Held to move slower; false for none. */
   precision?: CameraModifier | false;
+  /** Held while clicking, to go there; false for none. */
   goThere?: CameraModifier | false;
+  /** Held to go there at once; false for none. */
   instant?: CameraModifier | false;
 };
 
 /**
- * The default keys of {@link CameraNavigator} (see documents/camera-navigation.md).
+ * The default keys of {@link CameraNavigator} (see [Camera
+ * navigation](/videx-3d/docs/documents/camera-navigation.html)).
  *
  * @group Managers
  */

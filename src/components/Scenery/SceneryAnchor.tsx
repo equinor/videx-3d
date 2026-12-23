@@ -21,6 +21,7 @@ export type SceneryAnchorProps = {
   at?: Vec2;
   /** the globe to place on; default the enclosing {@link Scenery}'s, or the enclosing `World`'s */
   globe?: Globe;
+  /** What is placed on the globe. */
   children?: ReactNode;
 };
 

@@ -9,6 +9,11 @@ import { attachOitVariants } from '../../rendering/oit-material';
 import fragmentShader from './shaders/trajectory/fragment.glsl';
 import vertexShader from './shaders/trajectory/vertex.glsl';
 
+/**
+ * A lit material for tubes and markers, ready for order-independent transparency.
+ *
+ * @group Materials
+ */
 export class TubeMaterial extends ShaderMaterial {
   isTubeMaterial = true;
   constructor(parameters?: MeshBasicMaterialParameters) {
@@ -26,6 +31,7 @@ export class TubeMaterial extends ShaderMaterial {
     attachOitVariants(this);
   }
 
+  /** Its colour. */
   get color(): Color {
     return this.uniforms.diffuse.value;
   }

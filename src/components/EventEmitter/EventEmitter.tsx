@@ -22,6 +22,9 @@ import { registerSceneEmitter } from './scene-emitter';
 const CLICK_SPEED = 300;
 const MOVE_THRESHOLD = 10;
 
+/**
+ * Called with each result of the picking.
+ */
 export type EmitterCallback = (e: PickResult) => void;
 
 /**
@@ -38,12 +41,19 @@ export type EventEmitterProps = {
    * With `false`, `update()` picks at once instead.
    */
   autoUpdate?: boolean;
+  /** The priority of its `useFrame`. Default none. */
   autoUpdateRenderPriority?: number;
+  /** How far from the pointer is looked, in pixels. Default 3. */
   threshold?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+  /** Called with each result, whether something was hit or not. */
   onResult?: EmitterCallback;
+  /** What should answer the pointer. */
   children?: ReactNode;
 };
 
+/**
+ * A three.js object that is drawn: with a geometry and a material.
+ */
 export type RenderableObject = Object3D & {
   material: Material;
   geometry: BufferGeometry;

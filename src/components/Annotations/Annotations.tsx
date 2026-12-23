@@ -10,8 +10,14 @@ import { AutoUpdate } from './AutoUpdate';
  * @expand
  */
 export type AnnotationsProviderProps = {
+  /**
+   * Draw the scene and the annotations by itself. Turn it off to add an `AnnotationsPass` to a
+   * pipeline of your own. Default true.
+   */
   autoUpdate?: boolean;
+  /** The most annotations considered at a time. Default 100. */
   maxVisible?: number;
+  /** Its layers (`AnnotationsLayer`). */
   children?: ReactNode;
 };
 

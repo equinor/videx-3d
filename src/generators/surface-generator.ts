@@ -12,6 +12,12 @@ import { triangulateGridConstrained } from '../sdk/geometries/triangulate-grid-d
 
 const nullValue = -1;
 
+/**
+ * A surface's depths, and its normals if asked for, for the material of a `Surface`. Reads
+ * `surface-meta` and `surface-values`.
+ *
+ * @group Generators
+ */
 export async function generateSurfaceTexturesData(
   this: ReadonlyStore,
   id: string,
@@ -54,6 +60,12 @@ export async function generateSurfaceTexturesData(
   return transfer(response, transferables);
 }
 
+/**
+ * A surface's mesh, simplified to within `maxError` metres, for `Surface`. Reads `surface-meta`
+ * and `surface-values`.
+ *
+ * @group Generators
+ */
 export async function generateSurfaceGeometry(
   this: ReadonlyStore,
   id: string,

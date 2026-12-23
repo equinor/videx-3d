@@ -48,8 +48,11 @@ export type GeneratorsProviderProps = {
    * {@link DEFAULT_GENERATOR_AFFINITY}
    */
   affinity?: Readonly<Record<string, string>>;
+  /** The most generators run at a time. Default no limit. */
   concurrency?: number;
+  /** Aborts the requests still waiting. */
   signal?: AbortSignal;
+  /** What uses the generators. */
   children: ReactNode;
 };
 

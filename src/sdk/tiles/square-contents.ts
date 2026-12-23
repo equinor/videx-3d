@@ -29,7 +29,7 @@ type Built<C> = { content: C | null; used: number; bytes: number };
  * used let go. While a square builds it is drawn from its nearest ancestor built
  * ({@link find}), at its place in it, so nothing is missing as the view moves on. A square whose
  * content holds too much for one (`split`) is drawn as its children ({@link refineInto}). The
- * cache of a draped vector layer's cells (documents/tiles-redesign.md, "Draped vector layers, per
+ * cache of a draped vector layer's cells (documents/working/tiles-redesign.md, "Draped vector layers, per
  * pixel"), and of any content made per square.
  *
  * Once a frame: {@link want} the squares to build (after {@link clearWants}, when chosen), then

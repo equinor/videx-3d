@@ -1,5 +1,5 @@
 // ⚠️ Free of React and the DOM: it runs on the companion worker (documents/companion.md).
-// What the data tiles load, chosen on the companion (documents/tiles.md, "Choosing"). Internal.
+// What the data tiles load, chosen on the companion (documents/working/tiles.md, "Choosing"). Internal.
 
 import { Frustum, Matrix4, Vector3, WebGLCoordinateSystem } from 'three';
 import type { CompanionTask } from '../companion/companion-task';
@@ -194,7 +194,7 @@ export function dataTileCellPixels(
 }
 
 /**
- * What the data tiles load (documents/tiles-redesign.md, "The design"), on the companion: the
+ * What the data tiles load (documents/working/tiles-redesign.md, "The design"), on the companion: the
  * tiles the view draws when all are in — a tile holding all the data never split, another split
  * once its finest mesh's error shows more than `pixelError` or its cells span more than
  * `cellPixels` ({@link dataTileQuadtreeInfo}) — and the level a zoom-out or a turn draws from

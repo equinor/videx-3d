@@ -11,7 +11,7 @@ type Held = { slot: number; used: number };
  * size and format shared by every layer drawing such contents there, each layer's squares in
  * slots of their own (by the layer's `owner`), the least recently used of any layer's let go
  * when all are taken — never one drawn this frame or the last. Shared, the layers take one
- * sampler and could be drawn as one later (documents/tiles-redesign.md, "Draped vector layers,
+ * sampler and could be drawn as one later (documents/working/tiles-redesign.md, "Draped vector layers,
  * per pixel").
  */
 export class GeoSquareSlots {

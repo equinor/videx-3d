@@ -87,7 +87,7 @@ export type OverlayProps = {
  *   </World>
  * </Canvas>
  *
- * @see `documents/overlay.md`
+ * @see [Overlay](/videx-3d/docs/documents/overlay.html)
  * @group Components
  */
 export const Overlay = ({

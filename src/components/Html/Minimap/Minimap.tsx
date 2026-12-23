@@ -94,6 +94,7 @@ export type MinimapProps = Omit<
   orientation?: MapOrientation;
   /** the orientation before the user changes it, when not controlled. Default `'north-up'` */
   defaultOrientation?: MapOrientation;
+  /** Told when the user turns it north up or heading up. */
   onOrientationChange?: (orientation: MapOrientation) => void;
   /**
    * what the map is centred on: `'camera'`, or `'target'`: what the camera looks at, at the
@@ -103,6 +104,7 @@ export type MinimapProps = Omit<
   center?: MinimapCenter;
   /** the centre before the user changes it, when not controlled. Default `'camera'` */
   defaultCenter?: MinimapCenter;
+  /** Told when the user changes what it is centred on. */
   onCenterChange?: (center: MinimapCenter) => void;
 
   /** The zoom levels, in metres across the minimap's shorter side, ascending. Default {@link MINIMAP_DEFAULT_ZOOMS}: 1, 5, 25, 100 and 1000 km */
@@ -114,6 +116,7 @@ export type MinimapProps = Omit<
   zoom?: MinimapZoom;
   /** the zoom before the user changes it, when not controlled. Default `'auto'` */
   defaultZoom?: MinimapZoom;
+  /** Told when the user changes the zoom. */
   onZoomChange?: (zoom: MinimapZoom) => void;
   /** `'auto'`: metres of map across per metre of height. Default 4 */
   autoZoomFactor?: number;
@@ -193,6 +196,7 @@ export type MinimapProps = Omit<
   open?: boolean;
   /** whether it starts open, when not controlled. Default true */
   defaultOpen?: boolean;
+  /** Told when the user closes or opens it. */
   onOpenChange?: (open: boolean) => void;
   /** the button a closed minimap becomes. Default a folded map, where the minimap sits */
   collapsed?: PanelCollapsed;
@@ -219,7 +223,7 @@ const RESIZE_LIMITS: PanelResizeLimits = { minWidth: 120, minHeight: 120 };
  * flow (`inline`). Inside a `World` and a `GeneratorsProvider` with the `dataTile`
  * generator. Not directly in the `<Canvas>`: it is not a 3D object.
  *
- * @see `documents/minimap.md`
+ * @see [Minimap](/videx-3d/docs/documents/minimap.html)
  *
  * @example
  * <Overlay>

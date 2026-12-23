@@ -4,6 +4,12 @@ import { packBufferGeometry, ReadonlyStore, simplifyCurve2D } from '../sdk';
 import { VerticalSlice } from '../sdk/data/types/VerticalSlice';
 import { createFenceGeometry } from '../sdk/geometries/fence';
 
+/**
+ * A curtain along a wellbore and the seismic to draw on it, for `WellboreSeismicSection`. Reads
+ * `wellbore-seismic-section`.
+ *
+ * @group Generators
+ */
 export async function generateWellboreSeismicSection(
   this: ReadonlyStore,
   id: string,

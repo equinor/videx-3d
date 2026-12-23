@@ -77,7 +77,7 @@ export type SeaFoamStep = {
 /**
  * The life of an `WaterMaterial`'s whitecaps: a square of the wave plane about the camera, ahead
  * of it the way it looks, in which the foam a breaking crest leaves lasts on, drifts downwind and
- * is gathered by the wind into streaks, and fades (`foam-life-fragment.glsl`; documents/water.md,
+ * is gathered by the wind into streaks, and fades (`foam-life-fragment.glsl`; documents/working/water.md,
  * "Foam with a life"). Sea the square moves onto eases into its life (b, over `EASE_IN`).
  * Run each frame with the waves (`WaterMaterial.renderWaves`), on the sea's clock: paused, it
  * holds. Its pass reads the waves as the surface does, sharing the material's uniforms.

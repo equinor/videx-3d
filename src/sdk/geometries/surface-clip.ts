@@ -113,9 +113,8 @@ export function surfaceGridBounds(
  * triangulation (no grid staircase). The interior keeps the data-adaptive Delatin
  * simplification; the rim is draped onto the elevation grid.
  *
- * The result is placed with the same transform as `generateSurfaceGeometry`, so it
- * coincides with a full `Surface` when wrapped in the same
- * `<UtmPosition easting={xori} northing={yori} altitude={max}>`. UVs are grid-space
+ * The result is placed as a `Surface` is, at true depth: put it in the same
+ * `<UtmPosition easting={xori} northing={yori}>` and the two coincide. UVs are grid-space
  * `[0, 1]`, so the surface shader / `SurfaceMaterial` can consume it. No-data holes
  * inside the mask are cut with a clean rim when `cutHoles` is set, otherwise filled
  * from neighbouring samples.

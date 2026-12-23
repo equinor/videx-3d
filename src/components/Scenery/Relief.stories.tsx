@@ -20,7 +20,7 @@ import { World } from '../World/World';
 import { Scenery } from './Scenery';
 import { ScenerySea } from './ScenerySea';
 
-// See documents/relief.md. The demo reliefs are made on demand by `npm run generate-relief`
+// See documents/working/relief.md. The demo reliefs are made on demand by `npm run generate-relief`
 // (`npm run build-static` runs it) into `public/relief`.
 
 const DEPTH = 100;

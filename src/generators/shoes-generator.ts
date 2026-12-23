@@ -18,6 +18,11 @@ const upVector = new Vector3(0, 1, 0);
 const transformationMatrix = new Matrix4();
 const rotationMatrix = new Matrix4().makeRotationX(PI2);
 
+/**
+ * A symbol for each casing shoe, for `Shoes`. Reads `casings` and `position-logs`.
+ *
+ * @group Generators
+ */
 export async function generateShoes(
   this: ReadonlyStore,
   id: string,

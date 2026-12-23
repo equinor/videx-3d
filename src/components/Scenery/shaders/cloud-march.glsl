@@ -13,7 +13,7 @@
 // soft, lumpy, towering, massed, stretched and dense) comes in uniforms, so a type is data, not
 // code.
 //
-// Stable as the camera moves, however fast and far (documents/clouds.md, "The march"): what a
+// Stable as the camera moves, however fast and far (documents/working/clouds.md, "The march"): what a
 // point holds and how it is lit are functions of where it lies and of the footprint it is seen
 // over (the view's cone, its level of detail), nothing else of the view (cloudDensity,
 // cloudLight); and the march's steps are short enough to resolve what they read
@@ -714,7 +714,7 @@ float cloudNormalCdf(float z) {
 // stands for. The footprint is all it takes from the view, as the level of detail of what it
 // reads: never the step it is read for, its length, its slope or where it begins. So the clouds
 // keep their shape and their light however the march is laid out, and change only as the
-// footprint grows (documents/clouds.md, "The march"). In a global weather, `L` as the weather
+// footprint grows (documents/working/clouds.md, "The march"). In a global weather, `L` as the weather
 // systems have it there (cloudSet, by the caller). `lumps`: the shape volume read where the
 // footprint resolves it (the view), or its spread taken instead (toward the light).
 //
@@ -999,7 +999,7 @@ float cloudLowestAlong(float t, float to, float altitudeA, float altitudeB) {
 // 1/τ − 1/(e^τ − 1) of the way in for its optical depth τ.
 //
 // The footprint read is the pixel's cone where the step lies, and nothing else of the march: how
-// the steps fall changes what is drawn only by how finely they resolve it (documents/clouds.md,
+// the steps fall changes what is drawn only by how finely they resolve it (documents/working/clouds.md,
 // "The march"). A step is as long as resolves what it reads, and no longer:
 //
 // - the pattern: uCloudDetail.x of the footprint's width, but no finer than two texels of the
@@ -1026,7 +1026,7 @@ float cloudLowestAlong(float t, float to, float altitudeA, float altitudeB) {
 // whatever the stretch, so how they fall changes how much is walked, not what is found. In a
 // global weather it does not quite: the level is placed at the stretch's middle (cloudSet), from
 // the weather systems' map, whose mipmaps hold means, so a cloudier or deeper place within a long
-// stretch can be passed over (documents/clouds.md, known issue 10). Walking all of a global
+// stretch can be passed over (documents/working/clouds.md, known issue 10). Walking all of a global
 // weather's clear air instead took 2.5–3.5 times the steps and 1.4–1.6 times the march's time;
 // skipping, from 20 km up 15–17 % of the clouds' pixels were over 0.02 off a march four times
 // finer (by 0.02 on average, the far band), 0.04–0.13 % over 0.3 (2026-11-11).

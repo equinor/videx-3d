@@ -9,6 +9,11 @@ import {
   ReadonlyStore,
 } from '../sdk';
 
+/**
+ * The path of a wellbore as a line, for `BasicTrajectory`. Reads `position-logs`.
+ *
+ * @group Generators
+ */
 export async function generateBasicTrajectory(
   this: ReadonlyStore,
   id: string,

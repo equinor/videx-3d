@@ -10,6 +10,9 @@ export * from './types';
 
 const position = new Vector3();
 
+/**
+ * Where an annotation's point is in the world, into `target` if given.
+ */
 export const getAnnotationPosition = (
   annotation: AnnotationProps,
   target?: Vec3,

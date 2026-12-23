@@ -191,6 +191,7 @@ const RELIEF_CONTOUR_LABEL_FONT =
  * @group Components
  */
 export type ReliefLook = {
+  /** How it is coloured. */
   color?: ReliefColor;
   /** `true` for the defaults ({@link ReliefContours}) */
   contours?: boolean | ReliefContours;

@@ -1,4 +1,4 @@
-// One source's tiles, whoever reads them (documents/tiles.md, "The store"). Internal.
+// One source's tiles, whoever reads them (documents/working/tiles.md, "The store"). Internal.
 
 import { GEO_TILE_ROOTS, geoTileKeyAt, geoTileRegion } from './geo-tile-keys';
 import { tileChildren, tileDepth, tileParent } from './tile-keys';
@@ -192,7 +192,7 @@ function angleBetween(
 }
 
 /**
- * One source's tiles, whoever reads them (documents/tiles-redesign.md, "Tiles as a service"):
+ * One source's tiles, whoever reads them (documents/working/tiles-redesign.md, "Tiles as a service"):
  * the tiles in and their cache (`TileStreamer`), the base level first and for good, what each
  * user (a selection, a reader) keeps in and wants loaded, merged once a frame ({@link flush}),
  * the tiles' parts on the GPU per renderer ({@link slots}), and the answers about the data:

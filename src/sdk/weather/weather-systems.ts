@@ -1,6 +1,6 @@
 /**
  * Where the weather systems lie over the Earth: the lows and the highs the 3D clouds' map of
- * the weather far off is drawn about (`SceneryClouds`, `documents/clouds.md`). Plain data,
+ * the weather far off is drawn about (`SceneryClouds`, `documents/working/clouds.md`). Plain data,
  * so it can be made up from a seed, as here, or come from an analysis's pressure centres.
  *
  * @module
@@ -125,7 +125,7 @@ export function createWeatherSystemCentres(
  * How fast weather systems travel east (m/s, negative west) at `latitude` (degrees), carried by
  * the flow aloft that steers them: the trade winds' easterlies by the equator, the westerlies of
  * the storm tracks from some 35°, weaker toward the poles. What the clouds far off drift with
- * between two drawings of their map (`documents/clouds.md`, "Motion").
+ * between two drawings of their map (`documents/working/clouds.md`, "Motion").
  *
  * @group Weather
  */

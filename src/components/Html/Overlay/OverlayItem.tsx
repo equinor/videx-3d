@@ -27,6 +27,7 @@ export type OverlayItemProps = {
    * it of itself). Default false
    */
   stretch?: boolean;
+  /** The item. */
   children?: ReactNode;
 };
 

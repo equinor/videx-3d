@@ -5,18 +5,34 @@ import { Color, Vector3 } from 'three';
 import { clamp } from '../../../sdk';
 import { Vec2 } from '../../../sdk/types/common';
 
+/**
+ * GridAxesLabels props
+ * @expand
+ */
 export type GridAxesLabelsProps = {
+  /** The value of one world unit along each axis. */
   scale: Vec2;
+  /** How far apart the labels are. */
   units: number;
+  /** The value where the axes begin. */
   start: Vec2;
+  /** How far the origin is from the grid's middle. */
   originOffset: Vec2;
+  /** The grid's size. */
   size: Vec2;
+  /** The length of the ticks. */
   axesTickSize: number;
+  /** The plane the grid lies in. */
   plane: 'xz' | 'xy' | 'zy';
+  /** The text's colour. */
   color?: string | number | Color;
+  /** The side the text is read from. */
   side?: 'front' | 'back' | 'both';
+  /** How far the axes are moved from the edge. */
   axesOffset: Vec2;
+  /** Leave out the first and the last label. */
   trimAxesLabels: boolean;
+  /** The `renderOrder` of the text. */
   renderOrder?: number;
 };
 

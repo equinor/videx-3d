@@ -30,9 +30,13 @@ export type ReliefGridSource = {
 
 /** What {@link gridToRelief} names the relief and how it reads its values. */
 export type GridToReliefOptions = {
+  /** The relief's id. */
   id: string;
+  /** A name to show for it. */
   name: string;
+  /** A description to show for it. */
   description?: string;
+  /** The credit the source asks for. */
   attribution?: string;
   /** a value meaning none, or a test for one; non-finite values are none anyway */
   noData?: number | ((value: number) => boolean);

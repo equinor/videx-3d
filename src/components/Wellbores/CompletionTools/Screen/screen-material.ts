@@ -9,6 +9,9 @@ import { attachOitVariants } from '../../../../rendering/oit-material';
 import fragmentShader from './shaders/fragment.glsl';
 import vertexShader from './shaders/vertex.glsl';
 
+/**
+ * A material with a fine pattern of two colours, for the screens of a completion.
+ */
 export class ScreenMaterial extends ShaderMaterial {
   constructor(params: any = {}) {
     super({
@@ -30,6 +33,7 @@ export class ScreenMaterial extends ShaderMaterial {
     attachOitVariants(this);
   }
 
+  /** The first colour. */
   get color1() {
     return this.uniforms.uColor1.value;
   }
@@ -38,6 +42,7 @@ export class ScreenMaterial extends ShaderMaterial {
     this.uniforms.uColor1.value.set(value);
   }
 
+  /** The second colour. */
   get color2() {
     return this.uniforms.uColor2.value;
   }

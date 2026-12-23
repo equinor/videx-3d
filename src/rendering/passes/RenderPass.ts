@@ -1,6 +1,12 @@
 import { Camera, Color, Scene, WebGLRenderer, WebGLRenderTarget } from 'three';
 import { Pass } from '../Pass';
 
+/**
+ * Draws the scene as three.js does. For a pipeline without order-independent transparency; use
+ * an `OITRenderPass` for one with it.
+ *
+ * @group Rendering
+ */
 export class RenderPass extends Pass {
   private scene: Scene;
   private camera: Camera;

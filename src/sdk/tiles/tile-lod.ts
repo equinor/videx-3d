@@ -3,7 +3,7 @@ import { selectLodLevel } from '../utils/lod';
 
 // The level-of-detail rules a grid of tiles is chosen by, whatever the tiles hold: the
 // zones' fixed grids of tiles use them as they are, and `selectQuadtreeTiles` follows the
-// same rules for a quadtree loaded as it is seen (see documents/tiles.md).
+// same rules for a quadtree loaded as it is seen (see documents/working/tiles.md).
 
 /**
  * Per tile, whether its prism — its footprint `corners` (four X/Z corners, eight numbers

@@ -6,7 +6,7 @@ import storyArgs from '../story-args.json';
  * Stratigraphic ages for the demo dataset's surfaces — **storybook only**.
  *
  * ⚠️ This is NOT a data dependency and must not become one. Mapping a surface name
- * to a stratigraphic unit is the HOST APP's job (see `documents/zones.md` §9.3):
+ * to a stratigraphic unit is the HOST APP's job (see `documents/working/zones.md` §9.3):
  * the library takes the caller's array order as the stratigraphic order and knows
  * nothing about strat columns. The stories need *some* correct order to demo with,
  * and this is it.

@@ -233,8 +233,11 @@ export type GeoTileLayerSource = {
  * @group Layers
  */
 export type GeoTileLayerShader = {
+  /** GLSL that defines how a pixel is coloured from the tile's data. */
   sample: string;
+  /** GLSL that tells which thing a pixel belongs to, for pointer events. */
   pick?: string;
+  /** Uniforms of your own. */
   uniforms?: Record<string, IUniform>;
 };
 
@@ -377,6 +380,7 @@ export type GeoTileLayerProps = GeoTileLayerOptions &
      * @internal told what it draws, its store's tiles (a value layer's contour labels): the same
      * selection while its store is, null once gone. None drawn from its shader alone
      */
+    /** Told which tiles are drawn, each time they change. */
     onSelection?: (
       drawn: {
         selection: PublishedTileSelection;
@@ -506,7 +510,7 @@ function squaresDrawn({ geometry, count }: Squares, mesh: Mesh | null) {
  * flat, draped and in the relief's overlay alike — the id the shader gives the pixel the events'
  * `instanceIndex` (`pickIds` of them), their `ref` its `pickRef`.
  *
- * See `documents/layers.md`.
+ * See [Geographic layers](/videx-3d/docs/documents/layers.html).
  *
  * @group Components
  */
@@ -515,6 +519,11 @@ const mirrorRow = new Float32Array(GEO_TILE_DATA_TEXELS * 4);
 // A flat square's tile's place for patterns (geoTilePlaceInto), before it is split up.
 const placeOf = new Float32Array(5);
 
+/**
+ * Draws area data over the Earth from tiles of your own: a function loads each tile, finer near
+ * the camera, and a piece of GLSL gives each pixel its colour. The layers for areas, lines,
+ * points and values are built on it; use it for raster data in a format of your own.
+ */
 export const GeoTileLayer = ({
   source,
   shader,

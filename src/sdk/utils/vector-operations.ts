@@ -3,6 +3,11 @@ import { clamp } from './numbers';
 import { PI2 } from './trigonometry';
 
 // Vec3
+/**
+ * A vector the other way.
+ *
+ * @group Utils
+ */
 export function negateVec3(vec: Vec3) {
   vec[0] = -vec[0];
   vec[1] = -vec[1];
@@ -10,24 +15,49 @@ export function negateVec3(vec: Vec3) {
   return vec;
 }
 
+/**
+ * A vector from an array of numbers, by its place among the vectors.
+ *
+ * @group Utils
+ */
 export function getVec3(buffer: number[], id: number): Vec3 {
   return [buffer[id], buffer[id + 1], buffer[id + 2]];
 }
 
+/**
+ * Write a vector into an array of numbers, by its place among the vectors.
+ *
+ * @group Utils
+ */
 export function setVec3(buffer: number[], id: number, value: Vec3): void {
   buffer[id] = value[0];
   buffer[id + 1] = value[1];
   buffer[id + 2] = value[2];
 }
 
+/**
+ * The sum of two vectors.
+ *
+ * @group Utils
+ */
 export function addVec3(v1: Vec3, v2: Vec3): Vec3 {
   return [v1[0] + v2[0], v1[1] + v2[1], v1[2] + v2[2]];
 }
 
+/**
+ * The first vector less the second.
+ *
+ * @group Utils
+ */
 export function subVec3(v1: Vec3, v2: Vec3): Vec3 {
   return [v1[0] - v2[0], v1[1] - v2[1], v1[2] - v2[2]];
 }
 
+/**
+ * A vector times a number.
+ *
+ * @group Utils
+ */
 export function scaleVec3(vec: Vec3, factor: number): Vec3 {
   vec[0] = vec[0] * factor;
   vec[1] = vec[1] * factor;
@@ -35,11 +65,21 @@ export function scaleVec3(vec: Vec3, factor: number): Vec3 {
   return vec;
 }
 
+/**
+ * A vector's length.
+ *
+ * @group Utils
+ */
 export function lengthVec3(vec: Vec3): number {
   const sqrDist = vec[0] ** 2 + vec[1] ** 2 + vec[2] ** 2;
   return sqrDist > 0 ? Math.sqrt(sqrDist) : 0;
 }
 
+/**
+ * The cross product of two vectors: square to both.
+ *
+ * @group Utils
+ */
 export function crossVec3(v1: Vec3, v2: Vec3): Vec3 {
   return [
     v1[1] * v2[2] - v1[2] * v2[1],
@@ -48,10 +88,20 @@ export function crossVec3(v1: Vec3, v2: Vec3): Vec3 {
   ];
 }
 
+/**
+ * The dot product of two vectors.
+ *
+ * @group Utils
+ */
 export function dotVec3(v1: Vec3, v2: Vec3): number {
   return v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2];
 }
 
+/**
+ * A vector the same way, of length 1.
+ *
+ * @group Utils
+ */
 export function normalizeVec3(v: Vec3): Vec3 {
   const l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
   if (!l) return [0, 0, 0]; // throw instead?
@@ -62,6 +112,11 @@ export function normalizeVec3(v: Vec3): Vec3 {
   return v;
 }
 
+/**
+ * The point a share `t` of the way between two.
+ *
+ * @group Utils
+ */
 export function mixVec3(v1: Vec3, v2: Vec3, t = 0.5): Vec3 {
   const t2 = 1 - t;
   return [
@@ -71,10 +126,20 @@ export function mixVec3(v1: Vec3, v2: Vec3, t = 0.5): Vec3 {
   ];
 }
 
+/**
+ * A copy of a vector.
+ *
+ * @group Utils
+ */
 export function copyVec3(vec: Vec3): Vec3 {
   return [vec[0], vec[1], vec[2]];
 }
 
+/**
+ * The angle between two vectors, in radians.
+ *
+ * @group Utils
+ */
 export function angleVec3(v1: Vec3, v2: Vec3): number {
   const denominator = Math.sqrt(
     (v1[0] ** 2 + v1[1] ** 2 + v1[2] ** 2) *
@@ -86,6 +151,11 @@ export function angleVec3(v1: Vec3, v2: Vec3): number {
   return Math.acos(clamp(theta, -1, 1));
 }
 
+/**
+ * A vector turned about an axis by an angle in radians.
+ *
+ * @group Utils
+ */
 export function rotateVec3(
   vector: Vec3,
   axis: Vec3 = [0, 1, 0],
@@ -114,6 +184,11 @@ export function rotateVec3(
   ];
 }
 
+/**
+ * The direction from one point to another, of length 1.
+ *
+ * @group Utils
+ */
 export function directionVec3(v1: Vec3, v2: Vec3): Vec3 {
   return normalizeVec3(subVec3(v2, v1));
 }
@@ -163,6 +238,11 @@ export function distanceToBounds(point: Vec3, bounds: BoundsShape): number {
   return Infinity;
 }
 
+/**
+ * The distance between two points.
+ *
+ * @group Utils
+ */
 export function distanceVec3(v1: Vec3, v2: Vec3): number {
   return lengthVec3(subVec3(v2, v1));
 }
@@ -229,15 +309,30 @@ export function asVec2(
   return typeof value === 'number' ? [value, value] : value;
 }
 
+/**
+ * A vector from an array of numbers, by its place among the vectors.
+ *
+ * @group Utils
+ */
 export function getVec2(buffer: number[], id: number): Vec2 {
   return [buffer[id], buffer[id + 1]];
 }
 
+/**
+ * Write a vector into an array of numbers, by its place among the vectors.
+ *
+ * @group Utils
+ */
 export function setVec2(buffer: number[], id: number, value: Vec2): void {
   buffer[id] = value[0];
   buffer[id + 1] = value[1];
 }
 
+/**
+ * A vector the same way, of length 1.
+ *
+ * @group Utils
+ */
 export function normalizeVec2(v: Vec2): Vec2 {
   const l = Math.sqrt(v[0] * v[0] + v[1] * v[1]);
   if (!l) return [0, 0]; // throw error instead?
@@ -246,18 +341,38 @@ export function normalizeVec2(v: Vec2): Vec2 {
   return v;
 }
 
+/**
+ * The sum of two vectors.
+ *
+ * @group Utils
+ */
 export function addVec2(v1: Vec2, v2: Vec2): Vec2 {
   return [v1[0] + v2[0], v1[1] + v2[1]];
 }
 
+/**
+ * The first vector less the second.
+ *
+ * @group Utils
+ */
 export function subVec2(v1: Vec2, v2: Vec2): Vec2 {
   return [v1[0] - v2[0], v1[1] - v2[1]];
 }
 
+/**
+ * The dot product of two vectors.
+ *
+ * @group Utils
+ */
 export function dotVec2(v1: Vec2, v2: Vec2): number {
   return v1[0] * v2[0] + v1[1] * v2[1];
 }
 
+/**
+ * A vector the other way.
+ *
+ * @group Utils
+ */
 export function negateVec2(vec: Vec2) {
   vec[0] = -vec[0];
   vec[1] = -vec[1];
@@ -265,26 +380,51 @@ export function negateVec2(vec: Vec2) {
   return vec;
 }
 
+/**
+ * A vector times a number.
+ *
+ * @group Utils
+ */
 export function scaleVec2(vec: Vec2, factor: number): Vec2 {
   vec[0] = vec[0] * factor;
   vec[1] = vec[1] * factor;
   return vec;
 }
 
+/**
+ * A vector's length.
+ *
+ * @group Utils
+ */
 export function lengthVec2(vec: Vec2): number {
   const sqrDist = vec[0] ** 2 + vec[1] ** 2;
   return sqrDist > 0 ? Math.sqrt(sqrDist) : 0;
 }
 
+/**
+ * The point a share `t` of the way between two.
+ *
+ * @group Utils
+ */
 export function mixVec2(v1: Vec2, v2: Vec2, t = 0.5): Vec2 {
   const t2 = 1 - t;
   return [v1[0] * t2 + v2[0] * t, v1[1] * t2 + v2[1] * t];
 }
 
+/**
+ * The direction from one point to another, of length 1.
+ *
+ * @group Utils
+ */
 export function directionVec2(v1: Vec2, v2: Vec2): Vec2 {
   return normalizeVec2(subVec2(v2, v1));
 }
 
+/**
+ * The distance between two points.
+ *
+ * @group Utils
+ */
 export function distanceVec2(v1: Vec2, v2: Vec2): number {
   return lengthVec2(subVec2(v2, v1));
 }

@@ -1,3 +1,8 @@
+/**
+ * A vertex of the mesh `triangulateGrid` builds.
+ *
+ * @group Geometries
+ */
 export type TriangleVertex = {
   x: number;
   y: number;
@@ -5,6 +10,11 @@ export type TriangleVertex = {
   edge: TriangleEdge | null;
 };
 
+/**
+ * An edge of the mesh `triangulateGrid` builds.
+ *
+ * @group Geometries
+ */
 export type TriangleEdge = {
   index: number;
   tail: number;
@@ -14,6 +24,11 @@ export type TriangleEdge = {
   next: TriangleEdge | null;
 };
 
+/**
+ * Turns a value of a grid into a height; null for none.
+ *
+ * @group Geometries
+ */
 export interface GridValueTransformFunc {
   (v: number): number | null;
 }

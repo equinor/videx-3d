@@ -9,6 +9,11 @@ import {
   TubeGeometryOptions,
 } from '../sdk';
 
+/**
+ * The path of a wellbore as a tube, for `TubeTrajectory`. Reads `position-logs`.
+ *
+ * @group Generators
+ */
 export async function generateTubeTrajectory(
   this: ReadonlyStore,
   id: string,

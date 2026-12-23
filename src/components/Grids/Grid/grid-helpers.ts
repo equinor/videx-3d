@@ -1,5 +1,9 @@
 import { Vec2 } from '../../../sdk';
 
+/**
+ * The grid's own coordinates at a point of its plane, from the point's UV. Null outside the
+ * grid.
+ */
 export const getGridPositionFromUV = (
   uvX: number,
   uvY: number,

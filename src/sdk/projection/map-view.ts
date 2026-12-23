@@ -42,8 +42,11 @@ export type MapView = {
  * @group Utils
  */
 export type MapViewProjection = {
+  /** The projection's plane. */
   plane: MapPlane;
+  /** The middle of the view, in the plane. */
   center: Vec2;
+  /** Metres of ground for each unit of the plane, in the middle. */
   scale: number;
 };
 

@@ -36,10 +36,17 @@ import vertexShader from './shaders/vertex.glsl';
  */
 export type PerforationsProps = CommonComponentProps &
   CustomMaterialProps & {
+    /** The number of sides of each jet. Default 8. */
     radialSegments?: number;
+    /** The jets' radius at the wellbore, in metres. Default 0.1. */
     baseRadius?: number;
+    /** The jets' length, in metres. Default 1. */
     length?: number;
+    /** How many times larger they are drawn. Default 1. */
     sizeMultiplier?: number;
+    /**
+     * Which requests to the generators go first when they are busy: the higher ones. Default 0.
+     */
     priority?: number;
   };
 

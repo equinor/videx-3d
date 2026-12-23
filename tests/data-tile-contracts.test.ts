@@ -1,5 +1,5 @@
 // The relief's contracts over time on the data tiles (data-tile-harness,
-// documents/tiles.md): a session replayed (relief-session), and these contracts.
+// documents/working/tiles.md): a session replayed (relief-session), and these contracts.
 //
 // - C1, settles to the choice: held still, once nothing loads, every tile drawn in view is
 //   drawn as chosen: none the choice splits, none drawn from an ancestor while its own is in.

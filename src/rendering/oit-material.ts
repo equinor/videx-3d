@@ -35,14 +35,23 @@ export type OitVariants = Record<OitPass, Material>;
 
 /** The OIT uniforms shared across a material's variants and set by the pass. */
 export type OitUniforms = {
+  /** The distance depths are measured against: the camera's far plane. */
   oitDepthFar: IUniform<number>;
+  /** The buffer's size, in pixels. */
   oitScreenSize: IUniform<Vector2>;
+  /** The depth of the nearest see-through surface in each pixel. */
   oitMinDepthTexture: IUniform<Texture | null>;
+  /** 1 while the nearest surface is not drawn by itself. */
   oitSkipFront: IUniform<number>;
+  /** How solid a surface must be to hide annotations. */
   oitOcclusionThreshold: IUniform<number>;
+  /** How close to the nearest surface still counts as it. */
   oitFrontTolerance: IUniform<number>;
+  /** 1 while the nearest surface is drawn together with the rest. */
   oitMergeFront: IUniform<number>;
+  /** How many slices the rest is divided in. */
   oitTailSlices: IUniform<number>;
+  /** How the slices are spaced. */
   oitTailSliceSpacing: IUniform<number>;
 };
 
@@ -51,10 +60,9 @@ export type OitUniforms = {
  * what normally drives it.
  *
  * A FRACTION of the view distance, so the slab it defines is about
- * `distance * DEFAULT_OIT_FRONT_TOLERANCE` metres. 1e-7 is about two float32 ULPs.
- * Measured on a 33-layer field: 1e-5 still caught converging surfaces (thin bands of
- * one bleeding through the other), while 1e-8, 1e-9 and 0 drew exactly what 1e-7
- * drew — the passes agreed to the last bit on that GPU; others are untested.
+ * `distance * DEFAULT_OIT_FRONT_TOLERANCE` metres. 1e-7 is about two float32 ULPs: the passes'
+ * depths agree to within it. Larger (1e-5, say), and converging surfaces bleed through each other
+ * in thin bands.
  *
  * @group Rendering
  */

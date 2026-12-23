@@ -11,6 +11,7 @@ export type PipelineReport = {
   nodes: number;
   /** length across the map, and along the ground it ended up following */
   mapLength: number;
+  /** Its length, in metres. */
   length: number;
   /** nodes that found no surface; their height is carried across */
   gaps: number;
@@ -48,7 +49,9 @@ export type PipelineProps = {
   material?: string | Material;
   /** sample this surface alone rather than the highest one drawn */
   surface?: string;
+  /** The number of sides of the pipe. */
   radialSegments?: number;
+  /** Told about the pipeline each time it is built. */
   onBuild?: (report: PipelineReport) => void;
 };
 

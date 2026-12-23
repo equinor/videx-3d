@@ -30,6 +30,7 @@ export type WeatherProps = {
   timeScale?: number;
   /** hold the weather where it is: the clouds and the waves stop. Default false */
   paused?: boolean;
+  /** What reads it. */
   children?: ReactNode;
 };
 

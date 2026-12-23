@@ -8,12 +8,15 @@ import { HUD_ACTIVE, HUD_BUTTON, HUD_IDLE } from '../hud';
 export type OverlayButtonProps = {
   /** what it says on hover, and to a screen reader */
   title: string;
+  /** Called when it is clicked. */
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
+  /** Called when it is double-clicked. */
   onDoubleClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   /** a toggle that is on: drawn highlighted, and `aria-pressed`. Default none: not a toggle */
   active?: boolean;
   /** its width and height in pixels. Default 24 */
   size?: number;
+  /** It cannot be clicked. */
   disabled?: boolean;
   /** styles over its own */
   style?: CSSProperties;

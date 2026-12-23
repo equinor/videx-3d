@@ -29,7 +29,7 @@ import { getStoryArgs, registerVidex3d, setStoryArgs } from './videx3d';
  *
  * Every result carries the {@link SeaBenchConditions} it was measured under: compare only
  * results whose conditions match. ⚠️ One GPU timer at a time: no other profiler open
- * meanwhile. documents/water.md, "Measuring".
+ * meanwhile. documents/working/water.md, "Measuring".
  */
 export type SeaBench = {
   conditions: () => SeaBenchConditions;

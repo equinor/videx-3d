@@ -2,20 +2,37 @@ import { createContext, useContext } from 'react';
 import { Camera, Material, Object3D } from 'three';
 import { Vec2, Vec3 } from '../../sdk';
 
+/**
+ * Which modifier keys are held.
+ */
 export type KeysPressed = {
+  /** Alt is held. */
   altKey: boolean;
+  /** Ctrl is held. */
   ctrlKey: boolean;
+  /** Shift is held. */
   shiftKey: boolean;
 };
 
+/**
+ * What a handler of an `EventEmitter`'s events is given.
+ */
 export type EventEmitterCallbackEvent = {
+  /** The object that was registered. */
   target: Object3D;
+  /** The mesh, line or points hit: the object registered, or something in it. */
   source: Object3D;
+  /** Which one was hit, where one mesh draws many. */
   instanceIndex?: number;
+  /** The point hit, in the world. */
   position?: Vec3;
+  /** Where the pointer is in the view, from −1 to 1 each way. */
   pointer: Vec2;
+  /** The camera the view is drawn with. */
   camera: Camera;
+  /** The canvas. */
   domElement: HTMLElement;
+  /** The modifier keys held. */
   keys: KeysPressed;
   /**
    * Which mouse button started the click (`0` left, `1` middle, `2` right), as
@@ -23,12 +40,20 @@ export type EventEmitterCallbackEvent = {
    * button is down.
    */
   button?: number;
+  /** What was given as `ref` when the object was registered: a wellbore's id, say. */
   ref: any;
 };
 
+/**
+ * A handler of an `EventEmitter`'s events.
+ */
 export type EventEmitterCallback = (event: EventEmitterCallbackEvent) => void;
 
+/**
+ * An object to register with the `EventEmitter`, and what to call.
+ */
 export type Listener = {
+  /** The object: everything in it is picked with it. */
   object: Object3D;
   /**
    * More objects picked as this listener's (each with what lies under it), wherever they are:
@@ -37,30 +62,54 @@ export type Listener = {
    * `target` is still `object`.
    */
   objects?: Object3D[];
+  /** Handed on with every event, to tell what was hit. */
   ref?: any;
+  /** How far beside it still counts as a hit, in pixels. For thin or small objects. */
   threshold?: number;
+  /** What to call: `enter`, `leave`, `move` and `click`. */
   handlers: Record<string, EventEmitterCallback>;
+  /** A material to pick it with, instead of the emitter's own. */
   customMaterial?: Material;
 };
 
+/**
+ * A mesh, line or points of a registered object, as the picking knows it.
+ */
 export type Emitter = {
+  /** The three.js object. */
   source: Object3D;
+  /** How deep it lies in the registered object. */
   depth: number;
+  /** The id of the object it was registered by. */
   listener: number;
+  /** Whether it draws many instances. */
   instanced: boolean;
+  /** How many. */
   instanceCount: number;
+  /** How far beside it still counts as a hit, in pixels. */
   threshold: number;
   /** the traversal that last saw this object (see `PickingHelper.updateListeners`) */
   generation?: number;
 };
 
+/**
+ * What an id in the picking buffer stands for.
+ */
 export type ObjectMapEntry = {
+  /** The emitter. */
   emitter: number;
+  /** The instance. */
   index: number;
 };
 
+/**
+ * What `useEventEmitter` gives.
+ * @expand
+ */
 export type EventEmitterContextProps = {
+  /** Register an object and its handlers. Returns a function that removes it. */
   register: (listener: Listener) => () => void;
+  /** Pick again, though the pointer has not moved: when something has changed under it. */
   update: () => void;
 };
 

@@ -11,9 +11,13 @@ import { wellboreLabel } from './wellbore-label-defs';
  * @expand
  */
 export type WellboreLabelProps = {
+  /** The text's colour. Default white. */
   color?: number | string | Color;
+  /** The text's size, in pixels. Default 12. */
   size?: number;
+  /** Where along the wellbore it is. Default at the bottom. */
   position?: 'top' | 'center' | 'bottom';
+  /** Which requests to the generators go first when they are busy: the higher ones. Default 0. */
   priority?: number;
 };
 

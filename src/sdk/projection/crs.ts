@@ -1,5 +1,10 @@
 import proj4, { Converter } from 'proj4';
 
+/**
+ * The proj4 definition of longitude and latitude on WGS84.
+ *
+ * @group Utils
+ */
 export const wgs84Def = '+proj=longlat +ellps=WGS84 +datum=WGS84 +no_defs';
 
 /**
@@ -7,8 +12,11 @@ export const wgs84Def = '+proj=longlat +ellps=WGS84 +datum=WGS84 +no_defs';
  * position to the center of the 3d world and specifying an UTM zone.
  */
 export class CRS {
+  /** The proj4 definition of its map. */
   utmDef: string;
+  /** The longitude and latitude at the scene's origin. */
   originWgs84: [number, number];
+  /** The easting and northing at the scene's origin. */
   originUtm: [number, number];
   _projection: Converter;
 
@@ -29,14 +37,17 @@ export class CRS {
     }
   }
 
+  /** Easting and northing to longitude and latitude. */
   utmToWgs84(eastingNorthing: [number, number]): [number, number] {
     return this._projection.inverse(eastingNorthing);
   }
 
+  /** Longitude and latitude to easting and northing. */
   wgs84ToUtm(lngLat: [number, number]): [number, number] {
     return this._projection.forward(lngLat);
   }
 
+  /** Easting, northing and altitude to a point in the scene. */
   utmToWorld(easting: number, northing: number, altitude: number) {
     return {
       x: easting - this.originUtm[0],
@@ -45,6 +56,7 @@ export class CRS {
     };
   }
 
+  /** A point in the scene to easting, northing and altitude. */
   worldToUtm(x: number, y: number, z: number) {
     return {
       easting: x + this.originUtm[0],
@@ -53,11 +65,13 @@ export class CRS {
     };
   }
 
+  /** Longitude, latitude and altitude to a point in the scene. */
   wgs84ToWorld(lng: number, lat: number, altitude = 0) {
     const utm = this.wgs84ToUtm([lng, lat]);
     return this.utmToWorld(utm[0], utm[1], altitude);
   }
 
+  /** A point in the scene to longitude, latitude and altitude. */
   worldToWgs84(x: number, y: number, z: number) {
     const utm = this.worldToUtm(x, y, z);
     const wgs = this.utmToWgs84([utm.easting, utm.northing]);

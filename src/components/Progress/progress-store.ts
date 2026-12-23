@@ -13,8 +13,11 @@ export type ProgressState = 'working' | 'ready' | 'empty' | 'failed';
  * @group Components
  */
 export type ProgressStep = {
+  /** What is being done. */
   label: string;
+  /** How much of it is done. */
   done: number;
+  /** How much there is. */
   total: number;
 };
 
@@ -26,7 +29,9 @@ export type ProgressStep = {
 export type ProgressItem = {
   /** stable while the item is there */
   key: string;
+  /** What it is called, in a list of details. */
   name?: string;
+  /** How it is going. */
   state: ProgressState;
   /** how far it has come, 0 to 1; taken as 1 once it is no longer `working` */
   estimate: number;
@@ -49,12 +54,16 @@ export type ProgressItem = {
  * @group Components
  */
 export type ProgressReport = {
+  /** Everything the source is doing or has done. None: the source has gone. */
   items: ProgressItem[];
   /** the item whose step heads a display; default the first working item with a step */
   current?: string;
 };
 
 /** @group Components */
+/**
+ * How a run ended.
+ */
 export type ProgressOutcome = 'ready' | 'failed';
 
 /**
@@ -63,6 +72,7 @@ export type ProgressOutcome = 'ready' | 'failed';
  * @group Components
  */
 export type ProgressSession = {
+  /** Whether something is still being done. */
   building: boolean;
   /**
    * 0 to 100, whole numbers. Never moves backwards within a run, and stays below 100
@@ -102,9 +112,13 @@ export type ProgressSourceOptions = {
  * @group Components
  */
 export type ProgressSourceSnapshot = ProgressSession & {
+  /** The key it was made with. */
   key: string;
+  /** Its name, where several are shown. */
   name?: string;
+  /** The title of a display of it alone. */
   title?: string;
+  /** The group it belongs to. */
   group: string;
   /** its latest report */
   report: ProgressReport;
@@ -159,7 +173,9 @@ export type ProgressStore = {
     key: string,
     options?: ProgressSourceOptions,
   ) => (report: ProgressReport) => void;
+  /** Be told when something changes. Returns a function that stops it. */
   subscribe: (listener: () => void) => () => void;
+  /** Everything as it is now. */
   getSnapshot: () => ProgressSnapshot;
   /** Expand or collapse the details of every display reading this store. */
   setExpanded: (expanded: boolean) => void;
@@ -456,7 +472,9 @@ export type ProgressLabels = {
     empty: string;
     failed: string;
   };
+  /** The button that opens the details. */
   showDetails: string;
+  /** The button that closes them. */
   hideDetails: string;
   /** the dismiss button's accessible name and tooltip */
   dismiss: string;
@@ -465,10 +483,15 @@ export type ProgressLabels = {
 };
 
 /** @group Components */
+/**
+ * Texts to use instead of a progress display's own. Give those you want to change.
+ */
 export type ProgressLabelOverrides = Partial<
   Omit<ProgressLabels, 'title' | 'states'>
 > & {
+  /** The title while it runs, and when it has ended. */
   title?: Partial<ProgressLabels['title']>;
+  /** What each state is called. */
   states?: Partial<ProgressLabels['states']>;
 };
 
@@ -525,8 +548,11 @@ export function formatProgressStep(step: ProgressStep): string {
  * @group Components
  */
 export type ProgressRow = {
+  /** The item's or the source's key. */
   key: string;
+  /** Its name. */
   name: string;
+  /** How it is going. */
   state: ProgressState;
   /** the step it is on, or how it ended */
   stage: string;
@@ -544,8 +570,11 @@ export type ProgressRow = {
  * @group Components
  */
 export type ProgressView = {
+  /** Whether something is still being done. */
   building: boolean;
+  /** How it ended; null while it runs. */
   outcome: ProgressOutcome | null;
+  /** The heading. */
   title: string;
   /** 0 to 100, whole numbers */
   percent: number;
@@ -565,6 +594,7 @@ export type ProgressView = {
  * @group Components
  */
 export type DescribeProgressOptions = ProgressSelection & {
+  /** Texts to use instead of the default ones. */
   labels?: ProgressLabelOverrides;
 };
 

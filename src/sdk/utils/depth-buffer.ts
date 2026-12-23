@@ -2,7 +2,7 @@ import { Camera, Frustum, Matrix4, WebGLCoordinateSystem } from 'three';
 
 // The depth buffer on the CPU side: what code that culls, projects or reads depth itself
 // must allow for, whether the buffer is linear, logarithmic or reversed (see
-// documents/architecture.md, "Depth buffers"; the shaders' side is
+// documents/working/depth-buffers.md; the shaders' side is
 // sdk/materials/shaderLib/depth.glsl).
 
 /**

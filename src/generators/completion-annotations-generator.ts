@@ -1,5 +1,11 @@
 import { clamp, getTrajectory, PositionLog, ReadonlyStore } from '../sdk';
 
+/**
+ * A label for each completion tool, for `CompletionAnnotations`. Reads `completion-tools` and
+ * `position-logs`.
+ *
+ * @group Generators
+ */
 export async function generateCompletionToolAnnotations(
   this: ReadonlyStore,
   id: string,

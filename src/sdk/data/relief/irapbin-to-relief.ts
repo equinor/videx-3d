@@ -10,9 +10,13 @@ import { gridToRelief } from './grid-to-relief';
  * @group Data
  */
 export type IrapbinToReliefOptions = {
+  /** The relief's id. */
   id: string;
+  /** A name to show for it. */
   name: string;
+  /** A description to show for it. */
   description?: string;
+  /** The credit the source asks for. */
   attribution?: string;
   /** the map the grid is laid out in: a proj4 definition, or a name proj4 knows */
   crs: string;

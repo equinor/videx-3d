@@ -1,5 +1,5 @@
 // Fog through a body of water: one model for every sea the library draws (water-optics.ts,
-// documents/water.md). A water is its colour (of water too deep to see through, linear) and its
+// documents/working/water.md). A water is its colour (of water too deep to see through, linear) and its
 // extinction per metre per channel (waterExtinctionOf). Heights are along the world's up, from
 // the water surface.
 #ifndef WATER_FOG_GLSL

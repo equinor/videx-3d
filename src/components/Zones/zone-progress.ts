@@ -95,8 +95,13 @@ export type ZoneProgressLabels = {
 };
 
 /** @group Components */
+/**
+ * Texts to use instead of `zoneProgressReport`'s own.
+ */
 export type ZoneProgressLabelOverrides = {
+  /** What each step of a build is called. */
   phases?: Partial<ZoneProgressLabels['phases']>;
+  /** What a zone without a `name` is called, from its place in the stack. */
   zone?: ZoneProgressLabels['zone'];
 };
 

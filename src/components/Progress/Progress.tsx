@@ -27,6 +27,7 @@ export type ProgressDetails = {
  * @group Components
  */
 export type ProgressProps = {
+  /** What to show the progress of. */
   store: ProgressStore;
   /** Show only this source. */
   source?: string;
@@ -48,8 +49,11 @@ export type ProgressProps = {
    * (`view.durationMs`, `view.stats`). Return nothing to leave it out.
    */
   footer?: (view: ProgressView, snapshot: ProgressSnapshot) => ReactNode;
+  /** Texts to use instead of the default ones. */
   labels?: ProgressLabelOverrides;
+  /** A class for its element, for styles of your own. */
   className?: string;
+  /** Styles for its element. */
   style?: CSSProperties;
 };
 

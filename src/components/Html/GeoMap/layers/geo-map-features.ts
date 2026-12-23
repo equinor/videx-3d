@@ -165,8 +165,11 @@ export type GeoMapPointerEvent = GeoFeaturePointerEvent & {
  * @group Components
  */
 export type GeoMapFeatureInteraction = {
+  /** Called when the pointer comes over a feature. */
   onPointerEnter?: (event: GeoMapPointerEvent) => void;
+  /** Called when the pointer leaves it. */
   onPointerLeave?: (event: GeoMapPointerEvent) => void;
+  /** Called as the pointer moves over it. */
   onPointerMove?: (event: GeoMapPointerEvent) => void;
   /** with one, the cursor over a feature is a hand */
   onPointerClick?: (event: GeoMapPointerEvent) => void;

@@ -8,8 +8,11 @@ import type { Vec2 } from '../../types/common';
  * @group Data
  */
 export type ReliefMeta = {
+  /** Its id, which the `layers` of a relief name. */
   id: string;
+  /** A name to show for it. */
   name: string;
+  /** A description to show for it. */
   description?: string;
   /** the credit the source asks for; for documentation, not drawn */
   attribution?: string;
@@ -28,6 +31,7 @@ export type ReliefMeta = {
   };
   /** the lowest and highest heights it holds, metres above mean sea level */
   min: number;
+  /** The greatest height it holds, in metres above mean sea level. */
   max: number;
 };
 
@@ -65,6 +69,8 @@ export type ReliefWindow = {
  * @group Data
  */
 export type ReliefData = {
+  /** What describes it: a store answers `relief-meta` with this. */
   meta: ReliefMeta;
+  /** The heights. */
   values: Float32Array;
 };

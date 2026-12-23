@@ -26,10 +26,15 @@ import {
  * @expand
  */
 export type SymbolProps = {
+  /** The shape of each symbol. */
   geometry: BufferGeometry;
+  /** The material they share. */
   material: Material | Material[];
+  /** Where each symbol is, and its colour and data. */
   data: SymbolsType;
+  /** A custom depth material, for shadows. */
   customDepthMaterial?: Material;
+  /** A custom distance material, for point-light shadows. */
   customDistanceMaterial?: Material;
 } & PointerEvents &
   CommonComponentProps;

@@ -25,11 +25,19 @@ import { ScreenMaterial } from './Screen/screen-material';
  */
 export type CompletionToolsProps = CommonComponentProps &
   CustomMaterialProps & {
+    /** The number of sides. Default 16. */
     radialSegments?: number;
+    /** How many times wider than they are they are drawn. Default 1. */
     sizeMultiplier?: number;
+    /** Points per metre along them. Default the `Wellbore`'s. */
     overrideSegmentsPerMeter?: number;
+    /** How straight a stretch must be for its points to be left out. Default the `Wellbore`'s. */
     overrideSimplificationThreshold?: number;
+    /** What to draw where the wellbore has no completion. */
     fallback?: () => ReactElement<Object3D>;
+    /**
+     * Which requests to the generators go first when they are busy: the higher ones. Default 0.
+     */
     priority?: number;
   };
 

@@ -8,6 +8,9 @@ import {
 import { useProgress } from './useProgress';
 
 /** @group Components */
+/**
+ * Where a `ProgressPopup` sits.
+ */
 export type ProgressPosition =
   | 'center'
   | 'top'
@@ -52,7 +55,9 @@ export type ProgressPopupProps = Omit<ProgressProps, 'onDismiss'> & {
   stayOpen?: boolean;
   /** Called with the dismissed display's key (a source, a group or `all`) and its run's `session`. */
   onDismiss?: (key: string, session: number) => void;
+  /** A class for the layer the displays lie in. */
   popupClassName?: string;
+  /** Styles for that layer. */
   popupStyle?: CSSProperties;
 };
 

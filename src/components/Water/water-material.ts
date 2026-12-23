@@ -66,6 +66,7 @@ import vertexShader from './shaders/vertex.glsl';
  * having to depend on the zone components.
  */
 export type WaterBathymetry = {
+  /** The depths. */
   texture: Texture;
   /** object XZ -> texture uv, as `uv = m * vec3(x, z, 1)` */
   toUv: Matrix3;
@@ -110,6 +111,9 @@ function pixelSpan(
 const DEFAULT_WATER_SHORE_FOAM_STRENGTH = 0.65;
 const DEFAULT_WATER_SHORE_FOAM_FADE = 0.3;
 
+/**
+ * The parameters of a `WaterMaterial`.
+ */
 export type WaterMaterialParameters = ShaderMaterialParameters & {
   /**
    * How much of the sea's waves it draws ({@link WaterQuality}). Default `'medium'`; `'basic'`
@@ -121,6 +125,7 @@ export type WaterMaterialParameters = ShaderMaterialParameters & {
   waveCount?: number;
   /** octaves of the shore's ragged edge noise. Default 4 */
   detailOctaves?: number;
+  /** The most floating objects foam is drawn around. Default 8. */
   contactCount?: number;
   /**
    * Cut this material with a plane in OBJECT space (`dot(xyz, position) + w > 0`
@@ -239,7 +244,7 @@ export const SEA_LAYER_UNIFORMS = [
 ] as const;
 
 /**
- * ⚠️ Tuning, to be settled and then removed: the wave model's open choices, to compare by eye
+ * Experimental, and may change: details of the wave model, to try by eye
  * (`WaterMaterial.waveTuning`, the `waveTuning` prop). Each left out is as drawn by default.
  */
 export type WaterWaveTuning = {
@@ -261,7 +266,7 @@ export type WaterWaveTuning = {
 };
 
 /**
- * ⚠️ Tuning, to be settled and then removed: the foam's shaping, to compare by eye
+ * Experimental, and may change: how the foam is shaped, to try by eye
  * (`WaterMaterial.foamTuning`, the `foamTuning` prop). Each left out is as drawn by default.
  */
 export type WaterFoamTuning = {
@@ -274,8 +279,8 @@ export type WaterFoamTuning = {
   /** where thin foam turns opaque, up close; 0.6 */
   falloff?: number;
   /**
-   * the share of the foam lost once below a pixel; 0 (its mean drawn, the far sea paling as
-   * the wind rises; 0.85 until 2026-11-16, which left far whitecaps all but gone)
+   * the share of the foam lost once below a pixel; 0 draws its mean, the far sea paling as the
+   * wind rises
    */
   farFade?: number;
   /** the most foam covers; 1 */
@@ -465,6 +470,10 @@ const WATER_SKY_DEFINES = [
 // linear between, none at 0, 1 at the mean.
 const WATER_GUST_FACTORS = [0.25, 0.5, 1.5, 2] as const;
 
+/**
+ * The surface of a body of water: its waves, foam and reflections. `Water` makes one; use it
+ * for a mesh of your own.
+ */
 export class WaterMaterial extends ShaderMaterial {
   isWaterMaterial = true;
 
@@ -1042,8 +1051,8 @@ export class WaterMaterial extends ShaderMaterial {
   }
 
   /**
-   * ⚠️ Tuning, to be settled and then removed: the wave model's open choices, to compare by
-   * eye ({@link WaterWaveTuning}).
+   * Experimental, and may change: details of the wave model, to try by eye ({@link
+   * WaterWaveTuning}).
    */
   get waveTuning(): WaterWaveTuning {
     return this._waveTuning;
@@ -1057,8 +1066,8 @@ export class WaterMaterial extends ShaderMaterial {
   }
 
   /**
-   * ⚠️ Tuning, to be settled and then removed: the foam's shaping, to compare by eye
-   * ({@link WaterFoamTuning}).
+   * Experimental, and may change: how the foam is shaped, to try by eye ({@link
+   * WaterFoamTuning}).
    */
   get foamTuning(): WaterFoamTuning {
     return this._foamTuning;
@@ -1109,6 +1118,7 @@ export class WaterMaterial extends ShaderMaterial {
     this.updateWaves();
   }
 
+  /** The way the wind blows, in world X/Z. */
   get windDirection(): Vector2 {
     return this.uniforms.uWindDirection.value;
   }
@@ -1117,6 +1127,7 @@ export class WaterMaterial extends ShaderMaterial {
     this.updateWaves();
   }
 
+  /** The wind's speed in m/s, ten metres over the sea. */
   get windSpeed(): number {
     return this.uniforms.uWindSpeed.value;
   }
@@ -1162,6 +1173,7 @@ export class WaterMaterial extends ShaderMaterial {
     this.uniforms.uSteepness.value = value;
   }
 
+  /** Move the vertices with the waves: 0 not at all, 1 fully. */
   get displacement(): number {
     return this.uniforms.uDisplacement.value;
   }
@@ -1381,6 +1393,7 @@ export class WaterMaterial extends ShaderMaterial {
     this.uniforms.uTonalColor.value.set(value as Color);
   }
 
+  /** The sky's colour overhead, where the scene has no sky to reflect. */
   get skyColor(): Color {
     return this.uniforms.uSkyColor.value;
   }
@@ -1388,6 +1401,7 @@ export class WaterMaterial extends ShaderMaterial {
     this.uniforms.uSkyColor.value.set(value as Color);
   }
 
+  /** The sky's colour at the horizon, where the scene has none. */
   get horizonColor(): Color {
     return this.uniforms.uHorizonColor.value;
   }
@@ -1395,6 +1409,7 @@ export class WaterMaterial extends ShaderMaterial {
     this.uniforms.uHorizonColor.value.set(value as Color);
   }
 
+  /** How strongly the sky is reflected. */
   get reflectionIntensity(): number {
     return this.uniforms.uReflectionIntensity.value;
   }
@@ -1424,6 +1439,7 @@ export class WaterMaterial extends ShaderMaterial {
     if (value !== null) this.uniforms.uSunColor.value.set(value as Color);
   }
 
+  /** How tight the sun's glint is. */
   get sunShininess(): number {
     return this.uniforms.uSunShininess.value;
   }
@@ -1499,6 +1515,7 @@ export class WaterMaterial extends ShaderMaterial {
     if (!this._ownGlintSpread) u.uSunGlintSpread.value = sun?.glintSpread ?? 0;
   }
 
+  /** The foam's colour. */
   get foamColor(): Color {
     return this.uniforms.uFoamColor.value;
   }
@@ -1506,6 +1523,7 @@ export class WaterMaterial extends ShaderMaterial {
     this.uniforms.uFoamColor.value.set(value as Color);
   }
 
+  /** How much of the sea whitecaps cover; 0 for none. */
   get foamAmount(): number {
     return this.uniforms.uFoamAmount.value;
   }

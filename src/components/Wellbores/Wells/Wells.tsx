@@ -14,9 +14,16 @@ import { WellboreHeader } from '../../../sdk/data/types/WellboreHeader';
  * @expand
  */
 export type WellsProps = {
+  /** Every wellbore of the wells. */
   wellbores: WellboreHeader[];
+  /** The ids of those to draw. Default all. */
   included?: string[];
+  /** The id of one to draw from its top, rather than from where it leaves its parent. */
   selected?: string;
+  /**
+   * Draws a wellbore, given the depth to draw it from, whether it is selected, and whether it
+   * is of the same well as the one selected.
+   */
   renderWellbore?: (
     wellbore: WellboreHeader,
     startMsl: number,
@@ -25,10 +32,15 @@ export type WellsProps = {
     sequence: number,
     index: number,
   ) => ReactNode;
+  /** Anything to draw beside them. */
   children?: ReactNode;
 };
 
+/**
+ * What a `ref` to `Wells` gives.
+ */
 export type WellsRefType = {
+  /** A wellbore's header, by its id. */
   getHeader: (id: string) => WellboreHeader;
 };
 
@@ -66,12 +78,12 @@ function calculateSegments(
 }
 
 /**
- * The `Wells` component is used to group and manage trajectories by the well property. It will
- * automatically calculate of top depths for each wellbore, depending on order and which wellbores are marked
- * as being included.
+ * Many wellbores, grouped by the well they belong to. It works out where each wellbore should start,
+ * so that wellbores of one well don't draw the part they share twice, from their order and which of
+ * them are included.
  *
- * It simplifies rendering of `Wellbore` components through the `renderWellbore` property, which gives usesful
- * data that can be passed to the wellbore component.
+ * Draw each with `renderWellbore`, which is given the wellbore, the depth to start at (`fromMsl`), and
+ * whether it is selected.
  *
  * @example
  * <Wells
@@ -80,8 +92,8 @@ function calculateSegments(
  *   selected={selected}
  *   renderWellbore={(wellbore, fromMsl, isSelected) => {
  *     return (
- *       <Wellbore id={wellbore.id} fromMsl={fromMsl} color={isSelected ? 'red' : 'white' }>
- *        {...}
+ *       <Wellbore id={wellbore.id} fromMsl={fromMsl}>
+ *         <BasicTrajectory color={isSelected ? 'red' : 'white'} />
  *       </Wellbore>
  *     )
  *   }}

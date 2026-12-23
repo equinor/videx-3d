@@ -11,8 +11,11 @@ import { UtmAreaContext, UtmAreaContextProps } from './UtmAreaContext';
  * @expand
  */
 export type UtmPositionProps = {
+  /** The easting, in metres. */
   easting: number;
+  /** The northing, in metres. */
   northing: number;
+  /** Metres over the sea; negative below it. Default 0. */
   altitude?: number;
   /**
    * The map `easting` and `northing` are in: a proj4 definition (`getProjectionDefFromUtmZone`

@@ -211,6 +211,7 @@ export type GeoMapProps = ReliefSourceProps &
     opacity?: number;
     /** what it is called, to a screen reader. Default `'Map'` */
     ariaLabel?: string;
+    /** A class for its element, for styles of your own. */
     className?: string;
     /** styles over its own (it fills its container by default) */
     style?: CSSProperties;
@@ -320,7 +321,7 @@ function useGeoMapTileSource(
  * `GeneratorsProvider` with the `dataTile` generator. A `GeoMapCamera` in it shows, follows and
  * moves the 3D view's camera; a `Minimap` is one in a panel.
  *
- * @see `documents/geo-map.md`
+ * @see [GeoMap](/videx-3d/docs/documents/geo-map.html)
  *
  * @example
  * <GeneratorsProvider registry={registry}>

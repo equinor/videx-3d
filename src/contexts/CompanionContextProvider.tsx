@@ -20,6 +20,7 @@ export type CompanionProviderProps = {
    * those the worker registers. Pass the same array every render
    */
   tasks?: readonly AnyCompanionTask[];
+  /** What uses the companion. */
   children: ReactNode;
 };
 
