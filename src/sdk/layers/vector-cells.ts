@@ -339,13 +339,13 @@ export function geoPointLevels(
  * inside-ness there is the reference point's, flipped by each of its edges crossed. Worked out
  * on the edges as the GPU holds them (single floats). Rings are simplified to `tolerance` first
  * (the same edges on both sides). A cell listing more features than the shader reads
- * (`VECTOR_CELLS_MAX_ENTRIES`) takes a grid twice as fine, up to `VECTOR_CELLS_MAX_GRID`; past
+ * (`VECTOR_CELLS_MAX_ENTRIES`) takes a grid twice as fine, up to 32 cells along a side; past
  * it, the cell keeps its largest features (by their bounds), still in order. Edges that do not
  * fit a slot, or more than an entry reads (`VECTOR_CELLS_MAX_EDGES`), simplify the rings
- * further, up to `VECTOR_CELLS_MAX_TOLERANCE` (`tolerance` says how far in the end); past it,
+ * further, up to two pixels (`tolerance` says how far in the end); past it,
  * the smallest shapes over the square are left out until the rest fit. Either way `overflow`
  * says so. A ring smaller than the
- * tolerance is left out, and a shape left with none is a dot (`VECTOR_CELLS_DOT`).
+ * tolerance is left out, and a shape left with none is a dot.
  *
  * @group Layers
  */
@@ -473,9 +473,9 @@ const STRIDE = [4, 8, 4];
 export type VectorCellsOptions = {
   /** texels along a slot's side, its border aside. Default `VECTOR_CELLS_SIZE` */
   size?: number;
-  /** cells along the square's side at first. Default `VECTOR_CELLS_GRID` */
+  /** cells along the square's side at first. Default 8 */
   grid?: number;
-  /** how far rings and lines are simplified, across the square. Default `VECTOR_CELLS_TOLERANCE` */
+  /** how far rings and lines are simplified, across the square. Default 1 / 2048 */
   tolerance?: number;
   /**
    * how far past a cell its items are listed, across the square: the widest stroke, casing or

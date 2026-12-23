@@ -15,6 +15,7 @@ import {
   waterExtinctionOf,
 } from '../weather/water-optics';
 import { GroundMap } from './ground-map';
+import depthMapShader from './shaderLib/depth-map.glsl';
 import waterBodyShader from './shaderLib/water-body.glsl';
 
 /**
@@ -233,9 +234,17 @@ export function sceneWaterBody(scene: object): WaterBody {
 }
 
 // The point drawn, in the world: from three's own view position, so whatever moved the vertex
-// (instancing, batching, a globe) is in it.
-const WORLD_VERTEX = /* glsl */ `#include <project_vertex>
+// (instancing, batching, a globe) is in it. Taken at the last chunk of three's own vertex
+// shaders, after anything patched in behind the projection (`applyGlobe`), in either order.
+const WORLD_VERTEX = /* glsl */ `
 vWaterBodyWorld = cameraPosition + transpose(mat3(viewMatrix)) * mvPosition.xyz;`;
+
+// What three's fragment shaders end with once the colour is written, in their order.
+const OUTPUT_CHUNKS = [
+  '#include <tonemapping_fragment>',
+  '#include <colorspace_fragment>',
+  '#include <fog_fragment>',
+];
 
 const PATCHED = new WeakSet<Material>();
 
@@ -243,10 +252,12 @@ const PATCHED = new WeakSet<Material>();
  * Fade what `material` draws by `body`'s water, as the library's own materials fade
  * (`water-body.glsl`'s `waterBodyFog`): what lies in the water column is dimmed by the daylight
  * its depth leaves it, and fades by its path through the water where its sea's surface does not
- * carry that (from in the water, or through a wall). For a stock material, or a `ShaderMaterial` built the same way: it needs
- * `#include <common>` in both shaders, and `#include <fog_fragment>` (else
- * `#include <opaque_fragment>`) in its fragment `main`; the point is taken from
- * `#include <project_vertex>`, else from the `vViewPosition` varying the OIT chunk reads.
+ * carry that (from in the water, or through a wall). For a stock material, or a
+ * `ShaderMaterial` built the same way: it needs `#include <common>` in both shaders, and in its
+ * fragment `main`, once `gl_FragColor` is written, the chunks that convert it
+ * (`#include <tonemapping_fragment>`, `<colorspace_fragment>`), which the water comes before; the
+ * point is taken from `#include <project_vertex>`, else from the `vViewPosition` varying the OIT
+ * chunk reads.
  * Patches its `onBeforeCompile`, after whatever it held, and binds the body's uniforms by
  * reference; a material is patched once. Before `makeOitCompatible`/`attachOitVariants`
  * build their variants (on the first render): they take the patch along. Returns the material.
@@ -265,27 +276,33 @@ export function applyWaterFog<T extends Material>(
     before.call(this, shader, renderer);
     body.bind(shader.uniforms);
     const varying = shader.vertexShader.includes('#include <project_vertex>');
-    if (varying)
+    if (varying) {
+      const last = shader.vertexShader.includes('#include <fog_vertex>')
+        ? '#include <fog_vertex>'
+        : '#include <project_vertex>';
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
           '#include <common>\nvarying vec3 vWaterBodyWorld;',
         )
-        .replace('#include <project_vertex>', WORLD_VERTEX);
+        .replace(last, `${last}${WORLD_VERTEX}`);
+    }
     const world = varying
       ? 'vWaterBodyWorld'
       : 'waterBodyWorldOf(vViewPosition)';
-    const anchor = shader.fragmentShader.includes('#include <fog_fragment>')
-      ? '#include <fog_fragment>'
-      : '#include <opaque_fragment>';
+    const fog = `gl_FragColor.rgb = waterBodyFog(gl_FragColor.rgb, ${world});`;
+    // In linear light, as the library's own materials fade: before the colour is converted.
+    const next = OUTPUT_CHUNKS.find(chunk =>
+      shader.fragmentShader.includes(chunk),
+    );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\n${varying ? 'varying vec3 vWaterBodyWorld;\n' : ''}${waterBodyShader}`,
+        `#include <common>\n${varying ? 'varying vec3 vWaterBodyWorld;\n' : ''}${depthMapShader}\n${waterBodyShader}`,
       )
       .replace(
-        anchor,
-        `${anchor}\ngl_FragColor.rgb = waterBodyFog(gl_FragColor.rgb, ${world});`,
+        next ?? '#include <opaque_fragment>',
+        next ? `${fog}\n${next}` : `#include <opaque_fragment>\n${fog}`,
       );
   };
   material.customProgramCacheKey = () => `${key}|water`;

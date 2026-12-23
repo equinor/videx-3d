@@ -7,6 +7,9 @@ import { BufferAttribute, BufferGeometry } from 'three';
  * are dropped (recompute them afterwards). A no-op when the geometry has no
  * index or `iterations <= 0`.
  *
+ * @deprecated nothing in the library uses it: {@link refineInteriorEdges} refines a mesh and
+ * leaves its rim as it is. To be removed in a later major release.
+ *
  * @group Geometries
  */
 export function subdivideGeometry(

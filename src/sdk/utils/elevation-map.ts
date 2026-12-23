@@ -15,7 +15,10 @@ export function triangleNormal(p0: Vec3, p1: Vec3, p2: Vec3) {
 }
 
 /**
- * Calcukate and encode surface normals from an elevation grid as RGBA image values.
+ * Calculate and encode surface normals from an elevation grid as RGBA image values.
+ *
+ * @deprecated use {@link computeSurfaceNormalsRG}, which packs them in two channels, not four.
+ * To be removed in a later major release.
  */
 export function elevationMapNormalsToRGBA(
   data: Float32Array,
@@ -86,6 +89,9 @@ export function elevationMapNormalsToRGBA(
 
 /**
  * Create a data texture from RGBA encoded normals
+ *
+ * @deprecated use {@link createPackedNormalTexture}, with {@link computeSurfaceNormalsRG}. To
+ * be removed in a later major release.
  */
 export function createNormalTexture(
   buffer: Uint8Array,

@@ -30,6 +30,9 @@ postScene.add(postQuad);
  * Read-back the normalized device coordinates from a depth texture: z as `camera`'s
  * projection has it, for `Vector3.unproject` (-1 to 1 from the near plane to the far one, or 1
  * to 0 with a reversed depth buffer).
+ *
+ * @deprecated nothing in the library uses it: for the point under the pointer, handle the
+ * `EventEmitter`'s events, which carry its position. To be removed in a later major release.
  */
 export async function readDepth(
   depthTexture: Texture,

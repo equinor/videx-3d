@@ -1,8 +1,3 @@
-/**
- * Triangulates a heightmap using marching-squares algorithm.
- * This creates a dense polygon count so it's recommended to use
- * {@link triangulateGridDelaunay} instead!
- */
 export type TriangleVertex = {
   x: number;
   y: number;
@@ -23,6 +18,12 @@ export interface GridValueTransformFunc {
   (v: number): number | null;
 }
 
+/**
+ * Triangulates a heightmap using marching-squares algorithm.
+ *
+ * @deprecated its meshes are dense: use {@link triangulateGridDelaunay}, which draws the same
+ * grid within a given error from far fewer triangles. To be removed in a later major release.
+ */
 export function triangulateGrid(
   grid: Float32Array,
   columns: number,
@@ -30,8 +31,6 @@ export function triangulateGrid(
   scaleY = 1,
   transformValue: GridValueTransformFunc = v => v,
 ) {
-  console.time('triangulate');
-
   const vertices: TriangleVertex[] = [];
   const edges: TriangleEdge[] = [];
   const uvs: number[] = [];
@@ -287,7 +286,5 @@ export function triangulateGrid(
     }
   }
 
-  console.timeEnd('triangulate');
-  console.log(indices.length / 3);
   return { vertices, indices, uvs, edges };
 }

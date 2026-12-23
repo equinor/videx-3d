@@ -94,6 +94,9 @@ export function extractBoundaryLoops(geometry: BufferGeometry): number[][] {
  * `getY(x, z)` at its new position, so the rim can be pinned to a shared height
  * as well as X/Z. When omitted, only X/Z are moved and Y is left as-is.
  *
+ * @deprecated nothing in the library uses it: `createClippedSurface` triangulates a surface
+ * along the outline itself. To be removed in a later major release.
+ *
  * @group Geometries
  */
 export function snapBoundaryToOutline(
@@ -150,6 +153,10 @@ export function snapBoundaryToOutline(
  * staircase runs collapse onto their straight centre line — the rim reads as one
  * continuous curve rather than a chain of little bumps. The window grows with
  * `strength`.
+ *
+ * @deprecated nothing in the library uses it: smooth the outline instead
+ * (`createSurfaceOutline`'s `smoothing`), then triangulate along it
+ * (`createClippedSurface`). To be removed in a later major release.
  *
  * @group Geometries
  */

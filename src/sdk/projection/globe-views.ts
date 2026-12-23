@@ -68,9 +68,9 @@ export function northAt(globe: Globe, point: Vector3, out: Vector3): Vector3 {
 }
 
 /**
- * The whole Earth: `height` over the point under `from`, looking at the Earth's centre, its up
- * along the Earth's axis, so orbiting turns the globe about its poles. Null while the globe is
- * flat (`enabled` off).
+ * The whole Earth: `height` metres (default 4000 km) over the point under `from`, looking at
+ * the Earth's centre, its up along the Earth's axis, so orbiting turns the globe about its
+ * poles. Null while the globe is flat (`enabled` off).
  *
  * @group Utils
  */

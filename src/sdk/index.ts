@@ -2,7 +2,14 @@
  * @module sdk
  */
 export * from './companion/companion';
-export * from './companion/companion-task';
+export {
+  exposeCompanion,
+  type AnyCompanionTask,
+  type CompanionReply,
+  type CompanionRequest,
+  type CompanionScope,
+  type CompanionTask,
+} from './companion/companion-task';
 export * from './data/DataLoader';
 export * from './data/GeneratorRegistry';
 export * from './data/helpers/formations-helpers';
@@ -50,7 +57,22 @@ export {
 } from './geometries/packing';
 export * from './geometries/planar-geometry';
 export * from './geometries/polygon-outline';
-export * from './geometries/procedural-relief';
+export {
+  domeRelief,
+  duneRelief,
+  evaluateRelief,
+  rampRelief,
+  RELIEF_FEATURE_SIZE,
+  reliefDepth,
+  ridgeRelief,
+  type DomeRelief,
+  type NoiseRelief,
+  type RampRelief,
+  type ReliefBase,
+  type ReliefKind,
+  type ReliefSpec,
+  type StackRelief,
+} from './geometries/procedural-relief';
 export * from './geometries/surface-clip';
 export * from './geometries/surface-outline';
 export * from './geometries/surface-sampler';
@@ -72,7 +94,24 @@ export * from './layers/geo-features';
 export * from './layers/geo-lines';
 export * from './layers/geo-value-tiles';
 export * from './layers/tracks';
-export * from './layers/vector-cells';
+export {
+  buildVectorCells,
+  GEO_SHAPE_FILL,
+  GEO_SHAPE_LINE,
+  GEO_SHAPE_POINT,
+  geoPointLevels,
+  geoShapesKey,
+  packGeoShapes,
+  VECTOR_CELLS_MARGIN,
+  VECTOR_CELLS_MAX_EDGES,
+  VECTOR_CELLS_MAX_ENTRIES,
+  VECTOR_CELLS_REFERENCE,
+  VECTOR_CELLS_SIZE,
+  type GeoShapeInput,
+  type GeoShapes,
+  type VectorCells,
+  type VectorCellsOptions,
+} from './layers/vector-cells';
 
 export {
   CameraManager,
@@ -103,7 +142,15 @@ export * from './managers/WellboreManager';
 export * from './projection/crs';
 export * from './projection/geo-frame';
 export * from './projection/globe';
-export * from './projection/globe-views';
+export {
+  earthAxis,
+  earthView,
+  groundUnder,
+  northAt,
+  overlookView,
+  traceGlobeSurface,
+  type GroundHeightAt,
+} from './projection/globe-views';
 export {
   mapViewFromPixel,
   mapViewLonLatAt,
@@ -189,7 +236,11 @@ export {
 } from './weather/water-optics';
 
 export * from './materials/apply-globe';
-export { applyWaterFog, type WaterBody } from './materials/water-body';
+export {
+  applyWaterFog,
+  sceneWaterBody,
+  type WaterBody,
+} from './materials/water-body';
 export * from './materials/depth-material';
 export * from './materials/tube-material';
 export * from './materials/uv-material';
