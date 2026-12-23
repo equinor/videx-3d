@@ -1,9 +1,11 @@
 import {
+  Box3,
   BufferAttribute,
   InstancedBufferGeometry,
   InstancedInterleavedBuffer,
   InterleavedBufferAttribute,
   Sphere,
+  Vector3,
 } from 'three';
 import { createTubeSegmentGeometry } from '../../../sdk/geometries/tube-segment-geometry';
 import { TrajectorySegmentsType } from './trajectory-defs';
@@ -91,6 +93,21 @@ export function createTrajectoryGeometries(section: TrajectorySegmentsType) {
   };
 }
 
+// The vertices lie on a unit ring until the shader places them, so three.js can't find the bounds
+// itself. The box holds the centreline: the radius is a uniform. (Typed for a BufferAttribute only.)
+function setBounds(
+  geometry: InstancedBufferGeometry,
+  section: TrajectorySegmentsType,
+) {
+  geometry.boundingSphere = new Sphere(
+    new Vector3(...section.boundingSphere.center),
+    section.boundingSphere.radius,
+  );
+  geometry.boundingBox = new Box3().setFromBufferAttribute(
+    geometry.getAttribute('positionA') as unknown as BufferAttribute,
+  );
+}
+
 /**
  * Builds an instanced single-wall tube geometry for a trajectory at the given radial
  * resolution. The per-segment centerline data is shared as an interleaved instanced
@@ -142,10 +159,7 @@ export function createTrajectoryGeometry(
     new InterleavedBufferAttribute(attributesBuffer, 1, STRIDE + 9),
   );
 
-  const boundingSphere = new Sphere();
-  boundingSphere.center.set(...section.boundingSphere.center);
-  boundingSphere.radius = section.boundingSphere.radius;
-  geometry.boundingSphere = boundingSphere;
+  setBounds(geometry, section);
 
   return geometry;
 }
@@ -265,10 +279,7 @@ export function createTrajectoryCapsGeometry(
     new InterleavedBufferAttribute(attributesBuffer, 1, bOffset + 9),
   );
 
-  const boundingSphere = new Sphere();
-  boundingSphere.center.set(...section.boundingSphere.center);
-  boundingSphere.radius = section.boundingSphere.radius;
-  geometry.boundingSphere = boundingSphere;
+  setBounds(geometry, section);
 
   return geometry;
 }

@@ -1,4 +1,5 @@
 import {
+  Box3,
   BufferAttribute,
   InstancedBufferGeometry,
   InstancedInterleavedBuffer,
@@ -505,6 +506,20 @@ export function createCasingSectionGeometries(
 
   tubeGeometry.boundingSphere = boundingSphere;
   capsGeometry.boundingSphere = boundingSphere;
+
+  // three.js can't find it itself: the vertices lie on a unit ring until the shader places them.
+  // (Typed for a BufferAttribute only.)
+  const boundingBox = new Box3()
+    .setFromBufferAttribute(
+      new InterleavedBufferAttribute(
+        attributesBuffer,
+        3,
+        0,
+      ) as unknown as BufferAttribute,
+    )
+    .expandByScalar(section.radius);
+  tubeGeometry.boundingBox = boundingBox;
+  capsGeometry.boundingBox = boundingBox;
 
   return { tubeGeometry, capsGeometry };
 }

@@ -84,6 +84,11 @@ describe('trajectory-geometry', () => {
       expect(geometry.boundingSphere!.center.toArray()).toEqual([1, 2, 3]);
       expect(geometry.boundingSphere!.radius).toBe(42);
     });
+
+    test('has a box around the whole centreline, so an autoSize grid can fit it', () => {
+      expect(geometry.boundingBox!.min.toArray()).toEqual([0, 0, 0]);
+      expect(geometry.boundingBox!.max.toArray()).toEqual([2, 0, 0]);
+    });
   });
 
   describe('createTrajectoryCapsGeometry (end caps)', () => {
