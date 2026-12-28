@@ -41,6 +41,10 @@ The rest:
 - [Tiles redesign](./tiles-redesign.md)
 - [Polyline artifacts](./polyline-artifacts.md): a catalogue of defects in lines
 
+## Open problems
+
+- [How objects look in the water](./water-objects.md): what is wanted, and how it works today
+
 ## Not built
 
 - [A simple Earth instead of the Scenery](./basic-globe-outline.md)
