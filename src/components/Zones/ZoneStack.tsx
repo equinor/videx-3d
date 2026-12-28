@@ -59,6 +59,7 @@ import {
 } from './ZoneContext';
 import { ZoneSectionDebug } from './ZoneSectionDebug';
 import { StackInteriorFog } from './StackInteriorFog';
+import { WaterFog } from '../Water/WaterFog';
 import { ZoneContact } from './zone-contacts';
 import { zoneDetailKey } from './zone-detail';
 import {
@@ -1453,20 +1454,26 @@ export const ZoneStack = ({
               {/* Identity transform, present so a camera-locked section has a
                   frame to be brought into (see the `useFrame` above). */}
               <group ref={stackFrame}>
-                {interiorFog && (
+                {interiorFog && interiorFog.rock !== false && (
                   <StackInteriorFog
                     interiorFog={interiorFog}
-                    sea={drawSea ? (seaWater ?? null) : null}
-                    water={seaMaterials?.surface.water ?? null}
                     sampler={stackSampler}
                     base={blockBase}
                     section={sectionState}
-                    sectionSea={section?.sea === true}
                     fence={fenceState}
-                    fenceSea={fence?.sea === true}
                     frame={stackFrame}
                   />
                 )}
+                {/* The stack's own sea's water, from in it: another sea's fogs its own. */}
+                {seaMaterials &&
+                  drawSea &&
+                  seaWater?.tintBy !== 'depth' &&
+                  interiorFog?.water !== false && (
+                    <WaterFog
+                      surface={seaMaterials.surface}
+                      background={interiorFog?.background !== false}
+                    />
+                  )}
                 <group ref={seaRoot}>
                   {seaMaterials && seaGeometry?.lid && (
                     <mesh

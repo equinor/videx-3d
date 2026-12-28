@@ -1,5 +1,6 @@
 #include <common>
 #include <logdepthbuf_pars_vertex>
+#include <fog_pars_vertex>
 
 uniform vec3 direction;
 uniform float width;
@@ -27,7 +28,8 @@ void main() {
   vec3 normal = normalize(cross(tangent, binormal));
   vec3 point = mix(p0.xyz, p1.xyz, position2.x) + binormal * position2.y * width + binormal * offset;
 
-  gl_Position = projectionMatrix * vec4(point, 1.0);
+  vec4 mvPosition = vec4(point, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
 
   vUv = vec2(position2.y + 0.5, 1.0 - mix(point0.w, point1.w, position2.x));
   vNormal = normal;
@@ -36,4 +38,5 @@ void main() {
   instanceID = gl_InstanceID;
 
   #include <logdepthbuf_vertex>
+  #include <fog_vertex>
 }

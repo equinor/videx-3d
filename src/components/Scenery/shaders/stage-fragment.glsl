@@ -8,6 +8,7 @@
 #include <logdepthbuf_pars_fragment>
 #include ./scenery.glsl
 #include ../../../sdk/materials/shaderLib/depth.glsl
+#include ../../../sdk/materials/shaderLib/scene-fog.glsl
 
 #ifdef STAGE_CURVED_DEPTH
 // three declares it for the vertex shader only, and sets it here by its name.
@@ -36,45 +37,8 @@ void stageSurfaceDepth(vec3 dir, float reach) {
   #endif
 }
 
-#ifdef STAGE_SURFACE_TINT
-// The tint pass, drawn before the surface with a multiply: what lies under the surface takes the
-// water's colour shift and its wetness (scenerySeaTintUnder), which the surface's alpha, by the
-// water's clearest channel, cannot carry. From above the water only; as much as the surface
-// covers (none where the cutaway takes the water), eased
-// with its fringe at the horizon. Where the water lets almost nothing through the surface hides
-// what lies under it whatever its tint: left alone, which spares the blend (0.73 ms of a 2440 x
-// 2050 view of a coast, RTX A1000; the plane's blend alone 0.30). Its own short path: the
-// surface's waves and shading are never read.
-void stageSurfaceTint() {
-  vec3 dir = sceneryViewRay();
-  float altitude = scenerySeaCameraAltitude();
-  vec3 reach = scenerySeaReach(cameraPosition, dir, altitude);
-  vec3 world = cameraPosition + dir * reach.x;
-  stageSurfaceDepth(dir, reach.x);
-  float fringe = reach.z < 0.5 ? 1.0 : uScenerySky < 0.5 ? smoothstep(-SCENERY_SEA_HORIZON_EDGE * sceneryPixelAngle(), 0.0, globeBelowHorizon(cameraPosition, dir, 0.0)) : 0.0;
-  bool staged = scenerySeaStagedAlong(dir, cameraPosition, reach.x, 1.0, false);
-  float left = fringe * (1.0 - scenerySeaCutawayCovered(world));
-  vec3 up = globeUpAt(world);
-  float depth = scenerySeaDepthAt(world);
-  vec3 shown = waterTransmittance(waterPathDown(depth, dot(dir, up)), uScenerySeaExtinction);
-  if(altitude <= 0.0 || !staged || !gl_FrontFacing || left <= 0.0 || max(shown.r, max(shown.g, shown.b)) < 0.01)
-    discard;
-  // Not over the draped layers drawn over the water ('clear', relief-drape.glsl).
-  left *= reliefDrapeThrough(dir);
-  gl_FragColor = vec4(mix(vec3(1.0), scenerySeaTintUnder(depth, up, dir), left), 1.0);
-  // A factor, not a colour: not tone mapped, but encoded as the target is, so it multiplies
-  // there as it would in linear light.
-  gl_FragColor = linearToOutputTexel(gl_FragColor);
-}
-#endif
-
 void main() {
   #include <logdepthbuf_fragment>
-  #ifdef STAGE_SURFACE_TINT
-  stageSurfaceTint();
-  return;
-  #endif
-
   // ⚠️ Not from vStageWorld: across the stage's far-reaching triangles, an interpolated
   // position is metres off and seams the ripples (sceneryViewRay).
   vec3 dir = sceneryViewRay();
@@ -166,9 +130,11 @@ void main() {
     // The cutaway's cut takes the surface over it too: the background shows the sky there.
     float kept = wall >= dist ? 1.0 - uScenerySeaCutawayCuts.x : 1.0;
     cutThrough = kept < 1e-3;
+    #ifdef WATER_TINT_DEPTH
     float path = scenerySeaCutawayPath(scenerySeaWaterPath(cameraPosition, world), wall, 1.0);
-    vec3 seen = scenerySeaFog(underside, path, scenerySeaLightAlong(-altitude, 0.0, path), dir);
-    gl_FragColor = vec4(seen, kept);
+    underside = scenerySeaFog(underside, path, scenerySeaLightAlong(-altitude, 0.0, path), dir);
+    #endif
+    gl_FragColor = vec4(underside, kept);
   }
   if(backgroundDraws || underLid || cutThrough || overCurve || fromBehind)
     discard;
@@ -178,8 +144,8 @@ void main() {
   float bedDepth = uScenerySeaDepth;
   bool fromAbove = altitude + bedDepth > 0.0;
   // Under the stage's surface where the water hides the seabed whole (scenerySeaSurfaceHides),
-  // its shading is never seen: skipped, the water's own light in its place (the surface's water
-  // over it), its depth and discards kept, so what lies under it stays hidden as before. The test is uniform, so the
+  // its shading is never seen: skipped (the surface's water, or its own with WATER_TINT_DEPTH, in
+  // its place), its depth and discards kept, so what lies under it stays hidden as before. The test is uniform, so the
   // derivatives its detail takes are sound wherever it shows.
   #ifdef STAGE_BED_UNDER_SURFACE
   bool hidden = scenerySeaSurfaceHides();
@@ -194,22 +160,24 @@ void main() {
   float seabed = scenerySeaCutawaySeabed(cutaway);
   if(fromAbove) {
     if(!hidden) {
-      // From the air the surface carries the water in front of it (scenerySeaWaterUnder): the
-      // bed is only dimmed by the daylight its depth leaves it (scenerySeabed). From in the water,
-      // through the water between. Dry, the fog's density is 0.
+      #ifdef WATER_TINT_DEPTH
+      // From in the water, through the water between. Dry, the water's extinction is 0.
       if(altitude <= 0.0) {
         float path = scenerySeaCutawayPath(scenerySeaPathBelowSurface(cameraPosition, world), scenerySeaCutawayWall(cameraPosition, dir), scenerySeaCutawayWater(cutaway));
         color = scenerySeaFog(color, path, scenerySeaLightAlong(-altitude, bedDepth, path), dir);
       }
+      #endif
         #ifndef STAGE_SEE_THROUGH
           // Bitten through: the subsurface, as the background draws it through the gap.
       if(seabed < 1.0)
         color = mix(scenerySeaThroughCutaway(sceneryVoidBelow(dir, cameraPosition), dir, cameraPosition), color, seabed);
         #endif
     } else {
+      #ifdef WATER_TINT_DEPTH
       // Hidden: the water down to it lets nothing of it through, only its own light, as
       // water too deep to see through.
       color = scenerySeaFog(vec3(0.0), 1e6, scenerySeaLightAlong(max(-altitude, 0.0), bedDepth, 1e6), dir);
+      #endif
     }
   } else {
     // From the subsurface: the lid, as the background draws it.
@@ -245,7 +213,19 @@ void main() {
   gl_FragColor.rgb *= uSceneryIntensity;
 
   #include <tonemapping_fragment>
+  #ifndef STAGE_SURFACE
+  if(fromAbove)
+  #endif
+    gl_FragColor.rgb = sceneryWallFogged(gl_FragColor.rgb, sceneFogDepth(world));
   #include <colorspace_fragment>
+  // The scene's fog: the water's own, from in it. From the subsurface the lid darkens by its own
+  // light, out of its fog.
+  #ifdef STAGE_SURFACE
+  gl_FragColor.rgb = sceneFogged(gl_FragColor.rgb, sceneFogDepth(world));
+  #else
+  if(fromAbove)
+    gl_FragColor.rgb = sceneFogged(gl_FragColor.rgb, sceneFogDepth(world));
+  #endif
 
   #ifdef USE_OIT
   gl_FragColor = oitProcess(gl_FragColor);

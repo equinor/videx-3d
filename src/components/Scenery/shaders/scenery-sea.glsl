@@ -1,9 +1,11 @@
 // An endless sea for the sky: a wavy surface at uScenerySeaLevel over a flat seabed
-// uScenerySeaDepth below it. Seen from the air, the surface carries the water down to the seabed
-// under it (the scene's ground where its maps cover, ground-map.glsl, else that depth), and
-// what lies under it is only dimmed by the daylight its depth leaves it; from in the water,
-// what is seen fades by its own path through the water. The surface is shaded by the Water component's own code from
-// an WaterMaterial's uniforms (see SceneryMaterial.linkWater), so the two look the same.
+// uScenerySeaDepth below it. Its water is drawn one of two ways (tintBy): seen from the air, the
+// surface carries the water down to the seabed under it (the scene's ground where its maps cover,
+// ground-map.glsl, else that depth) and what lies under it is drawn as it is, and from in the
+// water the scene's fog hides what is far off (scene-fog.glsl); or, with WATER_TINT_DEPTH, the
+// surface only reflects, and all that is seen fades by its own path through the water. The surface
+// is shaded by the Water component's own code from an WaterMaterial's uniforms (see
+// SceneryMaterial.linkWater), so the two look the same.
 // The background finds both planes per pixel; a stage (SceneryStage) draws the same
 // functions on real geometry, which is how the scene gets water in front of it.
 // Below the seabed the abyss takes over. The seabed is lit by the scene's lights with a
@@ -33,6 +35,7 @@ uniform vec2 uScenerySeabedAmbient; // x: facing up, y: facing down
 // The water's optics (water-optics.ts): its extinction per world unit per channel, nil where
 // the seabed lies dry (waterExtinctionOf), and its colour (linear).
 uniform vec3 uScenerySeaExtinction;
+uniform vec3 uScenerySeaLightFall; // how fast the daylight falls with depth, likewise (waterLightFallOf)
 uniform vec3 uScenerySeaWaterColor;
 uniform float uScenerySeaWater; // 0: no water, the seabed lies dry (SceneryMaterial.seaWater)
 uniform float uScenerySeabed; // 0: no seabed, the subsurface lies below the water; from the subsurface its lid still hides it (SceneryMaterial.seabed)
@@ -253,12 +256,12 @@ vec3 scenerySeaReach(vec3 origin, vec3 dir, float height) {
 // `depth` below the surface, no deeper than the water's light is taken (water-fog.glsl's
 // WATER_DARKEST): however deep a relief's trench goes, its ground stays dark blue but seen.
 float scenerySeaLitDepth(float depth) {
-  return waterLitDepth(depth, uScenerySeaExtinction);
+  return waterLitDepth(depth, uScenerySeaLightFall);
 }
 
 // Daylight left `depth` below the surface; night keeps a little, as the sky does.
 vec3 scenerySeaLight(float depth) {
-  return waterFogLight(scenerySeaLitDepth(depth), uScenerySeaExtinction, uSkyDaylight);
+  return waterFogLight(scenerySeaLitDepth(depth), uScenerySeaLightFall, uSkyDaylight);
 }
 
 // The water's own light along a sight line `path` long from `fromDepth` to `toDepth`, taken
@@ -269,7 +272,7 @@ vec3 scenerySeaLightAlong(float fromDepth, float toDepth, float path) {
 
 // How much of its light what lies `depth` below the surface keeps, by the water over it.
 vec3 scenerySeaDim(float depth) {
-  return waterFogDim(scenerySeaLitDepth(max(depth, 0.0)), uScenerySeaExtinction);
+  return waterFogDim(scenerySeaLitDepth(max(depth, 0.0)), uScenerySeaLightFall);
 }
 
 // How deep a view from `origin` takes the water's light at: its own depth; from a trench, the
@@ -379,7 +382,7 @@ vec4 scenerySeaOverVoid(vec4 layer, vec3 dir, vec3 origin) {
 }
 
 // The seabed at `world`, `depth` under the surface, facing `up` (its up there, globeUpAt):
-// lit by the scene's lights, and dimmed by the water over it. The lights are the field's:
+// lit by the scene's lights, and with WATER_TINT_DEPTH dimmed by the water over it. The lights are the field's:
 // far round the Earth, where the sun has set, it is dark as by night, as the relief's ground
 // is (skyDayFrom). Its colour scenerySeabedAlbedo's; under a relief
 // without the seabed's detail, which no one would see. ⚠️ Derivatives.
@@ -395,8 +398,11 @@ vec3 scenerySeabedLit(vec3 world, vec3 up, float depth, out vec3 light) {
   float day = skyDayFrom(uSceneryUp, up);
   light = sceneBlinnPhongLight(uScenerySeabedSpecular, uScenerySeabedShininess, uScenerySeabedAmbient, position, normal, 1.0, shine) * day;
   vec3 lit = light * albedo + shine * day;
+  #ifdef WATER_TINT_DEPTH
+  lit *= scenerySeaDim(depth);
+  #endif
   // The sky's own scale is applied to everything it draws, last; a lit surface keeps the scene's.
-  return lit * scenerySeaDim(depth) / max(uSceneryIntensity, 1e-4);
+  return lit / max(uSceneryIntensity, 1e-4);
 }
 
 vec3 scenerySeabed(vec3 world, vec3 up, float depth) {
@@ -433,44 +439,24 @@ float scenerySeaDepthAt(vec3 world) {
   return covered > 0.5 ? max(-height, 0.0) : uScenerySeaDepth;
 }
 
-// The least share of what lies under the sea that its water's own colour covers, however
-// shallow (waterUnderSurfaceClearest's `veil`). Until 2026-12-01 none: by the waterline the
-// seabed showed bare, its colour a band along every coast, whatever colour it was (a dark one
-// a brown halo round every island).
-#define SCENERY_SEA_VEIL 0.5
-
 // The water under a sea point with its seabed `depth` down (scenerySeaDepthAt) and `up` there,
 // seen from the air along `dir`: a layer (premultiplied) between what the surface reflects and
 // what lies under it, down to that seabed, lit where the line gathers its light (water-fog.glsl's
-// waterUnderSurface), and never thinner than SCENERY_SEA_VEIL. Far off, where the waves' detail
-// has faded by `flatness` (waterFlatness), water too deep to see through, seen from any height
-// alike. No derivatives.
+// waterUnderSurface). Far off, where the waves' detail has faded by `flatness` (waterFlatness),
+// water too deep to see through, seen from any height alike. None with WATER_TINT_DEPTH: what lies
+// under the surface is tinted by itself. No derivatives.
 vec4 scenerySeaWaterUnder(float depth, vec3 up, vec3 dir, float flatness) {
-  if(uScenerySeaWater < 0.5)
-    return vec4(0.0);
-  float facing = dot(dir, up);
-  float path = waterPathDown(depth, facing);
-  vec4 water = waterUnderSurfaceClearest(path, facing, uScenerySeaExtinction, uScenerySeaWaterColor, scenerySeaLightAlong(0.0, depth, path), SCENERY_SEA_VEIL);
-  if(flatness > 0.0)
-    water = mix(water, waterUnderSurfaceClearest(1e6, facing, uScenerySeaExtinction, uScenerySeaWaterColor, scenerySeaLightAlong(0.0, depth, 1e6), SCENERY_SEA_VEIL), flatness);
+  vec4 water = vec4(0.0);
+  #ifndef WATER_TINT_DEPTH
+  if(uScenerySeaWater > 0.5) {
+    float facing = dot(dir, up);
+    float path = waterPathDown(depth, facing);
+    water = waterUnderSurface(path, facing, uScenerySeaExtinction, uScenerySeaWaterColor, scenerySeaLightAlong(0.0, depth, path));
+    if(flatness > 0.0)
+      water = mix(water, waterUnderSurface(1e6, facing, uScenerySeaExtinction, uScenerySeaWaterColor, scenerySeaLightAlong(0.0, depth, 1e6)), flatness);
+  }
+  #endif
   return water;
-}
-
-// How much darker what lies in the water shows than in the air: wet, as wet sand is (some 30 %
-// less of the light comes back off a wet grain), from the waterline down.
-#define SCENERY_SEA_WET 0.7
-
-// What lies under a sea point with its seabed `depth` down (scenerySeaDepthAt) and `up` there,
-// seen from the air along `dir`, as the surface lets it through (scenerySeaWaterUnder, by the
-// water's clearest channel): each channel's share of that, the water's colour shift, and wet.
-// Multiplied into what is drawn under the surface by a pass of the stage's surface's own
-// (STAGE_SURFACE_TINT); the background's seabed takes it in its own shading. 1 without water.
-// Until 2026-12-01 the surface let what lay under it through by the channels' mean, grey: the
-// shallows showed the seabed's own colour as if painted on the water.
-vec3 scenerySeaTintUnder(float depth, vec3 up, vec3 dir) {
-  if(uScenerySeaWater < 0.5)
-    return vec3(1.0);
-  return waterTintUnder(waterPathDown(depth, dot(dir, up)), uScenerySeaExtinction) * SCENERY_SEA_WET;
 }
 
 // The waves at a point of the sea, `dist` along the view ray. Each read of the waves
@@ -527,9 +513,9 @@ float scenerySeaTexel(vec3 delta) {
   return max(length(fwidth(delta)), 1e-3);
 }
 
-// The optical depth, straight down to the seabed, past which the water lets through too little
-// of it to show (e^-6, a quarter of a per cent, in its clearest channel).
-#define SCENERY_SEA_HIDDEN 6.0
+// The optical depth, straight down to the seabed, from which the water lets nothing of it through:
+// the clarity's, in its clearest channel (waterTransmittance, WATER_UNSEEN).
+#define SCENERY_SEA_HIDDEN -log(WATER_UNSEEN)
 
 // Whether the surface, seen from above the water, hides all that lies under it: the water
 // down to the seabed lets almost nothing through even straight down, the shortest way (it
@@ -574,9 +560,8 @@ vec4 scenerySeaReflectedClouds(vec3 r, vec3 sky, vec3 world, vec3 up, float texe
 // The surface seen from above at plane point `p` (the field's wave plane: the stage, the
 // contacts), with its `wave` there, at `world`: its colour, and how much of what lies under it
 // that covers: the sky it reflects by Fresnel, the sun's glint and the foam, over the water
-// down to the seabed under it (scenerySeaWaterUnder). What lies under it (the seabed, the relief,
-// a layer, the subsurface) is only dimmed by the daylight its depth leaves it. `texel` is world units
-// per pixel. ⚠️ Derivatives.
+// down to the seabed under it (scenerySeaWaterUnder). `texel` is world units per pixel.
+// ⚠️ Derivatives.
 vec4 scenerySeaSurfaceOf(ScenerySeaWave wave, vec2 p, float texel, vec3 dir, float blend, vec3 world) {
   vec3 normal = wave.normal;
   float night = mix(SKY_NIGHT_LEVEL, 1.0, uSkyDaylight);
@@ -691,6 +676,15 @@ vec3 scenerySeaUnderside(vec3 delta, vec3 up, float texel, float dist, vec3 dir,
   return scenerySeaUndersideOf(-scenerySeaWave(delta, up, texel, dist).normal, dir, blend, depth);
 }
 
+// How far ahead of the camera, along its look, what the view in the water shows lies: for the
+// scene's fog, which stands for the water there (without WATER_TINT_DEPTH). Negative, no such view.
+float sceneryLayerFogAhead = -1.0;
+
+// How much of a way along `dir` runs along the camera's look.
+float sceneryLookAlong(vec3 dir) {
+  return -dot(dir, vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]));
+}
+
 // What is seen from `origin`, in the water, along `dir`, as a layer over the subsurface beyond
 // the seabed (premultiplied): the surface's underside above, the seabed below, water all
 // round: `bed` as shaded where the view reaches it, `tBed` along (scenerySeabedReach). Both
@@ -709,6 +703,10 @@ vec4 scenerySeaInWaterOver(vec3 origin, vec3 dir, float blend, float tBed, vec3 
   // (sceneryViewOrigin), but the water up to the surface is the camera's.
   float depth = scenerySeaViewDepth(origin);
   vec3 underside = scenerySeaUnderside(delta, globeUpAt(origin + dir * tSurface), scenerySeaTexel(delta), tSurface, dir, blend, depth);
+  vec3 bedPoint = origin + dir * tBed;
+  float cutaway = scenerySeaCutawayAlong(origin, bedPoint);
+
+  #ifdef WATER_TINT_DEPTH
   float pathUp = scenerySeaCutawayPath(depth / ay, wall, 1.0);
   vec3 above = scenerySeaFog(underside, pathUp, scenerySeaLightAlong(depth, 0.0, pathUp), dir);
 
@@ -719,12 +717,17 @@ vec4 scenerySeaInWaterOver(vec3 origin, vec3 dir, float blend, float tBed, vec3 
   if(uScenerySeaTrench > 0.5) {
     below = scenerySeaFogOver(vec4(0.0), 1e6, scenerySeaLight(depth), dir);
   } else {
-    vec3 bedPoint = origin + dir * tBed;
-    float cutaway = scenerySeaCutawayAlong(origin, bedPoint);
     float pathDown = scenerySeaCutawayPath(tBed, wall, scenerySeaCutawayWater(cutaway));
     below = scenerySeaFogOver(scenerySeaFloorOver(bed, cutaway, bedPoint), pathDown, scenerySeabedPathLight(origin, uScenerySeaDepth, pathDown), dir);
   }
   return y > 0.0 ? vec4(above, 1.0) : below;
+  #else
+  // As they are, and how far off, for the scene's fog to hide them by; in a trench water alone below.
+  bool trench = uScenerySeaTrench > 0.5;
+  sceneryLayerFogAhead = (y > 0.0 ? depth / ay : trench ? 1e6 : tBed) * sceneryLookAlong(dir);
+  vec4 below = trench ? vec4(0.0) : scenerySeaFloorOver(bed, cutaway, bedPoint);
+  return y > 0.0 ? vec4(underside, 1.0) : below;
+  #endif
 }
 
 // Whether the background needs its view in the water from a camera at `origin`: in the
@@ -770,7 +773,7 @@ vec2 scenerySeaFromAirReach(vec3 origin, vec3 dir, vec3 reach) {
 // (premultiplied). The surface is a layer of its own, blended over it (and over a stage) by
 // the GPU, so the sky and a stage composite it the same way: it carries the water
 // (scenerySeaWaterUnder). The seabed is `bed`, as shaded where the view reaches it (`reach`,
-// scenerySeabedReach), dimmed by the daylight its depth leaves it. `reached` is whether the view
+// scenerySeabedReach). `reached` is whether the view
 // meets the sea at all: nothing where it does not.
 vec4 scenerySeaFromAir(vec3 dir, vec3 origin, float blend, vec3 reach, vec3 bed, out bool reached) {
   bool wet = scenerySeaViewAltitude(origin) > 0.0 && uScenerySeaWater > 0.5;
@@ -789,6 +792,10 @@ vec4 scenerySeaFromAir(vec3 dir, vec3 origin, float blend, vec3 reach, vec3 bed,
 // lies below it (premultiplied): the water it left, down to the seabed's level. Nothing
 // outside the cutaway.
 vec4 scenerySeaThroughCutawayOver(vec3 dir, vec3 origin) {
+  #ifndef WATER_TINT_DEPTH
+  // The surface over it carries the water it left, or from in the water the scene's fog.
+  return vec4(0.0);
+  #else
   float down = -dot(dir, uSceneryUp);
   if(uScenerySeaCutawayShape.y <= 0.0 || down <= 0.0)
     return vec4(0.0);
@@ -797,6 +804,7 @@ vec4 scenerySeaThroughCutawayOver(vec3 dir, vec3 origin) {
   float cutaway = scenerySeaCutawayAlong(origin, bedPoint);
   float path = scenerySeaPathBelowSurface(origin, bedPoint) * scenerySeaCutawayWater(cutaway) * cutaway;
   return scenerySeaFogOver(vec4(0.0), path, scenerySeabedPathLight(origin, uScenerySeaDepth, path), dir);
+  #endif
 }
 
 // `color` seen down through a gap the cutaway opened in a stage's seabed (as

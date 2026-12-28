@@ -1,19 +1,22 @@
 // Fog through a body of water: one model for every sea the library draws (water-optics.ts,
-// documents/working/water.md). A water is its colour (of water too deep to see through, linear) and its
-// extinction per metre per channel (waterExtinctionOf). Heights are along the world's up, from
-// the water surface.
+// documents/working/water.md). A water is its colour (of water too deep to see through, linear), its
+// extinction per metre per channel (waterExtinctionOf) and how fast the daylight falls with depth
+// in it, likewise (waterLightFallOf). Heights are along the world's up, from the water surface.
 #ifndef WATER_FOG_GLSL
 #define WATER_FOG_GLSL
 
-// The most optical depth the water's light, and what lies in the water, are dimmed by (the
-// light falls to e^(−2), 13 %, of the surface's): deeper, they keep that much, so however deep
-// the ground goes it stays dark blue but seen, rather than black. About 20 m down in a North
-// Sea's water, 1000 m in clear.
-#define WATER_DARKEST 4.0
+// The share of the light left at the clarity, taken as none (WATER_FADE): what fades eases to
+// nothing there rather than being cut off.
+#define WATER_UNSEEN 0.05
+
+// The most the water's light, and what lies in the water, are dimmed by with depth, as an exponent
+// in the channels' mean (e^(-2), 13 % of the surface's): deeper, they keep that much, so however
+// deep a trench goes it stays dark blue but seen, rather than black.
+#define WATER_DARKEST 2.0
 
 // `depth` below the surface, no deeper than the water's light is taken (WATER_DARKEST).
-float waterLitDepth(float depth, vec3 extinction) {
-  return min(max(depth, 0.0), WATER_DARKEST / max(dot(extinction, vec3(1.0 / 3.0)), 1e-6));
+float waterLitDepth(float depth, vec3 lightFall) {
+  return min(max(depth, 0.0), WATER_DARKEST / max(dot(lightFall, vec3(1.0 / 3.0)), 1e-9));
 }
 
 // The depth the water's own light along a sight line `path` long, from `fromDepth` to `toDepth`,
@@ -35,20 +38,19 @@ float waterFogPath(float ha, float hb, float len, float bottom, float top) {
   return max(min(hi, top) - max(lo, bottom), 0.0) / (hi - lo) * len;
 }
 
-// How much of what lies `dist` away through the water shows, per channel.
+// How much of what lies `dist` away through the water shows, per channel: none from the clarity on.
 vec3 waterTransmittance(float dist, vec3 extinction) {
-  return exp(-max(dist, 0.0) * extinction);
+  return max(exp(-max(dist, 0.0) * extinction) - WATER_UNSEEN, 0.0) / (1.0 - WATER_UNSEEN);
 }
 
-// Daylight left `depth` below the surface: the diffuse light falls at about half the
-// extinction (waterDaylight).
-vec3 waterFogDim(float depth, vec3 extinction) {
-  return exp(-max(depth, 0.0) * 0.5 * extinction);
+// Daylight left `depth` below the surface.
+vec3 waterFogDim(float depth, vec3 lightFall) {
+  return exp(-max(depth, 0.0) * lightFall);
 }
 
 // The light the water itself carries `depth` down; night keeps a little, as the sky does.
-vec3 waterFogLight(float depth, vec3 extinction, float daylight) {
-  return waterFogDim(depth, extinction) * mix(0.15, 1.0, daylight);
+vec3 waterFogLight(float depth, vec3 lightFall, float daylight) {
+  return waterFogDim(depth, lightFall) * mix(0.15, 1.0, daylight);
 }
 
 // How bright the water's own light is, seen along a ray `facing` up (its cosine): the light
@@ -88,34 +90,34 @@ float waterPathDown(float depth, float facing) {
   return max(depth, 0.0) / max(-waterFacing(facing, true), 1e-3);
 }
 
-// The water under a surface seen from the air, along a sight line `facing` up (its cosine)
-// running `path` through it down to the seabed, lit by `light`: a layer (premultiplied) between
-// what the surface reflects and what lies under it, its alpha how much of that it hides. The
-// surface carries the water seen from above, so what lies in it is only dimmed by the daylight
-// its depth leaves it (waterFogDim), whatever it is.
+// The least share of what lies under a surface that the water's own colour covers, however
+// shallow: the light the water scatters toward the eye, which no thin film of it is without.
+// Without it the seabed shows bare at the waterline, a band along every coast.
+#define WATER_SURFACE_VEIL 0.5
+
+// How bright shallow water glows by the light that comes back through it, off whatever lies under
+// it (as a grey seabed would send it back): green, as the water lets green through last. The
+// surface's own, for a surface has one opacity and cannot tint what lies under it channel by channel.
+#define WATER_SHALLOW_LIGHT 0.1
+
+// The water seen from the air, down to its seabed, along a sight line that runs on `facing` up (its
+// cosine) in it for `path`, lit by `light`: a layer (premultiplied) over what lies in it, its alpha
+// how much of that it hides. The one opacity of every sea, by whatever the view enters it (its
+// surface, or a wall of it): by the water down to the seabed there, all of it from the clarity on,
+// and never less than WATER_SURFACE_VEIL. What lies in the water is tinted by this alone (tintBy
+// 'surface'), whatever it is and however deep it lies.
+vec4 waterOverBed(float path, float facing, vec3 extinction, vec3 waterColor, vec3 light) {
+  vec3 shown = waterTransmittance(path, extinction);
+  float through = min(dot(shown, vec3(1.0 / 3.0)), 1.0 - WATER_SURFACE_VEIL);
+  vec3 own = waterColor * waterGlow(facing) * max(1.0 - shown, vec3(WATER_SURFACE_VEIL));
+  vec3 shallow = WATER_SHALLOW_LIGHT * (shown - shown.r);
+  return vec4((own + shallow) * light, 1.0 - through);
+}
+
+// waterOverBed under a surface seen along a sight line `facing` up over it: between what the
+// surface reflects and what lies under it.
 vec4 waterUnderSurface(float path, float facing, vec3 extinction, vec3 waterColor, vec3 light) {
-  return waterFogOver(vec4(0.0), path, extinction, waterColor, light, waterFacing(facing, true));
-}
-
-// waterUnderSurface letting what lies under it through by its clearest channel, not their
-// mean: for a surface that has what lies under it tinted per channel (waterTintUnder), by a
-// pass of its own drawn first, so the two together let each channel through as the water does.
-// However shallow, the water's own colour covers at least `veil` of what lies under it, in
-// every channel: the light the water scatters toward the eye, which no thin film of it is
-// without.
-vec4 waterUnderSurfaceClearest(float path, float facing, vec3 extinction, vec3 waterColor, vec3 light, float veil) {
-  float f = waterFacing(facing, true);
-  vec3 shown = waterTransmittance(path, extinction);
-  float through = min(max(shown.r, max(shown.g, shown.b)), 1.0 - veil);
-  return vec4(waterColor * light * waterGlow(f) * max(1.0 - shown, vec3(veil)), 1.0 - through);
-}
-
-// What waterUnderSurfaceClearest leaves to the tint under it: each channel's share of the
-// water's transmittance along `path` against its clearest one's (none above 1, so a multiply
-// into a canvas's 8 bits is not clamped).
-vec3 waterTintUnder(float path, vec3 extinction) {
-  vec3 shown = waterTransmittance(path, extinction);
-  return shown / max(max(shown.r, max(shown.g, shown.b)), 1e-6);
+  return waterOverBed(path, waterFacing(facing, true), extinction, waterColor, light);
 }
 
 // `top` (premultiplied) over `under` (premultiplied).

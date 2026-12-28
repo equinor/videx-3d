@@ -298,7 +298,7 @@ export const SceneryCutaway = (props: SceneryCutawayProps) => {
       .value as Vector3;
     const size = cutawaySize.current;
     const bedLevel = material.seaLevel - material.seaDepth;
-    // A cutaway lights the water as the air (see sceneryZone), so the plane goes by height.
+    // The zone is the air's in the water too (see sceneryZone), so the plane goes by height.
     const plane = !material.seaWater
       ? height > bedLevel
         ? bedLevel

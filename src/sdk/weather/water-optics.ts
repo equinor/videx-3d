@@ -4,10 +4,10 @@ import type { Vec3 } from '../types/common';
 /**
  * How a body of water looks, one model for every sea the library draws (the `Water`, the
  * `Scenery`'s sea, a `ZoneStack`'s water): the colour of water too deep to see through, and how
- * far one sees through it. What lies in the water, the seabed and anything else, fades along its
- * path through it toward that colour, lit by the daylight left at its depth; red goes first and
- * blue last, as the colour has it, so shallows over sand come out lighter and greener on their
- * own. See [Water](/videx-3d/docs/documents/water.html).
+ * far one sees through it. What lies in the water, the seabed and anything else, fades toward that
+ * colour: red goes first and green last, so what is seen through a little water turns green.
+ * Whatever the clarity, the water is lightest under its surface and darkens evenly down to the
+ * seabed. See [Water](/videx-3d/docs/documents/water.html).
  *
  * @group Weather
  */
@@ -15,45 +15,44 @@ export type WaterOptics = {
   /** the colour of water too deep to see through (CSS, sRGB). Default `#102c3a` */
   color?: string;
   /**
-   * about how far one sees through it, metres: the mean of its red, green and blue extinction
-   * is ln 20 over this. Red goes well before it, and blue reaches well beyond. Default the preset's
+   * how far one sees through it, metres: nothing farther off through the water shows. Default 15,
+   * about the North Sea's
    */
   clarity?: number;
 };
 
 /**
- * The water's looks by name: `realistic`, about the North Sea's (15 m); `clear`, to see the
- * seabed and what lies under the sea from above (750 m). Both the offshore North Sea's dark
- * slate blue-grey.
+ * What tints the objects in a water, as every sea takes it (`tintBy`):
+ * - `'surface'` (the default), the cheapest: seen from above, the sea's surface lies over them
+ *   with one tint and one opacity, by how deep the seabed lies there; from in the water, the
+ *   scene's fog. No object's material does anything for it. The surface cannot know how deep each
+ *   object lies.
+ * - `'depth'`: each object fades by the water between it and the camera, in its own material. The
+ *   surface only reflects, and there is no fog.
  *
  * @group Weather
  */
-export type WaterOpticsPreset = 'realistic' | 'clear';
+export type WaterTintBy = 'surface' | 'depth';
 
-/** @group Weather */
-/**
- * The looks of water by name: `'realistic'`, the North Sea, and `'clear'`, which lets you see
- * the bed.
- *
- * @group Weather
- */
-export const WATER_OPTICS_PRESETS: Record<
-  WaterOpticsPreset,
-  Required<WaterOptics>
-> = {
-  realistic: { color: '#102c3a', clarity: 15 },
-  clear: { color: '#102c3a', clarity: 750 },
+/** The look of a water where none is given: the offshore North Sea's. @group Weather */
+export const DEFAULT_WATER_OPTICS: Readonly<Required<WaterOptics>> = {
+  color: '#102c3a',
+  clarity: 15,
 };
 
-/** The preset a water's optics left out are taken from. @group Weather */
-export const DEFAULT_WATER_OPTICS: WaterOpticsPreset = 'realistic';
-
 /**
- * The optical depth at which 5 % of the light comes through, at the mean extinction: ln 20, so the
- * mean extinction is this over the clarity.
+ * The optical depth of the clarity, in the channel that reaches farthest (green): 5 % of the light
+ * is left there, which {@link waterTransmittance} takes as none, easing what fades to nothing at
+ * the clarity rather than cutting it off.
  */
 export const WATER_FADE = Math.log(20);
 
+/**
+ * How fast each channel (linear red, green, blue) goes with distance through the water, against
+ * the one that reaches farthest: red first, as in any water, and blue before green, as in coastal
+ * water, whose dissolved matter takes the blue. The same at every clarity.
+ */
+export const WATER_EXTINCTION_SHARES: Readonly<Vec3> = [3, 1, 1.35];
 /**
  * The depth of water over which a deprecated `waterOpacity` is the share of the light the
  * water hides, in metres: it is taken as the clarity that hides that much over this depth
@@ -93,28 +92,22 @@ function legacyClarity(legacy: WaterOpticsLegacy): number | undefined {
 }
 
 /**
- * A water's optics with nothing left out: `optics` (a preset's name, or its own colour and
- * clarity over the default preset's), else the deprecated `deepColor` for its colour and
- * `bodyFogDensity`, then `waterOpacity`, for its clarity, where given, else the default
- * preset.
+ * A water's optics with nothing left out: its own colour and clarity, else the deprecated
+ * `deepColor` for its colour and `bodyFogDensity`, then `waterOpacity`, for its clarity, where
+ * given, else {@link DEFAULT_WATER_OPTICS}.
  *
  * @group Weather
  */
 export function waterOpticsOf(
-  optics?: WaterOptics | WaterOpticsPreset | null,
+  optics?: WaterOptics | null,
   legacy: WaterOpticsLegacy = {},
 ): Required<WaterOptics> {
-  if (typeof optics === 'string')
-    return { ...(WATER_OPTICS_PRESETS[optics] ?? defaults()) };
-  const base = defaults();
   return {
-    color: optics?.color ?? legacy.deepColor ?? base.color,
-    clarity: optics?.clarity ?? legacyClarity(legacy) ?? base.clarity,
+    color: optics?.color ?? legacy.deepColor ?? DEFAULT_WATER_OPTICS.color,
+    clarity:
+      optics?.clarity ?? legacyClarity(legacy) ?? DEFAULT_WATER_OPTICS.clarity,
   };
 }
-
-const defaults = () => ({ ...WATER_OPTICS_PRESETS[DEFAULT_WATER_OPTICS] });
-
 const scratch = new Color();
 
 /** A water's colour in the working (linear) space, as the shaders take it. @group Weather */
@@ -124,80 +117,99 @@ export function waterColorOf(optics: Required<WaterOptics>): Vec3 {
 }
 
 /**
- * Pure water's own absorption per metre, per channel (linear red, green, blue), at wavelengths
- * that stand for them (about 640, 550 and 470 nm; Pope and Fry 1997): red goes some twenty times
- * as fast as blue, in any water. What makes shallows over sand green.
+ * A water's extinction per metre, per channel (linear red, green, blue): green's leaves 5 % at the
+ * clarity ({@link WATER_FADE}), the others go faster by {@link WATER_EXTINCTION_SHARES}. One
+ * formula at every clarity, so it holds anywhere on a slider.
  *
- * @group Weather
- */
-export const PURE_WATER_ABSORPTION: Vec3 = [0.35, 0.06, 0.015];
-
-/**
- * A water's extinction per metre, per channel (linear red, green, blue), their mean
- * {@link WATER_FADE} over its clarity: pure water's own absorption
- * ({@link PURE_WATER_ABSORPTION}), and what the rest of the water holds shared out as its colour
- * has it (−ln of each channel), so the channel the water is darkest in goes first. Grey water
- * shares that rest alike. Water clearer than pure water's absorption allows (the `clear`
- * preset) takes that absorption's shape, scaled to its clarity.
- *
- * Until 2026-12-01 the colour alone shared the extinction out: for the North Sea's `#102c3a`
- * red went only 1.7 times as fast as blue, and the seabed under shallow water kept its own
- * colour, as if the water had none.
+ * Until 2026-12-28 the clarity set the channels' mean, shared out by pure water's absorption: blue
+ * went twenty times as slowly as red, 73 % of it left at the clarity, so objects turned blue and
+ * could be followed however deep they went.
  *
  * @group Weather
  */
 export function waterExtinctionOf(optics: Required<WaterOptics>): Vec3 {
-  const mean = WATER_FADE / Math.max(optics.clarity, 1e-3);
-  const [ar, ag, ab] = PURE_WATER_ABSORPTION;
-  const pure = (ar + ag + ab) / 3;
-  if (mean <= pure)
-    return PURE_WATER_ABSORPTION.map(a => (a * mean) / pure) as Vec3;
-  const rest = mean - pure;
-  const logs = waterColorOf(optics).map(c =>
-    Math.log(Math.min(Math.max(c, 1e-3), 0.999)),
-  );
-  const average = (logs[0] + logs[1] + logs[2]) / 3;
-  const shape = average < -1e-3 ? logs.map(l => l / average) : [1, 1, 1];
-  return PURE_WATER_ABSORPTION.map((a, i) => a + rest * shape[i]) as Vec3;
+  const least = WATER_FADE / Math.max(optics.clarity, 1e-3);
+  const [r, g, b] = WATER_EXTINCTION_SHARES;
+  return [r * least, g * least, b * least];
 }
 
+// The twin of water-fog.glsl's WATER_UNSEEN: the share of the light left at the clarity, taken as
+// none.
+const WATER_UNSEEN = Math.exp(-WATER_FADE);
+
 /**
- * How much of what lies `distance` metres away through the water shows, per channel:
- * e^(−extinction·distance).
+ * How much of what lies `distance` metres away through the water shows, per channel: falling as
+ * e^(−extinction·distance), and none from the clarity on (`water-fog.glsl`'s `waterTransmittance`).
  *
  * @group Weather
  */
 export function waterTransmittance(extinction: Vec3, distance: number): Vec3 {
   const d = Math.max(distance, 0);
-  return extinction.map(e => Math.exp(-e * d)) as Vec3;
+  return extinction.map(
+    e => Math.max(Math.exp(-e * d) - WATER_UNSEEN, 0) / (1 - WATER_UNSEEN),
+  ) as Vec3;
 }
 
-// The twins of water-fog.glsl's WATER_DARKEST (the most optical depth the water's light is
-// dimmed by) and WATER_GLOW (how much brighter it is looking level than looking down).
-const WATER_DARKEST = 4;
+// The twins of water-fog.glsl's WATER_DARKEST (the most the water's light is dimmed by with depth,
+// as an exponent in the channels' mean) and WATER_GLOW (how much brighter it is looking level than
+// looking down).
+const WATER_DARKEST = 2;
 const WATER_GLOW = 3;
 
 /**
- * The colour of deep water seen looking level from `depth` metres under its surface, in the
- * working (linear) space: its colour lit by the `daylight` (0 night to 1 day) left at that
- * depth, as the library's water draws it from inside (`water-body.glsl`'s `waterBodyDeep`).
+ * How fast the daylight falls with depth, per metre, per channel: at half the extinction, as
+ * diffuse light does, but no faster than leaves 13 % of it (e^(−2), in the channels' mean) at the
+ * seabed, `seabedDepth` metres down. So murky water darkens evenly all the way to the seabed, rather
+ * than being as dark as it gets a little way down; clear water darkens less.
+ *
+ * @group Weather
+ */
+export function waterLightFallOf(
+  optics: Required<WaterOptics>,
+  seabedDepth = Infinity,
+): Vec3 {
+  const extinction = waterExtinctionOf(optics);
+  const mean = (extinction[0] + extinction[1] + extinction[2]) / 3;
+  const rate = Math.min(
+    0.5 * mean,
+    WATER_DARKEST / Math.max(seabedDepth, 1e-3),
+  );
+  return extinction.map(e => (e / mean) * rate) as Vec3;
+}
+
+/**
+ * The colour of deep water seen from `depth` metres under its surface, in the working (linear)
+ * space, into `target`: its colour lit by the `daylight` (0 night to 1 day) left there, as the
+ * library's water draws it from inside, over a seabed `seabedDepth` metres down
+ * ({@link waterLightFallOf}). `facing` is how far up the view looks (its sine): the
+ * light from above is dimmest looking down, three times as bright looking level, nine looking up.
  * What a distant wall of the water fades to from in it: the colour for a fog in the water.
  *
  * @group Weather
  */
-export function waterDeepColor(
+export function waterDeepColorInto(
+  target: Color,
   optics: Required<WaterOptics>,
   depth: number,
   daylight = 1,
-): Vec3 {
-  const extinction = waterExtinctionOf(optics);
-  const mean = (extinction[0] + extinction[1] + extinction[2]) / 3;
-  const lit = Math.min(
-    Math.max(depth, 0),
-    WATER_DARKEST / Math.max(mean, 1e-6),
+  seabedDepth = Infinity,
+  facing = 0,
+): Color {
+  // As waterLightFallOf, without making its arrays: called each frame.
+  const [r, g, b] = WATER_EXTINCTION_SHARES;
+  const mean = (r + g + b) / 3;
+  const least = WATER_FADE / Math.max(optics.clarity, 1e-3);
+  const rate = Math.min(
+    0.5 * mean * least,
+    WATER_DARKEST / Math.max(seabedDepth, 1e-3),
   );
-  const light = (0.15 + 0.85 * Math.min(Math.max(daylight, 0), 1)) * WATER_GLOW;
-  return waterColorOf(optics).map(
-    (c, i) => c * Math.exp(-lit * 0.5 * extinction[i]) * light,
-  ) as Vec3;
+  const lit = Math.min(Math.max(depth, 0) * rate, WATER_DARKEST) / mean;
+  const light =
+    (0.15 + 0.85 * Math.min(Math.max(daylight, 0), 1)) *
+    WATER_GLOW ** (1 + Math.min(Math.max(facing, -1), 1));
+  target.set(optics.color);
+  target.r *= Math.exp(-lit * r) * light;
+  target.g *= Math.exp(-lit * g) * light;
+  target.b *= Math.exp(-lit * b) * light;
+  return target;
 }

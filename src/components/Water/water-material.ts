@@ -36,6 +36,7 @@ import type { SeaSwell } from '../../sdk/weather/sea-spectrum';
 import { SEA_BREAK_DEPTH, seaDeepDepth } from '../../sdk/weather/sea-shallow';
 import {
   type WaterOptics,
+  type WaterTintBy,
   waterOpticsOf,
 } from '../../sdk/weather/water-optics';
 import { sceneWaterBody, WaterBody } from '../../sdk/materials/water-body';
@@ -444,11 +445,12 @@ export function waterWhitecapCover(windSpeed: number, foamAmount: number) {
 
 /**
  * The defines the surface's shading compiles with besides its waves: its quality's
- * (`WATER_QUALITY_DEFINES`) and its options' (`sparkle`, `fresnelPower`, `foamLife`). A
+ * (`WATER_QUALITY_DEFINES`) and its options' (`tintBy`, `sparkle`, `fresnelPower`, `foamLife`). A
  * material drawing an {@link WaterMaterial}'s water takes them over (a `Scenery`'s sea:
  * `SceneryMaterial.linkWater`), in this order.
  */
 export const WATER_SHADING_DEFINES = [
+  'WATER_TINT_DEPTH',
   'WATER_SPARKLE',
   'WATER_FRESNEL_POWER',
   'WATER_FOAM_LIFE',
@@ -1563,6 +1565,23 @@ export class WaterMaterial extends ShaderMaterial {
     if (on === 'WATER_SPARKLE' in this.defines) return;
     if (on) this.defines.WATER_SPARKLE = '';
     else delete this.defines.WATER_SPARKLE;
+    this.needsUpdate = true;
+  }
+
+  /**
+   * What tints the objects in its water ({@link WaterTintBy}), default `'surface'`: with
+   * `'depth'` the surface only reflects, and what lies in the water fades by itself, as its
+   * {@link water} tells it. Changing it compiles the surface again, and all that lies in its water.
+   */
+  get tintBy(): WaterTintBy {
+    return 'WATER_TINT_DEPTH' in this.defines ? 'depth' : 'surface';
+  }
+  set tintBy(value: WaterTintBy) {
+    this.water.tintBy = value;
+    const on = value === 'depth';
+    if (on === 'WATER_TINT_DEPTH' in this.defines) return;
+    if (on) this.defines.WATER_TINT_DEPTH = '';
+    else delete this.defines.WATER_TINT_DEPTH;
     this.needsUpdate = true;
   }
 

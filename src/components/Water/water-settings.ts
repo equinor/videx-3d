@@ -4,7 +4,7 @@ import type { SeaSwell } from '../../sdk/weather/sea-spectrum';
 import {
   WATER_FADE,
   type WaterOptics,
-  type WaterOpticsPreset,
+  type WaterTintBy,
   waterOpticsOf,
 } from '../../sdk/weather/water-optics';
 import type { WeatherGusts } from '../../sdk/weather/wind-field';
@@ -78,12 +78,18 @@ export type WaterSettings = {
    */
   displacement?: boolean;
   /**
-   * How the water looks, one model for every sea (`WaterOptics`): a preset's name
-   * (`'realistic'`, `'clear'`) or the colour of deep water and how far one sees through it.
-   * Default as the deprecated `deepColor`, and `bodyFogDensity` or `waterOpacity`, give it, else
-   * `'realistic'`.
+   * How the water looks, one model for every sea (`WaterOptics`): the colour of deep water, and
+   * how far one sees through it. Default as the deprecated `deepColor`, and `bodyFogDensity` or
+   * `waterOpacity`, give it, else `DEFAULT_WATER_OPTICS`.
    */
-  optics?: WaterOptics | WaterOpticsPreset;
+  optics?: WaterOptics;
+  /**
+   * What tints the objects in the water (`WaterTintBy`). `'surface'` (the default): the sea's
+   * surface over them, seen from above, and the scene's fog from in the water. `'depth'`: each
+   * object by itself, by the water between it and the camera. Give every sea in a scene the same.
+   * ⚠️ Compile-time: changing it compiles the sea, and with `'depth'` all that lies in it, again.
+   */
+  tintBy?: WaterTintBy;
   /**
    * Deep water colour (seen looking straight down).
    * @deprecated `optics` (its `color`); still taken as the water's colour where `optics` is
@@ -236,7 +242,10 @@ export type WaterBodyProps = {
    * `ZoneStack`'s interior fog in its water, follow the water's `optics`
    */
   bodyFogDensity?: number;
-  /** Densest tint the water body's walls reach far from the camera, seen from outside (0..1). Default 0.9 */
+  /**
+   * The most the water body's walls hide of what lies behind them, seen from outside (0..1). They
+   * hide it as the surface does, by the water down to the seabed. Default 1, no limit of its own
+   */
   bodyMaxOpacity?: number;
   /** Animated shimmer amount of the water body, 0 = off. */
   bodyShimmer?: number;
@@ -320,6 +329,8 @@ export function applyWaterSettings(
   const current = material.optics;
   if (optics.color !== current.color || optics.clarity !== current.clarity)
     material.optics = optics;
+
+  material.tintBy = props.tintBy ?? 'surface';
 
   if (props.windDirection)
     material.windDirection = new Vector2(

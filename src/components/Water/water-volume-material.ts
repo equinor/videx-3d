@@ -5,6 +5,8 @@ import {
   ShaderMaterial,
   ShaderMaterialParameters,
   Uniform,
+  UniformsLib,
+  UniformsUtils,
   Vector2,
   Vector4,
 } from 'three';
@@ -42,14 +44,14 @@ export type WaterVolumeMaterialParameters = ShaderMaterialParameters & {
  */
 export const DEFAULT_WATER_BODY_FOG_DENSITY = 0.004;
 
-/** Default densest tint the walls reach far from the camera, seen from outside (0..1). */
-export const DEFAULT_WATER_BODY_MAX_OPACITY = 0.9;
+/** The most the walls hide of what lies behind them, seen from outside, by default (0..1): all of it. */
+export const DEFAULT_WATER_BODY_MAX_OPACITY = 1;
 
 /**
  * OIT-compatible water-body (volume) material for the side walls of an ocean
- * box. Shades the walls as a transparent, depth-tinted body (a fog-like tint that builds up
- * with view distance), so the interior reads as water both when the camera is inside the box
- * and when looking in from outside. Rendered double-sided so the walls are visible from either
+ * box. Seen from outside, the walls cover what lies behind them as the surface does what lies
+ * under it, by the water down to the seabed; from in the water, they are the water as far off as
+ * they stand. Rendered double-sided so the walls are visible from either
  * side. Shares the surface's water (its optics' colour, `linkSea`) so the body matches the
  * surface.
  *
@@ -80,6 +82,11 @@ export class WaterVolumeMaterial extends ShaderMaterial {
       transparent: true,
       side: DoubleSide,
       depthWrite: false,
+      // The far walls' inner faces first, then the near walls over them (a ShaderMaterial draws
+      // both in one, in the triangles' order).
+      forceSinglePass: false,
+      // The scene's fog stands for the water from in it.
+      fog: true,
       defines: {
         SEA_LAYERS: 3,
         ...(wallAttribute ? { WATER_WALL_ATTRIBUTE: '' } : {}),
@@ -87,6 +94,7 @@ export class WaterVolumeMaterial extends ShaderMaterial {
         ...(fence ? { WATER_FENCE: '' } : {}),
       },
       uniforms: {
+        ...UniformsUtils.clone(UniformsLib.fog),
         uTime: new Uniform(0),
         // The surface's sea layers, shared by linkSea; none until then.
         uSeaSurface0: new Uniform(null),
@@ -139,6 +147,13 @@ export class WaterVolumeMaterial extends ShaderMaterial {
     const layers = surface.seaState.layers.length;
     if (this.defines.SEA_LAYERS !== layers) {
       this.defines.SEA_LAYERS = layers;
+      this.needsUpdate = true;
+    }
+    // What lies in the water fades by the scene's fog, or by itself (`tintBy`): the walls with it.
+    const depth = surface.tintBy === 'depth';
+    if (depth !== 'WATER_TINT_DEPTH' in this.defines) {
+      if (depth) this.defines.WATER_TINT_DEPTH = '';
+      else delete this.defines.WATER_TINT_DEPTH;
       this.needsUpdate = true;
     }
     // A basic sea is flat: its top ring stays level (its layers are never baked).
@@ -203,7 +218,7 @@ export class WaterVolumeMaterial extends ShaderMaterial {
     this.uniforms.uFogDensity.value = value;
   }
 
-  /** Densest tint reached far through the water (0..1). */
+  /** The most the walls hide of what lies behind them, seen from outside (0..1). */
   get maxOpacity(): number {
     return this.uniforms.uMaxOpacity.value;
   }

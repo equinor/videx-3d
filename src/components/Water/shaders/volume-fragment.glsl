@@ -1,20 +1,20 @@
 // Water water-body (volume) fragment shader.
 //
-// Shades the box side walls, both faces, as a tinted water body: the further a wall fragment
-// is from the camera, the denser the tint between the camera and it, like an exponential fog.
-// This gives the "inside a water body" feel when the camera is within the box, and a tinted
-// body seen through the walls from outside, without a separate fullscreen pass. Its colour is
-// the water's own (WaterBody: its optics), lit at the wall's depth, so the walls match the
-// surface. From in the water, the walls show the water from the camera to them by its optics
-// instead: the line to the wall the camera sees runs all in the water, so it holds for any
-// outline. Animated caustic light play near the surface breaks up the flat tint.
+// Shades the box side walls, both faces, as the water's own colour (WaterBody: its optics), lit at
+// the wall's depth. Seen from outside, a near wall covers what lies behind it as the surface does
+// what lies under it, by the water down to the seabed (water-fog.glsl's waterOverBed), so the body
+// looks one whichever way it is looked into; a far wall is the water beyond it. From in the water,
+// the walls show the scene's fog, which stands for the water there, as far off as they are; or
+// with WATER_TINT_DEPTH the water from the camera to them by its optics: the line to the wall the
+// camera sees runs all in the water, so it holds for any outline. Animated caustic light play near
+// the surface breaks up the flat tint.
 //
 // OIT-compatible: includes the shared oit.glsl chunk and routes its final colour
 // through oitProcess() so it composites with the surface and subsurface geometry.
 
 uniform float uTime;
 uniform float uFogDensity;   // per-meter tint build-up
-uniform float uMaxOpacity;   // densest tint (far through the water)
+uniform float uMaxOpacity;   // the most a wall hides, seen from outside
 uniform float uShimmer;      // animated brightness variation (0 = off)
 uniform float uMasterOpacity;
 
@@ -42,6 +42,7 @@ varying vec2 vObjectXZ;
 #include ./water-volume.glsl
 #include ../../../sdk/materials/shaderLib/depth-map.glsl
 #include ../../../sdk/materials/shaderLib/water-body.glsl
+#include ../../../sdk/materials/shaderLib/scene-fog.glsl
 
 #ifdef USE_OIT
 #include ../../../sdk/materials/shaderLib/oit.glsl
@@ -68,36 +69,56 @@ void main() {
   // The water's own colour, lit at the wall's depth, as seen looking along the view.
   vec3 up = uWaterBody.xyz;
   float depth = clamp(uWaterBody.w - dot(vWorldPosition, up), 0.0, uWaterBodyFloor.x);
-  vec3 extinction = uWaterBodyExtinction;
-  vec3 light = waterFogLight(waterLitDepth(depth, extinction), extinction, uWaterBodyFloor.y);
-  vec3 color = uWaterBodyColor * light * waterGlow(dot(normalize(vWorldPosition - cameraPosition), up));
+  float facing = dot(normalize(vWorldPosition - cameraPosition), up);
+  vec3 color = uWaterBodyColor * waterBodyLightAt(depth) * waterGlow(facing);
+  float alpha = fog;
+
+  bool inWater = waterBodyCameraIn();
+  // The water a sight line crosses, where it is drawn as such: premultiplied; none, a nil alpha.
+  vec4 layer = vec4(0.0);
+  #ifndef WATER_TINT_DEPTH
+  if(!inWater && gl_FrontFacing) {
+    // Through an upright wall, the line's climb is what Snell's law keeps of it. One running level
+    // or up meets no seabed: water all the way.
+    float climb = facing * 0.7502;
+    float floorDepth = max(waterBodyFloorAt(vWorldPosition), depth);
+    float path = climb < 0.0 ? (floorDepth - depth) / max(-climb, 1e-4) : 1e6;
+    layer = waterOverBed(path, climb, uWaterBodyExtinction, uWaterBodyColor, waterBodyLightAt(waterLitAlong(depth, floorDepth, path, uWaterBodyExtinction)));
+  }
+  #else
+  // From in the water, the water between the camera and the wall, as what lies in it fades
+  // (waterBodyFog): its part of the line, under the surface and over the seabed. ⚠️ A wall
+  // seen past a notch of a concave outline counts the notch's air too.
+  if(inWater) {
+    float floorDepth = waterBodyFloorAt(vWorldPosition);
+    float wallDepth = clamp(uWaterBody.w - dot(vWorldPosition, up), 0.0, floorDepth);
+    float path = waterBodyPath(vWorldPosition, floorDepth);
+    layer = waterFogOver(vec4(0.0), path, uWaterBodyExtinction, uWaterBodyColor, waterBodyLight(vWorldPosition, wallDepth, floorDepth, path), waterBodyFacing(vWorldPosition));
+  }
+  #endif
+  // As colour and opacity, its colour no brighter than 1 (as the surface's, waterStraight).
+  if(layer.a > 0.0) {
+    alpha = clamp(max(layer.a, max(layer.r, max(layer.g, layer.b))), 1e-3, 1.0);
+    color = layer.rgb / alpha;
+  }
+  if(!inWater)
+    alpha *= uMaxOpacity;
 
   // Animated underwater light play (see water-volume.glsl).
   // ⚠️ Outward-facing side only. Caustics are light LANDING on a surface, and the
   // inner face of a wall is not one — it stands in for the body of water, so light
   // play painted on it reads as a texture on a pane of glass. Doing this properly
   // means marching the volume, which is a long way past what this material is.
-  if(uShimmer > 0.0 && gl_FrontFacing)
+  if(uShimmer > 0.0 && !inWater && gl_FrontFacing)
     color = waterVolumeLight(color, vWorldPosition, vWallV, uTime, uShimmer, uWaterBodyColor * WATER_GLOW * WATER_GLOW);
-
-  float alpha = clamp(fog * uMaxOpacity, 0.0, 1.0);
-
-  // From in the water, the water between the camera and the wall, as what lies in it fades
-  // (waterBodyFog): its part of the line, under the surface and over the seabed. ⚠️ A wall
-  // seen past a notch of a concave outline counts the notch's air too.
-  if(waterBodyCameraIn()) {
-    float floorDepth = waterBodyFloorAt(vWorldPosition);
-    float wallDepth = clamp(uWaterBody.w - dot(vWorldPosition, up), 0.0, floorDepth);
-    float path = waterBodyPath(vWorldPosition, floorDepth);
-    vec4 layer = waterFogOver(vec4(0.0), path, extinction, uWaterBodyColor, waterBodyLight(vWorldPosition, wallDepth, floorDepth, path), waterBodyFacing(vWorldPosition));
-    // As colour and opacity, its colour no brighter than 1 (as the surface's, waterStraight).
-    alpha = clamp(max(layer.a, max(layer.r, max(layer.g, layer.b))), 1e-3, 1.0);
-    color = layer.rgb / alpha;
-  }
 
   gl_FragColor = vec4(color, alpha * uMasterOpacity);
 
   #include <colorspace_fragment>
+  #if !defined(WATER_TINT_DEPTH) && defined(USE_FOG)
+  if(inWater)
+    gl_FragColor = vec4(fogColor, sceneFogFactor(vViewPosition.z) * uMasterOpacity);
+  #endif
 
   #ifdef USE_OIT
   gl_FragColor = oitProcess(gl_FragColor);

@@ -136,6 +136,8 @@ function createGeoSymbolMaterial(
     uniforms,
     defines,
     lights: !!scenery,
+    // Seen through a sea, by the scene's fog from in its water (geo-water.glsl).
+    fog: !!scenery,
   });
   return attachOitVariants(material);
 }

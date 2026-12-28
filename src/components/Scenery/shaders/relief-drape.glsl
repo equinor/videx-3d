@@ -199,13 +199,6 @@ vec4 reliefDrapeUnderSea(vec3 dir) {
   return deepest >= -1e-3 * along ? drape : vec4(0.0);
 }
 
-// How much of a sea's surface over the seabed tints what lies under it along `dir`, 0 to 1: with
-// 'clear' draped layers lie over the water, untinted (approximately: the tint multiplies what is
-// drawn, the layer with its seabed); with 'fog' all of it.
-float reliefDrapeThrough(vec3 dir) {
-  return uReliefDrape.y > 0.5 ? 1.0 : 1.0 - reliefDrapeUnderSea(dir).a;
-}
-
 // A sea's `surface` (straight colour, in the scale `scale` takes the layers' colour to), blended
 // over what lies under it, that holding the 'clear' layers composited over the seabed: the colour
 // that puts them over the surface, exactly as if drawn after it, its alpha kept: over the layers'

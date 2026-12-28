@@ -29,6 +29,7 @@ export class ScreenMaterial extends ShaderMaterial {
     this.setValues(params);
 
     this.lights = true;
+    this.fog = true;
 
     attachOitVariants(this);
   }

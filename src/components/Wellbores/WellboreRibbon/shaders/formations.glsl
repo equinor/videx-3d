@@ -1,5 +1,6 @@
 #include <common>
 #include <logdepthbuf_pars_fragment>
+#include <fog_pars_fragment>
 
 varying vec2 vUv;
 
@@ -107,4 +108,5 @@ void main() {
 
   // #include <tonemapping_fragment>
 	#include <colorspace_fragment>
+	#include <fog_fragment>
 }

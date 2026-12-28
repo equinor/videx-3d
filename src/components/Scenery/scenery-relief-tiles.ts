@@ -265,6 +265,8 @@ export function createSceneryReliefTileMaterial(
       defines,
       lights: true,
       dithering: true,
+      // The scene's fog: the water's from in it (tintBy 'surface').
+      fog: true,
     }),
   );
 }
@@ -721,6 +723,7 @@ export function createSceneryReliefTileSeeThroughMaterial(
     depthWrite: false,
     lights: true,
     dithering: true,
+    fog: opaque.fog,
   });
   // Alpha is per fragment: below 1, so OITRenderPass routes it as transparent.
   material.opacity = 0.999;

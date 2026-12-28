@@ -115,6 +115,7 @@ export const WellboreFormationColumn = ({
       uniforms,
       depthTest: true,
       depthWrite: true,
+      fog: true,
     });
     return makeOitCompatible(m, { side });
   }, [uniforms, side]);

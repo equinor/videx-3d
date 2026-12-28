@@ -541,6 +541,8 @@ export function createGeoTileMaterial({
     transparent: true,
     depthWrite: false,
     lights: !!scenery,
+    // Seen through a sea, by the scene's fog from in its water (geo-water.glsl).
+    fog: !!scenery,
     side: data || overlay ? FrontSide : SIDES[side],
   });
   if (!scenery) return material;

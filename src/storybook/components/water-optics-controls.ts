@@ -1,14 +1,23 @@
+import type { Decorator } from '@storybook/react-vite';
 import type { InputType } from 'storybook/internal/csf';
+import { useArgs, useEffect, useRef } from 'storybook/preview-api';
 import {
-  WATER_OPTICS_PRESETS,
+  DEFAULT_WATER_OPTICS,
   type WaterOptics,
-  type WaterOpticsPreset,
 } from '../../sdk/weather/water-optics';
 
-/** A preset's colour and clarity, as a story's args start from them. */
-export const waterOpticsArgsOf = (preset: WaterOpticsPreset = 'realistic') => ({
-  color: WATER_OPTICS_PRESETS[preset].color,
-  clarity: WATER_OPTICS_PRESETS[preset].clarity,
+/** Two clarities to switch between at once in the stories: the North Sea's, and to see the seabed. */
+const CLARITIES = { realistic: DEFAULT_WATER_OPTICS.clarity, clear: 750 };
+
+export type WaterClarityName = keyof typeof CLARITIES;
+
+/** What the quick switch over a clarity slider shows: `custom` where the slider is at neither. */
+export type WaterClaritySwitch = WaterClarityName | 'custom';
+
+/** A named clarity and the default colour, as a story's args start from them. */
+export const waterOpticsArgsOf = (name: WaterClarityName = 'realistic') => ({
+  color: DEFAULT_WATER_OPTICS.color,
+  clarity: CLARITIES[name],
 });
 
 /** A water's look (`optics`) from a story's colour and clarity args. */
@@ -24,7 +33,7 @@ export const waterOpticsFromArgs = (
 export const waterColorArgType = (category: string): InputType => ({
   control: { type: 'color' },
   description:
-    'The colour of water too deep to see through (`optics.color`): the sea\u2019s own tone, the view in it, and the walls\u2019 and the tint\u2019s. What lies in the water fades toward it along its path through it, the channel it is darkest in first, so it sets how the water turns with depth too. Both presets\u2019 is `#102c3a`, the offshore North Sea\u2019s.',
+    'The colour of water too deep to see through (`optics.color`): the sea\u2019s own tone, the view in it, and the walls\u2019. What lies in the water fades toward it. The default, `#102c3a`, is the offshore North Sea\u2019s.',
   table: { category },
 });
 
@@ -32,6 +41,62 @@ export const waterColorArgType = (category: string): InputType => ({
 export const waterClarityArgType = (category: string): InputType => ({
   control: { type: 'range', min: 1, max: 1000, step: 1 },
   description:
-    'How far one sees through the water, in metres (`optics.clarity`): what lies this far away in it keeps 5\u00a0% of its contrast. The presets: `realistic` 15 (the North Sea\u2019s), `clear` 750 (to see the seabed and what lies under the sea).',
+    'How far one sees through the water, in metres (`optics.clarity`): nothing farther off through it shows. The North Sea\u2019s is about 15.',
   table: { category },
 });
+
+/** The control for the quick switch over a clarity slider ({@link waterClaritySwitchDecorator}). */
+export const waterClaritySwitchArgType = (category: string): InputType => ({
+  control: { type: 'inline-radio' },
+  options: [...Object.keys(CLARITIES), 'custom'],
+  description:
+    'Sets the clarity slider at once: `realistic` to 15 m, `clear` to 750 m, which shows the seabed. A control of the story\u2019s, not a prop.',
+  table: { category },
+});
+
+const nameOf = (clarity: number): WaterClaritySwitch =>
+  (Object.keys(CLARITIES) as WaterClarityName[]).find(
+    name => CLARITIES[name] === clarity,
+  ) ?? 'custom';
+
+/** The clarity args the stories have, and the switch over each. */
+const SWITCHES = {
+  clarity: 'claritySwitch',
+  opticsClarity: 'opticsClaritySwitch',
+  seaClarity: 'seaClaritySwitch',
+} as const;
+
+/** The switch as a story's arg starts, for its clarity. */
+export const waterClaritySwitchOf = nameOf;
+
+/**
+ * Keeps a story's clarity slider and the switch over it in step: `claritySwitch` over `clarity`,
+ * `opticsClaritySwitch` over `opticsClarity`, `seaClaritySwitch` over `seaClarity`, whichever
+ * the story has. Add it last (outermost): `useArgs` is valid only in a decorator.
+ */
+export const waterClaritySwitchDecorator: Decorator = Story => {
+  const [args, updateArgs] = useArgs<Record<string, unknown>>();
+  const arg = (Object.keys(SWITCHES) as (keyof typeof SWITCHES)[]).find(
+    name => args[name] !== undefined && args[SWITCHES[name]] !== undefined,
+  );
+  const clarity = arg && (args[arg] as number);
+  const chosen = arg && (args[SWITCHES[arg]] as WaterClaritySwitch);
+  const was = useRef(chosen);
+  useEffect(() => {
+    if (!arg || clarity === undefined) return;
+    const picked = chosen !== was.current;
+    was.current = chosen;
+    if (picked && chosen && chosen !== 'custom') {
+      if (clarity !== CLARITIES[chosen])
+        updateArgs({ [arg]: CLARITIES[chosen] });
+      return;
+    }
+    // The slider moved: the switch follows it.
+    const name = nameOf(clarity);
+    if (name !== chosen) {
+      was.current = name;
+      updateArgs({ [SWITCHES[arg]]: name });
+    }
+  }, [arg, clarity, chosen, updateArgs]);
+  return Story();
+};

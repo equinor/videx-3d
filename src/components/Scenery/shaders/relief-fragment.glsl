@@ -2,7 +2,8 @@
 // it, coloured as its look says (sky-relief-look.ts: flat, or by height through a colour
 // ramp, with contour lines), the relief's own or, from tiles, its layers', lit by the
 // scene's lights as the stage's seabed is. The seabed is seen through the water as the
-// stage's is; the land, and a dry seabed, through the air, turning blue with distance
+// stage's is (by the sea's surface over it, and the scene's fog from in the water; or fading by
+// itself, WATER_TINT_DEPTH); the land, and a dry seabed, through the air, turning blue with distance
 // before it fades into the horizon. One of:
 // RELIEF_TILES draws it from its data tiles (data-tile-mesh-vertex.glsl), which cover everything, the
 // stage's own area included; with a see-through seabed, RELIEF_STAGE_AROUND leaves that
@@ -38,6 +39,9 @@ varying vec3 vViewPosition;
 #endif
 #include ./relief-look.glsl
 #include ../../../sdk/materials/shaderLib/depth.glsl
+#ifndef RELIEF_FROM_BELOW
+#include ../../../sdk/materials/shaderLib/scene-fog.glsl
+#endif
 
 // How much more of each channel than of green the air takes: it scatters blue most, so
 // distant land turns blue before it fades into the horizon. Kept mild: more and the land's
@@ -421,14 +425,15 @@ void main() {
   // stage's or the background's (`clears`, below).
   bool beyond = false;
   if(seenInWater) {
-    // Dimmed by the daylight its depth leaves it. From the air the sea's surface carries the
-    // water in front of it (scenerySeaWaterUnder); from in the water, through the water between,
+    #ifdef WATER_TINT_DEPTH
+    // Dimmed by the daylight its depth leaves it; from in the water, through the water between,
     // and land through the water the view crosses before it leaves the sea.
     color *= scenerySeaDim(-height);
     if(altitude <= 0.0 && cameraWet) {
       float path = scenerySeaCutawayPath(scenerySeaPathBelowSurface(cameraPosition, world), scenerySeaCutawayWall(cameraPosition, dir), scenerySeaCutawayWater(cutaway));
       color = scenerySeaFog(color, path, scenerySeaLightAlong(-altitude, max(-height, 0.0), path), dir);
     }
+    #endif
     // Seabed met in front of the sea, or behind it by less than 1e-4 of the distance (shallow
     // water at the coast), writes the depth of the point 1e-4 behind where the view meets the
     // sea: only its depth, not where it is drawn nor its colour. Behind it by less than the
@@ -502,7 +507,9 @@ void main() {
   #endif
 
   #include <tonemapping_fragment>
+  gl_FragColor.rgb = sceneryWallFogged(gl_FragColor.rgb, -position.z);
   #include <colorspace_fragment>
+  gl_FragColor.rgb = sceneFogged(gl_FragColor.rgb, -position.z);
   // Its smooth gradients over large areas, dark at dusk, step in 8 bits otherwise.
   #include <dithering_fragment>
 

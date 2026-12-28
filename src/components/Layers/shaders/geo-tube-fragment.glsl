@@ -49,7 +49,11 @@ void main() {
   gl_FragColor = vec4(rgb, alpha);
 
   #include <tonemapping_fragment>
+  gl_FragColor.rgb = sceneryWallFogged(gl_FragColor.rgb, sceneFogDepth(vTubeWorld));
   #include <colorspace_fragment>
+  #ifdef GEO_TUBE_WATER
+  gl_FragColor.rgb = sceneFogged(gl_FragColor.rgb, sceneFogDepth(vTubeWorld));
+  #endif
   #ifdef OPAQUE
   gl_FragColor.a = 1.0;
   #endif

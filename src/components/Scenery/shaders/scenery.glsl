@@ -448,7 +448,33 @@ uniform vec3 uScenerySeaCutawayShape;
 uniform vec3 uScenerySeaCutawayWaveA;
 uniform vec3 uScenerySeaCutawayWaveB;
 uniform vec2 uScenerySeaCutawayCuts; // how much of the water it cuts (1 all, 0 none), and whether the seabed (1 or 0)
+// The water from the cutaway's wall on, seen from the opening below the sea's level: its colour,
+// and where along the view it begins and hides all (y 0, none).
+uniform vec3 uScenerySeaWallFogColor;
+uniform vec2 uScenerySeaWallFog;
 #endif
+
+// How much of what lies `depth` ahead of the camera, along its look, the water past the cutaway's
+// wall hides. The scene's fog stands for the water in the view elsewhere, but it knows distance
+// alone: here it would hide what lies open under the seabed too, with no water before it. So
+// it is only for what the sea draws, and what lies in the sea.
+float sceneryWallFogFactor(float depth) {
+  float hidden = 0.0;
+  #if defined(SCENERY_SEA) && !defined(WATER_TINT_DEPTH)
+  if(uScenerySeaWallFog.y > 0.0)
+    hidden = smoothstep(uScenerySeaWallFog.x, uScenerySeaWallFog.y, depth);
+  #endif
+  return hidden;
+}
+
+// `color`, `depth` ahead, in it: between <tonemapping_fragment> and <colorspace_fragment>, so it
+// comes out as the scene's fog does.
+vec3 sceneryWallFogged(vec3 color, float depth) {
+  #if defined(SCENERY_SEA) && !defined(WATER_TINT_DEPTH)
+  color = mix(color, uScenerySeaWallFogColor, sceneryWallFogFactor(depth));
+  #endif
+  return color;
+}
 
 #ifdef SCENERY_VOID
 #include ./void-rock.glsl
@@ -765,9 +791,6 @@ vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
     vec3 bedUp = globeUpAt(bedPoint);
     float bedDepth = uScenerySeaDepth;
     float edge = 1.0;
-    // How much of the water's colour shift, and of its wetness, the seabed takes, as the surface
-    // layer over it lets it through (scenerySeaTintUnder); none where the cutaway takes the water.
-    vec3 tint = vec3(1.0);
     // From the air over water, the seabed the water in front of it reads (scenerySeaWaterUnder):
     // as deep as the ground lies there (scenerySeaDepthAt), on the line of sight, lit as that
     // deep. Not bent at the surface: the stage's seabed and the relief lie where they are, and
@@ -779,7 +802,6 @@ vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
       bedUp = globeUpAt(at);
       bedDepth = scenerySeaDepthAt(at);
       bedPoint = at + dir * (bedDepth / max(-dot(dir, bedUp), 1e-3));
-      tint = mix(vec3(1.0), scenerySeaTintUnder(bedDepth, bedUp, dir), 1.0 - scenerySeaCutawayCovered(at));
     } else if(uScenerySeaWater < 0.5) {
       // Dry, as deep as the ground lies where the view meets the sea's own seabed
       // (scenerySeaDepthAt: the scene's ground where its maps cover, else that depth), met again
@@ -808,18 +830,21 @@ vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
     vec3 bedLight;
     vec3 bed = scenerySeabedLit(bedPoint, bedUp, bedDepth, bedLight);
     // The layers draped on the relief, where it leaves its seabed to this one (relief-drape.glsl):
-    // with 'fog' on the seabed, dimmed by its depth and seen through the water as it is; with
-    // 'clear' over all of it, the surface's layer letting them through (reliefDrapeThrough).
+    // with 'fog' on the seabed, and seen through the water as it is; with
+    // 'clear' over all of it, the surface drawn under them (reliefDrapeOverSurface).
     vec4 drape = reliefDrapeUnderSea(dir);
     float drapeScale = 1.0 / max(uSceneryIntensity, 1e-4);
     // Shaded as the ground (`drape.shade`): it lies level here, as the hillshade's level ground, or
     // lit by the scene's lights as this seabed is.
     drape = reliefDrapeLit(drape, reliefDrapeShadeFactor(vec3(0.0, 1.0, 0.0), bedLight));
     if(uReliefDrape.y > 0.5) {
-      bed = bed * (1.0 - drape.a) + drape.rgb * scenerySeaDim(bedDepth) * drapeScale;
+      vec3 draped = drape.rgb * drapeScale;
+      #ifdef WATER_TINT_DEPTH
+      draped *= scenerySeaDim(bedDepth);
+      #endif
+      bed = bed * (1.0 - drape.a) + draped;
       drape = vec4(0.0);
     }
-    bed *= tint;
     bool reached;
     sea = scenerySeaFromAir(dir, origin, blend, reach, bed, reached);
     #ifndef SCENERY_VOID
@@ -845,6 +870,11 @@ vec4 sceneryWaterLayer(vec3 dir, vec3 origin, float blend) {
   // than the sea's depth curves away below the view a pixel or so short of the horizon the
   // sea's seabed has. The cutaway takes it as it takes the stage's.
   bool own = water && staged.staged && staged.below && uScenerySeabedOpacity >= 1.0 && uScenerySeaStageOpen < 0.5;
+  #ifndef WATER_TINT_DEPTH
+  // Left to a stage, what shows through its gaps lies past the seabed: the scene's fog hides it.
+  if(water)
+    sceneryLayerFogAhead = scenerySeabedReach(origin, dir, true).x * sceneryLookAlong(dir);
+  #endif
   if((!staged.skip || own) && water) {
     vec3 reach = scenerySeabedReach(origin, dir, true);
     vec3 bedPoint = origin + dir * reach.x;

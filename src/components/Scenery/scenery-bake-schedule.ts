@@ -13,8 +13,8 @@ export type SceneryBakeReady = { sky: boolean; subsurface: boolean };
  * still for `interval`, or `maxWait` after it started changing, so a slider being dragged
  * bakes nothing on the way and a sky that keeps changing is still lit anew. While it keeps
  * changing only the camera's zone is (the others wait for it to be still), and a zone the
- * camera enters is baked at once: in a timelapse the air's bakes alone, not the water's and the
- * subsurface's as well, each prefiltered (since 2026-11-18). One zone a call. Internal to
+ * camera enters is baked at once: in a timelapse the air's bakes alone, not the subsurface's as
+ * well, prefiltered (since 2026-11-18). One zone a call. Internal to
  * `Scenery`.
  */
 export class SceneryBakeSchedule {

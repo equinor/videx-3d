@@ -387,6 +387,7 @@ export const ZoneMeshes = ({
   const gl = useThree(state => state.gl);
 
   const materials = useMemo(() => {
+    const depthTint = sea?.tintBy === 'depth';
     // Every material built here is owned here and disposed on cleanup.
     const owned: Material[] = [];
     const make = (
@@ -436,9 +437,9 @@ export const ZoneMeshes = ({
         heightClip,
         // The seabed alone lies under the water: the shallowest cap, given the tint. The
         // stack's own water, and the cuts that take it.
-        water: waterTint && waterBody ? waterBody : undefined,
+        water: depthTint && waterTint && waterBody ? waterBody : undefined,
         waterCut:
-          waterTint && waterBody
+          depthTint && waterTint && waterBody
             ? {
                 section: sectionSea ? sectionUniform : undefined,
                 fence: fenceSea ? fenceUniforms : undefined,
@@ -470,10 +471,11 @@ export const ZoneMeshes = ({
     const cutCapBySection = (i: number) => capCut(layers, i, seabedBySection);
     const cutCapByFence = (i: number) => capCut(layers, i, seabedByFence);
 
-    // The sea's water over the SHALLOWEST cap: its wet band at the shoreline. The water
-    // column over it fades it, as everything in the water, by the scene's water (water-body.glsl).
+    // The sea's water over the SHALLOWEST cap: its wet band at the shoreline, where asked for; and
+    // with the sea's `tintBy` 'depth' the water column over it, by the scene's water
+    // (water-body.glsl). Else nothing of the water in its shader.
     const waterTint = ((): ZoneWaterTintParameters | undefined => {
-      if (!sea) return undefined;
+      if (!sea || (!sea.wetBand && !depthTint)) return undefined;
       return {
         level: -(sea.depth ?? 0),
         strength: 1,

@@ -44,6 +44,7 @@ import {
   type WaterOptics,
   waterColorOf,
   waterExtinctionOf,
+  waterLightFallOf,
   waterOpticsOf,
 } from '../../sdk/weather/water-optics';
 import {
@@ -153,7 +154,7 @@ export function createSceneryGeometry() {
 // How the seabed looks under the sea's water: its saturation, and the share of its light it
 // keeps, against how it looks dry. Wet and silted, a seabed is darker and duller than the colour
 // it is given, which is how it looks dry (a dry sea's, `ScenerySea`'s `water` off). Kept mild:
-// the sea's own tint and wetness darken it further (scenery-sea.glsl's SCENERY_SEA_WET).
+// the water over it darkens it further.
 const SCENERY_SEABED_WET = { saturation: 0.6, light: 0.8 } as const;
 
 // `dry` (linear) as it looks wet (SCENERY_SEABED_WET), into `target`.
@@ -368,6 +369,9 @@ export class SceneryMaterial extends ShaderMaterial {
         uScenerySeaExtinction: new Uniform(
           new Vector3(...waterExtinctionOf(seaOptics)),
         ),
+        uScenerySeaLightFall: new Uniform(
+          new Vector3(...waterLightFallOf(seaOptics, seaDefaults.depth)),
+        ),
         uScenerySeaWaterColor: new Uniform(
           new Color().fromArray(waterColorOf(seaOptics)),
         ),
@@ -382,6 +386,9 @@ export class SceneryMaterial extends ShaderMaterial {
         uScenerySeaCutawayRim: new Uniform(new Vector4(1, 1, 1, 0)),
         uScenerySeaCutawayShadow: new Uniform(new Vector2()),
         uScenerySeaCutawayCuts: new Uniform(new Vector2(1, 1)),
+        // The water from its wall on, seen from below the sea's level (scenery.glsl): none.
+        uScenerySeaWallFogColor: new Uniform(new Color()),
+        uScenerySeaWallFog: new Uniform(new Vector2()),
         uScenerySeaCutawayGrip: new Uniform(new Vector2(0, 1)),
         uScenerySeaWater: new Uniform(1),
         uScenerySeabed: new Uniform(1),
@@ -1097,7 +1104,8 @@ export class SceneryMaterial extends ShaderMaterial {
 
   /**
    * Whether the background takes the scene's fog (a medium's, turning it to the fog's colour);
-   * off while the fog is the subsurface's, as the subsurface's background darkens by its own light.
+   * off while the fog is the subsurface's, as the subsurface's background darkens by its own light,
+   * or the sea's own, which its view in the water takes by how far off what it shows lies.
    */
   get backgroundFogged(): boolean {
     return this.uniforms.uSceneryFogDepth.value > 0;
@@ -1194,6 +1202,7 @@ export class SceneryMaterial extends ShaderMaterial {
   }
   set seaDepth(value: number) {
     this.uniforms.uScenerySeaDepth.value = Math.max(value, 0);
+    this.syncSeaLightFall();
   }
 
   /**
@@ -1263,6 +1272,8 @@ export class SceneryMaterial extends ShaderMaterial {
    * lay over it
    */
   set seaOptics(value: Required<WaterOptics> | null) {
+    this.waterOptics = value;
+    this.syncSeaLightFall();
     const extinction = this.uniforms.uScenerySeaExtinction.value as Vector3;
     if (value) {
       extinction.fromArray(waterExtinctionOf(value));
@@ -1272,10 +1283,14 @@ export class SceneryMaterial extends ShaderMaterial {
     } else extinction.set(0, 0, 0);
   }
 
-  /** how quickly the water tints what is seen through it, per world unit: its mean extinction */
-  get seaFogDensity(): number {
-    const e = this.uniforms.uScenerySeaExtinction.value as Vector3;
-    return (e.x + e.y + e.z) / 3;
+  private waterOptics: Required<WaterOptics> | null = waterOpticsOf();
+
+  // The daylight falls down to the seabed: by the water's look and how deep that lies.
+  private syncSeaLightFall() {
+    const fall = this.uniforms.uScenerySeaLightFall.value as Vector3;
+    if (this.waterOptics)
+      fall.fromArray(waterLightFallOf(this.waterOptics, this.seaDepth));
+    else fall.set(0, 0, 0);
   }
 
   /** the camera is under the ground a stage draws, above the sea's own seabed (see {@link seaGround}) */

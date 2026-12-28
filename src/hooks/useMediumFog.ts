@@ -16,15 +16,25 @@ const MEDIUM_FOG_REACH = Math.sqrt(Math.log(20));
 /** What the camera is standing in, as {@link useMediumFog} needs it. */
 export type FogMedium = CameraMedium;
 
-// The host's background while the fog has taken it over, and whether it can be faded from.
-type HostBackground = { background: Scene['background']; lerpable: boolean };
+// The host's background while the fog has taken it over, whether it can be faded from, and the
+// colour to fade from.
+type HostBackground = {
+  background: Scene['background'];
+  lerpable: boolean;
+  base: Color;
+};
+
+// Whose background each fog's own colour stands in for, while it is the scene's: a fog taking over
+// from another (from a sea straight into the rock below it) takes the host's, not the other's.
+const STANDS_FOR = new WeakMap<Color, HostBackground>();
 
 /** {@link useMediumFog} options. */
 export type MediumFogOptions = {
   /**
    * What the camera is inside of, in `frame`'s space, or `null` for open air.
    * Called once per frame. Omit to take the camera site's (`CameraSite.medium`), which
-   * the owners of the scene's media (a `ZoneStack`'s `interiorFog`) work out.
+   * the owners of the scene's media (a `ZoneStack`'s `interiorFog`) work out. What it gives may
+   * be one object, kept and changed each frame.
    */
   medium?: (x: number, y: number, z: number) => FogMedium | null;
   /**
@@ -47,6 +57,8 @@ export type MediumFogOptions = {
    * one. It thickens at once. Default 0.12
    */
   settle?: number;
+  /** its claim's priority on the scene's fog ({@link SceneFog}). Default `SCENE_FOG_PRIORITY.medium` */
+  priority?: number;
 };
 
 /**
@@ -87,6 +99,7 @@ export function useMediumFog({
   frame,
   background = true,
   settle = 0.12,
+  priority = SCENE_FOG_PRIORITY.medium,
 }: MediumFogOptions) {
   const scene = useThree(state => state.scene);
   const gl = useThree(state => state.gl);
@@ -101,7 +114,6 @@ export function useMediumFog({
   // when it had none, as it is when the fog takes the background over (the host may set
   // its own after this mounts: a `BackgroundGradient`, say). ⚠️ A texture or cube map cannot
   // be interpolated, so that case stays a swap.
-  const base = useMemo(() => new Color(), []);
   const blended = useMemo(() => new Color(), []);
   const host = useRef<HostBackground | null>(null);
   const owns = useRef(false);
@@ -109,9 +121,13 @@ export function useMediumFog({
   const strength = useRef(0);
 
   useEffect(() => {
-    const held = SceneFog.of(scene).claim(SCENE_FOG_PRIORITY.medium);
+    const held = SceneFog.of(scene).claim(priority);
     claim.current = held;
-    const current: HostBackground = { background: null, lerpable: true };
+    const current: HostBackground = {
+      background: null,
+      lerpable: true,
+      base: new Color(),
+    };
     host.current = current;
     return () => {
       held.release();
@@ -119,12 +135,13 @@ export function useMediumFog({
       // Unless the host has set a background of its own meanwhile.
       if (owns.current && scene.background === blended)
         scene.background = current.background;
+      STANDS_FOR.delete(blended);
       host.current = null;
       owns.current = false;
       presence.current = 0;
       strength.current = 0;
     };
-  }, [scene, blended]);
+  }, [scene, blended, priority]);
 
   useFrame(({ camera }, delta) => {
     if (!host.current || !claim.current) return;
@@ -175,22 +192,33 @@ export function useMediumFog({
         // Unless the host has set a background of its own meanwhile.
         if (scene.background === blended)
           scene.background = host.current.background;
+        STANDS_FOR.delete(blended);
         owns.current = false;
       }
       return;
     }
     if (!owns.current) {
       const current = scene.background;
-      host.current.background = current;
-      host.current.lerpable = current === null || current instanceof Color;
-      if (current instanceof Color) base.copy(current);
-      else gl.getClearColor(base);
+      const own = host.current;
+      const other =
+        current instanceof Color ? STANDS_FOR.get(current) : undefined;
+      if (other) {
+        own.background = other.background;
+        own.lerpable = other.lerpable;
+        own.base.copy(other.base);
+      } else {
+        own.background = current;
+        own.lerpable = current === null || current instanceof Color;
+        if (current instanceof Color) own.base.copy(current);
+        else gl.getClearColor(own.base);
+      }
+      STANDS_FOR.set(blended, own);
       scene.background = blended;
       owns.current = true;
     }
     // ⭐ Interpolated, so leaving a medium fades the background out with the fog
     // instead of snapping once the density crosses zero.
-    if (host.current.lerpable) blended.copy(base).lerp(color, p);
+    if (host.current.lerpable) blended.copy(host.current.base).lerp(color, p);
     else blended.copy(color);
   });
 }

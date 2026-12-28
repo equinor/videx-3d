@@ -10,7 +10,6 @@ import {
   skySunColor,
   skyThroughAir,
   skyTwilight,
-  sceneryWaterDimming,
   sceneryLidOverCamera,
   sceneryZone,
   SceneryZoneLevels,
@@ -22,7 +21,6 @@ const sea: SceneryZoneLevels = {
   sea: true,
   seaLevel: 0,
   seaDepth: 100,
-  seaWater: true,
   // As Scenery sets it: the ocean turns the abyss on at its seabed.
   void: true,
   voidLevel: -100,
@@ -30,22 +28,10 @@ const sea: SceneryZoneLevels = {
 };
 
 describe('sceneryZone', () => {
-  it('is air over the sea, water in it and the subsurface below its seabed', () => {
+  it('is air over the sea and in it, and the subsurface below its seabed', () => {
     expect(sceneryZone(500, sea)).toBe('air');
-    expect(sceneryZone(-50, sea)).toBe('water');
+    expect(sceneryZone(-50, sea)).toBe('air');
     expect(sceneryZone(-150, sea)).toBe('subsurface');
-  });
-
-  it('is air down to the seabed where the sea is dry', () => {
-    expect(sceneryZone(-50, { ...sea, seaWater: false })).toBe('air');
-    expect(sceneryZone(-150, { ...sea, seaWater: false })).toBe('subsurface');
-  });
-
-  it('never puts the camera in the water with a cutaway', () => {
-    const cut = { ...sea, cutaway: true };
-    expect(sceneryZone(500, cut)).toBe('air');
-    expect(sceneryZone(-50, cut)).toBe('air');
-    expect(sceneryZone(-150, cut)).toBe('subsurface');
   });
 
   it('follows the void level without a sea', () => {
@@ -59,11 +45,11 @@ describe('sceneryZone', () => {
     // Inside a hill rising above the sea's seabed: in the ground.
     expect(sceneryZone(-60, { ...sea, seaGround: -20 })).toBe('subsurface');
     // In a valley sunk below it: in the water.
-    expect(sceneryZone(-120, { ...sea, seaGround: -150 })).toBe('water');
+    expect(sceneryZone(-120, { ...sea, seaGround: -150 })).toBe('air');
     // Deep in a trench, far below the sea's depth: in the water, the subsurface under its floor.
-    expect(sceneryZone(-280, { ...sea, seaGround: -300 })).toBe('water');
+    expect(sceneryZone(-280, { ...sea, seaGround: -300 })).toBe('air');
     expect(sceneryZone(-320, { ...sea, seaGround: -300 })).toBe('subsurface');
-    expect(sceneryZone(-60, { ...sea, seaGround: null })).toBe('water');
+    expect(sceneryZone(-60, { ...sea, seaGround: null })).toBe('air');
     // Inside land above the sea: in the ground; over it, in the air.
     expect(sceneryZone(600, { ...sea, seaGround: 830 })).toBe('subsurface');
     expect(sceneryZone(900, { ...sea, seaGround: 830 })).toBe('air');
@@ -88,14 +74,6 @@ describe('sceneryLidOverCamera', () => {
 
   it('is null without a sea: no lid', () => {
     expect(sceneryLidOverCamera(-1e6, { ...sea, sea: false })).toBeNull();
-  });
-});
-
-describe('sceneryWaterDimming', () => {
-  it('is 1 down to the water bake and dims as the sea dims its seabed', () => {
-    expect(sceneryWaterDimming(0.5, 0.004)).toBe(1);
-    expect(sceneryWaterDimming(101, 0.004)).toBeCloseTo(Math.exp(-100 * 0.002));
-    expect(sceneryWaterDimming(101, 0)).toBe(1);
   });
 });
 

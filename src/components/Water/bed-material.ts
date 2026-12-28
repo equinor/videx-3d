@@ -4,6 +4,8 @@ import {
   ShaderMaterial,
   ShaderMaterialParameters,
   Uniform,
+  UniformsLib,
+  UniformsUtils,
   Vector2,
   Vector3,
 } from 'three';
@@ -20,8 +22,8 @@ export type BedMaterialParameters = ShaderMaterialParameters;
 /**
  * OIT-compatible sea-bed material for the bottom face of an ocean box. Applies
  * simple sun-direction diffuse shading so the procedural bed relief is visible,
- * seen from above through the water over it (by its optics, `linkWater`), and keeps the
- * underside a light sandy/yellowish colour. Rendered double-sided.
+ * and keeps the underside a light sandy/yellowish colour; the water over it fades it as its
+ * sea's `tintBy` says (`linkWater`). Rendered double-sided.
  *
  * At opacity 1 the OITRenderPass routes it through the opaque pass (writing
  * depth), so it occludes geometry below it; lower opacity keeps it in the
@@ -41,7 +43,10 @@ export class BedMaterial extends ShaderMaterial {
       fragmentShader,
       transparent: true,
       side: DoubleSide,
+      // The scene's fog stands for the water from in it.
+      fog: true,
       uniforms: {
+        ...UniformsUtils.clone(UniformsLib.fog),
         uColor: new Uniform(new Color('#b8a06a')),
         uSunDirection: new Uniform(new Vector3(-0.3, 0.8, -0.5).normalize()),
         uSunColor: new Uniform(new Color('#fff6e0')),
@@ -66,11 +71,16 @@ export class BedMaterial extends ShaderMaterial {
   }
 
   /**
-   * Read the surface material's water (its uniform objects, by reference): the bed fades by
-   * its own path through it, as the seabed under any sea does.
+   * Read the surface material's water (its uniform objects, by reference), and with its
+   * `tintBy` `'depth'` fade by the bed's own depth in it. Again as that changes.
    */
   linkWater(surface: { water: WaterBody }): void {
     surface.water.bind(this.uniforms);
+    const depth = surface.water.tintBy === 'depth';
+    if (depth === 'WATER_TINT_DEPTH' in this.defines) return;
+    if (depth) this.defines.WATER_TINT_DEPTH = '';
+    else delete this.defines.WATER_TINT_DEPTH;
+    this.needsUpdate = true;
   }
 
   /** The bed's colour. */

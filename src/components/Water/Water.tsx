@@ -47,6 +47,7 @@ import {
 import { WaterMaterial } from './water-material';
 import { createWaterSampler, WaterSamplerContext } from './water-sampler';
 import { WaterVolumeMaterial } from './water-volume-material';
+import { WaterFog } from './WaterFog';
 
 /**
  * Water props
@@ -154,6 +155,7 @@ export const Water = forwardRef(
       quality = 'medium',
       detailOctaves = 4,
       optics,
+      tintBy = 'surface',
       deepColor,
       shallowColor,
       waterOpacity,
@@ -382,6 +384,7 @@ export const Water = forwardRef(
         steepness,
         displacement,
         optics,
+        tintBy,
         bodyFogDensity,
         deepColor,
         shallowColor,
@@ -419,6 +422,7 @@ export const Water = forwardRef(
       steepness,
       displacement,
       optics,
+      tintBy,
       bodyFogDensity,
       deepColor,
       shallowColor,
@@ -484,6 +488,7 @@ export const Water = forwardRef(
       deepColor,
       shallowColor,
       optics,
+      tintBy,
       bodyFogDensity,
       bodyMaxOpacity,
       bodyShimmer,
@@ -624,6 +629,9 @@ export const Water = forwardRef(
           renderOrder={(renderOrder ?? 0) + 2}
           layers={layers}
         />
+        {tintBy !== 'depth' && material instanceof WaterMaterial && (
+          <WaterFog surface={material} />
+        )}
         <WaterSamplerContext.Provider value={sampler}>
           <WaterContactContext.Provider value={contactRegistry}>
             {children}

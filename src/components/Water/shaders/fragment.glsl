@@ -8,7 +8,8 @@
 // Reflections are of the scene's sky (WaterMaterial.setSky: a Scenery's, else the scene's
 // environment, else a procedural gradient), by Fresnel over the water down to the
 // seabed under the surface (water-body.glsl's waterBodySurfaceWater), through which what lies
-// under it shows: one water model with every sea's (documents/working/water.md). The material is OIT-compatible: it includes
+// under it shows (with WATER_TINT_DEPTH that is tinted by itself, and the surface only reflects):
+// one water model with every sea's (documents/working/water.md). The material is OIT-compatible: it includes
 // the shared oit.glsl chunk and routes its final colour through oitProcess() so
 // it composites correctly with the other transparent subsurface geometry.
 
@@ -182,10 +183,9 @@ void main() {
 
   // --- The surface ----------------------------------------------------------
   // From above, the sky it reflects and the sun's glint, covering Fresnel of what lies under
-  // it, over the water down to the seabed under it (water-body.glsl's waterBodySurfaceWater):
-  // what lies in the water shows through as much as the water lets it, only dimmed by the
-  // daylight its depth leaves it. Gusts and slicks (waterWaves) turn the reflection and how
-  // much there is of it, in the colour only.
+  // it, over the water down to the seabed under it (water-body.glsl's waterBodySurfaceWater).
+  // Gusts and slicks (waterWaves) turn the reflection and how much there is of it, in the
+  // colour only.
   vec4 layer;
   // The sky's blur: what the pixel's own normal leaves of the slopes (GGX alpha their RMS),
   // as three's perceptual roughness. From the camera's height over the surface, the clouds'.
@@ -198,12 +198,15 @@ void main() {
     reflected.y = abs(reflected.y);
     float roughFresnel = waterRoughFresnel(fresnel, ndvAA, rough);
     layer = vec4(waterSky(reflected, skyRoughness, skyOver) * uReflectionIntensity * roughFresnel + waterGlint(N, V, 1.0, rough, worldXZ, texel), fresnel);
+    #ifndef WATER_TINT_DEPTH
     layer = waterLayerOver(layer, waterBodySurfaceWater(vWorldPosition, -V));
+    #endif
     // The sun's light through the crests, out of the water toward the eye.
     layer.rgb += waterCrestLight(N, V, height, flatness, fresnel, uWaterBodyExtinction, uWaterBodyColor, uSunColor, vec3(0.0, 1.0, 0.0));
   } else {
     // From below: the sky through Snell's window, beyond it the deep water mirrored, seen
-    // through the water between (as the Scenery's sea's underside).
+    // through the water between (as the Scenery's sea's underside): the scene's fog, or its own way
+    // through it.
     vec3 exitDir = refract(-V, N, 1.333);
     vec3 deep = waterBodyDeep(reflect(-V, N).y, false);
     vec3 under = deep;
@@ -211,7 +214,10 @@ void main() {
       float mirrored = waterFresnelAt(dot(exitDir, -N));
       under = mix(waterSky(normalize(exitDir), skyRoughness, 0.0), deep, mirrored);
     }
-    layer = vec4(waterBodyFog(under, vWorldPosition), 1.0);
+    #ifdef WATER_TINT_DEPTH
+    under = waterBodyFog(under, vWorldPosition);
+    #endif
+    layer = vec4(under, 1.0);
   }
 
   // Foam: wind-driven whitecaps, then the foam the contacts and the shore add.

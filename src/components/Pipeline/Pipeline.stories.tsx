@@ -57,7 +57,7 @@ const BOUNDARY = new PlanarPolygonGeometry(
 );
 
 // Over the sea bed: clear water, so what lies on it is seen.
-const SEA: ZoneStackSea = { depth: 0, optics: 'clear' };
+const SEA: ZoneStackSea = { depth: 0, optics: { clarity: 750 } };
 
 // The sites' bases are 40 m across: a line stops at a base's edge rather than under it.
 const TRIM = 22;

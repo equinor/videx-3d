@@ -117,6 +117,26 @@ const islandHeight = (x: number, z: number) =>
   evaluateRelief(ISLAND, x, z) *
     (1 + evaluateRelief(ROUGHNESS, x, z) / ISLAND.amplitude);
 
+/** The relief of the "Objects in water" story: a coast, its seabed falling away to the east. */
+export const SHORE_RELIEF_ID = `${RELIEF_SOURCE_PREFIX}shore`;
+
+/** Its deepest seabed, metres below the sea, and the metres it falls per metre east of the shore. */
+export const SHORE_DEPTH = 120;
+const SHORE_SLOPE = 0.12;
+
+/** The shore's height at the scene's X/Z, metres over the sea: the waterline runs along x = 0. */
+export const shoreHeight = (x: number, z: number) => {
+  const slope = Math.min(-SHORE_SLOPE * x, 25);
+  // Gentle swells of sand, gone at the waterline.
+  const swells =
+    1.5 * Math.sin(x / 61 + z / 143) * Math.sin(z / 97 - x / 180) +
+    0.6 * Math.sin(x / 23 - z / 37);
+  return Math.max(
+    slope + swells * Math.min(Math.abs(slope) / 8, 1),
+    -SHORE_DEPTH,
+  );
+};
+
 /** A height function: nothing is held, and each window is computed as it is asked for. */
 function fromFunction(
   id: string,
@@ -144,6 +164,25 @@ function fromFunction(
           evaluateRelief(spec, east - EAST, NORTH - north),
   );
 }
+
+/** The shore, on a grid fine enough for objects standing on it. */
+const fromShore = (id: string): ComputedRelief => {
+  const cell = 5;
+  const nodes = (2 * HALF) / cell + 1;
+  return functionRelief(
+    {
+      id,
+      name: 'Shore',
+      crs: UTM,
+      grid: {
+        origin: [EAST - HALF, NORTH - HALF],
+        cell: [cell, cell],
+        size: [nodes, nodes],
+      },
+    },
+    (east, north) => shoreHeight(east - EAST, NORTH - north),
+  );
+};
 
 /**
  * A plain grid, as an elevation service or a raster file gives one: longitude and latitude, rows
@@ -285,6 +324,7 @@ export async function reliefFromSource(
   store: Store,
 ): Promise<ComputedRelief | null> {
   if (!id.startsWith(RELIEF_SOURCE_PREFIX)) return null;
+  if (id === SHORE_RELIEF_ID) return fromShore(id);
   const [source, field, clipped] = id
     .slice(RELIEF_SOURCE_PREFIX.length)
     .split(':');

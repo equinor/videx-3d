@@ -5,6 +5,8 @@ import {
   DoubleSide,
   Texture,
   Uniform,
+  UniformsLib,
+  UniformsUtils,
   Vector2,
   Vector3,
 } from 'three';
@@ -74,6 +76,7 @@ export const FormationsStripe = ({
 
   const uniforms = useMemo(() => {
     return {
+      ...UniformsUtils.clone(UniformsLib.fog),
       size: new Uniform(new Vector2()),
       direction: new Uniform(new Vector3(0, -1, 0)),
       startDepth: new Uniform(0),
@@ -176,6 +179,7 @@ export const FormationsStripe = ({
         fragmentShader={fragmentShader}
         side={DoubleSide}
         transparent
+        fog
       />
     </mesh>
   );

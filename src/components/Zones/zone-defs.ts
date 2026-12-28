@@ -509,8 +509,8 @@ export type ZoneStackSea = WaterSettings &
   };
 
 /**
- * Fog the view while the camera is INSIDE something the stack draws — the sea, or
- * the block itself.
+ * Fog the view while the camera is INSIDE the block the stack draws; and how its sea's water is
+ * fogged, which it is without asking (`tintBy` `'surface'`).
  *
  * ⭐ Both are made of SURFACES rather than of a medium, so from outside every
  * sightline crosses one and picks up its attenuation, and from inside there is
@@ -518,18 +518,18 @@ export type ZoneStackSea = WaterSettings &
  * distance from the CAMERA, which also reaches host geometry (vessels, facilities,
  * pipelines) that no material of this library could.
  *
- * ⚠️ OFF unless declared, and it has to be: installing `scene.fog` at all changes
- * every material's program cache key, so there is no free "disabled" state. Absent,
- * nothing subscribes to the frame loop and no shader differs.
+ * ⚠️ The block's is OFF unless declared, and has to be: installing `scene.fog` at all changes
+ * every material's program cache key, so there is no free "disabled" state. Absent, and without a
+ * sea of its own, nothing subscribes to the frame loop and no shader differs.
  *
  * @expand
  * @group Components
  */
 export type ZoneStackInteriorFog = {
   /**
-   * Fog inside the sea, in the water's own colour as its walls show it from inside (lit by the
-   * daylight left at the camera's depth), closing in as far as one sees through it (its
-   * `optics`: 5% left at its clarity). Default true (when the stack declares water)
+   * Fog inside the sea, in the water's own colour, lit by the daylight left at the camera's
+   * depth, closing in as far as one sees through it (its `optics`). Default true, also without
+   * an `interiorFog`, while the stack draws its sea and its `tintBy` is `'surface'`
    */
   water?: boolean;
   /** fog inside the block's rock. Default true */
@@ -565,7 +565,7 @@ export type ZoneStackInteriorFog = {
    * where it is a texture or a cube map — those cannot be blended.
    */
   background?: boolean;
-  /** metres over which a medium fades in at its boundaries. Default 5 */
+  /** metres over which the rock's fades in at the block's boundaries. Default 5 */
   transition?: number;
   /**
    * Seconds for the fog to thin after a step change: leaving a medium, or into a

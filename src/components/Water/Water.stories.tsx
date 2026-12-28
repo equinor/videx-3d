@@ -672,7 +672,7 @@ const commonArgs = orderArgs(
     bedDuneWavelength: 180,
     bedDuneDirection: 30,
     bedDuneSharpness: 0,
-    bodyMaxOpacity: 0.7,
+    bodyMaxOpacity: 1,
     bodyShimmer: 0,
 
     surfaceVisible: true,

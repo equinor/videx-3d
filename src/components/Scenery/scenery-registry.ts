@@ -30,7 +30,7 @@ export type SceneryCutawayFrame = (
 
 /** What a `SceneryCutaway` hands its scenery. */
 export type SceneryCutawayFeature = {
-  /** how much of the water it cuts: the scene is lit as from above the water while any */
+  /** how much of the water it cuts */
   water: number;
   frame: SceneryCutawayFrame;
 };

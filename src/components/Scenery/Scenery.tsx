@@ -44,7 +44,10 @@ import {
 import { sceneWaterBody } from '../../sdk/materials/water-body';
 import { sceneSky, type SceneSkySource } from '../../sdk/materials/scene-sky';
 import { setSceneGroundMap } from '../../sdk/materials/ground-map';
-import { waterOpticsOf } from '../../sdk/weather/water-optics';
+import {
+  waterDeepColorInto,
+  waterOpticsOf,
+} from '../../sdk/weather/water-optics';
 import { WaterMaterial } from '../Water/water-material';
 import { applyWaterSettings } from '../Water/water-settings';
 import { useWorld } from '../World/world-context';
@@ -129,7 +132,6 @@ import {
   ScenerySun,
   skySunColor,
   skyTwilight,
-  sceneryWaterDimming,
   SceneryZone,
   sceneryZone,
   sceneryLidOverCamera,
@@ -349,6 +351,12 @@ const DEFAULT_CAPTURE_INTERVAL = 250;
 // long as bakes come apart while the sky changes.
 const PROBE_EASE = 0.15;
 const DEFAULT_CAPTURE_MAX_WAIT = 1000;
+// The zones a scenery bakes the light of: the air's also lights what lies in the water, and the seas
+// reflect it with no sky; the subsurface's also lights an undrawn background.
+const BAKED_ZONES: readonly SceneryZone[] = ['air', 'subsurface'];
+// How much of `direction` (unit) the look of `camera` runs along: its cosine to it.
+const lookAlong = ({ matrixWorld: { elements: m } }: Camera, to: Vector3) =>
+  -(m[8] * to.x + m[9] * to.y + m[10] * to.z);
 // Roughness added to the sea's sun glint at the height of twilight (WaterMaterial.sunGlintSpread).
 const SKY_TWILIGHT_GLINT_SPREAD = 0.08;
 // The elevation of the light raking the subsurface's lid from below, in degrees: level.
@@ -397,9 +405,9 @@ const LAYER_DATA = {
  * none of it. Nothing else in the library depends on this component.
  *
  * The environment and light probe are baked once for each zone the camera can be in —
- * the air over the sea, the water in it and, below the seabed, the subsurface —
+ * the air over the sea, which lights what lies in the water too, and, below the seabed, the subsurface —
  * and swapped as the camera crosses a level, so a moving camera never bakes. They are
- * baked again when the scenery changes. In the water they dim with depth.
+ * baked again when the scenery changes.
  * Children can read the sun with {@link useScenery}.
  *
  * ⚠️ With both `environment` and `lightProbe`, MeshStandard materials receive diffuse
@@ -604,6 +612,9 @@ export const Scenery = ({
   const seaOptics = waterOpticsOf(seaOptions?.optics, seaOptions ?? {});
   const seaOpticsColor = seaOptics.color;
   const seaClarity = seaOptics.clarity;
+  // The scene's fog stands for its water while the camera is in it, unless what lies there is
+  // tinted by its own depth.
+  const waterFogOn = hasSea && seaWater && seaOptions?.tintBy !== 'depth';
 
   const environmentOptions = environment === true ? {} : environment || null;
   const hasEnvironment = environmentOptions !== null;
@@ -678,9 +689,10 @@ export const Scenery = ({
   material.sea = hasSea;
   // With a sea, the subsurface lies below its seabed.
   material.void = hasVoid || hasSea;
-  // Its Fresnel, glitter and whitecaps' life defines (WaterMaterial.fresnelPower, sparkle,
-  // foamLife), so here too, before the switches are read.
+  // Its tint's, Fresnel, glitter and whitecaps' life defines (WaterMaterial.tintBy, fresnelPower,
+  // sparkle, foamLife), so here too, before the switches are read.
   if (water) {
+    water.tintBy = seaOptions?.tintBy ?? 'surface';
     water.fresnelPower = seaOptions?.fresnelPower ?? null;
     water.sparkle = seaOptions?.sparkle ?? null;
     water.foamLife = seaOptions?.foamLife ?? null;
@@ -957,6 +969,19 @@ export const Scenery = ({
       material.backgroundFogged = true;
     };
   }, [scene, voidFogOn, material]);
+  // The water's fog, from in it (WaterTintBy 'surface'): a claim on the same shared fog, likewise.
+  const waterFog = useRef<SceneFogClaim | null>(null);
+  const [waterFogColor] = useState(() => new Color());
+  useLayoutEffect(() => {
+    if (!waterFogOn) return;
+    const claim = SceneFog.of(scene).claim(SCENE_FOG_PRIORITY.water);
+    waterFog.current = claim;
+    return () => {
+      claim.release();
+      waterFog.current = null;
+      material.backgroundFogged = true;
+    };
+  }, [scene, waterFogOn, material]);
   // The subsurface's eye adaptation (ScenerySubsurfaceProps.adaptation), in seconds, 0 for at once: its
   // light reaching out (spread) and brightening. How far each has come since the camera went
   // under the seabed, 0 to 1: all the way at first.
@@ -1126,20 +1151,6 @@ export const Scenery = ({
   const probeSkipped = useRef(new Set<SceneryZone>());
   const captureInterval = capture?.interval ?? DEFAULT_CAPTURE_INTERVAL;
   const captureMaxWait = capture?.maxWait ?? DEFAULT_CAPTURE_MAX_WAIT;
-  // The zones the camera can be in; the subsurface also lights an undrawn background.
-  const zones = useMemo<SceneryZone[]>(
-    () =>
-      hasSea && seaWater
-        ? ['air', 'water', 'subsurface']
-        : ['air', 'subsurface'],
-    [hasSea, seaWater],
-  );
-  // Those baked with no sky: the subsurface's, which light the scene, and the air's, which the
-  // seas reflect (sceneSky). The water's light nothing then, and wait for the sky.
-  const skylessZones = useMemo(
-    () => zones.filter(zone => zone !== 'water'),
-    [zones],
-  );
 
   const subsurfaceMap = subsurfaceEnvironment?.map ?? null;
   // The backdrop and the panels: the light is not baked.
@@ -1474,7 +1485,6 @@ export const Scenery = ({
     lightIntensity,
     lightColor,
     probeIntensity,
-    zones,
   ]);
 
   // Hand back whatever environment the host had before.
@@ -1823,9 +1833,7 @@ export const Scenery = ({
       sea: material.sea,
       seaLevel: material.seaLevel,
       seaDepth: material.seaDepth,
-      seaWater: cameraWet,
       seaGround: material.seaGround,
-      cutaway: cutawayWater > 0,
       void: material.void,
       voidLevel: material.voidLevel,
       background: drawn,
@@ -1858,9 +1866,6 @@ export const Scenery = ({
         fogClaim.set(voidFogColor, near, far);
       } else fogClaim.clear();
     }
-    // The subsurface's background darkens by its own light: out of its fog, not a medium's.
-    material.backgroundFogged = !fogClaim?.shown;
-
     // The subsurface's own light below the seabed, eased into over `transition`.
     const below = zone === 'subsurface' ? 1 : 0;
     let share = subsurfaceShare.current ?? below;
@@ -1905,6 +1910,49 @@ export const Scenery = ({
       (material.uniforms.uScenerySeaCutawayShape.value as Vector3).y = 0;
       (material.uniforms.uScenerySeaCutawayGrip.value as Vector2).x = 0;
     }
+
+    // In the sea's water the scene's fog stands for it: all of it at the clarity, in the water's
+    // own light at the camera's depth, as seen the way it looks. In a cutaway the water starts at
+    // its wall, as far off as it cuts of it, and what lies open under the seabed has none before
+    // it, which a fog of the scene's cannot tell: there it is the sea's own, for what it draws.
+    const waterClaim = waterFog.current;
+    const wallFog = material.uniforms.uScenerySeaWallFog.value as Vector2;
+    wallFog.set(0, 0);
+    if (waterClaim) {
+      const under = material.seaLevel - height;
+      if (cameraWet && zone === 'air' && under > 0) {
+        const u = material.uniforms;
+        waterDeepColorInto(
+          waterFogColor,
+          optics,
+          under,
+          u.uSkyDaylight.value as number,
+          material.seaDepth,
+          lookAlong(camera, material.up),
+        ).multiplyScalar(material.intensity);
+        const shape = u.uScenerySeaCutawayShape.value as Vector3;
+        const heading = u.uScenerySeaCutawayHeading.value as Vector3;
+        const wall =
+          shape.y > 0
+            ? Math.max(shape.x, 0) *
+              Math.max(lookAlong(camera, heading), 0) *
+              cutawayWater
+            : 0;
+        if (wall <= 0) waterClaim.set(waterFogColor, 0, seaClarity);
+        else {
+          waterClaim.clear();
+          // Not where the host fogs the scene itself, as the claim then draws nothing.
+          if (SceneFog.of(scene).installed) {
+            wallFog.set(wall, wall + seaClarity);
+            (u.uScenerySeaWallFogColor.value as Color).copy(waterFogColor);
+          }
+        }
+      } else waterClaim.clear();
+    }
+    // The subsurface's background darkens by its own light, and the view in the water fades by how
+    // far off what it shows lies: out of both fogs, not a medium's.
+    material.backgroundFogged =
+      !fogClaim?.shown && !waterClaim?.shown && wallFog.y <= 0;
 
     // Whether the subsurface can show from above the lid, as through this frame's cutaway.
     const voidOpen = material.voidOpenFromAbove(cutsSeabed);
@@ -1962,7 +2010,7 @@ export const Scenery = ({
     const { environment: environmentDue, probe: probeDue } = stale.current;
     const now = performance.now();
     if (dirty.current || subsurfaceDirty.current) schedule.change(now);
-    for (const z of zones) {
+    for (const z of BAKED_ZONES) {
       const changed =
         z === 'subsurface' ? subsurfaceDirty.current : dirty.current;
       if (!changed) continue;
@@ -1979,7 +2027,7 @@ export const Scenery = ({
     if (bakeQueue.length === 0) {
       const next = schedule.next(
         now,
-        skyOn ? zones : skylessZones,
+        BAKED_ZONES,
         skyOn ? zone : 'air',
         z =>
           environmentDue.has(z)
@@ -2036,18 +2084,11 @@ export const Scenery = ({
 
     // The zone's bakes, swapped in as the camera crosses a level: no GPU work. Until it has
     // its own, the subsurface's light the scene.
-    const dim =
-      lightZone === 'water'
-        ? sceneryWaterDimming(
-            material.seaLevel - height,
-            material.seaFogDensity,
-          )
-        : 1;
     if (hasEnvironment) {
       const map =
         baker.environmentOf(lightZone) ?? baker.environmentOf('subsurface');
       if (map && scene.environment !== map) scene.environment = map;
-      scene.environmentIntensity = environmentIntensity * dim;
+      scene.environmentIntensity = environmentIntensity;
     }
     const probeZone = zoneProbes.current[lightZone] ? lightZone : 'subsurface';
     const zoneProbe = zoneProbes.current[probeZone];
@@ -2061,7 +2102,7 @@ export const Scenery = ({
         probe.sh.lerp(zoneProbe, 1 - Math.exp(-delta / PROBE_EASE));
       }
     }
-    probe.intensity = probeIntensity * dim;
+    probe.intensity = probeIntensity;
   });
 
   return (

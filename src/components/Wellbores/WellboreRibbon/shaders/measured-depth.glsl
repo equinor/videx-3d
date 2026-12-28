@@ -1,5 +1,6 @@
 #include <common>
 #include <logdepthbuf_pars_fragment>
+#include <fog_pars_fragment>
 
 uniform float fontSize;
 uniform float stepSize;
@@ -75,5 +76,6 @@ void main() {
 
   //#include <tonemapping_fragment>
 	#include <colorspace_fragment>
+	#include <fog_fragment>
 
 }

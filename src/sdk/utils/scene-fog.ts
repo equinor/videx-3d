@@ -7,6 +7,8 @@ import { Color, type ColorRepresentation, Fog, type Scene } from 'three';
 export const SCENE_FOG_PRIORITY = {
   /** the subsurface under a `Scenery`'s seabed (`ScenerySubsurfaceProps.fog`) */
   void: 0,
+  /** a sea whose water the scene's fog stands for, while the camera is in it (its `tintBy` `'surface'`) */
+  water: 5,
   /** a medium the camera is inside: a zone stack's water or rock (`useMediumFog`) */
   medium: 10,
 } as const;

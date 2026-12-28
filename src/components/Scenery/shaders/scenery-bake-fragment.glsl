@@ -7,8 +7,6 @@
 //   sea: the sky
 //   mirrored by Fresnel toward the horizon, the water and its seabed toward the nadir, and the
 //   whitecaps' mean cover. The 3D clouds are drawn over it (the baker's overlay);
-// - the water: its own light at the bake's depth, the seabed below fogged by it, and over it
-//   Snell's window, the sky through the surface;
 // - the subsurface: a dark backdrop and soft light panels, fixed in the sky's frame.
 
 #include <common>
@@ -20,17 +18,16 @@ uniform vec3 uSceneryEast;
 uniform float uSkyHorizonBlend;
 uniform vec3 uScenerySeaWaterColor;
 uniform vec3 uScenerySeaExtinction;
+uniform vec3 uScenerySeaLightFall;
 uniform float uScenerySeaDepth;
 uniform vec3 uScenerySeabedColor;
-// The zone filmed: 0 the air, 1 the water, 2 the subsurface.
+// The zone filmed: 0 the air, 1 the subsurface.
 uniform int uBakeZone;
 // The sea under the air: x 1 with one; y how much of the sky it reflects (its
 // reflectionIntensity); z the share of it the whitecaps cover (waterWhitecapCover, times the
 // foam's opacity); w 1 with its water drawn under the surface.
 uniform vec4 uBakeSea;
 uniform vec3 uBakeFoamColor;
-// How far under the surface the water is filmed from (SCENERY_WATER_BAKE_DEPTH).
-uniform float uBakeDepth;
 uniform vec3 uSubsurfaceTop;
 uniform vec3 uSubsurfaceBottom;
 uniform vec3 uSubsurfaceAbove; // the panels above the horizon, colour times intensity
@@ -46,14 +43,14 @@ float bakeFresnel(float c) {
 
 // The water's own light gathered along a sight line `path` long from `fromDepth` to `toDepth`.
 vec3 bakeWaterLight(float fromDepth, float toDepth, float path) {
-  vec3 e = uScenerySeaExtinction;
-  return waterFogLight(waterLitDepth(waterLitAlong(fromDepth, toDepth, path, e), e), e, uSkyDaylight);
+  vec3 fall = uScenerySeaLightFall;
+  return waterFogLight(waterLitDepth(waterLitAlong(fromDepth, toDepth, path, uScenerySeaExtinction), fall), fall, uSkyDaylight);
 }
 
 // The seabed, lit by what daylight reaches it.
 vec3 bakeSeabed() {
-  vec3 e = uScenerySeaExtinction;
-  return uScenerySeabedColor * waterFogLight(waterLitDepth(uScenerySeaDepth, e), e, uSkyDaylight);
+  vec3 fall = uScenerySeaLightFall;
+  return uScenerySeabedColor * waterFogLight(waterLitDepth(uScenerySeaDepth, fall), fall, uSkyDaylight);
 }
 
 vec3 bakeAir(vec3 dir) {
@@ -72,31 +69,6 @@ vec3 bakeAir(vec3 dir) {
   vec3 sea = sky * fresnel + under * (1.0 - fresnel);
   vec3 foam = uBakeFoamColor * mix(SKY_NIGHT_LEVEL, 1.0, uSkyDaylight);
   return mix(sea, foam, uBakeSea.z);
-}
-
-// One return: from within a branch, Direct3D took the function's value for one that may be
-// left unset (warning X4000).
-vec3 bakeWater(vec3 dir) {
-  float y = dot(dir, uSceneryUp);
-  float depth = uBakeDepth;
-  vec3 seen;
-  if(y > 0.0) {
-    // Up to the surface: the water mirrored, and through the window the sky over it.
-    vec3 mirrored = uScenerySeaWaterColor * bakeWaterLight(depth, depth, 1e6) * waterGlow(-y);
-    vec3 above = mirrored;
-    vec3 exit = refract(dir, -uSceneryUp, 1.333);
-    if(dot(exit, exit) > 0.0) {
-      exit = normalize(exit);
-      above = mix(scenerySurfaceAt(exit, uSkyHorizonBlend, 0.0), mirrored, bakeFresnel(dot(exit, uSceneryUp)));
-    }
-    float path = depth / max(y, 1e-3);
-    seen = waterFog(above, path, uScenerySeaExtinction, uScenerySeaWaterColor, bakeWaterLight(depth, 0.0, path), y);
-  } else {
-    // Down to the seabed, as far as it lies.
-    float path = max(uScenerySeaDepth - depth, 0.0) / max(-y, 1e-3);
-    seen = waterFog(bakeSeabed(), path, uScenerySeaExtinction, uScenerySeaWaterColor, bakeWaterLight(depth, uScenerySeaDepth, path), y);
-  }
-  return seen;
 }
 
 // Each panel: compass bearing and elevation, angular radius (degrees), share of the light.
@@ -126,6 +98,6 @@ vec3 bakeSubsurface(vec3 dir) {
 
 void main() {
   vec3 dir = normalize(vSceneryDirection);
-  vec3 color = uBakeZone == 0 ? bakeAir(dir) : uBakeZone == 1 ? bakeWater(dir) : bakeSubsurface(dir);
+  vec3 color = uBakeZone == 0 ? bakeAir(dir) : bakeSubsurface(dir);
   gl_FragColor = vec4(color, 1.0);
 }

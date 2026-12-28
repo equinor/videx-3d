@@ -11,8 +11,10 @@ import {
 import type { Vec3 } from '../types/common';
 import {
   type WaterOptics,
+  type WaterTintBy,
   waterColorOf,
   waterExtinctionOf,
+  waterLightFallOf,
 } from '../weather/water-optics';
 import { GroundMap } from './ground-map';
 import depthMapShader from './shaderLib/depth-map.glsl';
@@ -35,6 +37,7 @@ export class WaterBody {
     uWaterBody: IUniform<Vector4>;
     uWaterBodyFloor: IUniform<Vector4>;
     uWaterBodyExtinction: IUniform<Vector3>;
+    uWaterBodyLightFall: IUniform<Vector3>;
     uWaterBodyColor: IUniform<Color>;
     uWaterBodyExtent: IUniform<Vector4>;
     uWaterBodyBed: IUniform<Texture | null>;
@@ -45,6 +48,7 @@ export class WaterBody {
     uWaterBody: new Uniform(new Vector4(0, 1, 0, 0)),
     uWaterBodyFloor: new Uniform(new Vector4(1e30, 1, 1, 0)),
     uWaterBodyExtinction: new Uniform(new Vector3()),
+    uWaterBodyLightFall: new Uniform(new Vector3()),
     uWaterBodyColor: new Uniform(new Color()),
     uWaterBodyExtent: new Uniform(new Vector4(-1e30, -1e30, 1e30, 1e30)),
     uWaterBodyBed: new Uniform<Texture | null>(null),
@@ -55,13 +59,18 @@ export class WaterBody {
   /** the scene's ground, where the bed's map does not cover ({@link setGround}); bound with the rest */
   readonly ground = new GroundMap();
 
+  /** what tints the objects in it (its sea's `tintBy`): `'depth'`, they do it themselves */
+  tintBy: WaterTintBy = 'surface';
+
   /** what last wrote this body ({@link copyFrom}), so it alone lets go of it */
   owner: unknown = null;
-  // The optics the colour and extinction were worked out for.
+  // The optics, and the seabed's depth, the colour, the extinction and the light's fall were
+  // worked out for.
   private readonly opticsOf: {
     color: WaterOptics['color'] | undefined;
     clarity: number;
-  } = { color: undefined, clarity: NaN };
+    depth: number;
+  } = { color: undefined, clarity: NaN, depth: NaN };
 
   /** the surface's height along {@link up}, world units. Default 0 */
   get level(): number {
@@ -89,6 +98,7 @@ export class WaterBody {
   set depth(value: number) {
     this.uniforms.uWaterBodyFloor.value.x =
       Number.isFinite(value) && value >= 0 ? value : 1e30;
+    this.syncLightFall();
   }
 
   /** the daylight, 0 (night) to 1 (day): night keeps a little in the water. Default 1 */
@@ -104,6 +114,7 @@ export class WaterBody {
     const extinction = this.uniforms.uWaterBodyExtinction.value;
     if (!value) {
       extinction.set(0, 0, 0);
+      this.uniforms.uWaterBodyLightFall.value.set(0, 0, 0);
       this.opticsOf.color = undefined;
       return;
     }
@@ -114,6 +125,18 @@ export class WaterBody {
     was.clarity = value.clarity;
     extinction.fromArray(waterExtinctionOf(value));
     this.uniforms.uWaterBodyColor.value.fromArray(waterColorOf(value));
+    was.depth = NaN;
+    this.syncLightFall();
+  }
+
+  // The light falls down to the seabed: worked out again as it, or the optics, change.
+  private syncLightFall() {
+    const of = this.opticsOf;
+    if (of.color === undefined || of.depth === this.depth) return;
+    of.depth = this.depth;
+    this.uniforms.uWaterBodyLightFall.value.fromArray(
+      waterLightFallOf({ color: of.color, clarity: of.clarity }, of.depth),
+    );
   }
 
   /** Bind these uniforms, by reference, into a material's `uniforms`. */
@@ -203,6 +226,7 @@ export class WaterBody {
     a.uWaterBody.value.copy(b.uWaterBody.value);
     a.uWaterBodyFloor.value.copy(b.uWaterBodyFloor.value);
     a.uWaterBodyExtinction.value.copy(b.uWaterBodyExtinction.value);
+    a.uWaterBodyLightFall.value.copy(b.uWaterBodyLightFall.value);
     a.uWaterBodyColor.value.copy(b.uWaterBodyColor.value);
     a.uWaterBodyExtent.value.copy(b.uWaterBodyExtent.value);
     a.uWaterBodyBed.value = b.uWaterBodyBed.value;
@@ -210,8 +234,10 @@ export class WaterBody {
     a.uWaterBodyBedInfo.value.copy(b.uWaterBodyBedInfo.value);
     a.uWaterBodyGround.value.copy(b.uWaterBodyGround.value);
     this.ground.copyFrom(from.ground);
+    this.tintBy = from.tintBy;
     this.opticsOf.color = from.opticsOf.color;
     this.opticsOf.clarity = from.opticsOf.clarity;
+    this.opticsOf.depth = from.opticsOf.depth;
     this.owner = owner;
   }
 

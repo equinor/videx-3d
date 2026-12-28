@@ -1,5 +1,13 @@
 import { useContext, useEffect, useMemo } from 'react';
-import { DoubleSide, Texture, Uniform, Vector2, Vector3 } from 'three';
+import {
+  DoubleSide,
+  Texture,
+  Uniform,
+  UniformsLib,
+  UniformsUtils,
+  Vector2,
+  Vector3,
+} from 'three';
 import { GlyphsContext } from '../../../../contexts/GlyphsContext';
 import { WellboreRibbonContext } from '../WellboreRibbonContext';
 import fragmentShader from '../shaders/measured-depth.glsl';
@@ -46,6 +54,7 @@ export const MeasuredDepthStripe = ({
 
   const uniforms = useMemo(() => {
     return {
+      ...UniformsUtils.clone(UniformsLib.fog),
       direction: new Uniform(new Vector3(0, -1, 0)),
       width: new Uniform(20),
       offset: new Uniform(0),
@@ -100,6 +109,7 @@ export const MeasuredDepthStripe = ({
         fragmentShader={fragmentShader}
         side={DoubleSide}
         transparent
+        fog
       />
     </mesh>
   );

@@ -7,6 +7,8 @@ import {
   ShaderMaterial,
   Texture,
   Uniform,
+  UniformsLib,
+  UniformsUtils,
 } from 'three';
 import { createSeismicTexture } from '../../../common/seismic-texture';
 import { colorRampTexture } from '../../../common/color-ramps';
@@ -114,6 +116,7 @@ export const WellboreSeismicSection = ({
 
   const uniforms = useMemo(
     () => ({
+      ...UniformsUtils.clone(UniformsLib.fog),
       opacity: new Uniform<number>(1),
       data: new Uniform<Texture | null>(null),
       colorRampTexture: new Uniform<Texture>(colorRampTexture),
@@ -133,6 +136,7 @@ export const WellboreSeismicSection = ({
       fragmentShader,
       uniforms,
       side: DoubleSide,
+      fog: true,
     });
     return attachOitVariants(m, { side: DoubleSide });
   }, [uniforms]);

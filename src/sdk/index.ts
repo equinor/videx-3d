@@ -230,9 +230,8 @@ export {
 } from './weather/weather-clock';
 export {
   DEFAULT_WATER_OPTICS,
-  WATER_OPTICS_PRESETS,
   type WaterOptics,
-  type WaterOpticsPreset,
+  type WaterTintBy,
 } from './weather/water-optics';
 
 export * from './materials/apply-globe';

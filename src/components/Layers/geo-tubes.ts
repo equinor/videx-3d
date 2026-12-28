@@ -176,6 +176,8 @@ export function createGeoTubeMaterial({
     transparent: translucent,
     depthWrite: !translucent,
     lights: !!scenery,
+    // Seen through a sea, by the scene's fog from in its water (geo-water.glsl).
+    fog: !!scenery,
   });
   // Alpha is per fragment: below 1, so OITRenderPass routes it as transparent.
   if (translucent) material.opacity = 0.999;

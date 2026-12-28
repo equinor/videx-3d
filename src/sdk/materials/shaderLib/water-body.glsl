@@ -17,6 +17,8 @@ uniform vec4 uWaterBody;
 uniform vec4 uWaterBodyFloor;
 // Per channel per world unit; nil, no water.
 uniform vec3 uWaterBodyExtinction;
+// How fast the daylight falls with depth, likewise (waterLightFallOf).
+uniform vec3 uWaterBodyLightFall;
 uniform vec3 uWaterBodyColor;
 // Where the water lies, world X and Z: min x, min z, max x, max z (x below -1e29: everywhere):
 // what lies in this box under the surface is in the water.
@@ -104,13 +106,23 @@ bool waterBodyOver(vec3 world) {
   return inside.y >= inside.x;
 }
 
+// The water's own light `depth` down.
+vec3 waterBodyLightAt(float depth) {
+  return waterFogLight(waterLitDepth(depth, uWaterBodyLightFall), uWaterBodyLightFall, uWaterBodyFloor.y);
+}
+
+// How much of its light what lies `depth` down keeps, by the water over it.
+vec3 waterBodyDimAt(float depth) {
+  return waterFogDim(waterLitDepth(depth, uWaterBodyLightFall), uWaterBodyLightFall);
+}
+
 // The light the water carries along a sight line `path` long to `world`, a point `depth` down:
 // taken where the line gathers it (waterLitAlong), from where it enters the water.
 vec3 waterBodyLight(vec3 world, float depth, float floorDepth, float path) {
   vec2 range = waterBodyInExtent(cameraPosition, world);
   vec3 entry = mix(cameraPosition, world, clamp(range.x, 0.0, 1.0));
   float from = clamp(uWaterBody.w - dot(entry, uWaterBody.xyz), 0.0, floorDepth);
-  return waterFogLight(waterLitDepth(waterLitAlong(from, depth, path, uWaterBodyExtinction), uWaterBodyExtinction), uWaterBodyExtinction, uWaterBodyFloor.y);
+  return waterBodyLightAt(waterLitAlong(from, depth, path, uWaterBodyExtinction));
 }
 
 // How far up a sight line to `world` runs on in the water (waterFacing): bent down where it
@@ -129,17 +141,14 @@ vec4 waterBodySurfaceWater(vec3 world, vec3 dir) {
   float depth = min(waterBodyFloorAt(world), 1e6);
   float facing = dot(dir, uWaterBody.xyz);
   float path = waterPathDown(depth, facing);
-  vec3 light = waterFogLight(waterLitDepth(waterLitAlong(0.0, depth, path, extinction), extinction), extinction, uWaterBodyFloor.y);
-  return waterUnderSurface(path, facing, extinction, uWaterBodyColor, light);
+  return waterUnderSurface(path, facing, extinction, uWaterBodyColor, waterBodyLightAt(waterLitAlong(0.0, depth, path, extinction)));
 }
 
 // The water's own colour, as deep water seen along a sight line `facing` up (its cosine) from
 // a camera `fromAir` or in the water: lit where the line gathers its light, near the camera.
 vec3 waterBodyDeep(float facing, bool fromAir) {
-  vec3 extinction = uWaterBodyExtinction;
   float camera = max(uWaterBody.w - dot(cameraPosition, uWaterBody.xyz), 0.0);
-  vec3 light = waterFogLight(waterLitDepth(camera, extinction), extinction, uWaterBodyFloor.y);
-  return uWaterBodyColor * light * waterGlow(waterFacing(facing, fromAir));
+  return uWaterBodyColor * waterBodyLightAt(camera) * waterGlow(waterFacing(facing, fromAir));
 }
 
 // The world position of a fragment from its view-space position as the OIT chunk has it
@@ -164,7 +173,7 @@ vec3 waterBodyFog(vec3 color, vec3 world) {
   if(!waterBodyOver(world) || depth > floorDepth + 0.5)
     return color;
   depth = clamp(depth, 0.0, floorDepth);
-  color *= waterFogDim(waterLitDepth(depth, extinction), extinction);
+  color *= waterBodyDimAt(depth);
   if(!waterBodyCameraIn())
     return color;
   float path = waterBodyPath(world, floorDepth);
@@ -193,5 +202,5 @@ vec3 waterBodyDim(vec3 color, vec3 world) {
     return color;
   float floorDepth = waterBodyFloorAt(world);
   float depth = clamp(uWaterBody.w - dot(world, uWaterBody.xyz), 0.0, floorDepth);
-  return color * waterFogDim(waterLitDepth(depth, extinction), extinction);
+  return color * waterBodyDimAt(depth);
 }

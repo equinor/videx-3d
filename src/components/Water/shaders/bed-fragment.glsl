@@ -1,10 +1,9 @@
 // Water sea-bed fragment shader.
 //
 // Shades the displaced sea bed with simple sun-direction diffuse lighting so the
-// procedural slope reads as relief. The water-facing (top) side lies under the water
-// (water-body.glsl, one model with every sea's seabed): dimmed by the daylight its depth
-// leaves it, the surface and the walls carrying the water in front of it; from in the water
-// faded by the water between. The underside
+// procedural slope reads as relief. The water over it is the surface's and the walls' to draw,
+// and from in the water the scene's fog's; with WATER_TINT_DEPTH its top fades by itself, by the
+// water between it and the camera (water-body.glsl). The underside
 // (seen from outside / below the box) keeps its light, sandy/yellowish base colour.
 //
 // OIT-compatible: includes the shared oit.glsl chunk and routes its final colour
@@ -29,8 +28,16 @@ varying vec3 vViewPosition;
 #include <common>
 #include <logdepthbuf_pars_fragment>
 #include ../../../sdk/materials/shaderLib/procedural-normal.glsl
+#include ../../../sdk/materials/shaderLib/scene-fog.glsl
+#ifdef WATER_TINT_DEPTH
 #include ../../../sdk/materials/shaderLib/depth-map.glsl
 #include ../../../sdk/materials/shaderLib/water-body.glsl
+#else
+// Its water's place (WaterBody): xyz the world's up, w the surface's height along it; and x how far
+// down it reaches, z whether the camera is over the water, above its bed.
+uniform vec4 uWaterBody;
+uniform vec4 uWaterBodyFloor;
+#endif
 
 #ifdef USE_OIT
 #include ../../../sdk/materials/shaderLib/oit.glsl
@@ -109,11 +116,7 @@ void main() {
     lit *= 1.0 + band * uDuneSharpness * 0.5;
   }
 
-  // Under the water, as any seabed is (water-body.glsl): dimmed by the daylight its depth leaves
-  // it, the surface and the walls carrying the water in front of it; from in the water, faded
-  // by the water between. Its underside, seen from beneath it, has no water in front of it and
-  // keeps its sandy base: the water's flat floor (the box's bottom) would count the water
-  // between that and the dunes.
+  // Its underside, seen from beneath it, has no water in front of it and keeps its sandy base.
   // The bed is a height field: a face is seen from beneath exactly when its own upward normal
   // (the triangle's, from the derivatives, whichever way it is wound) points away from the eye.
   vec3 toEye = cameraPosition - vWorldPosition;
@@ -124,15 +127,21 @@ void main() {
   // From in the water, or from over its level, the bed is seen from above everywhere: what
   // faces away is a slope behind a crest, which only the depth buffer's precision lets through
   // at a grazing look. Left to the crest in front of it.
-  if(underside && (waterBodyCameraIn() || dot(cameraPosition, up) > uWaterBody.w))
+  float cameraDepth = uWaterBody.w - dot(cameraPosition, up);
+  if(underside && (cameraDepth < 0.0 || (uWaterBodyFloor.z > 0.5 && cameraDepth < uWaterBodyFloor.x)))
     discard;
-  vec3 color = underside ? lit : waterBodyFogBed(lit, vWorldPosition);
+  vec3 color = lit;
+  #ifdef WATER_TINT_DEPTH
+  if(!underside)
+    color = waterBodyFogBed(lit, vWorldPosition);
+  #endif
 
   float alpha = uOpacity * uMasterOpacity;
 
   gl_FragColor = vec4(color, alpha);
 
   #include <colorspace_fragment>
+  gl_FragColor.rgb = sceneFogged(gl_FragColor.rgb, vViewPosition.z);
 
   #ifdef USE_OIT
   gl_FragColor = oitProcess(gl_FragColor);

@@ -199,7 +199,11 @@ void main() {
   gl_FragColor = vec4(rgb, alpha);
 
   #include <tonemapping_fragment>
+  gl_FragColor.rgb = sceneryWallFogged(gl_FragColor.rgb, sceneFogDepth(vGeoTileWorld));
   #include <colorspace_fragment>
+  #ifdef GEO_TILE_WATER
+  gl_FragColor.rgb = sceneFogged(gl_FragColor.rgb, sceneFogDepth(vGeoTileWorld));
+  #endif
   #ifdef USE_OIT
   gl_FragColor = oitProcess(gl_FragColor);
   #endif

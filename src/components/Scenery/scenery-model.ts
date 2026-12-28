@@ -531,30 +531,27 @@ export type ScenerySubsurfaceEnvironment = {
 };
 
 /** Which of a {@link Scenery}'s environments lights the scene. */
-export type SceneryZone = 'air' | 'water' | 'subsurface';
+export type SceneryZone = 'air' | 'subsurface';
 
 /** What decides a {@link SceneryZone}: the sky's levels and switches, as on `SceneryMaterial`. */
 export type SceneryZoneLevels = {
   sea: boolean;
   seaLevel: number;
   seaDepth: number;
-  seaWater: boolean;
   void: boolean;
   voidLevel: number;
   /** the ground's height under the camera where a stage draws its own — the seabed, or land above the sea; else the sea's flat seabed */
   seaGround?: number | null;
-  /** a cutaway is on: the scene is lit as from above the water, wherever the camera is */
-  cutaway?: boolean;
   /** the background is drawn (`SceneryProps.background`) */
   background: boolean;
 };
 
 /**
- * The environment for a camera at `height` along up: the air above the sea (or the
- * abyss level), the water below its surface, and the subsurface below its seabed — an
- * occupant's own where it has one, which above the sea is land: in it, the camera is in
- * rock. A dry sea, or one with a cutaway, is air down to the seabed, and a background not
- * drawn is all subsurface.
+ * The environment for a camera at `height` along up: the air's down to the seabed (or the abyss
+ * level), and the subsurface's below it — an occupant's own where it has one, which above the sea
+ * is land: in it, the camera is in rock. In the water the scene is lit as in the air, so what lies
+ * there looks the same from above and from in it: only the water's own tint (`WaterTintBy`)
+ * darkens it. A background not drawn is all subsurface.
  */
 export function sceneryZone(
   height: number,
@@ -563,15 +560,10 @@ export function sceneryZone(
   if (!levels.background) return 'subsurface';
   if (levels.sea) {
     const ground = levels.seaGround ?? levels.seaLevel - levels.seaDepth;
-    if (height <= ground) return 'subsurface';
-    if (height > levels.seaLevel) return 'air';
-    return levels.seaWater && !levels.cutaway ? 'water' : 'air';
+    return height <= ground ? 'subsurface' : 'air';
   }
   return levels.void && height < levels.voidLevel ? 'subsurface' : 'air';
 }
-
-/** How far below the sea surface its water is filmed from, in world units. */
-export const SCENERY_WATER_BAKE_DEPTH = 1;
 
 /**
  * The subsurface's lid over a camera at `height` along up, while it is in the ground: the ground
@@ -590,16 +582,6 @@ export function sceneryLidOverCamera(
   if (!levels.sea) return null;
   const ground = levels.seaGround ?? levels.seaLevel - levels.seaDepth;
   return height <= ground ? ground : null;
-}
-
-/**
- * The daylight left `depth` below the surface relative to what the water's bake saw, as
- * the sky's water dims it (`waterFogDim`).
- */
-export function sceneryWaterDimming(depth: number, fogDensity: number) {
-  return Math.exp(
-    -Math.max(depth - SCENERY_WATER_BAKE_DEPTH, 0) * fogDensity * 0.5,
-  );
 }
 
 /** A {@link ScenerySubsurfaceEnvironment} with its defaults filled in, as colours in the working space. */

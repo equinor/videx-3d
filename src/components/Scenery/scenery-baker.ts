@@ -29,11 +29,7 @@ import { waterWhitecapCover } from '../Water/water-material';
 import sceneryVertexShader from './shaders/scenery-vertex.glsl';
 import bakeFragmentShader from './shaders/scenery-bake-fragment.glsl';
 import { createSceneryGeometry, SceneryMaterial } from './scenery-material';
-import {
-  SCENERY_WATER_BAKE_DEPTH,
-  ScenerySubsurfaceColors,
-  SceneryZone,
-} from './scenery-model';
+import { ScenerySubsurfaceColors, SceneryZone } from './scenery-model';
 import type { ScenerySkyOverlay } from './scenery-registry';
 
 const PROBE_RESOLUTION = 32;
@@ -42,8 +38,7 @@ const AIR_BAKE_HEIGHT = 100;
 // The bake's zones, as its shader numbers them (uBakeZone).
 const BAKE_ZONE: Record<SceneryZone, number> = {
   air: 0,
-  water: 1,
-  subsurface: 2,
+  subsurface: 1,
 };
 // Over the zone's light.
 const OVERLAY_ORDER = 2;
@@ -61,8 +56,8 @@ void main() {
 
 /**
  * Where the bakes film `zone` of the sky of `source` from (world): over the disc's centre,
- * some way over the sea's surface (or the abyss level) for the air, and some way under it for
- * the water. The subsurface's from the origin.
+ * some way over the sea's surface (or the abyss level) for the air. The subsurface's from the
+ * origin.
  */
 function sceneryBakePosition(
   source: SceneryMaterial,
@@ -75,11 +70,7 @@ function sceneryBakePosition(
     : source.void
       ? source.voidLevel
       : 0;
-  const height =
-    zone === 'water'
-      ? level - SCENERY_WATER_BAKE_DEPTH
-      : level + AIR_BAKE_HEIGHT;
-  return target.copy(source.up).multiplyScalar(height);
+  return target.copy(source.up).multiplyScalar(level + AIR_BAKE_HEIGHT);
 }
 
 /**
@@ -110,9 +101,9 @@ const compileCamera = new PerspectiveCamera();
 /**
  * Films the light of a {@link SceneryMaterial}'s sky into an environment map (for
  * `scene.environment`) and into light-probe coefficients, once per {@link SceneryZone}: the
- * air over its sea, the water in it, and the subsurface below its seabed. Every zone with one
- * small program (`scenery-bake-fragment.glsl`): the sky's own surface over a flat sea, the
- * water's light about Snell's window, the subsurface's panels. The light is smooth, so it
+ * air over its sea, which lights what lies in the water too, and the subsurface below its seabed.
+ * Both with one small program (`scenery-bake-fragment.glsl`): the sky's own surface over a flat
+ * sea, the subsurface's panels. The light is smooth, so it
  * needs none of the background's programs, and is ready within moments. Internal to
  * {@link Scenery}.
  */
@@ -139,7 +130,6 @@ export class SceneryBaker {
     uBakeZone: new Uniform(0),
     uBakeSea: new Uniform(new Vector4()),
     uBakeFoamColor: new Uniform(new Color()),
-    uBakeDepth: new Uniform(SCENERY_WATER_BAKE_DEPTH),
     uSubsurfaceTop: new Uniform(new Color()),
     uSubsurfaceBottom: new Uniform(new Color()),
     uSubsurfaceAbove: new Uniform(new Color()),
@@ -158,7 +148,6 @@ export class SceneryBaker {
   private envCamera: CubeCamera | null = null;
   private readonly bakes: Record<SceneryZone, ZoneBake> = {
     air: { cube: null, prefiltered: null },
-    water: { cube: null, prefiltered: null },
     subsurface: { cube: null, prefiltered: null },
   };
   private pmrem: PMREMGenerator | null = null;

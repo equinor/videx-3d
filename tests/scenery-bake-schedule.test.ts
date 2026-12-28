@@ -5,7 +5,7 @@ import {
 } from '../src/components/Scenery/scenery-bake-schedule';
 import type { SceneryZone } from '../src/components/Scenery/scenery-model';
 
-const ZONES: SceneryZone[] = ['air', 'water', 'subsurface'];
+const ZONES: SceneryZone[] = ['air', 'subsurface'];
 const READY = { sky: true, subsurface: true };
 const INTERVAL = 250;
 const MAX_WAIT = 1000;
@@ -42,12 +42,10 @@ function sky(zones: readonly SceneryZone[] = ZONES) {
 }
 
 describe('SceneryBakeSchedule', () => {
-  it('bakes the subsurface first, then the zone in view, then the rest', () => {
+  it('bakes the subsurface first, then the air, in view or not', () => {
     const { bake } = sky();
-    expect([bake(0, READY, 'water'), bake(1, READY, 'water'), bake(2)]).toEqual(
-      ['subsurface', 'water', 'air'],
-    );
-    expect(bake(3)).toBeNull();
+    expect([bake(0), bake(1)]).toEqual(['subsurface', 'air']);
+    expect(bake(2)).toBeNull();
   });
 
   it('bakes the subsurface before the sky has compiled, and nothing before its own', () => {
@@ -86,30 +84,27 @@ describe('SceneryBakeSchedule', () => {
     const { bake, change } = sky();
     bake(0);
     bake(1);
-    bake(2);
     for (let t = 100; t <= 1200; t += 50) {
       change(t);
       bake(t);
     }
     expect(bake(1200 + INTERVAL - 1)).toBeNull();
     // The air changed again after its last bake (1100) too.
-    expect([
-      bake(1200 + INTERVAL),
-      bake(1201 + INTERVAL),
-      bake(1202 + INTERVAL),
-    ]).toEqual(['subsurface', 'air', 'water']);
-    expect(bake(1203 + INTERVAL)).toBeNull();
+    expect([bake(1200 + INTERVAL), bake(1201 + INTERVAL)]).toEqual([
+      'subsurface',
+      'air',
+    ]);
+    expect(bake(1202 + INTERVAL)).toBeNull();
   });
 
   it('bakes a zone the camera enters at once', () => {
     const { bake, change } = sky();
     bake(0);
     bake(1);
-    bake(2);
     change(1000);
     expect(bake(1010)).toBeNull();
-    expect(bake(1020, READY, 'water')).toBe('water');
-    expect(bake(1030, READY, 'water')).toBeNull();
+    expect(bake(1020, READY, 'subsurface')).toBe('subsurface');
+    expect(bake(1030, READY, 'subsurface')).toBeNull();
   });
 
   it('keeps a zone whose readback is busy in its round', () => {
@@ -125,16 +120,14 @@ describe('SceneryBakeSchedule', () => {
   });
 
   it('does not stall on a zone that is no longer there', () => {
-    const { states, bake, change } = sky();
+    const { bake, change } = sky();
     bake(0);
     bake(1);
-    bake(2);
     change(1000);
-    expect(bake(1300)).toBe('subsurface');
-    // The water goes before its turn; the round ends without it.
-    states.set('air', 'none');
-    expect(bake(1301, READY, 'air', ['air', 'subsurface'])).toBeNull();
+    // The subsurface goes before its turn; the round goes on, and ends, without it.
+    expect(bake(1300, READY, 'air', ['air'])).toBe('air');
+    expect(bake(1301, READY, 'air', ['air'])).toBeNull();
     change(2000);
-    expect(bake(2300, READY, 'air', ['air', 'subsurface'])).toBe('subsurface');
+    expect(bake(2300, READY, 'air', ['air'])).toBe('air');
   });
 });

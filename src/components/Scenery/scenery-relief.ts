@@ -66,6 +66,7 @@ export function createSceneryReliefFarMaterial(
       defines,
       lights: true,
       dithering: true,
+      fog: true,
     }),
   );
   // Just inside the far plane of the buffer it is drawn into, each draw.
