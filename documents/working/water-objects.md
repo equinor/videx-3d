@@ -21,11 +21,15 @@ From the owner:
     object, but the surface cannot know how deep each one lies.
   - **Objects:** each object is tinted by its own depth. Its material has to support it.
 - **In surface mode nothing is tinted from any other source.** From above there is only the tint and
-  the transparency of the water's surface; from in the water, only the fog.
+  the transparency of the water's surface; from in the water, only the fog. No material does anything
+  about the water in its own shader, the library's own included: not the relief and its seabed, not
+  the zones, nor any other.
 - **In object mode, objects are not visible beyond the distance `clarity` is set to.**
 - **The Fresnel effect of the surface affects how visible the objects below it are,** whatever their
   depth.
-- **In the water, fog applies to every object whose material supports it.**
+- **In the water, the two modes fade objects differently:**
+  - **Surface:** the scene's fog (`scene.fog`), a single tint, on everything whose material supports it.
+  - **Objects:** no scene fog. The water shading patched into the object's material does it.
 - **Objects take on a more greenish tint than they do now,** from how the water's optics work.
 - **Within a mode, all objects are treated the same:** no object tinted beside one that is not.
 - **The views from above and from in the water agree.**
@@ -62,6 +66,10 @@ From the owner:
 - **`Scenery` sets no `scene.fog` for its water.** It uses the scene's shared fog (`SceneFog`) for the
   subsurface only. A `ZoneStack` can fog its own water with it (`interiorFog`, `useMediumFog`), which
   reaches every material that takes three.js's fog.
+- **The shared fog is already installed whenever there is a sea,** unless the subsurface's `fog` is
+  `false` or the host has set a fog of its own. In the water `Scenery` clears its claim, which puts the
+  fog's distances out of reach. The materials are compiled with it by then: giving it a colour and
+  distances there only sets uniforms.
 
 ### Around the surface
 
