@@ -1103,7 +1103,8 @@ a value it interpolates at the pixel's centre, and at an edge that centre can li
 the triangle: the value is extrapolated, by kilometres along a steep side, and comes out
 in front of the water. It is the data's own materials, not the sky's, so the sky cannot
 mend it. A host can have three interpolate it inside the triangle instead, before any
-material compiles (measured: 16–18 such pixels at 40–600 km, none after):
+material compiles (measured: 16–18 such pixels at 40–600 km, none after; again 2026-12-28, three.js
+0.183, 128 plain objects under a closed seabed: 2–8 such pixels from 2 to 600 km up, none after):
 
 ```ts
 import { ShaderChunk } from 'three';
@@ -1387,23 +1388,24 @@ the shared preset out.
   instead of compiling it again (three gives a source that went and came back a new id). Its
   `linger` keeps it longer for a replacement made later: a zone's, whose rebuild lets the
   old one go first (`ZONE_MATERIAL_LINGER`).
-- The water lies on one mesh (`createSceneryStagePlane`): the box holding the `boundary`
-  (`boundaryBox`) as a 5 × 5 grid, then rings
-  each about twice as wide as the one inside, out to the far plane. The flat parts are
-  shaded at the ray's exact hit, so their triangles only need to grow with their distance
-  from the scene: ~1000 km triangles crack where the GPU clips them. Without relief tiles (a
-  `GeoRelief` with no `GeneratorsProvider`) the flat seabed lies on the same mesh; otherwise the
-  relief's tiles are the seabed.
+- The water lies on one mesh (`createSceneryStagePlane`): a 5 × 5 grid of 1 km cells under the camera,
+  then rings each about twice as wide as the one inside, out past where the stage claims the sea
+  (530 triangles). Made once: its vertex shader centres it under whichever camera draws it and holds
+  it inside the area claimed (`uScenerySeaStage`). The flat parts are shaded at the ray's exact hit,
+  so where the triangles lie changes nothing drawn. Until 2026-12-28 they grew from the field
+  instead. Without relief tiles (a `GeoRelief` with no `GeneratorsProvider`) the flat seabed lies on
+  the same mesh; otherwise the relief's tiles are the seabed.
 - ⚠️ The grid and the rings have an ODD number of segments a side (`RING_SEGMENTS`), so no
-  edge runs through the stage's centre. A camera exactly over an edge and looking along
+  edge runs under the camera. A camera exactly over an edge and looking along
   it draws that edge down a column of pixel centres; where the triangles on both sides
   reach behind the camera and the GPU clips them at the near plane, neither covers those
   centres, and the sea and the seabed show a 1-px gap up to the first vertex ahead. MSAA's
   off-centre samples hide it; single-sample targets (`OITRenderPass`, a composer) show it.
   With 4 segments the Timelapse story's camera (x = 0, looking along z, 1975 px wide) drew
   it down the middle; a millimetre off the edge, or a near plane of 1 m, drew none
-  (measured 2026-11-20, RTX A1000). A camera exactly over another edge still would.
-- ⚠️ Open, parked (2026-12-09): dashed lines along the stage's edges far off. From 25 km over
+  (measured 2026-11-20, RTX A1000).
+- ⚠️ Mostly fixed (2026-12-28), some left: dashed lines along the stage's edges far off. As it was
+  until then, from 25 km over
   the Wadden Sea looking north (the `Earth` story of `debug-scenery-relief-tiles`, data tiles,
   sea and sky on, sun 75° / 10°; azimuth 105.02, polar 66.23, distance 61 645 m, target
   [300 262, −34 819, 575 582]), where the stage claims the sea out to 3 000 km, the water
@@ -1436,9 +1438,25 @@ the shared preset out.
     the field and from 3.0 to 4.4–5.5 ms 54 km up (RTX A1000, 1860 × 1265, interleaved): the sea
     shader shaded along every edge. A fixed density only moves the threshold out, the rings
     doubling in width.
-  - **To fix**: grow the rings from the camera's foot rather than from the field, so no large
-    triangle passes under the camera (a few hundred triangles, as now, and the camera never
-    over an edge, the case above); or draw the far stage without such triangles.
+  - **The mesh about the camera** (2026-12-28) ends it at the view above, 533 dash pixels before and 0
+    after, in each of 4 loads, at no cost measured. Looking north from 25 km over seven more shallow
+    seas (1629 × 1264), dash pixels:
+
+    | Over | From the field | Mesh about the field | Mesh about the camera |
+    | --- | --- | --- | --- |
+    | Kattegat | 610 km | 804 | 0 |
+    | Irish Sea | 640 km | 247 | 33 |
+    | Thames estuary | 760 km | 212 | 8 |
+    | Gulf of Bothnia | 1 160 km | 0 | 10 |
+    | Gulf of Riga | 1 280 km | 72 | 26 |
+    | Northern Adriatic | 1 680 km | 11 | 6 |
+    | Sea of Azov | 2 660 km | 0 | 51 |
+
+  - **What is left** are single short lines, some 10 to 30 px long, along edges in open water. So
+    triangles clipped at the near plane are not all of the cause: any edge in view may leave one.
+    Why is not known. They need the tint pass, as before.
+  - **To end them**: draw the stage without edges in view, or its water without a tint pass of its own
+    (see [How objects look in the water](./water-objects.md), which may change that pass).
 - Below a `fieldOpacity` of 1 the seabed parts compile with `STAGE_SEE_THROUGH`:
   transparent, without depth writes, and with the seabed's opacity as their alpha rather
   than mixed toward the subsurface behind them.

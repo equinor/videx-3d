@@ -106,8 +106,8 @@ Decided earlier, for reasons that still hold. See [Water](./water.md) and [Scene
 
 ## Related
 
-- **Dashed lines on the sea far off** appear only where the colour shift's pass draws. See
-  [Scenery](./scenery.md), "Open, parked (2026-12-09)".
+- **Short dashed lines on the sea far off** still show in places, only where the colour shift's pass
+  draws. See [Scenery](./scenery.md), "Mostly fixed (2026-12-28), some left".
 
 ## Frame times today
 

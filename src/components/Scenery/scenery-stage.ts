@@ -31,19 +31,25 @@ import {
 /** `[minX, minZ, maxX, maxZ]` in scene X/Z. */
 export type SceneryStageBounds = [number, number, number, number];
 
+// The width of the plane's middle cell, the one under the camera, in metres.
+const STAGE_CELL = 1000;
+// How far the plane reaches, against how far from the camera the stage claims the sea.
+const STAGE_MARGIN = 1.1;
+
 /**
- * The whole stage, flat at y = 0: `bounds` as a grid, then rings out to `extent`, each
- * about twice as wide as the one inside it, so the triangles grow with their distance from
- * `bounds` (huge ones crack where the GPU clips them), in one mesh. The water lies on it,
- * and so does the flat seabed.
+ * The stage's plane about the camera, flat at y = 0, for a stage claiming the sea within `reach`
+ * of it: a grid under the camera, then rings each about twice as wide as the one inside it, in one
+ * mesh. Its vertex shader centres it under the camera drawing it and holds it inside the area the
+ * stage claims (stage-vertex), so it is made once. The water lies on it, and so does the flat seabed.
  *
- * ⚠️ `bounds` must lie inside `extent`.
+ * The triangles grow with their distance from the camera, not from the scene: far from the scene a
+ * camera would stand over ones hundreds of kilometres across, reaching from behind it to far ahead,
+ * and where the GPU clips those at the near plane, a canvas's MSAA leaves dashes along their edges.
  */
-export function createSceneryStagePlane(
-  bounds: SceneryStageBounds,
-  extent: SceneryStageBounds,
-): BufferGeometry {
-  return createRings(bounds, extent);
+export function createSceneryStagePlane(reach: number): BufferGeometry {
+  const near = (RING_SEGMENTS * STAGE_CELL) / 2;
+  const far = Math.max(STAGE_MARGIN * reach, 2 * near);
+  return createRings([-near, -near, near, near], [-far, -far, far, far]);
 }
 
 const OUTLINE_RIM = new Color('#ffffff');
@@ -121,12 +127,11 @@ function outlineRings(outlines: PlanarPolygonGeometry[]): Vec2[][] {
 }
 
 // Points per side of every ring rectangle; the same for all of them, so rings share vertices.
-// ⚠️ Odd, so no edge runs through the stage's centre, where cameras are most often placed
-// exactly (the scene's origin). A camera exactly over an edge and looking along it draws it
-// down a column of pixel centres, and there, where the triangles on both sides reach behind
-// the camera and the GPU clips them at the near plane, neither covers them: a 1-px gap in
-// the sea and the seabed, seen in single-sample targets (an OIT or composer pipeline), MSAA's
-// off-centre samples hiding it.
+// ⚠️ Odd, so no edge runs under the camera, at the plane's centre. A camera exactly over an edge and
+// looking along it draws it down a column of pixel centres, and there, where the triangles on both
+// sides reach behind the camera and the GPU clips them at the near plane, neither covers them: a
+// 1-px gap in the sea and the seabed, seen in single-sample targets (an OIT or composer pipeline),
+// MSAA's off-centre samples hiding it.
 const RING_SEGMENTS = 5;
 
 // A rectangle's outline with `RING_SEGMENTS` points per side, starting at its min corner.
@@ -153,9 +158,8 @@ function createRings(
   inner: SceneryStageBounds,
   outer: SceneryStageBounds,
 ): BufferGeometry {
-  // A box of no size would never grow: at least a metre across.
   const first =
-    Math.max(inner[2] - inner[0], inner[3] - inner[1], 1) / RING_SEGMENTS;
+    Math.max(inner[2] - inner[0], inner[3] - inner[1]) / RING_SEGMENTS;
   const boundaries = [inner];
   for (let grow = first; ; grow = 2 * grow + first) {
     const ring: SceneryStageBounds = [

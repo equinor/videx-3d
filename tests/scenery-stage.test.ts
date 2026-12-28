@@ -12,7 +12,7 @@ import {
 } from '../src/sdk/geometries/planar-geometry';
 
 const bounds: SceneryStageBounds = [-6000, -6000, 6000, 6000];
-const extent: SceneryStageBounds = [-50000, -50000, 50000, 50000];
+const REACH = 3e6;
 
 const key = (x: number, z: number) =>
   `${Math.fround(x).toFixed(3)},${Math.fround(z).toFixed(3)}`;
@@ -46,42 +46,51 @@ const onRectangle = (
 ) => [x - minX, z - minZ, maxX - x, maxZ - z].some(d => Math.abs(d) < 1e-3);
 
 describe('sky stage', () => {
-  it('⭐ the plane is one piece: its only edge is the extent', () => {
-    const plane = createSceneryStagePlane(bounds, extent);
+  it('⭐ the plane is one piece, out past where the stage claims the sea: its only edge is its rim', () => {
+    const plane = createSceneryStagePlane(REACH);
+    plane.computeBoundingBox();
+    const { min, max } = plane.boundingBox!;
+    const rim: SceneryStageBounds = [min.x, min.z, max.x, max.z];
+    for (const side of [-min.x, -min.z, max.x, max.z])
+      expect(side).toBeGreaterThan(REACH);
     const edge = boundary(plane);
     expect(edge.size).toBeGreaterThan(0);
-    for (const at of edge.keys()) {
-      expect(onRectangle(at.split(',').map(Number), extent)).toBe(true);
-    }
+    for (const at of edge.keys())
+      expect(onRectangle(at.split(',').map(Number), rim)).toBe(true);
   });
 
-  it('runs no edge along the stage’s centre lines, where a camera over one loses its pixels', () => {
-    const plane = createSceneryStagePlane(bounds, extent);
+  it('⭐ has no large triangle under or near the camera, and few in all: they grow with their distance', () => {
+    const plane = createSceneryStagePlane(REACH);
     const index = plane.getIndex()!.array;
     const p = plane.getAttribute('position') as BufferAttribute;
-    const cx = (bounds[0] + bounds[2]) / 2;
-    const cz = (bounds[1] + bounds[3]) / 2;
+    let worst = 0;
+    for (let i = 0; i < index.length; i += 3) {
+      const xs = [0, 1, 2].map(k => p.getX(index[i + k]));
+      const zs = [0, 1, 2].map(k => p.getZ(index[i + k]));
+      const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
+      const [z0, z1] = [Math.min(...zs), Math.max(...zs)];
+      // How far its box lies from the camera, at the middle, against how large it is.
+      const away = Math.hypot(Math.max(x0, -x1, 0), Math.max(z0, -z1, 0));
+      worst = Math.max(worst, Math.hypot(x1 - x0, z1 - z0) / (away + 1000));
+    }
+    expect(worst).toBeLessThan(4);
+    expect(index.length / 3).toBeLessThan(700);
+  });
+
+  it('runs no edge under the camera, where one over it loses its pixels', () => {
+    const plane = createSceneryStagePlane(REACH);
+    const index = plane.getIndex()!.array;
+    const p = plane.getAttribute('position') as BufferAttribute;
     let along = 0;
     for (let i = 0; i < index.length; i += 3) {
       for (let e = 0; e < 3; e++) {
         const a = index[i + e];
         const b = index[i + ((e + 1) % 3)];
-        if (Math.abs(p.getX(a) - cx) < 1e-3 && Math.abs(p.getX(b) - cx) < 1e-3)
-          along++;
-        if (Math.abs(p.getZ(a) - cz) < 1e-3 && Math.abs(p.getZ(b) - cz) < 1e-3)
-          along++;
+        if (Math.abs(p.getX(a)) < 1e-3 && Math.abs(p.getX(b)) < 1e-3) along++;
+        if (Math.abs(p.getZ(a)) < 1e-3 && Math.abs(p.getZ(b)) < 1e-3) along++;
       }
     }
     expect(along).toBe(0);
-  });
-
-  it('builds a plane about a point too, out to the extent: a stage of no area', () => {
-    const plane = createSceneryStagePlane([0, 0, 0, 0], [-3e6, -3e6, 3e6, 3e6]);
-    const p = plane.getAttribute('position') as BufferAttribute;
-    expect(p.count).toBeLessThan(2000);
-    let far = 0;
-    for (let i = 0; i < p.count; i++) far = Math.max(far, Math.abs(p.getX(i)));
-    expect(far).toBe(3e6);
   });
 
   it('outlines every occupant, where its offset puts it', () => {

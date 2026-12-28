@@ -1297,7 +1297,7 @@ one more kind in the shared tiles, chosen and cached with the rest.
 - **The stage's water over the tiles' seabed**: far off, where a stage claims the sea (out to
   3 000 km in the `Earth` story), its huge ring triangles clipped under the camera show the tint
   through the water along their edges under MSAA, dashed lines over the sea (parked 2026-12-09:
-  scenery.md, the stage's notes, with the cause, measurements and two ways to fix it).
+  scenery.md, the stage's notes; mostly fixed 2026-12-28, its mesh growing from the camera).
 
 ## Staged plan
 

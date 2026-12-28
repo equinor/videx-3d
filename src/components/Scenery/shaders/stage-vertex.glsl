@@ -9,6 +9,9 @@ varying vec3 vStageWorld;
 // View-space position, which the OIT pipeline sorts by.
 varying vec3 vViewPosition;
 
+// The area the stage claims (SceneryMaterial's setSeaStage): min x, min z, max x, max z.
+uniform vec4 uScenerySeaStage;
+
 // The planes only carry fragments: stage-fragment shades the view ray, not the plane. Far
 // off, where the globe has fallen away below the scene's level, a level's plane would lie
 // over the camera; there a vertex sinks to the plane touching its level under the camera,
@@ -28,6 +31,8 @@ vec3 stageSink(vec3 world) {
 
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
+  // About the camera drawing it, inside the area the stage claims (createSceneryStagePlane).
+  world.xz = clamp(world.xz + globeFoot(cameraPosition).xz, uScenerySeaStage.xy, uScenerySeaStage.zw);
   world.xyz = stageSink(world.xyz);
   vStageWorld = world.xyz;
   vec4 view = viewMatrix * world;
