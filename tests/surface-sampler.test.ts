@@ -215,6 +215,9 @@ describe('SurfaceSampler.solidAt', () => {
     expect(sampler.solidAt(50, 10, 50)).toBeNull();
     expect(sampler.solidAt(50, -60, 50)).toBeNull();
     expect(sampler.solidAt(400, -25, 50)).toBeNull();
+    // With a carrier fill too: it lies under the block alone, not all round it.
+    expect(sampler.solidAt(400, -25, 50, -100)).toBeNull();
+    expect(sampler.solidAt(400, -60, 50, -100)).toBeNull();
   });
 
   it('carries the deepest zone down to a carrier floor', () => {

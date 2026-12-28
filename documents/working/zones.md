@@ -1186,8 +1186,10 @@ here", and the test is one sample per frame against an index that already exists
 - ⭐ The whole test runs in the stack's OBJECT frame: the camera is brought in
   through the root group's inverse matrix, so a vertical exaggeration cannot put
   the water plane and the camera in different spaces.
-- ⚠️ The fog ramps over `transition` metres below the surface AND above the bed, so
-  both boundaries fade. The FOOTPRINT edge has no distance to ramp over, so the
+- ⚠️ The rock's fog ramps over `transition` metres in from the block's boundaries in open
+  air. Under water it is all there at once, as the water's is up to the bed (`WaterFog`,
+  2026-12-28): ramped, the view cleared between the two, a flash of the block's inside at the
+  bed. The FOOTPRINT edge has no distance to ramp over, so the
   amount is additionally damped (`settle`, 0.12 s) as it THINS — otherwise leaving
   sideways pops. ⚠️ Only as it thins: it THICKENS at once. Damped both ways, entering
   through a hard boundary — a zone's side wall, deep under its top where `transition`
@@ -1216,8 +1218,9 @@ this section used to call for.
 - ⭐ **The fog is shared** (`SceneFog`, `sdk/utils/scene-fog.ts`) with the subsurface's
   under a `Scenery`'s seabed (`ScenerySubsurfaceProps.fog`): one linear `Fog` for the
   scene, each user a claim with a priority, the highest wanting fog drawn. Inside a
-  medium its claim wins; out of one it lets go as soon as it has faded, leaving the
-  fog to the subsurface's. Since the fog never changes kind, handing it over recompiles
+  medium its claim wins; out of one it fades into the claim under it (its `share`), a sea's or
+  the subsurface's: until 2026-12-28 it faded into clear view and only then let go, so coming up
+  out of the rock the water stood clear for 0.85 s, then snapped to its fog. Since the fog never changes kind, handing it over recompiles
   nothing. It used to be a `FogExp2` of its own, which shut the subsurface's out for as
   long as `interiorFog` was declared. A linear fog from 0 to √(ln 20) / density
   follows `exp(−(density·d)²)` within a few percent, all of it where that reached 95%.

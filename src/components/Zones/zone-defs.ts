@@ -565,7 +565,7 @@ export type ZoneStackInteriorFog = {
    * where it is a texture or a cube map — those cannot be blended.
    */
   background?: boolean;
-  /** metres over which the rock's fades in at the block's boundaries. Default 5 */
+  /** metres over which the rock's fades in at the block's boundaries, from open air: under water it takes over at once. Default 5 */
   transition?: number;
   /**
    * Seconds for the fog to thin after a step change: leaving a medium, or into a

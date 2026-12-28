@@ -5,6 +5,7 @@ import {
   earthFrame,
   groundLevelFrame,
   groundLevelFromWorld,
+  groundLevelHold,
 } from '../src/components/Scenery/scenery-ground';
 import { conformalOffset } from '../src/sdk/projection/conformal-sphere';
 import {
@@ -102,5 +103,66 @@ describe('SceneryGround: where a world point lies on its maps', () => {
     }
     expect(worst, `at ${where}`).toBeLessThan(0.01);
     expect(worstTurn).toBeLessThan(1e-9);
+  });
+
+  it('shows nothing of a map drawn anew about another place: it holds about the camera, not its middle', () => {
+    const globe = new Globe();
+    globe.setDisc([-4000, -4000, 4000, 4000]);
+    globe.setFrame(FRAME);
+    globe.enabled = true;
+    const origin = globe.conformalOrigin!;
+    const toWorld = earthFrame(globe, new Matrix3()).transpose();
+    const reach = 15000;
+    const move = 0.2;
+    const smoothstep = (a: number, b: number, x: number) => {
+      const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
+      return t * t * (3 - 2 * t);
+    };
+    // Drawn about scene X, 0, the camera over `cameraX`: ground-map.glsl's weight at a point.
+    const drawnAbout = (x: number, cameraX: number) => {
+      const { lat, lon } = latLonAt(x, 0);
+      const fromWorld = groundLevelFromWorld(
+        groundLevelFrame(origin, lat, lon),
+        reach / globe.radius,
+        toWorld,
+        new Matrix3(),
+      );
+      const over = latLonAt(cameraX, 0);
+      const eye = globe
+        .geodetic(over.lat, over.lon, 8000, new Vector3())
+        .sub(globe.discCentre)
+        .addScaledVector(globe.up, globe.centreDepth);
+      const hold = groundLevelHold(fromWorld, eye, move, new Vector3());
+      return (p: Vector3) => {
+        const [u, v] = across(globe, fromWorld, p);
+        const off = Math.max(Math.abs(u - hold.x), Math.abs(v - hold.y));
+        const side = Math.max(Math.abs(u), Math.abs(v));
+        return (
+          (1 - smoothstep(0.85, 1, off * hold.z)) *
+          (1 - smoothstep(0.97, 1, side))
+        );
+      };
+    };
+    // The camera as far off the map's middle as it goes: as drawn before, and drawn anew there.
+    const cameraX = move * reach;
+    const before = drawnAbout(0, cameraX);
+    const after = drawnAbout(cameraX, cameraX);
+    let worst = 0;
+    let where = '';
+    let shown = 0;
+    for (let x = -18000; x <= 24000; x += 500)
+      for (let z = -18000; z <= 18000; z += 500) {
+        const { lat, lon } = latLonAt(x, z);
+        const p = globe.geodetic(lat, lon, 0, new Vector3());
+        const jump = Math.abs(before(p) - after(p));
+        if (after(p) > 0.99) shown++;
+        if (jump > worst) {
+          worst = jump;
+          where = `${x}, ${z}`;
+        }
+      }
+    expect(worst, `at ${where}`).toBeLessThan(0.05);
+    // And it does hold, some 10 km all round.
+    expect(shown).toBeGreaterThan(1500);
   });
 });

@@ -14,6 +14,12 @@ uniform sampler2D uGroundNear;
 uniform mat3 uGroundNearFromWorld;
 uniform sampler2D uGroundFine;
 uniform mat3 uGroundFineFromWorld;
+// Where each of those holds: x and y the camera's foot in its square, z over how much of its
+// reach about it, inverted. About the camera, not the map's middle: a map drawn anew about another
+// place then changes nothing where it shows, so its detail comes and goes as the camera moves
+// rather than all at once.
+uniform vec3 uGroundNearHold;
+uniform vec3 uGroundFineHold;
 // The globe's disc's centre on the sea's level (world), and how far below it the Earth's centre
 // lies, along uGroundUp, the up there: the Earth's centre, kept apart so a point near the field
 // is taken from it without losing its precision.
@@ -23,15 +29,17 @@ uniform vec3 uGroundUp;
 uniform vec4 uGround;
 
 // The height a map about a point (`map`, `fromWorld`) gives at `q` (from the Earth's centre),
-// and how far it holds (`weight`: 1 inside, easing to nothing toward its sides).
-float groundMapAbout(sampler2D map, mat3 fromWorld, vec3 q, out float weight) {
+// and how far it holds (`weight`: 1 about the camera, easing to nothing as far off as `hold` says,
+// and never past its own sides).
+float groundMapAbout(sampler2D map, mat3 fromWorld, vec3 hold, vec3 q, out float weight) {
   vec3 s = fromWorld * q;
   weight = 0.0;
   if(s.z <= 0.0)
     return 0.0;
   vec2 across = s.xy / s.z;
-  float edge = max(abs(across.x), abs(across.y));
-  weight = 1.0 - smoothstep(0.85, 1.0, edge);
+  vec2 off = abs(across - hold.xy) * hold.z;
+  vec2 side = abs(across);
+  weight = (1.0 - smoothstep(0.85, 1.0, max(off.x, off.y))) * (1.0 - smoothstep(0.97, 1.0, max(side.x, side.y)));
   return textureLod(map, across * 0.5 + 0.5, 0.0).g;
 }
 
@@ -54,7 +62,7 @@ float groundMapHeight(vec3 world, out float covered, out float cell) {
   }
   float weight;
   if(uGround.y > 0.5) {
-    float near = groundMapAbout(uGroundNear, uGroundNearFromWorld, q, weight);
+    float near = groundMapAbout(uGroundNear, uGroundNearFromWorld, uGroundNearHold, q, weight);
     if(weight > 0.0) {
       // Its rows across are its reach's inverse: the square spans twice the reach.
       float nearCell = 2.0 * radius / (length(vec3(uGroundNearFromWorld[0][0], uGroundNearFromWorld[1][0], uGroundNearFromWorld[2][0])) * float(textureSize(uGroundNear, 0).x));
@@ -64,7 +72,7 @@ float groundMapHeight(vec3 world, out float covered, out float cell) {
     }
   }
   if(uGround.z > 0.5) {
-    float fine = groundMapAbout(uGroundFine, uGroundFineFromWorld, q, weight);
+    float fine = groundMapAbout(uGroundFine, uGroundFineFromWorld, uGroundFineHold, q, weight);
     if(weight > 0.0) {
       float fineCell = 2.0 * radius / (length(vec3(uGroundFineFromWorld[0][0], uGroundFineFromWorld[1][0], uGroundFineFromWorld[2][0])) * float(textureSize(uGroundFine, 0).x));
       height = covered > 0.5 ? mix(height, fine, weight) : fine;

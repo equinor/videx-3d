@@ -1,4 +1,4 @@
-import { RefObject, useCallback, useMemo } from 'react';
+import { RefObject, useMemo } from 'react';
 import { Group, Matrix4, Plane, Vector3 } from 'three';
 import { useCameraProbe } from '../../hooks/useCameraSite';
 import {
@@ -38,7 +38,8 @@ export type StackInteriorFogProps = {
  * ⚠️⚠️ "Below the ground" is not the test: sediment occupies the block. A camera outside
  * the footprint is nowhere near the field, and fogging it there is a show-stopper: looking at
  * formations from kilometres away, everything dark. The sea's water is fogged by itself
- * (`WaterFog`).
+ * (`WaterFog`), and under it the rock's fog takes over at once: eased in over `transition`, as from
+ * open air, the view cleared between the two, a flash of the block's inside at the seabed.
  */
 export const StackInteriorFog = ({
   interiorFog,
@@ -56,7 +57,19 @@ export const StackInteriorFog = ({
   const span = Math.max(interiorFog.transition ?? 5, 1e-3);
   const medium = useMemo(() => {
     const plane = new Plane();
-    return (x: number, y: number, z: number): FogMedium | null => {
+    // Kept: asked each frame.
+    const rock: FogMedium = {
+      color: rockColor,
+      density: rockDensity,
+      amount: 1,
+    };
+    // `underWater`: whether water stands over the block's top (its height) here.
+    return (
+      x: number,
+      y: number,
+      z: number,
+      underWater: (top: number) => boolean,
+    ): FogMedium | null => {
       if (!sampler) return null;
 
       // Nothing where a cut took the block away: open air, or the sea it left whole.
@@ -82,22 +95,28 @@ export const StackInteriorFog = ({
       // reads that as rock. `base` covers the carrier fill, which is deliberately
       // not sampleable (§5.3).
       const depth = sampler.solidAt(x, y, z, base ?? undefined);
-      if (depth !== null) {
-        return {
-          color: rockColor,
-          density: rockDensity,
-          amount: Math.min(depth / span, 1),
-        };
-      }
-      return null;
+      if (depth === null) return null;
+      const top = depth < span ? sampler.getHeightAt(x, z) : null;
+      rock.amount =
+        depth >= span || (top !== null && underWater(top)) ? 1 : depth / span;
+      return rock;
     };
   }, [sampler, section, fence, base, span, rockColor, rockDensity]);
 
   // In the stack's own frame: a vertical exaggeration moves everything in world space.
   const eye = useMemo(() => new Vector3(), []);
   const inverse = useMemo(() => new Matrix4(), []);
-  const probe = useCallback<CameraProbe>(
-    site => {
+  const probe = useMemo<CameraProbe>(() => {
+    const at = new Vector3();
+    // The sea's surface over the camera, world height; -Infinity without one.
+    let surface = -Infinity;
+    const underWater = (top: number) => {
+      at.set(eye.x, top, eye.z);
+      const root = frame.current;
+      if (root) at.applyMatrix4(root.matrixWorld);
+      return at.y < surface;
+    };
+    return site => {
       if (site.medium) return;
       eye.copy(site.position);
       const root = frame.current;
@@ -105,10 +124,11 @@ export const StackInteriorFog = ({
         root.updateWorldMatrix(true, false);
         eye.applyMatrix4(inverse.copy(root.matrixWorld).invert());
       }
-      site.medium = medium(eye.x, eye.y, eye.z);
-    },
-    [medium, frame, eye, inverse],
-  );
+      const { water } = site;
+      surface = water?.over ? site.position.y + water.depth : -Infinity;
+      site.medium = medium(eye.x, eye.y, eye.z, underWater);
+    };
+  }, [medium, frame, eye, inverse]);
   useCameraProbe(probe, CAMERA_PROBE_ORDER.medium);
 
   useMediumFog({

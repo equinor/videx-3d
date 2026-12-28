@@ -25,8 +25,10 @@ export class GroundMap {
     uGroundEarthFromWorld: IUniform<Matrix3>;
     uGroundNear: IUniform<Texture | null>;
     uGroundNearFromWorld: IUniform<Matrix3>;
+    uGroundNearHold: IUniform<Vector3>;
     uGroundFine: IUniform<Texture | null>;
     uGroundFineFromWorld: IUniform<Matrix3>;
+    uGroundFineHold: IUniform<Vector3>;
     uGroundCentre: IUniform<Vector4>;
     uGroundUp: IUniform<Vector3>;
     uGround: IUniform<Vector4>;
@@ -35,8 +37,10 @@ export class GroundMap {
     uGroundEarthFromWorld: new Uniform(new Matrix3()),
     uGroundNear: new Uniform<Texture | null>(null),
     uGroundNearFromWorld: new Uniform(new Matrix3()),
+    uGroundNearHold: new Uniform(new Vector3(0, 0, 1)),
     uGroundFine: new Uniform<Texture | null>(null),
     uGroundFineFromWorld: new Uniform(new Matrix3()),
+    uGroundFineHold: new Uniform(new Vector3(0, 0, 1)),
     uGroundCentre: new Uniform(new Vector4()),
     uGroundUp: new Uniform(new Vector3(0, 1, 0)),
     uGround: new Uniform(new Vector4()),
@@ -68,8 +72,10 @@ export class GroundMap {
     a.uGroundEarthFromWorld.value.copy(b.uGroundEarthFromWorld.value);
     a.uGroundNear.value = b.uGroundNear.value;
     a.uGroundNearFromWorld.value.copy(b.uGroundNearFromWorld.value);
+    a.uGroundNearHold.value.copy(b.uGroundNearHold.value);
     a.uGroundFine.value = b.uGroundFine.value;
     a.uGroundFineFromWorld.value.copy(b.uGroundFineFromWorld.value);
+    a.uGroundFineHold.value.copy(b.uGroundFineHold.value);
     a.uGroundCentre.value.copy(b.uGroundCentre.value);
     a.uGroundUp.value.copy(b.uGroundUp.value);
     a.uGround.value.copy(b.uGround.value);

@@ -57,7 +57,8 @@ const DEG = Math.PI / 180;
  * A map of the ground about the camera: the store's tiles (`SceneryGroundTiles`) read to
  * `tileDepth`, drawn into a square of `size` texels a side reaching `reach` (world units)
  * from its middle to its sides. Made again once the camera's foot is `move` of its reach from
- * its middle, below `highest` (from higher up, the coarser maps do).
+ * its middle, below `highest` (from higher up, the coarser maps do). It holds as far about the
+ * camera as it then still covers, the rest of its reach ({@link groundLevelHold}).
  */
 type GroundLevelSpec = {
   tileDepth: number;
@@ -73,7 +74,7 @@ const NEAR: GroundLevelSpec = {
   tileDepth: 8,
   size: 512,
   reach: 100000,
-  move: 0.3,
+  move: 0.2,
   highest: 300000,
 };
 // Close to it, for the sea's shallows: tiles of depth 11 (128 cells of 76 m), some 60 m a texel.
@@ -81,7 +82,7 @@ const FINE: GroundLevelSpec = {
   tileDepth: 11,
   size: 512,
   reach: 15000,
-  move: 0.3,
+  move: 0.2,
   highest: 30000,
 };
 // The most squares a map's index (geoTileCoverIndex) takes along a parallel.
@@ -443,12 +444,13 @@ export class SceneryGround {
       }
     }
     this.cloud.reach = NEAR.reach / globe.radius;
-    this.place(globe);
+    this.place(globe, position);
   }
 
   // Where the maps lie in the world (GroundMap): the Earth's centre, the world's directions
-  // into the frame fixed on the Earth, and into each map's square.
-  private place(globe: Globe) {
+  // into the frame fixed on the Earth, and into each map's square, and where in it the camera at
+  // `position` is.
+  private place(globe: Globe, position: Vector3) {
     const u = this.map.uniforms;
     earthFrame(globe, this.toEarth);
     this.toWorld.copy(this.toEarth).transpose();
@@ -464,27 +466,53 @@ export class SceneryGround {
     );
     u.uGroundEarth.value = this.earthDrawn ? this.earth.texture : null;
     u.uGroundEarthFromWorld.value.copy(this.toEarth);
-    const levels: [GroundLevel, IUniform<Texture | null>, IUniform<Matrix3>][] =
-      [
-        [this.near, u.uGroundNear, u.uGroundNearFromWorld],
-        [this.fine, u.uGroundFine, u.uGroundFineFromWorld],
-      ];
-    for (const [level, texture, fromWorld] of levels) {
-      texture.value = level.drawn ? level.texture : null;
-      if (level.frame)
-        groundLevelFromWorld(
-          level.frame,
-          level.spec.reach / globe.radius,
-          this.toWorld,
-          fromWorld.value,
-        );
-    }
+    // The camera, from the Earth's centre.
+    const eye = scratchEye
+      .copy(position)
+      .sub(c)
+      .addScaledVector(up, u.uGroundCentre.value.w);
+    this.placeLevel(
+      this.near,
+      globe,
+      eye,
+      u.uGroundNear,
+      u.uGroundNearFromWorld,
+      u.uGroundNearHold,
+    );
+    this.placeLevel(
+      this.fine,
+      globe,
+      eye,
+      u.uGroundFine,
+      u.uGroundFineFromWorld,
+      u.uGroundFineHold,
+    );
     u.uGround.value.set(
       this.earthDrawn ? 1 : 0,
       this.near.drawn ? 1 : 0,
       this.fine.drawn ? 1 : 0,
       0,
     );
+  }
+
+  // One of the maps about the camera, the camera at `eye` from the Earth's centre.
+  private placeLevel(
+    level: GroundLevel,
+    globe: Globe,
+    eye: Vector3,
+    texture: IUniform<Texture | null>,
+    fromWorld: IUniform<Matrix3>,
+    hold: IUniform<Vector3>,
+  ) {
+    texture.value = level.drawn ? level.texture : null;
+    if (!level.frame) return;
+    groundLevelFromWorld(
+      level.frame,
+      level.spec.reach / globe.radius,
+      this.toWorld,
+      fromWorld.value,
+    );
+    groundLevelHold(fromWorld.value, eye, level.spec.move, hold.value);
   }
 
   // Draw the squares of `index` (`geoTileCoverIndex`) for `origin`: into the Earth's cube map
@@ -685,6 +713,7 @@ export class CloudGround {
   }
 }
 
+const scratchEye = new Vector3();
 const scratchE = new Vector3();
 const scratchN = new Vector3();
 const scratchM = new Vector3();
@@ -717,6 +746,30 @@ export function groundLevelFromWorld(
     m.z,
   );
 }
+
+/**
+ * Into `target`, where a map about the camera holds (ground-map.glsl's `groundMapAbout`): x and y
+ * the foot of the camera at `eye` (from the Earth's centre, world) in its square, `fromWorld`
+ * ({@link groundLevelFromWorld}); z one over how much of its reach it holds about that, all it
+ * still covers with the camera `move` of its reach off its middle, where it is drawn anew. So
+ * where it shows never lies past its sides, and does not move as it is drawn anew.
+ */
+export function groundLevelHold(
+  fromWorld: Matrix3,
+  eye: Vector3,
+  move: number,
+  target: Vector3,
+): Vector3 {
+  target.copy(eye).applyMatrix3(fromWorld);
+  // On the far side of the Earth, nowhere on it.
+  if (target.z <= 0) target.set(FAR_OFF, FAR_OFF, 0);
+  else target.set(target.x / target.z, target.y / target.z, 0);
+  target.z = 1 / (1 - move);
+  return target;
+}
+
+// A foot, in reaches, so far off its map that the map holds nowhere.
+const FAR_OFF = 1e3;
 
 const east = new Vector3();
 

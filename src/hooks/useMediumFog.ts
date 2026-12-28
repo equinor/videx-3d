@@ -86,7 +86,9 @@ export type MediumFogOptions = {
  *
  * ⭐ The scene's fog is shared ({@link SceneFog}): this holds a claim on it at
  * `SCENE_FOG_PRIORITY.medium`, so inside a medium it wins over the subsurface's under a
- * `Scenery`'s seabed, and outside one leaves the fog to it. The medium's density is
+ * `Scenery`'s seabed, and outside one leaves the fog to it. Part of the way in or out it
+ * fades into the claim under it (its `share`): out of rock into water, the water's fog closes in as
+ * the rock's goes, with no clear view between. The medium's density is
  * drawn by the shared linear fog, from 0 out to √(ln 20) / density, within a few
  * percent of `exp(−(density·d)²)`.
  *
@@ -118,7 +120,7 @@ export function useMediumFog({
   const host = useRef<HostBackground | null>(null);
   const owns = useRef(false);
   const presence = useRef(0);
-  const strength = useRef(0);
+  const density = useRef(0);
 
   useEffect(() => {
     const held = SceneFog.of(scene).claim(priority);
@@ -139,7 +141,7 @@ export function useMediumFog({
       host.current = null;
       owns.current = false;
       presence.current = 0;
-      strength.current = 0;
+      density.current = 0;
     };
   }, [scene, blended, priority]);
 
@@ -170,20 +172,20 @@ export function useMediumFog({
     const ease = (from: number, to: number) =>
       to >= from ? to : from + (to - from) * k;
     presence.current = ease(presence.current, inside ? inside.amount : 0);
-    strength.current = ease(
-      strength.current,
-      inside ? inside.density * inside.amount : 0,
-    );
-    // Its colour too, entering from no medium; eased from one medium into another.
+    // Its colour and density at once, entering from no medium; eased from one medium into another,
+    // and kept going out of one, which fades by its share alone.
     if (inside) {
+      density.current = fresh
+        ? inside.density
+        : ease(density.current, inside.density);
       if (fresh) color.set(inside.color);
       else color.lerp(target.set(inside.color), k);
     }
 
     const p = presence.current < 1e-3 ? 0 : presence.current;
-    // Out of the medium, left to a lesser claim (the subsurface's) as soon as it has faded.
-    if (p > 0 && strength.current > 0)
-      claim.current.set(color, 0, MEDIUM_FOG_REACH / strength.current);
+    // Out of the medium, left to a lesser claim (a sea's, the subsurface's) as it fades.
+    if (p > 0 && density.current > 0)
+      claim.current.set(color, 0, MEDIUM_FOG_REACH / density.current, p);
     else claim.current.clear();
 
     if (!background) return;

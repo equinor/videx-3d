@@ -1029,6 +1029,14 @@ it is in; NEAR from tiles to depth 8, FINE to depth 11. They load nothing of the
 view that is coarser, until it turns. Short of slots, a map is drawn again the next frame. Until
 a map is drawn (and without a relief store), its readers take the sea's `depth`.
 
+NEAR and FINE are drawn anew once the camera's foot is a fifth of their reach off their middle
+(20 km, 3 km). They hold about the camera, not their middle (`groundLevelHold`): FINE out to
+12 km, easing out from 10 km, NEAR to 80 km from 68 km, all of it covered wherever within that
+fifth the camera is, so a map drawn anew shows nothing. Until 2026-12-28 they held to their own
+sides: as FINE moved, a strip along its edge changed from fine to coarse depths, or back, in one
+frame, and the sea's tint over shallows popped (15 to 66 of some 3,000 fixed points of the sea
+jumped 6/255 or more in that step, 1 in any other; since then 1 to 4).
+
 ### Maps
 
 A `GeoMap` (and a `Minimap`) always draws from a store of the data tiles, with a selection of its

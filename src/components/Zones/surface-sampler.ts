@@ -172,7 +172,14 @@ export function createSurfaceSampler(
       }
     }
 
-    if (floor !== undefined && floor < deepest && y < deepestTop && y > floor) {
+    // Nothing drawn here (`deepest` never set) carries no fill.
+    if (
+      floor !== undefined &&
+      deepest < Infinity &&
+      floor < deepest &&
+      y < deepestTop &&
+      y > floor
+    ) {
       const depth = Math.min(deepestTop - y, y - floor);
       if (inside === null || depth > inside) inside = depth;
     }

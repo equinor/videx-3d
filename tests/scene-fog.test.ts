@@ -44,6 +44,35 @@ describe('SceneFog', () => {
     expect(scene.fog).toBeNull();
   });
 
+  it('fades a claim into the one under it, never clearer than both', () => {
+    const scene = new Scene();
+    const sceneFog = SceneFog.of(scene);
+    const { fog } = sceneFog;
+    const rock = sceneFog.claim(SCENE_FOG_PRIORITY.medium);
+    const water = sceneFog.claim(SCENE_FOG_PRIORITY.water);
+    water.set('#0000ff', 0, 15);
+    // Leaving the rock for the water: its fog, dense from the start, closes in as the rock's goes.
+    let last = Infinity;
+    for (const share of [1, 0.6, 0.3, 0.1, 0.01, 0]) {
+      rock.set('#ff0000', 0, 700, share);
+      expect(rock.shown).toBe(true);
+      expect(fog.far).toBeLessThan(last);
+      last = fog.far;
+    }
+    expect(fog.near).toBe(0);
+    expect(fog.far).toBeCloseTo(15, 9);
+    expect(fog.color.getHexString()).toBe('0000ff');
+    // Without one under it, into clear view.
+    water.clear();
+    rock.set('#ff0000', 0, 700, 0.1);
+    expect(fog.far).toBeCloseTo(7000, 6);
+    expect(fog.color.getHexString()).toBe('ff0000');
+    rock.set('#ff0000', 0, 700, 0);
+    expect(fog.far).toBeGreaterThan(1e19);
+    rock.release();
+    water.release();
+  });
+
   it('leaves a fog the host set on the scene alone', () => {
     const scene = new Scene();
     const hostFog = new Fog(0xffffff, 10, 20);
