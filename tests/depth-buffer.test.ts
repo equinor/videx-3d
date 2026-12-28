@@ -1,6 +1,13 @@
-import { Frustum, Matrix4, PerspectiveCamera, Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
 import {
+  Frustum,
+  Matrix4,
+  PerspectiveCamera,
+  ShaderChunk,
+  Vector3,
+} from 'three';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  applyCentroidLogDepth,
   setFrustumFromMatrix,
   standardNdcZ,
 } from '../src/sdk/utils/depth-buffer';
@@ -36,5 +43,38 @@ describe('depth buffer helpers', () => {
       expect(standardNdcZ(r, reversed)).toBeCloseTo(s, 5);
       expect(standardNdcZ(s, standard)).toBe(s);
     }
+  });
+});
+
+describe('applyCentroidLogDepth', () => {
+  const {
+    logdepthbuf_pars_vertex: vertex,
+    logdepthbuf_pars_fragment: fragment,
+  } = ShaderChunk;
+  afterEach(() => {
+    ShaderChunk.logdepthbuf_pars_vertex = vertex;
+    ShaderChunk.logdepthbuf_pars_fragment = fragment;
+  });
+  const declared = (chunk: string) =>
+    chunk.split('\n').filter(line => line.includes('vFragDepth'));
+
+  it("declares three's log depth centroid in both stages, once however often called", () => {
+    for (let call = 0; call < 2; call++) {
+      expect(applyCentroidLogDepth()).toBe(true);
+      for (const chunk of [
+        ShaderChunk.logdepthbuf_pars_vertex,
+        ShaderChunk.logdepthbuf_pars_fragment,
+      ])
+        expect(declared(chunk).map(line => line.trim())).toEqual([
+          'centroid varying float vFragDepth;',
+        ]);
+    }
+  });
+
+  it('changes neither stage when one is not as expected', () => {
+    ShaderChunk.logdepthbuf_pars_fragment = 'in float vFragDepth;';
+    expect(applyCentroidLogDepth()).toBe(false);
+    expect(ShaderChunk.logdepthbuf_pars_vertex).toBe(vertex);
+    expect(ShaderChunk.logdepthbuf_pars_fragment).toBe('in float vFragDepth;');
   });
 });

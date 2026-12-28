@@ -248,13 +248,37 @@ The first two return `null` without a `Scenery`, so have a fallback.
   appears when they are ready. Show how far it has come with `onProgress`, see
   [Progress](./progress.md).
 - **Use a logarithmic depth buffer** when the scene reaches far:
-  `<Canvas gl={{ logarithmicDepthBuffer: true }}>`.
+  `<Canvas gl={{ logarithmicDepthBuffer: true }}>`. If single pixels of your data then show through the
+  sea or the seabed, see [below](#data-showing-through-the-seabed).
 - **On a slower GPU**, lower `quality` on `<SceneryClouds>` first, then on `<ScenerySea>`.
 - **Without tone mapping**, the sky's colours are exactly those you give. With it, the sun can be
   brighter than white. If a post-processing pass does the tone mapping, set `hdr`.
 - **Hide rather than remove.** Props such as `sky`, `background` and `SceneryClouds`' `enabled` switch
   at once. Adding a component for the first time has to prepare its shaders.
 - An opaque material of yours with `depthWrite: false` is drawn over by the sky. Set `transparent` too.
+
+### Data showing through the seabed
+
+With a logarithmic depth buffer, a few pixels of what lies under the sea or the seabed can show through it, along the
+edges of your objects. You see it most from far away, where a wellbore is only a few pixels wide.
+
+It comes from how three.js works out the depth at the edge of a triangle when the canvas is antialiased, which it is by default in
+React Three Fiber. It happens with any material, not only with those of this library. `applyCentroidLogDepth` corrects it. Call it once
+in the file that starts your app, before any materials are made:
+
+```tsx
+import { createRoot } from 'react-dom/client';
+import { applyCentroidLogDepth } from '@equinor/videx-3d/sdk';
+import { App } from './App';
+
+applyCentroidLogDepth();
+
+createRoot(document.getElementById('root')!).render(<App />);
+```
+
+It changes three.js's own shader code for everything in your app, so the library never does it for you. If you have a shader
+that declares `vFragDepth` itself, check that it still works. The function returns `false`, and changes nothing, if your version
+of three.js is not one it knows how to change.
 
 ## See it
 

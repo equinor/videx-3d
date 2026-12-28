@@ -1,4 +1,10 @@
-import { Camera, Frustum, Matrix4, WebGLCoordinateSystem } from 'three';
+import {
+  Camera,
+  Frustum,
+  Matrix4,
+  ShaderChunk,
+  WebGLCoordinateSystem,
+} from 'three';
 
 // The depth buffer on the CPU side: what code that culls, projects or reads depth itself
 // must allow for, whether the buffer is linear, logarithmic or reversed (see
@@ -66,6 +72,54 @@ export function standardNdcZ(z: number, camera: Camera): number {
  */
 export function logDepthFactor(far: number): number {
   return 2 / Math.log2(far + 1);
+}
+
+// three's chunks that declare the log depth's varying, one per shader stage, and how.
+const LOG_DEPTH_CHUNKS = [
+  'logdepthbuf_pars_vertex',
+  'logdepthbuf_pars_fragment',
+] as const;
+const LOG_DEPTH_VARYING =
+  /(?:\bcentroid\s+)?\bvarying\s+float\s+vFragDepth\s*;/;
+
+/**
+ * Stop objects from showing through what lies in front of them, a pixel here and there along
+ * their edges, when you use a logarithmic depth buffer with MSAA (`antialias`, on by default in
+ * React Three Fiber). It is most visible from far away, where a wellbore under the seabed is only
+ * a few pixels wide.
+ *
+ * three.js works out a logarithmic depth at the middle of the pixel. At an edge the middle can lie
+ * outside the triangle, and the depth comes out too near. This makes three.js use a point inside
+ * the triangle instead (`centroid`).
+ *
+ * ⚠️ It changes three.js's own shader code (`ShaderChunk`), for every material in your app. The
+ * library never does this by itself. Call it once, before you create any materials: a material
+ * that is already made keeps the old code. A shader that declares `vFragDepth` itself, instead of
+ * including three.js's chunks in both its vertex and its fragment shader, no longer links.
+ *
+ * @returns true when it is in place, also when it already was. False when three.js's code is not
+ * as expected (another version, say): nothing is changed then.
+ *
+ * @example
+ * // In the file that starts your app
+ * applyCentroidLogDepth();
+ *
+ * createRoot(document.getElementById('root')!).render(<App />);
+ *
+ * @group Utils
+ */
+export function applyCentroidLogDepth(): boolean {
+  // Both or neither: a varying declared differently in the two stages does not link.
+  if (
+    !LOG_DEPTH_CHUNKS.every(name => LOG_DEPTH_VARYING.test(ShaderChunk[name]))
+  )
+    return false;
+  for (const name of LOG_DEPTH_CHUNKS)
+    ShaderChunk[name] = ShaderChunk[name].replace(
+      LOG_DEPTH_VARYING,
+      'centroid varying float vFragDepth;',
+    );
+  return true;
 }
 
 /**
