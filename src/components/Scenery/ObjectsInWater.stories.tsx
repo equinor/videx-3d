@@ -1,7 +1,7 @@
 import type { CameraControls } from '@react-three/drei';
 import { useThree } from '@react-three/fiber';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useEffect, useMemo } from 'react';
+import { Fragment, useEffect, useMemo } from 'react';
 import {
   BufferAttribute,
   CatmullRomCurve3,
@@ -27,9 +27,9 @@ import { Tanker } from '../../storybook/components/Tanker/Tanker';
 import {
   waterClarityArgType,
   waterClaritySwitchArgType,
-  waterClaritySwitchDecorator,
   waterClaritySwitchOf,
   waterColorArgType,
+  waterTintByArgType,
   type WaterClaritySwitch,
 } from '../../storybook/components/water-optics-controls';
 import { demoFrame } from '../../storybook/data/demo-crs';
@@ -48,7 +48,9 @@ import { GeoRelief } from '../Layers/GeoRelief';
 import { Trajectory } from '../Wellbores/Trajectory/Trajectory';
 import { Wellbore } from '../Wellbores/Wellbore/Wellbore';
 import { World } from '../World/World';
+import type { WaterTintBy } from '../../sdk/weather/water-optics';
 import { Scenery } from './Scenery';
+import { SceneryInWater } from './SceneryInWater';
 import { ScenerySea } from './ScenerySea';
 import { SceneryStage } from './SceneryStage';
 
@@ -240,33 +242,51 @@ const Flowline = () => {
   );
 };
 
-/** What stands, lies and floats in the sea, all in stock three.js materials but the well. */
-const Objects = () => (
-  <>
-    <Poles />
-    <Jacket />
-    <group
-      position={[
-        TEMPLATE[0],
-        shoreHeight(TEMPLATE[0], TEMPLATE[1]),
-        TEMPLATE[1],
-      ]}
-    >
-      <SubseaTemplate />
-    </group>
-    <Flowline />
-    <mesh position={GLASS}>
-      <sphereGeometry args={[14, 48, 32]} />
-      <meshStandardMaterial
-        color="#7fe0ff"
-        transparent
-        opacity={0.45}
-        roughness={0.2}
-      />
-    </mesh>
-    <Tanker position={TANKER} heading={0.12} />
-  </>
-);
+/**
+ * What stands, lies and floats in the sea, all in stock three.js materials but the well: each in a
+ * `SceneryInWater` of its own, or left as three.js draws it.
+ */
+const Objects = ({ inWater }: { inWater: boolean }) => {
+  const In = inWater ? SceneryInWater : Fragment;
+  return (
+    <>
+      <In>
+        <Poles />
+      </In>
+      <In>
+        <Jacket />
+      </In>
+      <In>
+        <group
+          position={[
+            TEMPLATE[0],
+            shoreHeight(TEMPLATE[0], TEMPLATE[1]),
+            TEMPLATE[1],
+          ]}
+        >
+          <SubseaTemplate />
+        </group>
+      </In>
+      <In>
+        <Flowline />
+      </In>
+      <In>
+        <mesh position={GLASS}>
+          <sphereGeometry args={[14, 48, 32]} />
+          <meshStandardMaterial
+            color="#7fe0ff"
+            transparent
+            opacity={0.45}
+            roughness={0.2}
+          />
+        </mesh>
+      </In>
+      <In>
+        <Tanker position={TANKER} heading={0.12} />
+      </In>
+    </>
+  );
+};
 
 type View = 'above' | 'over the surface' | 'under the surface' | 'deep';
 
@@ -290,6 +310,8 @@ const ViewFrom = ({ view }: { view: View }) => {
 };
 
 type ObjectsInWaterArgs = {
+  tintBy: WaterTintBy;
+  inWater: boolean;
   clarity: number;
   claritySwitch: WaterClaritySwitch;
   color: string;
@@ -299,6 +321,8 @@ type ObjectsInWaterArgs = {
 } & ProgressArgs;
 
 const ObjectsInWaterStory = ({
+  tintBy,
+  inWater,
   clarity,
   color,
   view,
@@ -314,10 +338,11 @@ const ObjectsInWaterStory = ({
             level={0}
             depth={SHORE_DEPTH}
             optics={optics}
+            tintBy={tintBy}
             windSpeed={windSpeed}
           />
           <SceneryStage />
-          <Objects />
+          <Objects inWater={inWater} />
         </Scenery>
         <GeoRelief
           layers={LAYERS}
@@ -337,6 +362,25 @@ const ObjectsInWaterStory = ({
   );
 };
 
+/**
+ * A platform, a subsea template, a pipeline, poles with a new colour every 10 m and a well, standing,
+ * lying and floating in the sea. **tintBy** chooses what makes them look as if they are in the water:
+ *
+ * | `tintBy` | Seen from above | With the camera in the water |
+ * | --- | --- | --- |
+ * | `surface` (default) | The sea's surface covers them with one tint, by how deep the seabed is there | The scene's fog hides what is far off |
+ * | `depth` | Each object fades by how deep it lies | Each object fades by how far off it is; the water darkens toward the seabed |
+ *
+ * `surface` is the cheapest, and needs nothing of the objects. It cannot know how deep each part of them lies,
+ * so a pole has the same tint all the way down. With `depth`, look at the poles:
+ * the orange goes first, and their feet disappear.
+ *
+ * Try **view**: *over* and *under* look at the same objects from just above and just below the surface. Lower
+ * **clarity** to see less far. Turn off **inWater** to see what `depth` does to an object left out of a
+ * `SceneryInWater`.
+ *
+ * Read more in [Objects in the water](https://equinor.github.io/videx-3d/docs/documents/water.html#objects-in-the-water).
+ */
 const meta = {
   title: 'Components/Scenery/Objects in water',
   component: ObjectsInWaterStory,
@@ -346,7 +390,6 @@ const meta = {
     GeneratorsProviderDecorator,
     DataProviderDecorator,
     ...sceneryDecorators,
-    waterClaritySwitchDecorator,
   ],
   parameters: {
     scale: 1000,
@@ -359,6 +402,8 @@ const meta = {
   },
   args: {
     ...sceneryProgressArgs,
+    tintBy: 'surface',
+    inWater: true,
     clarity: 300,
     claritySwitch: waterClaritySwitchOf(300),
     color: '#102c3a',
@@ -367,6 +412,13 @@ const meta = {
     pipeline: 'default',
   },
   argTypes: {
+    tintBy: waterTintByArgType('Water'),
+    inWater: {
+      control: { type: 'boolean' },
+      description:
+        'The objects, in stock three.js materials, each in a `SceneryInWater`. Off, they are left as three.js draws them: with `depth` nothing tints them.',
+      table: { category: 'Water' },
+    },
     clarity: waterClarityArgType('Water'),
     claritySwitch: waterClaritySwitchArgType('Water'),
     color: waterColorArgType('Water'),

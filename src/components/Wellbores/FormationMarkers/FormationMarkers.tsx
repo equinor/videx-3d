@@ -19,6 +19,7 @@ import { useAnnotations } from '../../Annotations/annotations-state';
 import { AnnotationProps } from '../../Annotations/types';
 import { Symbols } from '../../Symbol/Symbol';
 import { formationMarkerSymbols } from './formation-markers-defs';
+import { useWaterTint } from '../../../hooks/useWaterTint';
 
 const transform = new Matrix4();
 const origin = new Vector3();
@@ -102,6 +103,7 @@ export const FormationMarkers = forwardRef(
       const m = new TubeMaterial();
       return m;
     }, []);
+    useWaterTint(material);
 
     // Dispose the library-created geometry when it changes or on unmount.
     useEffect(() => {

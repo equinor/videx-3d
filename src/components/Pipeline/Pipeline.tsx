@@ -4,6 +4,7 @@ import { createTubeGeometry, getSplineCurve, Vec2 } from '../../sdk';
 import { drapePolyline } from '../../sdk/geometries/surface-drape';
 import { useSurfaceSampler } from '../Zones/surface-sampler';
 import { UtmAreaContext } from '../UtmArea';
+import { useWaterTint } from '../../hooks/useWaterTint';
 
 /** What a route turned out to be, once laid on the surface. */
 export type PipelineReport = {
@@ -207,6 +208,7 @@ export const Pipeline = ({
           }),
     [material],
   );
+  useWaterTint(owned);
   useEffect(() => {
     if (owned) return () => owned.dispose();
   }, [owned]);

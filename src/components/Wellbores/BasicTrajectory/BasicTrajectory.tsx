@@ -20,6 +20,7 @@ import {
   basicTrajectory,
   BasicTrajectoryGeneratorResponse,
 } from './basic-trajectory-defs';
+import { useWaterTint } from '../../../hooks/useWaterTint';
 
 extend({ ThreeLine: Line });
 /**
@@ -112,6 +113,7 @@ export const BasicTrajectory = ({
         });
     return m;
   }, [customMaterial]);
+  useWaterTint(customMaterial ? null : material);
 
   useEffect(() => {
     onPropsChange(

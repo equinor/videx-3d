@@ -93,6 +93,7 @@ import {
   useSceneryLayerMaterial,
 } from './scenery-layers';
 import { sceneryGroundSides } from './scenery-ground-sides';
+import { showInWater } from './scenery-in-water';
 import {
   SceneryFeatures,
   SceneryRegistry,
@@ -612,9 +613,12 @@ export const Scenery = ({
   const seaOptics = waterOpticsOf(seaOptions?.optics, seaOptions ?? {});
   const seaOpticsColor = seaOptics.color;
   const seaClarity = seaOptics.clarity;
+  // What tints what lies in its water: with none, nothing does.
+  const seaTintBy =
+    hasSea && seaWater ? (seaOptions?.tintBy ?? 'surface') : 'surface';
   // The scene's fog stands for its water while the camera is in it, unless what lies there is
   // tinted by its own depth.
-  const waterFogOn = hasSea && seaWater && seaOptions?.tintBy !== 'depth';
+  const waterFogOn = hasSea && seaWater && seaTintBy !== 'depth';
 
   const environmentOptions = environment === true ? {} : environment || null;
   const hasEnvironment = environmentOptions !== null;
@@ -1611,6 +1615,10 @@ export const Scenery = ({
     const sceneWater = sceneWaterBody(scene);
     return () => sceneWater.release(material);
   }, [scene, material]);
+  // Before the first frame draws them, so what lies in it compiles as it is to be drawn.
+  useLayoutEffect(() => {
+    sceneWaterBody(scene).tintBy = seaTintBy;
+  }, [scene, seaTintBy]);
 
   // Where the camera is under this Scenery (the camera site's, `CAMERA_PROBE_ORDER.scenery`): its
   // height and altitude over the sea; the ground of the relief this sky shades under it, and
@@ -1672,6 +1680,15 @@ export const Scenery = ({
       up: [0, 1, 0] as Vec3,
       optics: { color: seaOpticsColor, clarity: seaClarity },
       contacts: {} as WaterContactUpload,
+      // The cutaway as the sky's shaders have it, for what lies in the water: its own vectors.
+      cutaway: {
+        anchor: material.uniforms.uScenerySeaCutawayAnchor.value as Vector3,
+        heading: material.uniforms.uScenerySeaCutawayHeading.value as Vector3,
+        shape: material.uniforms.uScenerySeaCutawayShape.value as Vector3,
+        waveA: material.uniforms.uScenerySeaCutawayWaveA.value as Vector3,
+        waveB: material.uniforms.uScenerySeaCutawayWaveB.value as Vector3,
+        water: 0,
+      },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- set each frame
     [],
@@ -1722,6 +1739,9 @@ export const Scenery = ({
     sceneWater.depth = material.seaDepth;
     sceneWater.daylight = material.daylight;
     sceneWater.extent = null;
+    sceneWater.section = null;
+    sceneWater.setGlobe(material.globe.uniforms);
+    sceneWater.intensity = material.intensity;
     const optics = frameKept.optics;
     optics.color = seaOpticsColor;
     optics.clarity = seaClarity;
@@ -1730,6 +1750,9 @@ export const Scenery = ({
       sceneWater.setBed(null);
       sceneWater.owner = material;
     }
+    // The scene's water where another sea is drawn too: a `Water`'s is where it has none.
+    sceneWater.held = water !== null && seaWater;
+    sceneWater.tintBy = seaTintBy;
     // Its ground: drawn as it comes in and asked for about the camera as it moves; the sea's
     // seabed where it covers. While the background is not drawn it holds where it was, nothing
     // asked for: a hidden sky costs no relief tiles (an endless `Water` beside it, which takes
@@ -1911,6 +1934,10 @@ export const Scenery = ({
       (material.uniforms.uScenerySeaCutawayGrip.value as Vector2).x = 0;
     }
 
+    const cut = frameKept.cutaway;
+    cut.water = (material.uniforms.uScenerySeaCutawayCuts.value as Vector2).x;
+    sceneWater.setCutaway(cut.shape.y > 0 ? cut : null);
+
     // In the sea's water the scene's fog stands for it: all of it at the clarity, in the water's
     // own light at the camera's depth, as seen the way it looks. In a cutaway the water starts at
     // its wall, as far off as it cuts of it, and what lies open under the seabed has none before
@@ -1971,6 +1998,12 @@ export const Scenery = ({
       );
       for (const [group, side] of sides) group.visible = groundShown[side];
     }
+    // What lies in the water (SceneryInWater), where the background's sea lies over it.
+    showInWater(
+      scene,
+      drawn && ready && cameraWet && !material.seaBuried ? material : null,
+      camera.position,
+    );
     // The sea's waves, while a layer that reads them can show: the sky's sea surface (from the
     // air, with water) or its water, and with them a stage's surface, which shows only where
     // those do. Over a dry sea nothing reads them: the sky's sea layer is its seabed alone, and

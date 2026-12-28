@@ -28,8 +28,13 @@ import {
   waterColorArgType,
   waterOpticsArgsOf,
   waterOpticsFromArgs,
+  waterClaritySwitchArgType,
+  waterClaritySwitchDecorator,
+  waterTintByArgType,
+  type WaterClaritySwitch,
 } from '../../storybook/components/water-optics-controls';
 import { orderArgs } from '../../storybook/components/order-controls';
+import type { WaterTintBy } from '../../sdk/weather/water-optics';
 
 const surfaceOptions = storyArgs.surfaceOptions as Record<string, string>;
 
@@ -221,6 +226,9 @@ type ExampleProps = {
   opticsColor: string;
   /** and how far one sees through it, metres */
   opticsClarity: number;
+  opticsClaritySwitch: WaterClaritySwitch;
+  /** what tints what lies in it */
+  tintBy: WaterTintBy;
   reflectionIntensity: number;
   foamAmount: number;
   foamColor: string;
@@ -457,6 +465,7 @@ const WaterDemo = (props: ExampleProps) => {
         steepness={props.steepness}
         displacement={props.displacement}
         optics={optics}
+        tintBy={props.tintBy}
         reflectionIntensity={props.reflectionIntensity}
         foamAmount={props.foamAmount}
         foamColor={props.foamColor}
@@ -547,6 +556,8 @@ const meta = {
     },
     opticsColor: waterColorArgType('Surface'),
     opticsClarity: waterClarityArgType('Surface'),
+    opticsClaritySwitch: waterClaritySwitchArgType('Surface'),
+    tintBy: waterTintByArgType('Surface'),
     reflectionIntensity: {
       ...range(0, 2, 0.05),
       table: { category: 'Surface' },
@@ -617,7 +628,11 @@ const meta = {
         'The studio HDR as `scene.environment`: the sea reflects it in place of its gradient.',
     },
   },
-  decorators: [Canvas3dDecorator, DataProviderDecorator],
+  decorators: [
+    Canvas3dDecorator,
+    DataProviderDecorator,
+    waterClaritySwitchDecorator,
+  ],
   parameters: {
     autoClear: true,
     scale: 1000,
@@ -660,6 +675,8 @@ const commonArgs = orderArgs(
     displacement: false,
     opticsColor: waterOpticsArgsOf('realistic').color,
     opticsClarity: waterOpticsArgsOf('realistic').clarity,
+    opticsClaritySwitch: 'realistic' as WaterClaritySwitch,
+    tintBy: 'surface' as WaterTintBy,
     reflectionIntensity: 1,
     foamAmount: 0.5,
     foamColor: '#ffffff',

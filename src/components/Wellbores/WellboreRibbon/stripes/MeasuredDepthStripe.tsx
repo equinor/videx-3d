@@ -12,6 +12,7 @@ import { GlyphsContext } from '../../../../contexts/GlyphsContext';
 import { WellboreRibbonContext } from '../WellboreRibbonContext';
 import fragmentShader from '../shaders/measured-depth.glsl';
 import vertexShader from '../shaders/vertex.glsl';
+import { useWaterTintRef } from '../../../../hooks/useWaterTint';
 
 /**
  * MeasuredDepthStripe props
@@ -95,11 +96,13 @@ export const MeasuredDepthStripe = ({
     }
   }, [ribbonContext, uniforms]);
 
+  const tint = useWaterTintRef();
   if (!ribbonContext || !glyphContext) return null;
 
   return (
     <mesh frustumCulled={false} geometry={ribbonContext.geometry}>
       <shaderMaterial
+        ref={tint}
         defines={{
           GLYPHS_LENGTH: glyphContext.glyphsCount,
         }}

@@ -34,6 +34,9 @@ import {
   waterColorArgType,
   waterOpticsArgsOf,
   waterOpticsFromArgs,
+  waterClaritySwitchArgType,
+  waterTintByArgType,
+  type WaterClaritySwitch,
 } from '../../storybook/components/water-optics-controls';
 import { demoFrame } from '../../storybook/data/demo-crs';
 import {
@@ -56,6 +59,7 @@ import { ScenerySubsurface } from './ScenerySubsurface';
 import { BackgroundGradient } from './BackgroundGradient';
 import { sceneryDefaults } from './scenery-model';
 import type { SceneryStageBounds } from './scenery-stage';
+import type { WaterTintBy } from '../../sdk/weather/water-optics';
 
 // The field's water depth: the sea's seabed.
 const DEPTH = storyArgs.waterDepth;
@@ -131,6 +135,8 @@ type StageArgs = {
   fieldOpacity: number;
   opticsColor: string;
   opticsClarity: number;
+  opticsClaritySwitch: WaterClaritySwitch;
+  tintBy: WaterTintBy;
   windSpeed: number;
   generatedSeabed: boolean;
 } & ProgressArgs;
@@ -141,6 +147,7 @@ const StageStory = ({
   fieldOpacity,
   opticsColor,
   opticsClarity,
+  tintBy,
   windSpeed,
   generatedSeabed,
 }: StageArgs) => (
@@ -151,6 +158,7 @@ const StageStory = ({
         depth={DEPTH}
         water={water}
         optics={waterOpticsFromArgs(opticsColor, opticsClarity)}
+        tintBy={tintBy}
         windSpeed={windSpeed}
       />
       <SceneryStage boundary={FIELD_BOUNDS} />
@@ -174,6 +182,8 @@ const StageStory = ({
 type BasicSeaArgs = {
   opticsColor: string;
   opticsClarity: number;
+  opticsClaritySwitch: WaterClaritySwitch;
+  tintBy: WaterTintBy;
   windSpeed: number;
   sunAzimuth: number;
   sunElevation: number;
@@ -182,6 +192,7 @@ type BasicSeaArgs = {
 const BasicSeaStory = ({
   opticsColor,
   opticsClarity,
+  tintBy,
   windSpeed,
   sunAzimuth,
   sunElevation,
@@ -196,6 +207,7 @@ const BasicSeaStory = ({
         depth={DEPTH}
         quality="basic"
         optics={waterOpticsFromArgs(opticsColor, opticsClarity)}
+        tintBy={tintBy}
         windSpeed={windSpeed}
       />
     </Scenery>
@@ -394,6 +406,8 @@ export const Stage: StoryObj<StageArgs> = {
     // Clear, to see the seabed and the wellbores under the sea.
     opticsColor: waterOpticsArgsOf('clear').color,
     opticsClarity: waterOpticsArgsOf('clear').clarity,
+    opticsClaritySwitch: 'clear',
+    tintBy: 'surface',
     windSpeed: DEFAULT_WATER_WIND_SPEED,
     generatedSeabed: true,
   },
@@ -405,6 +419,8 @@ export const Stage: StoryObj<StageArgs> = {
     ),
     opticsColor: waterColorArgType('Sea'),
     opticsClarity: waterClarityArgType('Sea'),
+    opticsClaritySwitch: waterClaritySwitchArgType('Sea'),
+    tintBy: waterTintByArgType('Sea'),
     windSpeed: range(
       0,
       25,
@@ -455,6 +471,8 @@ export const BasicSea: StoryObj<BasicSeaArgs> = {
     ...sceneryProgressArgs,
     opticsColor: waterOpticsArgsOf('realistic').color,
     opticsClarity: waterOpticsArgsOf('realistic').clarity,
+    opticsClaritySwitch: 'realistic',
+    tintBy: 'surface',
     windSpeed: DEFAULT_WATER_WIND_SPEED,
     sunAzimuth: 180,
     sunElevation: 40,
@@ -463,6 +481,8 @@ export const BasicSea: StoryObj<BasicSeaArgs> = {
     ...sceneryHiddenArgTypes(sceneryProgressArgs),
     opticsColor: waterColorArgType('Sea'),
     opticsClarity: waterClarityArgType('Sea'),
+    opticsClaritySwitch: waterClaritySwitchArgType('Sea'),
+    tintBy: waterTintByArgType('Sea'),
     windSpeed: range(
       0,
       25,

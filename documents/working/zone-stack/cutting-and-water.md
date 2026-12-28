@@ -616,11 +616,19 @@ See [../water.md](../water.md).
 fog, while keeping everything built: the sea itself, the cut that leaves room for it, the
 bed's tint materials. Turning it back on shows it at once. It is for a sky that owns the water
 over the column (`SceneryStage`'s `onStage` `water`; see [../scenery.md](../scenery.md)), so
-the two seas hand over without a stutter. While hidden, the sea bed's cap is seen through the
-water the scene's sea draws (a `Scenery`'s, a `Water`), as that sea's own seabed is
-(`waterTintShown` 2): the stack copies that water into the one `WaterBody` its materials are
-bound to each frame, so the hand-over rebuilds nothing. With no sea drawing water, the cap is
-dry (`waterTintShown` 0).
+the two seas hand over without a stutter. While hidden, the zones take the water the scene's sea
+draws (a `Scenery`'s, a `Water`) and its `tintBy`: the stack copies it into the one `WaterBody` its
+materials are bound to each frame, so the hand-over rebuilds nothing unless the two seas are tinted in
+different ways. Give both the same `tintBy`.
+
+### What tints what lies in it
+
+The sea's `tintBy`, as every sea's: see [How objects look in the water](../water-objects.md). With
+`'depth'` the zones tint themselves (`applyWaterTint`, `ZoneMaterialParameters.water`), by the sea's
+outline, so nothing beside the block's water is tinted; the walls draw their inner faces only, and
+`interiorFog` leaves the water alone. A section that takes the sea is the water's own
+(`WaterBody.section`), followed by all that lies in it. ⚠️ A fence that does is known to the zones only
+(`waterFence`): a host's own object past it is tinted as if the water stood there.
 
 ---
 
@@ -646,7 +654,7 @@ the fog to switch on before the cut visually reaches you).
 `ZoneStackInteriorFog` options: `water`, `rock`, `rockColor`, `visibility` (default 400),
 `background` (default true), `transition` (default 5 m), `settle` (default 0.12 s).
 
-In the water, the fog's colour is the water's as its walls draw it from inside looking level,
+In the water the fog is drawn where the sea's `tintBy` is `'surface'` only. Its colour is the water's as its walls draw it from inside looking level,
 lit by the daylight left at the camera's depth (`waterDeepColor`, the twin of
 `water-body.glsl`'s `waterBodyDeep`), and its density closes in at the water's clarity: the
 far walls and the background melt into it rather than standing out as a band.

@@ -24,6 +24,7 @@ import {
 } from './perimeter-defs';
 import fragmentShader from './shaders/fragment.glsl';
 import vertexShader from './shaders/vertex.glsl';
+import { useWaterTint } from '../../../hooks/useWaterTint';
 
 /**
  * Perimeter props
@@ -148,6 +149,7 @@ export const Perimeter = ({
         );
     return m;
   }, [customMaterial]);
+  useWaterTint(customMaterial ? null : material);
 
   useEffect(() => {
     matProps.current.color = color;

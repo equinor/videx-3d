@@ -47,6 +47,7 @@ import {
 import { WaterMaterial } from './water-material';
 import { createWaterSampler, WaterSamplerContext } from './water-sampler';
 import { WaterVolumeMaterial } from './water-volume-material';
+import { WaterBackdrop } from './WaterBackdrop';
 import { WaterFog } from './WaterFog';
 
 /**
@@ -629,9 +630,16 @@ export const Water = forwardRef(
           renderOrder={(renderOrder ?? 0) + 2}
           layers={layers}
         />
-        {tintBy !== 'depth' && material instanceof WaterMaterial && (
-          <WaterFog surface={material} />
+        {material instanceof WaterMaterial && (
+          <WaterFog surface={material} fog={tintBy !== 'depth'} />
         )}
+        {tintBy === 'depth' &&
+          material instanceof WaterMaterial &&
+          surfaceVisible &&
+          opacity >= 1 &&
+          !(bedGeometry && bedVisible) && (
+            <WaterBackdrop geometry={geometry} surface={material} />
+          )}
         <WaterSamplerContext.Provider value={sampler}>
           <WaterContactContext.Provider value={contactRegistry}>
             {children}

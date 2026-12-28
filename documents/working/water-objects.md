@@ -1,139 +1,121 @@
 # How objects look in the water
 
-An open problem, handed over on 2026-12-28 for a fresh start. It holds what is wanted, how the code
-works today and what was measured of it. It proposes no solution. The code is as it was: nothing of
-this has been changed yet.
+Two ways to tint what lies in a sea, and the host chooses with one prop, `tintBy`, on every sea: `ScenerySea`,
+`Water` and a `ZoneStack`'s `sea`. Built 2026-12-28. For how to use it, see
+[Water](../water.md#objects-in-the-water); this page is about how it works.
 
-## The problem
+- **`'surface'`** (default): the sea's surface tints what is under it, and from in the water the scene's fog does. No
+  object's shader holds anything about water, the library's own included.
+- **`'depth'`**: what lies in the water tints itself, by its own depth, through one shared patch. No fog, and the
+  surface only reflects.
 
-Objects standing in the sea do not look plausible when seen from above the surface. At a `clarity` of
-40 m, a pole reaching from just under the surface down to the seabed can be followed all the way down,
-as a gradient toward a darker blue, as if the water were a thin film over it. Its bottom should be
-gone. Seen from in the water, objects that fade look plausible; those that do not fade do not.
-
-## What is wanted
+## What was wanted
 
 From the owner:
 
-- **Two options, and the host app chooses.** Both have their limits, and both should look plausible.
-  Not absolute realism: good enough.
-  - **Surface:** the water's surface makes the look from above. Nothing else has to be done to an
-    object, but the surface cannot know how deep each one lies.
-  - **Objects:** each object is tinted by its own depth. Its material has to support it.
-- **In surface mode nothing is tinted from any other source.** From above there is only the tint and
-  the transparency of the water's surface; from in the water, only the fog. No material does anything
-  about the water in its own shader, the library's own included: not the relief and its seabed, not
-  the zones, nor any other.
-- **In object mode, objects are not visible beyond the distance `clarity` is set to.**
-- **The Fresnel effect of the surface affects how visible the objects below it are,** whatever their
-  depth.
-- **In the water, the two modes fade objects differently:**
-  - **Surface:** the scene's fog (`scene.fog`), a single tint, on everything whose material supports it.
-  - **Objects:** no scene fog. The water shading patched into the object's material does it.
-- **Objects take on a more greenish tint than they do now,** from how the water's optics work.
-- **Within a mode, all objects are treated the same:** no object tinted beside one that is not.
-- **The views from above and from in the water agree.**
-- **It holds for any `clarity`.** It is a slider: the presets are only two values on it, and nothing
-  should be tuned to one of them.
-- **Performance goes before realism,** on a mid-range laptop.
-- **It is a library.** Host apps add objects of their own to the scene. Having to patch every material
-  is not very user friendly, so there should be helpers where they are needed.
+- Both plausible, not realistic: nothing glued on top of the water, nothing out of place beside the rest.
+- Surface mode as fast as it can be: no extra pass, no water in any object's shader.
+- A change of mode compiles the shaders again. Neither mode's code is in the other's programs.
+- In depth mode the water is still lighter near the surface and darker toward the seabed.
+- Nothing seen past the `clarity`, and all of it holds for any `clarity`: it is a slider. The two named values
+  (*realistic* 15 m, *clear* 750 m) are the stories' only. `WATER_OPTICS_PRESETS` is gone.
+- Every place that draws a sea keeps to the same rules.
 
-## How it works today
+## What both share
 
-### From above
+- **The optics** (`water-optics.ts`): the extinction of green leaves 5 % of the light at the `clarity`, red goes 3 times
+  and blue 1.35 times as fast (`WATER_EXTINCTION_SHARES`), and the last 5 % is eased away, so nothing is left at the
+  `clarity`. One formula at every clarity. Until 2026-12-28 pure water's absorption shared it out: 73 % of the
+  blue was left at the clarity, so an object could be followed however deep it went.
+- **The light down in the water** (`waterLightFallOf`): lightest under the surface, evenly darker down to the seabed,
+  whatever the clarity.
+- **The scene's water** (`sceneWaterBody`): one `WaterBody` per scene, written by the sea drawn in it. A `Scenery`'s sea
+  holds it (`held`) where there are several.
+- **The rules** are in `water-fog.glsl`; `water-body.glsl` (a `Water`, a `ZoneStack`, the patch) and
+  `scenery-sea.glsl` (a `Scenery`'s own draws) read them.
 
-- **The surface carries the water in front of everything under it** (`scenerySeaWaterUnder` in
-  `scenery-sea.glsl`; `waterBodySurfaceWater` in `water-body.glsl` for a `Water` and a `ZoneStack`). It
-  takes the water down to the *seabed* there, whatever lies in between.
-- **The view is bent as it enters** (`waterFacing`, `waterPathDown` in `water-fog.glsl`), which makes the
-  way through the water shorter than the straight line to what is drawn. Nothing is drawn bent.
-- **A pass of its own shifts the colour** (`STAGE_SURFACE_TINT` in `stage-fragment.glsl`,
-  `scenerySeaTintUnder`). The surface has one alpha, which cannot fade red, green and blue apart. It
-  multiplies what is drawn, before the surface is blended over it.
-- **An object with `applyWaterFog` is only dimmed** by the daylight left at its depth. `waterBodyFog`
-  stops there when the camera is not in the water.
-- **Without a `SceneryStage` there is no surface in front of the objects.** The sea is then part of the
-  background, drawn behind everything.
+## Surface mode
 
-### From in the water
+- **From above**, one opacity for the surface and for a block's walls (`waterOverBed`): by the water down to the
+  *seabed* there, whatever lies in between, and never under `WATER_SURFACE_VEIL` (0.5), so no bare seabed shows at the
+  waterline.
+- **From in the water**, the scene's shared fog (`SceneFog`) in the water's colour, ending at the `clarity`. The
+  `Scenery`, a `Water` (`WaterFog`) and a `ZoneStack` each claim it while the camera is in their water. A claim takes a
+  `share` and fades into the one beneath it, so the seabed's threshold is crossed smoothly.
+- **With a cutaway open** the fog is off, as it would hide what the cut shows, and the sea's own parts are fogged
+  one by one (`sceneryWallFogged`).
 
-- **There is no surface in the way.** What fades does so in its own material, by its distance through
-  the water (`waterBodyFog`, `scenerySeaFog`).
-- **These fade by themselves:** the seabed, the zones, a `Water`'s bed and the geographic layers.
-- **These do not:** `Trajectory`, `Casings`, the completion tools, `SurfaceMaterial` and three.js's own
-  materials, unless given `applyWaterFog`.
-- **`Scenery` sets no `scene.fog` for its water.** It uses the scene's shared fog (`SceneFog`) for the
-  subsurface only. A `ZoneStack` can fog its own water with it (`interiorFog`, `useMediumFog`), which
-  reaches every material that takes three.js's fog.
-- **The shared fog is already installed whenever there is a sea,** unless the subsurface's `fog` is
-  `false` or the host has set a fog of its own. In the water `Scenery` clears its claim, which puts the
-  fog's distances out of reach. The materials are compiled with it by then: giving it a colour and
-  distances there only sets uniforms.
+## Depth mode
 
-### Around the surface
+- **The patch** is `applyWaterTint(material, body)`. It adds `waterBodyTint` to the program only while the body's
+  `tintBy` is `'depth'`; otherwise the program and its cache key are the material's own. The body knows its materials
+  (weakly) and has them compiled again as the mode changes. The define `WATER_TINT_DEPTH` on the material makes the OIT
+  variants follow.
+- **What it does** (`waterBodyTintOver`): dims the colour by the daylight left at its depth, then fades it toward the
+  water's colour along the part of the view that runs in the water. The same from above, through a wall and from in
+  the water, so the views on either side of the surface agree.
+- **Who has it:** the library's materials through `useWaterTint` (all but the perforations, which glow and lie deep in
+  the rock). The seabeds, the relief and the geographic layers do the same in their own shaders. A host's objects by
+  `SceneryInWater` / `addInWater`.
+- **The part of the view in the water** is the length between the surface and the seabed, over the water's extent, less
+  what a cutaway or a section takes (`waterBodyPath`). What lies below the seabed is tinted by the water over
+  the seabed only.
+- **A water that does not fill its box** (a polygon's, a turned box's) hands its outline over as a map of the distance
+  to its edge (`footprintDistances`, 256², made once a geometry and only in this mode). Eight even steps along the view,
+  the distance taken as changing evenly between them, give a smooth share of the line. Before, by the
+  box alone, a `ZoneStack`'s walls had a triangle of water on them.
+- **The surface only reflects,** so something has to be behind what lies in the water: the seabed, the far walls of a
+  block (its near walls are not drawn), or for a sea with neither, `WaterBackdrop`.
+- **A zone** says itself where water stands over it (`WATER_BODY_STANDS`): not over a cap's underside, nor past a
+  fence that takes the water.
 
-- **The scene is relit as the camera crosses it.** In the water, `Scenery` swaps the environment map and
-  the light probe for ones filmed in the water, and dims them by the camera's depth
-  (`sceneryWaterDimming`). From above, everything is lit by the light in the air, submerged or not. In
-  the demo's daylight, a surface facing any way gets about 39 % of the red, 52 % of the green and 54 %
-  of the blue in the water that it gets in the air (worked out from the probes and the sun).
-- **The water's own colour is brighter looking level or up than looking down** (`waterGlow`: 1 straight
-  down, 3 level, 9 straight up).
+## Objects outside the stage
 
-## What `clarity` does
+A `Scenery`'s sea without a `SceneryStage`, or past it, is a background: nothing can be behind it. An object
+under it would show on top of the water in either mode, so a `Scenery` hides what is in a `SceneryInWater` while it
+lies wholly under the sea, or past the horizon, where no stage draws the sea in front of it (`inWaterShows`).
 
-`waterExtinctionOf` (`water-optics.ts`) sets the *mean* extinction of red, green and blue to
-ln 20 / `clarity`, and shares it out by pure water's absorption (`PURE_WATER_ABSORPTION`: 0.35, 0.06 and
-0.015 per metre). Red takes most of it. The share of each colour left:
+## Limits
 
-| `clarity` | After `clarity` metres: red / green / blue | After 75 m: red / green / blue |
+- Surface mode: with a cutaway open and the camera at water level, a host's objects in the water beyond the cut have
+  no fog.
+- Depth mode: a **fence** that takes a `ZoneStack`'s sea is followed by the zones only. A host's object past the fence
+  is tinted as if the water were there. A section plane is followed by all.
+- Depth mode: an outline is followed to about a fifth of a percent of its size. A narrow strip of water, or of land
+  between two waters, can be stepped over by a long view.
+- Objects are slightly brighter in the OIT pipeline than in the default one, in both modes: it blends in linear light.
+- Nothing is refracted: things are seen where they lie.
+
+## Measured
+
+**The fade, in depth mode** (2026-12-28, the camera and a test ball both 25 m down): the ball's colour against the water's
+beside it, the largest difference of a channel out of 255. The same at a `clarity` of 40 and of 100 m:
+
+| Distance, share of the `clarity` | 0.1 | 0.25 | 0.5 | 0.75 | 1 |
+| --- | --- | --- | --- | --- | --- |
+| Difference | 73 | 17–20 | 6 | 2 | 0 |
+
+From just over and just under the surface, at a `clarity` of 40 m, a ball 20 m down is (18, 66, 62) and (17, 66, 61). Nearer the
+surface they differ by what the surface reflects.
+
+**Frame times** (2026-12-28, development laptop, 1629 × 1264, "Objects in water", `clarity` 40 m, three rounds taken in turn,
+median GPU ms):
+
+| View | `'surface'` | `'depth'` |
 | --- | --- | --- |
-| 15 m | 0 / 18 / 40 % | 0 / 0 / 1 % |
-| 40 m | 0 / 28 / 73 % | 0 / 9 / 55 % |
-| 100 m | 0 / 28 / 73 % | 0 / 39 / 79 % |
+| From above | 5.1 | 5.4 |
+| Just over the surface | 4.7 | 5.1 |
+| Just under the surface | 4.6 | 4.9 |
+| Deep in the water | 3.7 | 4.9 |
 
-From about 21 m and up, the three keep the same proportions, so the middle column no longer changes.
-
-## What the code is tuned for
-
-Decided earlier, for reasons that still hold. See [Water](./water.md) and [Scenery](./scenery.md):
-
-- **Shallow coasts:** the seabed takes the water's colour shift, so sand in a few metres of water turns
-  green-teal. This is why red goes so much faster than blue.
-- **No bare seabed at the waterline:** the water's own colour covers at least half of what lies under
-  it, however shallow (`SCENERY_SEA_VEIL`, 0.5).
-- **A wet seabed is darker** (`SCENERY_SEA_WET`, 0.7).
-- **The stage, the relief and the background meet without a seam.** All three draw the same sea, so a
-  change to one has to be made to all of them.
-- **Far off, the sea is too deep to see through** from any height (`waterFlatness`).
-- **Three seas share the model:** the `Scenery`'s, `Water` and `ZoneStack`.
-- **It works in the plain R3F render loop,** without reading the scene's depth, and with
-  `OITRenderPass`. In the plain loop each layer is tone mapped and blended in the canvas's own colours,
-  not in linear light.
-
-## Related
-
-- **Short dashed lines on the sea far off** still show in places, only where the colour shift's pass
-  draws. See [Scenery](./scenery.md), "Mostly fixed (2026-12-28), some left".
-
-## Frame times today
-
-GPU medians, two rounds, at 1629 × 1264 on the development laptop, with a `SceneryStage`, a `clarity` of
-40 m and everything loaded:
-
-| View | Surface | Colour shift's pass | Seabed |
-| --- | --- | --- | --- |
-| Close over a flat seabed | 3.3 ms | 0.4 ms | 1.0 ms |
-| Along a coast | 2.0 ms | 0.4 ms | 0.8 ms |
-| From 400 km up | 2.7 ms | 0.6 ms | 1.6 ms |
+The rounds differ by up to 1.9 ms in one view, as the GPU's clock moves: only the deep view's difference is clear of it.
+The main thread's time is the same within that noise.
 
 ## Seeing it
 
-- **Story:** `SDK/Own meshes in a Scenery`, "In The Water": two rows of poles in 60 m of water, with
-  `applyWaterFog` on or off and a `clarity` slider. It has no `SceneryStage`: add one to see the surface
-  in front of the poles.
-- **From above:** camera at `[60, 60, 120]`, looking at `[60, -20, 0]`.
-- **Just over and just under the surface:** camera at `[37, 3, -47]` and `[37, -3, -47]`, looking at
-  `[37, -20, -7]`. A low wind keeps the waves and the glitter from hiding the difference.
-- **Tests:** `tests/water-optics.test.ts` and `tests/apply-water-fog.test.ts`.
+- **Both modes:** `Components/Scenery/Objects in water`, with `tintBy`, a `clarity` slider, the container on or off, and
+  views from above, just over, just under and deep.
+- **A material of a host's own:** `SDK/Own meshes in a Scenery`, "In The Water", by each helper or by none.
+- **Water with an outline:** `Components/Water/Water` "Polygon" and `Components/Zones/ZoneStack` "Sea", with `tintBy`.
+- **Tests:** `tests/water-optics.test.ts`, `tests/apply-water-tint.test.ts`, `tests/scenery-in-water.test.ts` and, for the
+  outline, `tests/water-polygon-coverage.test.ts`.

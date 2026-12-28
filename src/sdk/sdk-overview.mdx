@@ -51,7 +51,7 @@ for how the pieces fit together.
 A `Scenery` is the sky, sea and ground around your data: see [Scenery](https://equinor.github.io/videx-3d/docs/documents/scenery.html).
 
 - `applyGlobe`: makes a material follow the Earth's curve ([story](?path=/story/sdk-own-meshes-in-a-scenery--long-route))
-- `applyWaterFog`, `sceneWaterBody`: make a material fade in the sea ([story](?path=/story/sdk-own-meshes-in-a-scenery--in-the-water))
+- `applyWaterTint`, `sceneWaterBody`: make a material tint itself by its depth in the sea, where the sea's `tintBy` is `'depth'` ([story](?path=/story/sdk-own-meshes-in-a-scenery--in-the-water))
 - `geoFrameMatrix`, `globeUprightMatrix`, `setObjectMatrix`: stand an object on the Earth, far from the field ([story](?path=/story/sdk-own-meshes-in-a-scenery--far-away))
 - `rayGroundDistance`: how far along a ray the ground lies
 - `applyCentroidLogDepth`: stops pixels of your data from showing through the seabed, with a logarithmic depth buffer ([when to use it](https://equinor.github.io/videx-3d/docs/documents/scenery.html#data-showing-through-the-seabed))
@@ -112,7 +112,7 @@ and [Water](https://equinor.github.io/videx-3d/docs/documents/water.html).
 - `weatherPreset`, `cloudLayerPreset`: a weather, or one layer of clouds, by name: `'broken'`, `'cumulus'`
 - `WeatherClock`: the time that moves the clouds and the waves: run it, pause it or set it
 - `solarPosition`: where the sun stands at a date and place
-- `WATER_OPTICS_PRESETS`: the colour and clarity of the North Sea, and of clear water
+- `DEFAULT_WATER_OPTICS`, `waterOpticsOf`: the colour and clarity of a sea that is given none, the North Sea's
 
 ## Keep the main thread free
 

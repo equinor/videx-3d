@@ -161,11 +161,7 @@ void main() {
   if(fromAbove) {
     if(!hidden) {
       #ifdef WATER_TINT_DEPTH
-      // From in the water, through the water between. Dry, the water's extinction is 0.
-      if(altitude <= 0.0) {
-        float path = scenerySeaCutawayPath(scenerySeaPathBelowSurface(cameraPosition, world), scenerySeaCutawayWall(cameraPosition, dir), scenerySeaCutawayWater(cutaway));
-        color = scenerySeaFog(color, path, scenerySeaLightAlong(-altitude, bedDepth, path), dir);
-      }
+      color = scenerySeaTinted(color, world, -bedDepth);
       #endif
         #ifndef STAGE_SEE_THROUGH
           // Bitten through: the subsurface, as the background draws it through the gap.

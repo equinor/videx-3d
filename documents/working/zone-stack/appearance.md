@@ -278,12 +278,30 @@ The corresponding numbers are on
 
 ## Water tint
 
-`ZoneWaterTint` on `ZoneStackSea` tints whatever lies **under** the sea, as if seen
-through the water column — the zone's answer to the `Water` component's
-`bedWaterTint`.
+What lies in the sea is tinted by the sea's one rule, `tintBy`: see
+[How objects look in the water](../water-objects.md). The zones have no tint of their own (`bedTint` and
+`bedTintDepth`, until 2026-11, are deprecated and do nothing). `ZoneWaterTint` on `ZoneStackSea` keeps
+the wet band at the shore:
 
 | Field | Default | Meaning |
 |-------|---------|---------|
+| `wetBand` | 0 (off) | depth of the darker wet band just below the waterline |
+| `wetStrength` | 0.4 | how much `wetBand` darkens the ground |
+
+Its depth is read from the **bed's own grid** (`ZONE_BATHYMETRY`: the column's bed
+channel, handed back by the `stackSea` generator and packed by
+`buildChannelDepthMap`) rather than from each fragment's height, so the band
+follows the bathymetry rather than the tessellation; where that grid is unmapped it
+falls back to the fragment's own depth. Being the channel the column is built on, it
+is the relief (plus the column's margin) on a column built on one. Applied to the cap of
+the **shallowest** layer only.
+
+> ⚠️⚠️ The depth varying uses **object** space (`waterTintParams.x − transformed.y`),
+> **not** `vWorldPosition.y` — the stack may carry a vertical exaggeration, which
+> would rescale a world-space depth away from metres. Zone meshes carry no Y
+> translation, so object Y *is* the stack's metre frame.
+
+-------|---------|---------|
 | `bedTint` | follows `waterOpacity` | strength deep down, 0..1 |
 | `bedTintDepth` | `DEFAULT_BED_TINT_DEPTH` = 80 m | depth at which the tint reaches ~86% of `bedTint` |
 | `wetBand` | 0 (off) | depth of the darker wet band just below the waterline |

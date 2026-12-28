@@ -17,6 +17,7 @@ import {
   type SurfaceContours,
 } from './surface-contours';
 import { SurfaceMaterial } from './SurfaceMaterial';
+import { useWaterTint } from '../../hooks/useWaterTint';
 
 /** Appearance options for {@link useSurfaceMaterial}. */
 export type SurfaceMaterialOptions = {
@@ -159,6 +160,7 @@ export function useSurfaceMaterial(
       depthWrite: false,
     });
   }, []);
+  useWaterTint(material);
 
   // By value, so contours written inline set nothing again.
   const linesKey = JSON.stringify(

@@ -236,7 +236,7 @@ export {
 
 export * from './materials/apply-globe';
 export {
-  applyWaterFog,
+  applyWaterTint,
   sceneWaterBody,
   type WaterBody,
 } from './materials/water-body';

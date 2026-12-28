@@ -99,8 +99,6 @@ export function useStackSea(
       fence,
       bathymetry: bathymetry ?? undefined,
     });
-    // Its water is the stack's own (`ZoneStackContextValue.waterBody`), not the scene's.
-    surface.sharesSceneWater = false;
     return {
       surface,
       // A zone's interval wall measures its vertical coordinate in metres, so

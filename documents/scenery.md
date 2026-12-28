@@ -102,7 +102,7 @@ data on the dark side can still be read.
 
 ```tsx
 <Scenery>
-  <ScenerySea level={0} depth={100} windSpeed={10} optics="clear" />
+  <ScenerySea level={0} depth={100} windSpeed={10} optics={{ clarity: 300 }} />
 </Scenery>
 ```
 
@@ -113,7 +113,8 @@ data on the dark side can still be read.
 The waves and the look of the water use the same props as `<Water>`: `windSpeed`, `optics`, `quality`
 and the rest. They are described in [Water](./water.md), and inside a [`<Weather>`](./weather.md) the
 wind and the swell come from there. Floating objects placed inside the `Scenery` ride the waves, see
-[Floating objects](./water.md#floating-objects).
+[Floating objects](./water.md#floating-objects), and `tintBy` chooses how what lies in it is tinted, see
+[Objects in the water](./water.md#objects-in-the-water).
 
 The seabed is drawn by a [`<GeoRelief>`](./relief.md). Without elevation data, `<GeoRelief />` alone
 gives a flat seabed at the sea's `depth`.
@@ -237,7 +238,7 @@ see [Georeferencing](./georeferencing.md).
 - `useScenery()` gives the direction and colour of the sun and the moon, and how much daylight there
   is, so your own effects can follow them.
 - `useScenerySea()` gives the sea's level and depth.
-- `applyWaterFog` makes your own materials fade in the water like the rest: see
+- `<SceneryInWater>` makes your own objects look right in the sea: see
   [Your own meshes in the water](./water.md#your-own-meshes-in-the-water).
 
 The first two return `null` without a `Scenery`, so have a fallback.

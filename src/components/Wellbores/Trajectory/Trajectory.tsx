@@ -41,6 +41,7 @@ import { selectTrajectoryLod } from './trajectory-lod';
 import { TrajectoryEmitterMaterial } from './TrajectoryEmitterMaterial';
 import { TrajectoryHighlightMaterial } from './TrajectoryHighlightMaterial';
 import { TrajectoryMaterial } from './TrajectoryMaterial';
+import { useWaterTint } from '../../../hooks/useWaterTint';
 
 /**
  * Trajectory props
@@ -267,6 +268,7 @@ export const Trajectory = ({
     }
     return new TrajectoryMaterial();
   }, [customMaterial]);
+  useWaterTint(customMaterial ? null : material);
 
   // Ghost material for the Highlighter (reconstructs the same tube). Attached to the
   // meshes via userData.highlightMaterial below; the Highlighter prefers it over its

@@ -4,6 +4,8 @@ export * from './SceneryAnchor';
 export * from './SceneryClouds';
 export * from './SceneryCutaway';
 export * from './SceneryGroundSides';
+export * from './SceneryInWater';
+export { addInWater, type InWater } from './scenery-in-water';
 export * from './ScenerySea';
 export * from './ScenerySubsurface';
 export * from './SceneryStage';

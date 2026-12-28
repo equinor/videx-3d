@@ -122,7 +122,8 @@ several workers.
 
 ## Better than before
 
-- **Water** has waves from a real sea model, reflects the sky and dies out toward the shore. [Water](./water.md)
+- **Water** has waves from a real sea model, reflects the sky and dies out toward the shore. Equipment in it can be tinted by its own depth.
+  [Water](./water.md)
 - **See-through objects** are faster to draw, and can be more exact with many layers. [See-through objects](./oit-guide.md)
 - **Pointer events** no longer hold up the picture, and tell which mouse button was used. [Pointer events](./events.md)
 - **Trajectories** are much lighter in a view with many wells. [Trajectory](./trajectory.md)

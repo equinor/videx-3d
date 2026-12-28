@@ -29,22 +29,12 @@ follow from it (≈ 10 m/s ⇒ ~2 m significant wave height; the default, 6.5 m/
 away (height, period, direction), running on in a calm. Colours, foam, reflection and opacity
 are all tunable via props.
 
-How the water looks is `optics`: a preset's name (`'realistic'`, the North Sea's, 15 m
-visibility; `'clear'`, 750 m, to see the bed; `WATER_OPTICS_PRESETS`) or `{ color, clarity }`,
-the colour of water too deep to see through (default `#102c3a`) and how far one sees through
-it in metres. One colour for every part of it: the surface's own tone, the view in the water,
-a body's walls (seen from outside, their tint builds by the same clarity), and a `ZoneStack`'s
-interior fog in its water (lit as its walls are from inside looking level, at the camera's
-depth, so the far walls melt into it). What lies in the water fades toward that colour along its path
-through it (`waterExtinctionOf`): pure water's own absorption first, red some twenty times as
-fast as blue whatever the colour (`PURE_WATER_ABSORPTION`, about 0.35, 0.06 and 0.015 per metre),
-so shallows over sand turn green-teal; and the rest of the clarity's extinction shared out by
-the colour, the channel it is darkest in first, so the colour also sets how the water turns
-with depth: a greener one turns the bed greener the deeper it lies. Water clearer than pure
-water's absorption allows (`'clear'`) takes its shape, scaled to the clarity. Until 2026-12-01
-the colour alone shared it out: for `#102c3a` red went only 1.7 times as fast as blue, and a
-sandy seabed under 2 m of water kept 81 % of its red against all of its blue (now about 48 %),
-its own colour, as if the water had none. The `Scenery`'s sea and a `ZoneStack`'s take the same `optics`. Left out, it comes from
+How the water looks is `optics`, `{ color, clarity }`: the colour of water too deep to see through
+(default `#102c3a`) and how far one sees through it, in metres (default 15, the North Sea's). One
+colour for every part of it: the surface's own tone, the view in the water, a body's walls, and the
+fog in the water. What lies in the water fades toward that colour along its path through it
+(`waterExtinctionOf`), red first and green last, none of it left at the clarity. How, and by what, is
+[How objects look in the water](./water-objects.md). its own colour, as if the water had none. The `Scenery`'s sea and a `ZoneStack`'s take the same `optics`. Left out, it comes from
 the deprecated props: `deepColor` for its colour, and for its clarity `bodyFogDensity` (ln 20
 over it) or else `waterOpacity`, taken as the share of the light the water hides over 10 m.
 
@@ -299,47 +289,22 @@ a pane of glass. Shimmer seen from INSIDE the water would have to be volumetric,
 i.e. marched through the body, which is a long way past what a wall material is;
 deliberately not attempted.
 
-The walls are one double-sided draw (`WaterVolumeMaterial`), a stack's too, both
-faces tinted as fog of the camera's distance to them, at the water's own rate (its
-`optics`: ln 20 over the clarity per metre, as what lies in the water fades), up to
-`bodyMaxOpacity` (default 0.9). Their
-colour is the water's own (its `optics`), lit at the wall's depth, so they match
-the surface. Not a path through the water: no outline logic, so they hold for any
-shape. From in the water they show the water from the camera to them by its
-`optics` instead, as what lies in the water fades: the line to the wall the camera
-sees runs all in the water, so that is exact for any outline (⚠️ but for a wall seen
-past a notch of a concave outline, which counts the notch's air too). (Walls that show the water along the sight line, by the `optics`, were tried
-in 2026-11 and dropped: without the outline's edges in the shader, the line's part
-in the water is taken over the outline's box, which shades a polygon's walls by
-the angle and counts a concave outline's water twice.)
-
-Seen from the air, the water in front of what lies in it is drawn by what the
-sight line enters it by: the surface (the water down to the seabed under it) or a
-wall. What lies in the water (the bed, a stack's top cap) is only dimmed by the
-daylight its depth leaves it; from in the water, faded by its own path.
+The walls are one double-sided draw (`WaterVolumeMaterial`), a stack's too, in the water's own
+colour lit at the wall's depth, up to `bodyMaxOpacity` (default 1). Where the sea's `tintBy` is
+`'surface'`, an outer face covers what is behind it by the surface's own rule (`waterOverBed`), so
+the block looks one whichever way it is looked into, and from in the water the walls are the scene's
+fog, as far off as they stand. Where it is `'depth'`, only the inner faces are drawn, as the water
+the view crosses to them, by the outline (`waterBodyTintOver`). ⚠️ three draws a double-sided
+see-through mesh in two goes, the inner faces first with their winding turned: `gl_FrontFacing` is
+true in both, and `FLIP_SIDED` tells them apart.
 
 The water lies where the surface geometry lies, in plan (`geometryFootprint`): beside
 it — in a notch or a hole of a polygon's outline, not just beyond its box — the camera
-is in air, tested exactly each frame. What lies in the water is told by its box: beside
-the water but in its box, a material given its fog (`applyWaterFog`) fades as if in
-it. See [camera.md](./camera.md#over-the-water-exactly).
+is in air, tested exactly each frame. See [camera.md](./camera.md#over-the-water-exactly).
 
-**Your own meshes in the water.** The seabed, the zones and the geographic layers fade in
-the scene's water by themselves; the wellbores' materials, `SurfaceMaterial` and a stock three.js material
-do not, and stand out clear and bright at any depth.
-`applyWaterFog(material, sceneWaterBody(scene))` (sdk) gives it the same fog: `sceneWaterBody`
-is the scene's one body of water, kept in step by whichever sea is drawn in it (a `Water`, a
-`Scenery`'s, a `ZoneStack`'s), and holds no water while none is. Patch a material once, where
-it is made; its uniforms are bound by reference, so nothing is set each frame. The story
-`SDK/Own meshes in a Scenery` shows it.
-
-```tsx
-const scene = useThree(state => state.scene);
-const material = useMemo(
-  () => applyWaterFog(new MeshStandardMaterial(), sceneWaterBody(scene)),
-  [scene],
-);
-```
+**Your own meshes in the water**, and the library's: see
+[How objects look in the water](./water-objects.md). The story `SDK/Own meshes in a Scenery` shows a
+material of a host's own.
 
 The sea takes no part in the depth order, which is what stops it truncating the
 ground beneath it: a sea bed above the plane comes THROUGH it rather than being
@@ -347,15 +312,12 @@ flattened onto it, and the water body ends at the shoreline. See
 `documents/working/zones.md` §6. The bed's cap meets the flat lid where the bed's grid puts
 the shore, because its coastline is built into the cap (§6.3.1).
 
-The bed carries no tint of its own (the deprecated `seaBedWaterTint` has no effect),
-and a zone's sea bed is ordinary geology: what lies in the water, the component's bed
-and a stack's shallowest cap alike, is dimmed by the daylight its depth leaves it (the
-water's own, `water-body.glsl`'s `waterBodyDim`); the lid and the walls carry the water
-in front of it. A stack whose water another sea draws (`drawSea={false}` under a `Scenery`'s
-sea, or a `Water`) has no lid or walls of its own over the cap: the cap is then seen through
-that sea's water as the seabed it is (`waterBodyFogBed`), faded along the sight line from in
-it. (`bedTint` and `bedTintDepth` are deprecated; see `documents/working/zones.md`
-§6.4.1 for what they did.)
+The bed carries no tint of its own (the deprecated `seaBedWaterTint` has no effect), and a zone's sea
+bed is ordinary geology. With `tintBy` `'surface'` the lid and the walls carry the water in front of
+them; with `'depth'` both tint themselves as all that lies in the water does. A stack whose water
+another sea draws (`drawSea={false}` under a `Scenery`'s sea, or a `Water`) takes that sea's water
+and `tintBy`. (`bedTint` and `bedTintDepth` are deprecated; see `documents/working/zones.md` §6.4.1 for what
+they did.)
 
 ⭐ **The waves answer the depth: they shoal and die out toward a shore, and break
 in surf there** (`documents/working/water-waves.md`, Shallow water), by one rule in every

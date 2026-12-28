@@ -32,7 +32,7 @@ import {
 } from './cap-visibility';
 import { ZoneContactTexture, resolveLayerContacts } from './zone-contacts';
 import { ZONE_MATERIAL_LINGER, releaseGeometry } from './zone-resources';
-import type { WaterBody } from '../../sdk/materials/water-body';
+import { applyWaterTint, type WaterBody } from '../../sdk/materials/water-body';
 import { ZoneDepthMap } from './zone-depth-map';
 import { ZoneDetail } from './zone-detail';
 import {
@@ -109,7 +109,7 @@ export type ZoneMeshesProps = {
    * here: the sea's own geometry belongs to the stack.
    */
   sea?: ZoneStackSea | null;
-  /** how the bed's cap takes the water: 1 the stack's own drawn, 2 another sea's, 0 none (`ZoneStackContextValue.waterTintShown`) */
+  /** whether water stands over the bed's cap, 1 or 0 (`ZoneStackContextValue.waterTintShown`) */
   waterTintShown?: IUniform<number>;
   /** the water its sea bed's cap is seen through (`ZoneStackContextValue.waterBody`) */
   waterBody?: WaterBody | null;
@@ -264,6 +264,7 @@ function buildInferenceOverlays(
   sectionUniform?: IUniform<Vector4>,
   fenceUniforms?: ZoneFenceUniforms,
   heightClip?: HeightFieldClipUniforms,
+  waterBody?: WaterBody | null,
 ) {
   const cutSection = (i: number) => capCut(layers, i, seabedBySection);
   const cutFence = (i: number) => capCut(layers, i, seabedByFence);
@@ -272,15 +273,15 @@ function buildInferenceOverlays(
     if (wireframe) return null;
     const key = `${opacity}/${section}/${fence}`;
     if (!built.has(key)) {
-      built.set(
-        key,
-        createInferenceMaterial(inferredStyle, {
-          opacity,
-          sectionPlane: section ? sectionUniform : undefined,
-          fence: fence ? fenceUniforms : undefined,
-          heightClip,
-        }),
-      );
+      const overlay = createInferenceMaterial(inferredStyle, {
+        opacity,
+        sectionPlane: section ? sectionUniform : undefined,
+        fence: fence ? fenceUniforms : undefined,
+        heightClip,
+      });
+      // As what it lies on.
+      if (overlay && waterBody) applyWaterTint(overlay, waterBody);
+      built.set(key, overlay);
     }
     return built.get(key) ?? null;
   };
@@ -387,7 +388,6 @@ export const ZoneMeshes = ({
   const gl = useThree(state => state.gl);
 
   const materials = useMemo(() => {
-    const depthTint = sea?.tintBy === 'depth';
     // Every material built here is owned here and disposed on cleanup.
     const owned: Material[] = [];
     const make = (
@@ -435,16 +435,10 @@ export const ZoneMeshes = ({
             ? fenceUniformsInverse
             : fenceUniforms,
         heightClip,
-        // The seabed alone lies under the water: the shallowest cap, given the tint. The
-        // stack's own water, and the cuts that take it.
-        water: depthTint && waterTint && waterBody ? waterBody : undefined,
-        waterCut:
-          depthTint && waterTint && waterBody
-            ? {
-                section: sectionSea ? sectionUniform : undefined,
-                fence: fenceSea ? fenceUniforms : undefined,
-              }
-            : undefined,
+        // The water it lies in, or is seen through: its own depth tints it, where its sea leaves
+        // that to it.
+        water: waterBody ?? undefined,
+        waterFence: fenceSea ? fenceUniforms : undefined,
       });
       owned.push(material);
       return material;
@@ -471,11 +465,10 @@ export const ZoneMeshes = ({
     const cutCapBySection = (i: number) => capCut(layers, i, seabedBySection);
     const cutCapByFence = (i: number) => capCut(layers, i, seabedByFence);
 
-    // The sea's water over the SHALLOWEST cap: its wet band at the shoreline, where asked for; and
-    // with the sea's `tintBy` 'depth' the water column over it, by the scene's water
-    // (water-body.glsl). Else nothing of the water in its shader.
+    // The SHALLOWEST cap's wet band at the shoreline, where asked for: else nothing of it in its
+    // shader.
     const waterTint = ((): ZoneWaterTintParameters | undefined => {
-      if (!sea || (!sea.wetBand && !depthTint)) return undefined;
+      if (!sea?.wetBand) return undefined;
       return {
         level: -(sea.depth ?? 0),
         strength: 1,
@@ -710,7 +703,6 @@ export const ZoneMeshes = ({
     debugTiles,
     hasLevels,
     waterBody,
-    sectionSea,
     fenceSea,
   ]);
 

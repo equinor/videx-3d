@@ -44,7 +44,11 @@ import {
 import type { Boundary } from '../geometries/boundary';
 import type { Vec3 } from '../types/common';
 import { applyGlobe } from './apply-globe';
-import { applyWaterFog, sceneWaterBody } from './water-body';
+import type { WaterTintBy } from '../weather/water-optics';
+import { waterTintByArgType } from '../../storybook/components/water-optics-controls';
+import { SceneryInWater } from '../../components/Scenery/SceneryInWater';
+import { SceneryStage } from '../../components/Scenery/SceneryStage';
+import { applyWaterTint, sceneWaterBody } from './water-body';
 
 // Where the globe is cut flat for the demo field: what lies in it is drawn as it is.
 const FIELD: Boundary = { centre: [0, 0], radius: 8000 };
@@ -55,18 +59,19 @@ const FIELD_LON_LAT: LonLat = [longitude, latitude];
 
 /**
  * How to draw three.js meshes of your own under a `Scenery`. The seabed and the geographic layers
- * follow the Earth's curve and fade in the sea by themselves. A mesh of yours knows nothing of either, so
- * far from the field it floats over the sea, and under water it stands out bright and clear.
- * Each helper here mends one of those:
+ * follow the Earth's curve by themselves, and a mesh of yours knows nothing of it, so far from the
+ * field it floats over the sea. Nor does it know of the water, where the sea leaves its tint to what
+ * lies in it (its `tintBy` `'depth'`): there it stands out bright and clear. Each helper here mends
+ * one of those:
  *
  * | Your mesh is | Use |
  * | --- | --- |
  * | long, and leaves the field (a pipeline, a route) | `applyGlobe` on its material |
- * | in the sea | `applyWaterFog` on its material |
+ * | in the sea | `SceneryInWater` around it; or, on its material alone, `applyWaterTint` |
  * | an object far away | `Wgs84Position`; or, without React, `geoFrameMatrix` and `setObjectMatrix` |
  *
  * ```tsx
- * import { applyGlobe, applyWaterFog, sceneWaterBody } from '@equinor/videx-3d/sdk';
+ * import { applyGlobe, applyWaterTint, sceneWaterBody } from '@equinor/videx-3d/sdk';
  *
  * const { globe } = useWorld();
  * const scene = useThree(state => state.scene);
@@ -75,7 +80,7 @@ const FIELD_LON_LAT: LonLat = [longitude, latitude];
  * const material = useMemo(() => {
  *   const material = new MeshStandardMaterial();
  *   applyGlobe(material, globe);
- *   applyWaterFog(material, sceneWaterBody(scene));
+ *   applyWaterTint(material, sceneWaterBody(scene));
  *   return material;
  * }, [globe, scene]);
  * ```
@@ -193,7 +198,8 @@ export const LongRoute: StoryObj<RouteArgs> = {
 };
 
 type InTheWaterArgs = {
-  applyWaterFog: boolean;
+  tintBy: WaterTintBy;
+  helper: 'SceneryInWater' | 'applyWaterTint' | 'none';
   clarity: number;
 } & ProgressArgs;
 
@@ -205,12 +211,12 @@ const POLES: Vec3[] = Array.from({ length: 24 }, (_, i) => [
   i % 2 ? 7 : -7,
 ]);
 
-const Poles = ({ fogged }: { fogged: boolean }) => {
+const Poles = ({ tinted }: { tinted: boolean }) => {
   const scene = useThree(state => state.scene);
   const material = useMemo(() => {
     const material = new MeshStandardMaterial({ color: '#f2ead8' });
-    return fogged ? applyWaterFog(material, sceneWaterBody(scene)) : material;
-  }, [fogged, scene]);
+    return tinted ? applyWaterTint(material, sceneWaterBody(scene)) : material;
+  }, [tinted, scene]);
   useEffect(() => () => material.dispose(), [material]);
   return (
     <>
@@ -223,40 +229,60 @@ const Poles = ({ fogged }: { fogged: boolean }) => {
   );
 };
 
-const InTheWaterStory = ({
-  applyWaterFog: fogged,
-  clarity,
-}: InTheWaterArgs) => {
+const InTheWaterStory = ({ tintBy, helper, clarity }: InTheWaterArgs) => {
   const optics = useMemo(() => ({ clarity }), [clarity]);
   return (
     <World frame={demoFrame} boundary={FIELD}>
       <SceneryGenerators>
         <Scenery onProgress={reportSceneryProgress}>
-          <ScenerySea level={0} depth={WATER_DEPTH} optics={optics} />
+          <ScenerySea
+            level={0}
+            depth={WATER_DEPTH}
+            optics={optics}
+            tintBy={tintBy}
+          />
+          {/* What lies under the sea is seen through it over a stage alone. */}
+          <SceneryStage />
         </Scenery>
         {/* No layers: the flat seabed alone. */}
         <GeoRelief depth={WATER_DEPTH} />
       </SceneryGenerators>
-      <Poles fogged={fogged} />
+      {helper === 'SceneryInWater' ? (
+        <SceneryInWater>
+          <Poles tinted={false} />
+        </SceneryInWater>
+      ) : (
+        <Poles tinted={helper === 'applyWaterTint'} />
+      )}
     </World>
   );
 };
 
 /**
  * Seen from in the water: two rows of poles from the seabed to just under the surface, in a stock
- * three.js material. With `applyWaterFog` they darken with depth and fade into the water with
- * distance, as the seabed under them does. Turn it off and every pole is as clear as the first,
- * down to the seabed. `sceneWaterBody(scene)` is the water it reads: whichever sea the scene
- * draws keeps it up to date, so a change of its `clarity` reaches the poles too.
+ * three.js material, in a sea that leaves its tint to what lies in it (`tintBy` `'depth'`). In a
+ * `SceneryInWater`, or with `applyWaterTint` on their material, they darken with depth and fade into
+ * the water with distance, as the seabed under them does. With neither, every pole is as clear as
+ * the first, down to the seabed. `sceneWaterBody(scene)` is the water `applyWaterTint` reads:
+ * whichever sea the scene draws keeps it up to date, so a change of its `clarity` reaches the poles
+ * too. With `tintBy` `'surface'`, the default of a sea, the scene's fog does it for every mesh, and
+ * neither helper touches a material.
  */
 export const InTheWater: StoryObj<InTheWaterArgs> = {
-  args: { ...sceneryProgressArgs, applyWaterFog: true, clarity: 40 },
+  args: {
+    ...sceneryProgressArgs,
+    tintBy: 'depth',
+    helper: 'SceneryInWater',
+    clarity: 40,
+  },
   argTypes: {
     ...hiddenProgress,
-    applyWaterFog: {
-      control: { type: 'boolean' },
+    tintBy: waterTintByArgType('Scene'),
+    helper: {
+      control: { type: 'inline-radio' },
+      options: ['SceneryInWater', 'applyWaterTint', 'none'],
       description:
-        'The poles\u2019 material fades in the scene\u2019s water (`applyWaterFog(material, sceneWaterBody(scene))`), or is left as three.js draws it.',
+        'What has the poles take the water: a `SceneryInWater` around them, `applyWaterTint(material, sceneWaterBody(scene))` on their material, or nothing, as three.js draws them.',
       table: { category: HELPER },
     },
     clarity: {

@@ -189,15 +189,17 @@ a zone.
   boundary={outline}
   surfaces={[seabed, ...horizons]}
   seabed={seabed.id}
-  sea={{ windSpeed: 8, optics: 'clear' }}
+  sea={{ windSpeed: 8, optics: { clarity: 300 } }}
 >
 ```
 
 It takes the same wind, wave and look props as [`<Water>`](./water.md), and `depth` for a sea level other than
 0\. Where the seabed is above the water, it comes up as land. Boats placed inside the stack
-[float](./water.md#floating-objects).
+[float](./water.md#floating-objects), and `tintBy` chooses how [what lies in the water](./water.md#objects-in-the-water)
+is tinted.
 
-`interiorFog` adds fog while the camera is in the water or inside the rock, so that you can tell where you are:
+`interiorFog` adds fog while the camera is in the water or inside the rock, so that you can tell where you are.
+With `tintBy: 'depth'` the water needs none, and it is for the rock only:
 
 ```tsx
 <ZoneStack interiorFog={{ visibility: 400 }} /* … */ />

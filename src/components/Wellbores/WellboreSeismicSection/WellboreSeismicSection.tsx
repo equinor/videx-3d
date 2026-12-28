@@ -29,6 +29,7 @@ import {
   wellboreSeismicSection,
   WellboreSeismicSectionGeneratorResponse,
 } from './wellbore-seismic-section-defs';
+import { useWaterTint } from '../../../hooks/useWaterTint';
 
 /**
  * WellboreSeismicSection props
@@ -140,6 +141,7 @@ export const WellboreSeismicSection = ({
     });
     return attachOitVariants(m, { side: DoubleSide });
   }, [uniforms]);
+  useWaterTint(material);
   // Its ramp is the shared one, drawn through the OIT variants too.
   useSharedTextures();
 

@@ -61,9 +61,14 @@ import {
 } from '../decorators/progress-decorator';
 import {
   waterClarityArgType,
+  waterClaritySwitchArgType,
+  waterClaritySwitchDecorator,
+  waterClaritySwitchOf,
+  type WaterClaritySwitch,
   waterColorArgType,
   waterOpticsArgsOf,
   waterOpticsFromArgs,
+  waterTintByArgType,
 } from './water-optics-controls';
 import {
   SceneryCutawayArgs,
@@ -76,6 +81,7 @@ import {
   ToneMappingArgs,
   toneMappingArgTypes,
 } from './tone-mapping-controls';
+import type { WaterTintBy } from '../../sdk/weather/water-optics';
 
 /**
  * A `<Scenery>` as story args, shared by every story that draws one so the same control has
@@ -172,6 +178,10 @@ export type SceneryArgs = {
   seaColor: string;
   /** and how far one sees through it, metres */
   seaClarity: number;
+  /** a quick switch over that slider, the stories' own */
+  seaClaritySwitch: WaterClaritySwitch;
+  /** what tints what lies in it (`tintBy`) */
+  seaTintBy: WaterTintBy;
   seaDetailScale: number;
   /** 0 for water's own Fresnel; above, the old Schlick exponent (`fresnelPower`) */
   seaFresnelPower: number;
@@ -287,6 +297,10 @@ export const sceneryArgs: SceneryArgs = {
   seaSteepness: 1,
   seaColor: waterOpticsArgsOf('realistic').color,
   seaClarity: waterOpticsArgsOf('realistic').clarity,
+  seaClaritySwitch: waterClaritySwitchOf(
+    waterOpticsArgsOf('realistic').clarity,
+  ),
+  seaTintBy: 'surface',
   seaDetailScale: 0.05,
   seaFresnelPower: 0,
   seaSparkle: 0,
@@ -454,6 +468,7 @@ export const sceneryDecorators: Decorator[] = [
   sceneryCutawayDecorator,
   sceneryObserverNowDecorator,
   progressDecorator,
+  waterClaritySwitchDecorator,
 ];
 
 /**
@@ -603,6 +618,7 @@ export const seaWaterFromArgs = (
   foamAmount: args.foamAmount,
   shoreFoam: args.seaShoreFoam,
   optics: waterOpticsFromArgs(args.seaColor, args.seaClarity),
+  tintBy: args.seaTintBy,
   detailScale: args.seaDetailScale,
   fresnelPower: args.seaFresnelPower > 0 ? args.seaFresnelPower : undefined,
   sparkle: args.seaSparkle,
@@ -1098,6 +1114,11 @@ const allSceneryArgTypes = (): ArgTypes<SceneryArgs> => ({
     ...waterClarityArgType(SEA),
     if: { arg: 'sea' },
   },
+  seaClaritySwitch: {
+    ...waterClaritySwitchArgType(SEA),
+    if: { arg: 'sea' },
+  },
+  seaTintBy: { ...waterTintByArgType(SEA), if: { arg: 'sea' } },
   seaDetailScale: {
     ...range(0.005, 0.5, 0.005, SEA, 'The foam\u2019s feature frequency.'),
     if: { arg: 'sea' },

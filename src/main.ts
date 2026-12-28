@@ -58,6 +58,7 @@ export * from './hooks/useCameraSite';
 export * from './hooks/useCompanionTask';
 export * from './hooks/useData';
 export * from './hooks/useGenerator';
+export * from './hooks/useWaterTint';
 export * from './hooks/useWellboreContext';
 
 export * from './layers/layers';

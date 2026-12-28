@@ -120,7 +120,7 @@ export type ZoneStackContextValue = {
   heightClip?: HeightFieldClipUniforms;
   /** whether the stack draws its sea (see `ZoneStackProps.drawSea`) */
   drawSea?: boolean;
-  /** 1 while the stack draws its sea, 2 while another sea draws the scene's water, 0 with none: how the bed's cap takes the water (see `ZoneStackProps.drawSea`) */
+  /** 1 while a sea draws the water over the block, the stack's own or another, 0 with none: whether its bed is wet at the shore */
   waterTintShown?: IUniform<number>;
   /**
    * The water the stack's sea bed is seen through: its own sea's `WaterBody` while it draws it,

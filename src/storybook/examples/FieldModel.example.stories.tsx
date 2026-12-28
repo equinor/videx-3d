@@ -114,6 +114,7 @@ import {
   SceneryAboveGround,
   SceneryBelowGround,
 } from '../../components/Scenery/SceneryGroundSides';
+import { SceneryInWater } from '../../components/Scenery/SceneryInWater';
 import {
   SceneryStage,
   SceneryStageOccupantState,
@@ -1630,12 +1631,16 @@ const FieldColumnStory = (props: FieldColumnStoryProps) => {
             <SceneryAboveGround>
               <SurfaceSamplerContext.Provider value={stackSampler}>
                 {markers.inside.map((site, i) => (
-                  <SeabedFacility key={site.name} site={site} base={i === 0} />
+                  <SceneryInWater key={site.name}>
+                    <SeabedFacility site={site} base={i === 0} />
+                  </SceneryInWater>
                 ))}
               </SurfaceSamplerContext.Provider>
               <SurfaceSamplerContext.Provider value={reliefSampler}>
                 {markers.outside.map((site, i) => (
-                  <SeabedFacility key={site.name} site={site} base={i === 0} />
+                  <SceneryInWater key={site.name}>
+                    <SeabedFacility site={site} base={i === 0} />
+                  </SceneryInWater>
                 ))}
               </SurfaceSamplerContext.Provider>
             </SceneryAboveGround>
@@ -2695,6 +2700,8 @@ export const Default: Story = {
         'seaLevel',
         'seaColor',
         'seaClarity',
+        'seaClaritySwitch',
+        'seaTintBy',
         'seaLayerOpacity',
         'windSpeed',
         'foamAmount',

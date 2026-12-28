@@ -1,11 +1,11 @@
-import { useFrame, useThree } from '@react-three/fiber';
+import { useThree } from '@react-three/fiber';
 import { ReactNode, useLayoutEffect, useRef } from 'react';
-import { Group, Material, Object3D } from 'three';
-import { precompile, PRECOMPILE_PRIORITY } from '../../rendering/precompile';
+import type { Group } from 'three';
 import {
   sceneryGroundSides,
   type SceneryGroundSide,
 } from './scenery-ground-sides';
+import { useHiddenCompile } from './useHiddenCompile';
 
 /**
  * SceneryBelowGround and SceneryAboveGround props
@@ -16,15 +16,11 @@ export type SceneryGroundSideProps = {
   children?: ReactNode;
 };
 
-// How often, in frames, hidden content is looked through for programs not compiled yet.
-const COMPILE_CHECK_FRAMES = 30;
-
 const GroundSide = ({
   side,
   children,
 }: SceneryGroundSideProps & { side: SceneryGroundSide }) => {
   const scene = useThree(state => state.scene);
-  const gl = useThree(state => state.gl);
   const group = useRef<Group>(null);
 
   useLayoutEffect(() => {
@@ -38,34 +34,7 @@ const GroundSide = ({
     };
   }, [scene, side]);
 
-  // Hidden, three compiles nothing of it: what has no program yet is compiled in the
-  // background meanwhile, once, so it shows without a stall.
-  const queued = useRef(new WeakSet<Object3D>());
-  const frames = useRef(0);
-  useFrame(({ camera }) => {
-    const own = group.current;
-    if (!own || own.visible) return;
-    if (frames.current++ % COMPILE_CHECK_FRAMES !== 0) return;
-    own.traverse(object => {
-      const material = (
-        object as Object3D & { material?: Material | Material[] }
-      ).material;
-      if (!material || queued.current.has(object)) return;
-      const compiled = [material]
-        .flat()
-        .every(
-          m =>
-            !!(gl.properties.get(m) as { currentProgram?: unknown })
-              .currentProgram,
-        );
-      if (compiled) return;
-      // Its descendants with it: `precompile` takes all it holds.
-      object.traverse(o => queued.current.add(o));
-      void precompile(gl, object, camera, scene, 'scene', {
-        priority: PRECOMPILE_PRIORITY.background,
-      });
-    });
-  });
+  useHiddenCompile(group);
 
   return <group ref={group}>{children}</group>;
 };

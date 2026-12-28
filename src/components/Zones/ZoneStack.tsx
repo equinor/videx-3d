@@ -1383,17 +1383,41 @@ export const ZoneStack = ({
     [seaSurface, scene],
   );
   const cameraSite = useCameraProbe(seaProbe, CAMERA_PROBE_ORDER.water);
+  // What tints the zones: the stack's own water, else the scene's. Before the first frame, so they
+  // compile as they are to be drawn.
+  const seaTintBy = seaWater?.tintBy ?? 'surface';
+  useLayoutEffect(() => {
+    capWater.tintBy = drawSea ? seaTintBy : sceneWaterBody(scene).tintBy;
+  }, [capWater, drawSea, seaTintBy, scene]);
+  const [seaPlane] = useState(() => ({
+    plane: new Plane(),
+    at: new Vector4(),
+  }));
   useFrame(({ camera: frameCamera }) => {
-    if (seaSurface) cameraSite.get(frameCamera);
-    // The sea bed's cap's water, after the stack's own is synced: that, while drawn, dimmed
-    // under its surface and walls (1); else whatever sea draws the scene's (2), seen through as
-    // the seabed; none without either (0).
+    if (seaSurface) {
+      // A section that takes the water, in the world, for what lies in it. ⚠️ A fence that does is
+      // not followed there: the zones know it themselves (`waterFence`).
+      const { plane, at } = seaPlane;
+      const cuts = sectionTakesSea && sectionState?.enabled;
+      if (cuts) {
+        plane.copy(sectionState.plane);
+        if (stackFrame.current)
+          plane.applyMatrix4(stackFrame.current.matrixWorld);
+        at.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+      }
+      seaSurface.water.section = cuts ? at : null;
+      cameraSite.get(frameCamera);
+      // Not drawn, it is no longer the scene's.
+      if (!drawSea) sceneWaterBody(scene).release(seaSurface);
+    }
+    // The zones' water, after the stack's own is synced: that, while drawn; else whatever sea draws
+    // the scene's.
     const water = drawSea ? seaSurface?.water : sceneWaterBody(scene);
     if (water) capWater.copyFrom(water);
-    waterTintShown.value = drawSea
-      ? 1
-      : water && water.uniforms.uWaterBodyExtinction.value.lengthSq() > 0
-        ? 2
+    waterTintShown.value =
+      drawSea ||
+      (water && water.uniforms.uWaterBodyExtinction.value.lengthSq() > 0)
+        ? 1
         : 0;
   });
 
@@ -1465,15 +1489,13 @@ export const ZoneStack = ({
                   />
                 )}
                 {/* The stack's own sea's water, from in it: another sea's fogs its own. */}
-                {seaMaterials &&
-                  drawSea &&
-                  seaWater?.tintBy !== 'depth' &&
-                  interiorFog?.water !== false && (
-                    <WaterFog
-                      surface={seaMaterials.surface}
-                      background={interiorFog?.background !== false}
-                    />
-                  )}
+                {seaMaterials && drawSea && interiorFog?.water !== false && (
+                  <WaterFog
+                    surface={seaMaterials.surface}
+                    background={interiorFog?.background !== false}
+                    fog={seaTintBy !== 'depth'}
+                  />
+                )}
                 <group ref={seaRoot}>
                   {seaMaterials && seaGeometry?.lid && (
                     <mesh

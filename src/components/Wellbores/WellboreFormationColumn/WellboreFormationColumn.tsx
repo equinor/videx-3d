@@ -20,6 +20,7 @@ import {
   wellboreFormationColumn,
   WellboreFormationColumnResponse,
 } from './wellbore-formation-column-defs';
+import { useWaterTint } from '../../../hooks/useWaterTint';
 
 /**
  * WellboreFormationColumn props
@@ -119,6 +120,7 @@ export const WellboreFormationColumn = ({
     });
     return makeOitCompatible(m, { side });
   }, [uniforms, side]);
+  useWaterTint(material);
 
   useEffect(() => {
     uniforms.opacity.value = opacity;

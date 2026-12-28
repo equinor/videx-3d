@@ -18,6 +18,7 @@ import { useAnnotations } from '../../Annotations/annotations-state';
 import { AnnotationProps } from '../../Annotations/types';
 import { Symbols } from '../../Symbol/Symbol';
 import { shoeSymbols } from './shoes-defs';
+import { useWaterTint } from '../../../hooks/useWaterTint';
 
 const transform = new Matrix4();
 const origin = new Vector3();
@@ -94,6 +95,7 @@ export const Shoes = forwardRef(
 
       return m;
     }, [color]);
+    useWaterTint(material);
 
     // Dispose the library-created geometry when it changes or on unmount.
     useEffect(() => {

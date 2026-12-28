@@ -132,8 +132,9 @@ void main() {
     discard;
   vec3 color = lit;
   #ifdef WATER_TINT_DEPTH
-  if(!underside)
-    color = waterBodyFogBed(lit, vWorldPosition);
+  // Beside the water too: one that faces away from an eye above it is such a slope, not the underside.
+  if(!underside || dot(toEye, up) > 0.0)
+    color = waterBodyTint(lit, vWorldPosition);
   #endif
 
   float alpha = uOpacity * uMasterOpacity;

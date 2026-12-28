@@ -3,13 +3,17 @@ import {
   type Camera,
   Color,
   type CubeTexture,
+  DataTexture,
   DoubleSide,
+  HalfFloatType,
   IUniform,
+  LinearFilter,
   MathUtils,
   Matrix3,
   type Object3D,
   type OrthographicCamera,
   type PerspectiveCamera,
+  RedFormat,
   type Scene,
   ShaderMaterial,
   ShaderMaterialParameters,
@@ -47,7 +51,11 @@ import {
 } from '../../sdk/materials/scene-sky';
 import { sceneGroundMap } from '../../sdk/materials/ground-map';
 import { depthMapHeightAt } from '../../sdk/materials/depth-map';
-import { geometryFootprint } from '../../sdk/geometries/geometry-footprint';
+import {
+  footprintDistances,
+  geometryFootprint,
+} from '../../sdk/geometries/geometry-footprint';
+import { toHalfFloatBits } from '../../sdk/utils/half-float';
 import type { CameraWater } from '../../sdk/utils/camera-site';
 import {
   type WeatherGusts,
@@ -1717,6 +1725,7 @@ export class WaterMaterial extends ShaderMaterial {
         yOffset: e[13],
       });
     }
+    this.syncOutline(geometry, footprint.boxShare, toObject);
     // Endless (no floor of its own), its seabed is the scene's ground where it has one, its
     // level the sea's: a sea of its own size keeps its own.
     water.setGround(
@@ -1749,6 +1758,74 @@ export class WaterMaterial extends ShaderMaterial {
     };
   }
 
+  // Where the water lies in its box, for what is tinted by its depth: a map made once a geometry,
+  // where that does not fill its box, or is turned.
+  private syncOutline(
+    geometry: BufferGeometry,
+    boxShare: number,
+    toObject: Matrix3,
+  ) {
+    const m = toObject.elements;
+    const turned =
+      Math.min(
+        Math.abs(m[0]) + Math.abs(m[4]),
+        Math.abs(m[1]) + Math.abs(m[3]),
+      ) > 1e-6;
+    if (this.tintBy !== 'depth' || (boxShare > 0.9999 && !turned)) {
+      this.water.setOutline(null);
+      return;
+    }
+    const version =
+      (geometry.getAttribute('position') as { version?: number }).version ?? 0;
+    const kept = this._outline;
+    if (kept.geometry !== geometry || kept.version !== version) {
+      kept.texture?.dispose();
+      kept.texture = null;
+      kept.geometry = geometry;
+      kept.version = version;
+      const map = footprintDistances(geometry);
+      if (map) {
+        const { values, size, origin, cell } = map;
+        const data = new Uint16Array(values.length);
+        for (let i = 0; i < data.length; i++)
+          data[i] = toHalfFloatBits(values[i]);
+        kept.texture = new DataTexture(
+          data,
+          size,
+          size,
+          RedFormat,
+          HalfFloatType,
+        );
+        kept.texture.minFilter = LinearFilter;
+        kept.texture.magFilter = LinearFilter;
+        kept.texture.needsUpdate = true;
+        const scale = 1 / (size * cell);
+        kept.toMap.set(
+          scale,
+          0,
+          -origin[0] * scale,
+          0,
+          scale,
+          -origin[1] * scale,
+          0,
+          0,
+          1,
+        );
+      }
+    }
+    if (kept.texture) {
+      kept.toUv.multiplyMatrices(kept.toMap, toObject);
+      this.water.setOutline(kept as { texture: Texture; toUv: Matrix3 });
+    } else this.water.setOutline(null);
+  }
+  private readonly _outline = {
+    geometry: null as BufferGeometry | null,
+    version: -1,
+    texture: null as Texture | null,
+    toMap: new Matrix3(),
+    toUv: new Matrix3(),
+  };
+
   onBeforeRender(
     _renderer: WebGLRenderer,
     scene: Scene,
@@ -1770,6 +1847,9 @@ export class WaterMaterial extends ShaderMaterial {
     this._ownBake.dispose();
     this._foamLife?.dispose();
     this._foamLife = null;
+    this._outline.texture?.dispose();
+    this._outline.texture = null;
+    this._outline.geometry = null;
     if (this._scene) sceneWaterBody(this._scene).release(this);
   }
 }

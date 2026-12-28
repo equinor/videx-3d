@@ -4,6 +4,7 @@ import { useArgs, useEffect, useRef } from 'storybook/preview-api';
 import {
   DEFAULT_WATER_OPTICS,
   type WaterOptics,
+  type WaterTintBy,
 } from '../../sdk/weather/water-optics';
 
 /** Two clarities to switch between at once in the stories: the North Sea's, and to see the seabed. */
@@ -42,6 +43,15 @@ export const waterClarityArgType = (category: string): InputType => ({
   control: { type: 'range', min: 1, max: 1000, step: 1 },
   description:
     'How far one sees through the water, in metres (`optics.clarity`): nothing farther off through it shows. The North Sea\u2019s is about 15.',
+  table: { category },
+});
+
+/** The control for what tints what lies in a water (`tintBy`) in `category`. */
+export const waterTintByArgType = (category: string): InputType => ({
+  control: { type: 'inline-radio' },
+  options: ['surface', 'depth'] satisfies WaterTintBy[],
+  description:
+    '`surface` (the default), the cheapest: the sea\u2019s surface lies over what is in the water with one tint, and from in it the scene\u2019s fog hides what is far off. `depth`: everything in the water tints itself, by its own depth and distance, and the surface only reflects. Changing it compiles the shaders again.',
   table: { category },
 });
 

@@ -42,7 +42,7 @@ import {
 import { ZoneContactTexture } from './zone-contacts';
 import { ZoneDepthMap } from './zone-depth-map';
 import { ZoneDetail } from './zone-detail';
-import type { WaterBody } from '../../sdk/materials/water-body';
+import { applyWaterTint, type WaterBody } from '../../sdk/materials/water-body';
 import { attachZonePicking } from './zone-picking-material';
 import fragmentShader from './shaders/zone-frag.glsl';
 import vertexShader from './shaders/zone-vert.glsl';
@@ -255,8 +255,8 @@ export function createFenceOverlayUniforms(): ZoneFenceOverlayUniforms {
 }
 
 /**
- * Tinting of whatever lies under a water level: the water over it fades it by the scene's
- * water (its optics, water-body.glsl). See {@link ZoneMaterialParameters.waterTint}.
+ * The ground at a water level: its wet band just under it. See
+ * {@link ZoneMaterialParameters.waterTint}.
  */
 export type ZoneWaterTintParameters = {
   /** the water level, in the stack's own metres (Y up, so a level below datum is negative) */
@@ -279,7 +279,7 @@ export type ZoneWaterTintParameters = {
   wetBand?: number;
   /** how much that band darkens the ground, 0..1 */
   wetStrength?: number;
-  /** a SHARED uniform the tint is scaled by: 1 while the stack draws its water, 2 while another sea draws the scene's (the cap seen through it as the seabed), 0 with none. Changing it is a write, not a rebuild */
+  /** a SHARED uniform the wet band is scaled by: 1 while a sea draws the water over it, 0 without. Changing it is a write, not a rebuild */
   shown?: IUniform<number>;
 };
 
@@ -411,19 +411,16 @@ export type ZoneMaterialParameters = {
    */
   heightClip?: HeightFieldClipUniforms;
   /**
-   * The water what is drawn lies in (a `WaterBody`). Given to the sea bed's cap alone: while
-   * the stack draws its water ({@link ZoneWaterTintParameters.shown} 1), dimmed by the daylight
-   * its depth leaves it (water-body.glsl's `waterBodyDim`), the stack's surface and walls
-   * carrying the water in front of it; while another sea draws it (2: a `Scenery`'s, a
-   * `Water`), seen through it as the seabed (`waterBodyFogBed`). Bound by reference.
+   * The water what is drawn lies in, whose sea leaves its tint to it (`tintBy` `'depth'`:
+   * `applyWaterTint`). Bound by reference.
    */
   water?: WaterBody;
   /**
-   * The cuts that take the {@link ZoneMaterialParameters.water}: no water stands over what
-   * they removed. The section plane and the fence as the block's own (`sectionPlane`,
-   * `fence`). ⚠️ Read at CONSTRUCTION.
+   * The fence where it takes the {@link ZoneMaterialParameters.water}: none stands over what it
+   * removed. ⚠️ Read at CONSTRUCTION. A section plane that does is the water's own
+   * (`WaterBody.section`).
    */
-  waterCut?: { section?: IUniform<Vector4>; fence?: ZoneFenceUniforms };
+  waterFence?: ZoneFenceUniforms;
 };
 
 const shader = {
@@ -521,7 +518,7 @@ export class ZoneMaterial extends ShaderMaterial {
     });
 
     this.applyDetail(parameters.detail, parameters.wall === true);
-    this.applyWaterTint(parameters.waterTint);
+    this.applyWetBand(parameters.waterTint);
 
     // A cap's tiles drawn coarser than the full level may shade from its normal
     // map, bound per draw (see `bindZoneNormalMap`).
@@ -581,20 +578,13 @@ export class ZoneMaterial extends ShaderMaterial {
     }
 
     if (parameters.water) {
-      const defines = this.defines as Record<string, unknown>;
-      defines.ZONE_SEA = '';
-      parameters.water.bind(this.uniforms);
-      // Where a cut takes the water, none stands over what it removed.
-      const cut = parameters.waterCut;
-      if (cut?.section) {
-        defines.ZONE_SEA_SECTION = '';
-        this.uniforms.waterSectionPlane = cut.section;
-      }
-      if (cut?.fence) {
-        defines.ZONE_SEA_FENCE = '';
+      if (parameters.waterFence) {
+        (this.defines as Record<string, unknown>).ZONE_SEA_FENCE = '';
         // The same curve as the material's own cut, when it has one.
-        if (!parameters.fence) applyFenceField(this.uniforms, cut.fence);
+        if (!parameters.fence)
+          applyFenceField(this.uniforms, parameters.waterFence);
       }
+      applyWaterTint(this, parameters.water);
     }
 
     attachZonePicking(this, {
@@ -622,8 +612,8 @@ export class ZoneMaterial extends ShaderMaterial {
     else delete defines.ZONE_WALL;
   }
 
-  /** Write the water tint into the uniforms and enable the shader's branch for it. */
-  private applyWaterTint(tint: ZoneWaterTintParameters | undefined) {
+  /** Write the wet band into the uniforms and enable the shader's branch for it. */
+  private applyWetBand(tint: ZoneWaterTintParameters | undefined) {
     const defines = this.defines as Record<string, unknown>;
     delete defines.ZONE_WATER_TINT;
     delete defines.ZONE_BATHYMETRY;

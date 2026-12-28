@@ -426,13 +426,9 @@ void main() {
   bool beyond = false;
   if(seenInWater) {
     #ifdef WATER_TINT_DEPTH
-    // Dimmed by the daylight its depth leaves it; from in the water, through the water between,
-    // and land through the water the view crosses before it leaves the sea.
-    color *= scenerySeaDim(-height);
-    if(altitude <= 0.0 && cameraWet) {
-      float path = scenerySeaCutawayPath(scenerySeaPathBelowSurface(cameraPosition, world), scenerySeaCutawayWall(cameraPosition, dir), scenerySeaCutawayWater(cutaway));
-      color = scenerySeaFog(color, path, scenerySeaLightAlong(-altitude, max(-height, 0.0), path), dir);
-    }
+    // By its own depth, through the water between; from in it, land too, through the water the view
+    // crosses before it leaves the sea.
+    color = scenerySeaTinted(color, world, height);
     #endif
     // Seabed met in front of the sea, or behind it by less than 1e-4 of the distance (shallow
     // water at the coast), writes the depth of the point 1e-4 behind where the view meets the

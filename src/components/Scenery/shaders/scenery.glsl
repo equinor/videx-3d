@@ -838,15 +838,16 @@ vec4 scenerySeaLayer(vec3 dir, vec3 origin, float blend) {
     // lit by the scene's lights as this seabed is.
     drape = reliefDrapeLit(drape, reliefDrapeShadeFactor(vec3(0.0, 1.0, 0.0), bedLight));
     if(uReliefDrape.y > 0.5) {
-      vec3 draped = drape.rgb * drapeScale;
-      #ifdef WATER_TINT_DEPTH
-      draped *= scenerySeaDim(bedDepth);
-      #endif
-      bed = bed * (1.0 - drape.a) + draped;
+      bed = bed * (1.0 - drape.a) + drape.rgb * drapeScale;
       drape = vec4(0.0);
     }
     bool reached;
     sea = scenerySeaFromAir(dir, origin, blend, reach, bed, reached);
+    #ifdef WATER_TINT_DEPTH
+    // Under the water, tinted by itself: the surface over it only reflects.
+    if(reached && altitude > 0.0)
+      sea = scenerySeaTintedOver(sea, bedPoint, -bedDepth);
+    #endif
     #ifndef SCENERY_VOID
     if(reached)
       sea = scenerySeaOverVoid(sea, dir, origin);

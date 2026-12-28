@@ -200,4 +200,26 @@ float waterFogCutawayWall(WaterFogCutaway cutaway, vec3 origin, vec3 dir, vec3 u
   return hi;
 }
 
+// How far a sight line `len` long from `a` along `dir` (unit), from height `ha` to height `hb` over
+// the surface, runs through the water between the surface and `bottom`: straight on, not bent where
+// it enters, so a view from just over the surface and one from just under it cross the same water.
+// `cut` is how much of what stands in the cutaway, before the wall on its edge, is taken.
+float waterFogWay(vec3 a, vec3 dir, float ha, float hb, float len, float bottom, WaterFogCutaway cutaway, float cut, vec3 up) {
+  float path = waterFogPath(ha, hb, len, bottom, 0.0);
+  if(cutaway.shape.y > 0.0 && cut > 0.0 && path > 0.0) {
+    // How far it runs before the water: over it, or in the ground under it.
+    float before = ha > 0.0 ? ha : max(bottom - ha, 0.0);
+    float enters = before / max(abs(hb - ha), 1e-6) * len;
+    path -= clamp(waterFogCutawayWall(cutaway, a, dir, up) - enters, 0.0, path) * cut;
+  }
+  return path;
+}
+
+// How much of a seabed `dist` from a camera over the water it hides at the least, where what lies in
+// it tints itself (tintBy 'depth'): none near, where shallow water is clear to its edge, and
+// WATER_SURFACE_VEIL far off, where a coast's bare edge would run along it as a band.
+float waterFarVeil(float dist) {
+  return WATER_SURFACE_VEIL * smoothstep(500.0, 5000.0, dist);
+}
+
 #endif

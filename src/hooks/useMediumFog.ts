@@ -52,6 +52,8 @@ export type MediumFogOptions = {
    * hanging in the room. Turning this off means setting your background yourself.
    */
   background?: boolean;
+  /** Fog the scene; off, only the {@link background} is taken. Default true */
+  fog?: boolean;
   /**
    * Seconds the fog takes to thin after a step change: leaving a medium, or into a thinner
    * one. It thickens at once. Default 0.12
@@ -100,6 +102,7 @@ export function useMediumFog({
   medium,
   frame,
   background = true,
+  fog = true,
   settle = 0.12,
   priority = SCENE_FOG_PRIORITY.medium,
 }: MediumFogOptions) {
@@ -123,7 +126,7 @@ export function useMediumFog({
   const density = useRef(0);
 
   useEffect(() => {
-    const held = SceneFog.of(scene).claim(priority);
+    const held = fog ? SceneFog.of(scene).claim(priority) : null;
     claim.current = held;
     const current: HostBackground = {
       background: null,
@@ -132,7 +135,7 @@ export function useMediumFog({
     };
     host.current = current;
     return () => {
-      held.release();
+      held?.release();
       claim.current = null;
       // Unless the host has set a background of its own meanwhile.
       if (owns.current && scene.background === blended)
@@ -143,10 +146,10 @@ export function useMediumFog({
       presence.current = 0;
       density.current = 0;
     };
-  }, [scene, blended, priority]);
+  }, [scene, blended, priority, fog]);
 
   useFrame(({ camera }, delta) => {
-    if (!host.current || !claim.current) return;
+    if (!host.current) return;
 
     let inside: FogMedium | null;
     if (medium) {
@@ -185,8 +188,8 @@ export function useMediumFog({
     const p = presence.current < 1e-3 ? 0 : presence.current;
     // Out of the medium, left to a lesser claim (a sea's, the subsurface's) as it fades.
     if (p > 0 && density.current > 0)
-      claim.current.set(color, 0, MEDIUM_FOG_REACH / density.current, p);
-    else claim.current.clear();
+      claim.current?.set(color, 0, MEDIUM_FOG_REACH / density.current, p);
+    else claim.current?.clear();
 
     if (!background) return;
     if (p <= 0) {

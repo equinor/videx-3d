@@ -4,10 +4,11 @@
 // the wall's depth. Seen from outside, a near wall covers what lies behind it as the surface does
 // what lies under it, by the water down to the seabed (water-fog.glsl's waterOverBed), so the body
 // looks one whichever way it is looked into; a far wall is the water beyond it. From in the water,
-// the walls show the scene's fog, which stands for the water there, as far off as they are; or
-// with WATER_TINT_DEPTH the water from the camera to them by its optics: the line to the wall the
-// camera sees runs all in the water, so it holds for any outline. Animated caustic light play near
-// the surface breaks up the flat tint.
+// the walls show the scene's fog, which stands for the water there, as far off as they are.
+// Animated caustic light play near the surface breaks up the flat tint.
+// With WATER_TINT_DEPTH what lies in the water is tinted by itself, so nothing covers it: only the
+// far walls are drawn, as the water the view crosses to them (waterBodyTintOver), over what lies
+// behind the water.
 //
 // OIT-compatible: includes the shared oit.glsl chunk and routes its final colour
 // through oitProcess() so it composites with the surface and subsurface geometry.
@@ -59,6 +60,17 @@ void main() {
     discard;
   #endif
 
+  // Its outer face: three draws the inner ones on their own first, their winding turned.
+  bool outer = gl_FrontFacing;
+  #ifdef FLIP_SIDED
+  outer = !outer;
+  #endif
+
+  #ifdef WATER_TINT_DEPTH
+  if(outer)
+    discard;
+  #endif
+
   #include <logdepthbuf_fragment>
 
   float dist = length(vViewPosition);
@@ -77,7 +89,7 @@ void main() {
   // The water a sight line crosses, where it is drawn as such: premultiplied; none, a nil alpha.
   vec4 layer = vec4(0.0);
   #ifndef WATER_TINT_DEPTH
-  if(!inWater && gl_FrontFacing) {
+  if(!inWater && outer) {
     // Through an upright wall, the line's climb is what Snell's law keeps of it. One running level
     // or up meets no seabed: water all the way.
     float climb = facing * 0.7502;
@@ -86,15 +98,8 @@ void main() {
     layer = waterOverBed(path, climb, uWaterBodyExtinction, uWaterBodyColor, waterBodyLightAt(waterLitAlong(depth, floorDepth, path, uWaterBodyExtinction)));
   }
   #else
-  // From in the water, the water between the camera and the wall, as what lies in it fades
-  // (waterBodyFog): its part of the line, under the surface and over the seabed. ⚠️ A wall
-  // seen past a notch of a concave outline counts the notch's air too.
-  if(inWater) {
-    float floorDepth = waterBodyFloorAt(vWorldPosition);
-    float wallDepth = clamp(uWaterBody.w - dot(vWorldPosition, up), 0.0, floorDepth);
-    float path = waterBodyPath(vWorldPosition, floorDepth);
-    layer = waterFogOver(vec4(0.0), path, uWaterBodyExtinction, uWaterBodyColor, waterBodyLight(vWorldPosition, wallDepth, floorDepth, path), waterBodyFacing(vWorldPosition));
-  }
+  layer = waterBodyTintOver(vec4(0.0), vWorldPosition);
+  layer.a = max(layer.a, 1e-4);
   #endif
   // As colour and opacity, its colour no brighter than 1 (as the surface's, waterStraight).
   if(layer.a > 0.0) {
@@ -109,7 +114,7 @@ void main() {
   // inner face of a wall is not one — it stands in for the body of water, so light
   // play painted on it reads as a texture on a pane of glass. Doing this properly
   // means marching the volume, which is a long way past what this material is.
-  if(uShimmer > 0.0 && !inWater && gl_FrontFacing)
+  if(uShimmer > 0.0 && !inWater && outer)
     color = waterVolumeLight(color, vWorldPosition, vWallV, uTime, uShimmer, uWaterBodyColor * WATER_GLOW * WATER_GLOW);
 
   gl_FragColor = vec4(color, alpha * uMasterOpacity);

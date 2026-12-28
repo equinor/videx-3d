@@ -17,6 +17,7 @@ import { EncodedTextTexture } from '../../../../sdk/utils/glyphs';
 import { WellboreRibbonContext } from '../WellboreRibbonContext';
 import fragmentShader from '../shaders/formations.glsl';
 import vertexShader from '../shaders/vertex.glsl';
+import { useWaterTintRef } from '../../../../hooks/useWaterTint';
 
 /**
  * FormationsStripe props
@@ -163,11 +164,13 @@ export const FormationsStripe = ({
 
   useEffect(() => {}, [ribbonContext, uniforms, width]);
 
+  const tint = useWaterTintRef();
   if (!ribbonContext || !glyphContext || !formationStripeData) return null;
 
   return (
     <mesh frustumCulled={false} geometry={ribbonContext.geometry}>
       <shaderMaterial
+        ref={tint}
         defines={{
           GLYPHS_LENGTH: glyphContext.glyphsCount,
           INTERVALS_LENGTH: formationStripeData.intervals.length,

@@ -21,6 +21,10 @@ import {
   waterColorArgType,
   waterOpticsArgsOf,
   waterOpticsFromArgs,
+  waterClaritySwitchArgType,
+  waterClaritySwitchDecorator,
+  waterTintByArgType,
+  type WaterClaritySwitch,
 } from '../../storybook/components/water-optics-controls';
 import { sortByStratAge } from '../../storybook/data/strat-ages';
 import { stratLayerColors } from '../../storybook/data/strat-units';
@@ -55,6 +59,7 @@ import {
 } from './zone-defs';
 import { ZONE_DETAIL_PRESET_NAMES, ZoneDetailPreset } from './zone-detail';
 import { ZoneStack } from './ZoneStack';
+import type { WaterTintBy } from '../../sdk/weather/water-optics';
 
 const utmZone = storyArgs.utmZone;
 const origin = storyArgs.origin as Vec2;
@@ -425,6 +430,8 @@ type SeaArgs = {
   seaLevel: number;
   opticsColor: string;
   opticsClarity: number;
+  opticsClaritySwitch: WaterClaritySwitch;
+  tintBy: WaterTintBy;
   windSpeed: number;
   opacity: number;
   wetBand: number;
@@ -435,6 +442,7 @@ const SeaStory = ({
   seaLevel,
   opticsColor,
   opticsClarity,
+  tintBy,
   windSpeed,
   opacity,
   wetBand,
@@ -473,11 +481,12 @@ const SeaStory = ({
     () => ({
       depth: seaLevel,
       optics: waterOpticsFromArgs(opticsColor, opticsClarity),
+      tintBy,
       windSpeed,
       opacity,
       wetBand,
     }),
-    [seaLevel, opticsColor, opticsClarity, windSpeed, opacity, wetBand],
+    [seaLevel, opticsColor, opticsClarity, tintBy, windSpeed, opacity, wetBand],
   );
 
   return (
@@ -580,6 +589,7 @@ const meta = {
     Canvas3dDecorator,
     GeneratorsProviderDecorator,
     DataProviderDecorator,
+    waterClaritySwitchDecorator,
   ],
   parameters: {
     // The RenderingPipeline owns clearing: autoClear would wipe the OIT pass's targets.
@@ -753,6 +763,8 @@ export const Sea: StoryObj<SeaArgs> = {
     seaLevel: 0,
     opticsColor: waterOpticsArgsOf('realistic').color,
     opticsClarity: waterOpticsArgsOf('realistic').clarity,
+    opticsClaritySwitch: 'realistic',
+    tintBy: 'surface',
     windSpeed: DEFAULT_WATER_WIND_SPEED,
     opacity: 1,
     wetBand: 3,
@@ -767,6 +779,8 @@ export const Sea: StoryObj<SeaArgs> = {
     },
     opticsColor: waterColorArgType('Sea'),
     opticsClarity: waterClarityArgType('Sea'),
+    opticsClaritySwitch: waterClaritySwitchArgType('Sea'),
+    tintBy: waterTintByArgType('Sea'),
     windSpeed: {
       control: { type: 'range', min: 0, max: 25, step: 0.5 },
       description: 'Wind speed in m/s, which drives the waves and whitecaps.',

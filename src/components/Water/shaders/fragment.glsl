@@ -215,7 +215,7 @@ void main() {
       under = mix(waterSky(normalize(exitDir), skyRoughness, 0.0), deep, mirrored);
     }
     #ifdef WATER_TINT_DEPTH
-    under = waterBodyFog(under, vWorldPosition);
+    under = waterBodyTint(under, vWorldPosition);
     #endif
     layer = vec4(under, 1.0);
   }

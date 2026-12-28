@@ -394,9 +394,9 @@ land and skerries, and copied its rules (`GEO_TILE_LAND_TIE`) without matching t
 ### Through the sea: `water`
 
 Inside a `Scenery` with a sea, `water` `'fog'` (the default, but `GeoPolygons`') draws the
-layer as the seabed under it is seen: from above, dimmed with its depth and through the
-water in front of it; from in the water, through the water between; taken with the seabed
-by the cutaway (the relief's own water, `scenerySeaFog` and its kin). As the seabed, it is
+layer as the seabed under it is seen, by the sea's `tintBy` ([How objects look in the
+water](./water-objects.md)): the surface's tint over it and the scene's fog from in the water, or its
+own by its depth; taken with the seabed by the cutaway. As the seabed, it is
 gone under water too deep to see through, and far off, where the sea turns opaque. It is
 then drawn among
 the see-through objects, after the relief and before the sea's surface (`renderOrder` 0.5,

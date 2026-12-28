@@ -13,6 +13,8 @@ export type WaterFogProps = {
   surface: WaterMaterial;
   /** take the scene's background to the water's colour too (`MediumFogOptions.background`). Default true */
   background?: boolean;
+  /** fog the scene: not where what lies in the water is tinted by itself (`tintBy` `'depth'`). Default true */
+  fog?: boolean;
 };
 
 /**
@@ -20,9 +22,15 @@ export type WaterFogProps = {
  * The scene's fog standing for a sea's water while the camera is in it, for a sea whose `tintBy`
  * is `'surface'`: all of what lies as far off as its clarity hidden, in the water's own light at
  * the camera's depth, as seen the way it looks. A `Water`'s and a `ZoneStack`'s (a `Scenery` has
- * its own). ⚠️ Mount it only while wanted: a scene's fog is compiled into every material taking it.
+ * its own). With no `fog` it only turns the scene's background to the water, where nothing of the
+ * sea's is drawn. ⚠️ Mount it with fog only while wanted: a scene's fog is compiled into every
+ * material taking it.
  */
-export const WaterFog = ({ surface, background = true }: WaterFogProps) => {
+export const WaterFog = ({
+  surface,
+  background = true,
+  fog = true,
+}: WaterFogProps) => {
   const get = useThree(state => state.get);
   const cameraSite = useCameraSite();
   const kept = useMemo(
@@ -50,6 +58,7 @@ export const WaterFog = ({ surface, background = true }: WaterFogProps) => {
   useMediumFog({
     medium,
     background,
+    fog,
     settle: 0,
     priority: SCENE_FOG_PRIORITY.water,
   });

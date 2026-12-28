@@ -12,6 +12,26 @@ export type GeometryFootprint = {
   readonly box: readonly [number, number, number, number];
   /** whether `(x, z)` lies under one of its triangles: exact, a few triangles tested */
   contains(x: number, z: number): boolean;
+  /** how much of its box it covers, 0 to 1: 1, a rectangle along the axes */
+  readonly boxShare: number;
+};
+
+/**
+ * A footprint's signed distance to its own edge, on a square grid ({@link footprintDistances}).
+ *
+ * @group Geometry
+ */
+export type FootprintDistances = {
+  /**
+   * `size` x `size` texels, row by row from min Z: how far the texel's middle is from the
+   * footprint's edge, in texels, positive inside
+   */
+  values: Float32Array;
+  size: number;
+  /** X/Z of the grid's min corner */
+  origin: [number, number];
+  /** a texel's width */
+  cell: number;
 };
 
 type Cached = { footprint: GeometryFootprint; version: number };
@@ -46,6 +66,7 @@ function buildFootprint(geometry: BufferGeometry): GeometryFootprint {
   let minZ = Infinity;
   let maxX = -Infinity;
   let maxZ = -Infinity;
+  let doubleArea = 0;
   for (let t = 0; t + 2 < count; t += 3) {
     const a = index ? index.getX(t) : t;
     const b = index ? index.getX(t + 1) : t + 1;
@@ -56,8 +77,9 @@ function buildFootprint(geometry: BufferGeometry): GeometryFootprint {
     const bz = position.getZ(b);
     const cx = position.getX(c);
     const cz = position.getZ(c);
-    if (Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) < 1e-12)
-      continue;
+    const area = Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az));
+    if (area < 1e-12) continue;
+    doubleArea += area;
     tri.push(ax, az, bx, bz, cx, cz);
     minX = Math.min(minX, ax, bx, cx);
     maxX = Math.max(maxX, ax, bx, cx);
@@ -66,7 +88,7 @@ function buildFootprint(geometry: BufferGeometry): GeometryFootprint {
   }
   const triangles = tri.length / 6;
   if (!triangles) {
-    return { box: [0, 0, 0, 0], contains: () => false };
+    return { box: [0, 0, 0, 0], contains: () => false, boxShare: 0 };
   }
   const width = Math.max(maxX - minX, 1e-9);
   const length = Math.max(maxZ - minZ, 1e-9);
@@ -133,5 +155,170 @@ function buildFootprint(geometry: BufferGeometry): GeometryFootprint {
     return false;
   };
 
-  return { box: [minX, minZ, maxX, maxZ], contains };
+  const boxShare = Math.min(doubleArea / (2 * width * length), 1);
+  return { box: [minX, minZ, maxX, maxZ], contains, boxShare };
+}
+
+/**
+ * How far each point of a square grid over a flat `geometry`'s footprint is from the footprint's
+ * edge ({@link FootprintDistances}), holes and notches included: near the edge to a fraction of a
+ * texel, a straight one found exactly by bilinear interpolation, farther off nearly so. The edge is
+ * the triangles' sides no other shares, by where they lie, so it needs no index. Two texels of
+ * outside all round. `null` for a geometry without area.
+ *
+ * @group Geometry
+ */
+export function footprintDistances(
+  geometry: BufferGeometry,
+  size = 256,
+): FootprintDistances | null {
+  const footprint = geometryFootprint(geometry);
+  const [minX, minZ, maxX, maxZ] = footprint.box;
+  const span = Math.max(maxX - minX, maxZ - minZ);
+  if (!(span > 0)) return null;
+  const cell = span / (size - 4);
+  const x0 = (minX + maxX) / 2 - (size * cell) / 2;
+  const z0 = (minZ + maxZ) / 2 - (size * cell) / 2;
+  const edges = footprintEdges(geometry, span * 1e-6, x0, z0, cell);
+  const count = edges.length / 4;
+  if (!count) return null;
+
+  // In texels from the grid's corner, a texel's middle at (i + 0.5, j + 0.5): squared.
+  const toEdge = (px: number, pz: number, edge: number) => {
+    const o = edge * 4;
+    const ax = edges[o];
+    const az = edges[o + 1];
+    const dx = edges[o + 2] - ax;
+    const dz = edges[o + 3] - az;
+    const t = Math.min(
+      Math.max(((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz), 0),
+      1,
+    );
+    const ex = px - ax - t * dx;
+    const ez = pz - az - t * dz;
+    return ex * ex + ez * ez;
+  };
+  const nearest = new Int32Array(size * size).fill(-1);
+  const values = new Float32Array(size * size).fill(Infinity);
+  const offer = (i: number, j: number, edge: number) => {
+    if (edge < 0) return;
+    const at = j * size + i;
+    if (nearest[at] === edge) return;
+    const d = toEdge(i + 0.5, j + 0.5, edge);
+    if (d < values[at]) {
+      values[at] = d;
+      nearest[at] = edge;
+    }
+  };
+  // Each edge to the texels along it, and from there to all others, by their neighbours'.
+  for (let edge = 0; edge < count; edge++) {
+    const o = edge * 4;
+    const dx = edges[o + 2] - edges[o];
+    const dz = edges[o + 3] - edges[o + 1];
+    const steps = Math.max(Math.ceil(Math.hypot(dx, dz) * 2), 1);
+    for (let s = 0; s <= steps; s++) {
+      const i = Math.floor(edges[o] + (dx * s) / steps);
+      const j = Math.floor(edges[o + 1] + (dz * s) / steps);
+      for (let v = Math.max(j - 1, 0); v <= Math.min(j + 1, size - 1); v++)
+        for (let u = Math.max(i - 1, 0); u <= Math.min(i + 1, size - 1); u++)
+          offer(u, v, edge);
+    }
+  }
+  for (let j = 0; j < size; j++) {
+    for (let i = 0; i < size; i++) {
+      const at = j * size + i;
+      if (i > 0) offer(i, j, nearest[at - 1]);
+      if (j > 0) {
+        offer(i, j, nearest[at - size]);
+        if (i > 0) offer(i, j, nearest[at - size - 1]);
+        if (i < size - 1) offer(i, j, nearest[at - size + 1]);
+      }
+    }
+    for (let i = size - 2; i >= 0; i--) offer(i, j, nearest[j * size + i + 1]);
+  }
+  for (let j = size - 1; j >= 0; j--) {
+    for (let i = size - 1; i >= 0; i--) {
+      const at = j * size + i;
+      if (i < size - 1) offer(i, j, nearest[at + 1]);
+      if (j < size - 1) {
+        offer(i, j, nearest[at + size]);
+        if (i > 0) offer(i, j, nearest[at + size - 1]);
+        if (i < size - 1) offer(i, j, nearest[at + size + 1]);
+      }
+    }
+    for (let i = 1; i < size; i++) offer(i, j, nearest[j * size + i - 1]);
+  }
+  for (let j = 0; j < size; j++)
+    for (let i = 0; i < size; i++) {
+      const at = j * size + i;
+      const d = Math.sqrt(values[at]);
+      const inside = footprint.contains(
+        x0 + (i + 0.5) * cell,
+        z0 + (j + 0.5) * cell,
+      );
+      values[at] = inside ? d : -d;
+    }
+  return { values, size, origin: [x0, z0], cell };
+}
+
+// The sides of a flat geometry's triangles no other triangle shares, in plan, four numbers each:
+// in texels of `cell` from (x0, z0). Points nearer each other than `weld` are one.
+function footprintEdges(
+  geometry: BufferGeometry,
+  weld: number,
+  x0: number,
+  z0: number,
+  cell: number,
+): number[] {
+  const position = geometry.getAttribute('position');
+  const index = geometry.getIndex();
+  const count = index ? index.count : position.count;
+  const points = new Map<string, number>();
+  const xs: number[] = [];
+  const zs: number[] = [];
+  const pointOf = new Int32Array(position.count).fill(-1);
+  const point = (vertex: number) => {
+    if (pointOf[vertex] < 0) {
+      const x = position.getX(vertex);
+      const z = position.getZ(vertex);
+      const key = `${Math.round(x / weld)},${Math.round(z / weld)}`;
+      let id = points.get(key);
+      if (id === undefined) {
+        id = xs.length;
+        points.set(key, id);
+        xs.push((x - x0) / cell);
+        zs.push((z - z0) / cell);
+      }
+      pointOf[vertex] = id;
+    }
+    return pointOf[vertex];
+  };
+  // A side's two points in one number; seen again, it is shared.
+  const open = new Map<number, boolean>();
+  const n = position.count;
+  for (let t = 0; t + 2 < count; t += 3) {
+    const a = point(index ? index.getX(t) : t);
+    const b = point(index ? index.getX(t + 1) : t + 1);
+    const c = point(index ? index.getX(t + 2) : t + 2);
+    if (
+      Math.abs(
+        (xs[b] - xs[a]) * (zs[c] - zs[a]) - (xs[c] - xs[a]) * (zs[b] - zs[a]),
+      ) < 1e-12
+    )
+      continue;
+    for (let k = 0; k < 3; k++) {
+      const p = k === 0 ? a : k === 1 ? b : c;
+      const q = k === 0 ? b : k === 1 ? c : a;
+      const key = Math.min(p, q) * n + Math.max(p, q);
+      open.set(key, !open.has(key));
+    }
+  }
+  const edges: number[] = [];
+  for (const [key, alone] of open) {
+    if (!alone) continue;
+    const p = Math.floor(key / n);
+    const q = key % n;
+    edges.push(xs[p], zs[p], xs[q], zs[q]);
+  }
+  return edges;
 }

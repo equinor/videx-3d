@@ -12,6 +12,7 @@ import {
   tubeTrajectory,
   tubeTrajectoryGeneratorResponse,
 } from './tube-geometry-defs';
+import { useWaterTint } from '../../../hooks/useWaterTint';
 
 /**
  * TubeTrajectory props
@@ -93,6 +94,7 @@ export const TubeTrajectory = ({
     }
     return new TubeMaterial();
   }, [customMaterial]);
+  useWaterTint(customMaterial ? null : material);
 
   useEffect(() => {
     onPropsChange(

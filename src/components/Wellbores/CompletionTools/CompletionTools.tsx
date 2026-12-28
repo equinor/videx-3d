@@ -18,6 +18,7 @@ import {
   CompletionToolsGeneratorResponse,
 } from './completion-tools-defs';
 import { ScreenMaterial } from './Screen/screen-material';
+import { useWaterTint } from '../../../hooks/useWaterTint';
 
 /**
  * CompletionTools props
@@ -181,6 +182,7 @@ export const CompletionTools = ({
 
     return m;
   }, [customMaterial]);
+  useWaterTint(customMaterial ? null : material);
 
   useEffect(() => {
     if (generator && id) {

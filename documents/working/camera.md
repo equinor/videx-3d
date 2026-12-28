@@ -139,14 +139,16 @@ A `Water`'s water is where its surface geometry lies in plan, whatever its outli
 `geometryFootprint(geometry)` (`sdk/geometries/geometry-footprint.ts`) keeps, per geometry,
 an exact point test (`contains`, a grid of the triangles: a few tested per lookup). The camera
 is tested with it on the CPU (`CameraWater.over`, to the shaders as `WaterBody.cameraOver`):
-beside the water, in a notch or a hole of the outline, it is in air. What lies in the water is
-told by the water's box alone (`waterBodyOver`): beside the water but in its box, it fades as
-if in it. (A signed-distance texture of the outline told them apart until 2026-11; one cell off
-on the outline, it left the seabed's rim unfaded, and nothing else needed it.)
+beside the water, in a notch or a hole of the outline, it is in air.
 
-Seen from the air, nothing here works out a sight line's part in the water: the sea's surface
-and its walls carry the water in front of what lies in it, which is only dimmed. From in the
-water, what is seen fades by the part of the line in the water, taken over the box
-(`waterBodyPath`, `waterBodyLight`). Marching the outline per pixel was tried and dropped: a march over
-an arbitrary outline trades exactness against its steps (lines running along the outline crawl;
-a share-of-the-line step skips narrow strips).
+What lies in the water needs it only where it tints itself (the sea's `tintBy` `'depth'`): then a
+water that does not fill its box hands over its outline as a map of the distance to its edge
+(`footprintDistances`, `WaterBody.setOutline`), and the part of a sight line in the water is taken from
+eight even steps along it, the distance taken as changing evenly between them. A fraction of a texel is given at the
+edge, so the seabed's rim is in the water and a wall on the outline is not behind any.
+With `tintBy` `'surface'` nothing works out a sight line's part in the water: the sea's surface and its
+walls carry it, and from in the water the scene's fog.
+
+(A march counting steps inside or outside the outline was tried in 2026-11 and dropped: lines running
+along the outline crawled. Taking the distance as changing evenly between two steps gives a share
+without steps in it. A strip narrower than a step can still be missed.)

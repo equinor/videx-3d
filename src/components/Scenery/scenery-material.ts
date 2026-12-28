@@ -1152,6 +1152,27 @@ export class SceneryMaterial extends ShaderMaterial {
     this.uniforms.uSceneryVoidLight.value.copy(direction).normalize();
   }
 
+  /**
+   * Whether a stage draws the sea where the view from `camera`, over it, to `p` meets it, as the
+   * shaders test it (`scenerySeaOnStage`).
+   */
+  stageDraws(camera: Vector3, p: Vector3): boolean {
+    const over = this.heightOf(camera) - this.seaLevel;
+    const under = this.seaLevel - this.heightOf(p);
+    const t = under > 0 && over > 0 ? over / (over + under) : 1;
+    const x = camera.x + (p.x - camera.x) * t;
+    const z = camera.z + (p.z - camera.z) * t;
+    const stage = this.uniforms.uScenerySeaStage.value as Vector4;
+    return (
+      x > stage.x &&
+      z > stage.y &&
+      x < stage.z &&
+      z < stage.w &&
+      camera.distanceTo(p) * t <
+        (this.uniforms.uScenerySeaStageReach.value as number)
+    );
+  }
+
   /** the endless sea (see {@link ScenerySeaProps}); link its water first ({@link linkWater}). Changing it recompiles the layers that draw it */
   get sea(): boolean {
     return this.switches.SCENERY_SEA !== undefined;

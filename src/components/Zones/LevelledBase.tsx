@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useMemo, useRef } from 'react';
 import { Material, MeshStandardMaterial } from 'three';
+import { useWaterTint } from '../../hooks/useWaterTint';
 import { PlanarPolygonGeometry } from '../../sdk';
 import {
   createLevelledBase,
@@ -142,6 +143,7 @@ export const LevelledBase = ({
           }),
     [material],
   );
+  useWaterTint(owned);
   useEffect(() => {
     if (owned) return () => owned.dispose();
   }, [owned]);

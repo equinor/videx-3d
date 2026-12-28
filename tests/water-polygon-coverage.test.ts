@@ -1,7 +1,13 @@
 import { BufferAttribute } from 'three';
 import { describe, expect, it } from 'vitest';
-import { geometryFootprint } from '../src/sdk/geometries/geometry-footprint';
-import { createWaterBoxFromPolygon } from '../src/sdk/geometries/water-geometry';
+import {
+  footprintDistances,
+  geometryFootprint,
+} from '../src/sdk/geometries/geometry-footprint';
+import {
+  createWaterBox,
+  createWaterBoxFromPolygon,
+} from '../src/sdk/geometries/water-geometry';
 import type { Coordinates2D } from '../src/sdk/geometries/planar-geometry';
 import { PlanarPolygonGeometry } from '../src/sdk/geometries/planar-geometry';
 import { DEMO_MULTI_POLYGON } from '../src/storybook/data/demo-polygons';
@@ -230,5 +236,35 @@ describe('geometryFootprint of the multi-hole footprint', () => {
       if (footprint.contains(x, z) !== inPolygon(x, -z)) wrong ||= `${x}, ${z}`;
     }
     expect(wrong).toBe('');
+  });
+
+  // What a sea hands its water's outline as (tintBy 'depth'): with an index or without.
+  it.each([
+    ['indexed', box.surface],
+    ['without an index', box.surface.toNonIndexed()],
+  ])('knows how far each point is from the edge, %s', (_, geometry) => {
+    const { values, size, origin, cell } = footprintDistances(geometry)!;
+    let worst = 0;
+    let where = '';
+    for (let j = 0; j < size; j += 3)
+      for (let i = 0; i < size; i += 3) {
+        const x = origin[0] + (i + 0.5) * cell;
+        const z = origin[1] + (j + 0.5) * cell;
+        const distance = edgeDistance(x, z) / cell;
+        const off = Math.abs(
+          values[j * size + i] - (inPolygon(x, -z) ? distance : -distance),
+        );
+        if (off > worst) {
+          worst = off;
+          where = `${x}, ${z}`;
+        }
+      }
+    expect(worst, where).toBeLessThan(0.05);
+  });
+
+  it('knows how much of its box it covers', () => {
+    expect(footprint.boxShare).toBeGreaterThan(0.2);
+    expect(footprint.boxShare).toBeLessThan(0.9);
+    expect(geometryFootprint(createWaterBox().surface).boxShare).toBeCloseTo(1);
   });
 });

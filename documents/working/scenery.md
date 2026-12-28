@@ -592,7 +592,7 @@ seabed is always there; `<ScenerySubsurface>` sets its look and its light.
 
 ```tsx
 <Scenery>
-  <ScenerySea level={0} depth={100} windSpeed={10} optics="clear" />
+  <ScenerySea level={0} depth={100} windSpeed={10} optics={{ clarity: 300 }} />
 </Scenery>
 ```
 
@@ -632,29 +632,19 @@ and through deep water not at all. On the sea's fixed `depth` it was lit 100 m d
 water a metre deep: a dark rim along every coast with realistic optics, and with clear ones
 a bright bed through fjords hundreds of metres deep.
 
-**What lies under the water takes the water's colour (2026-12-01).** The surface is a layer
-over what is drawn under it, and one alpha cannot shift that colour channel by channel: it let
-what lay under it through by the channels' mean, grey, so the shallows showed the seabed's own
-colour as if painted on the water. Now the surface lets it through by the
-water's clearest channel, and a tint pass of the stage's surface, drawn first with a multiply
-(`STAGE_SURFACE_TINT`, `createSceneryStageMaterial`'s `tint`), shifts it per channel by the
-water along the view down to the bed (`scenerySeaTintUnder`: the ground map's depth there),
-and darkens it as wet, as wet sand is (to 70 %, `SCENERY_SEA_WET`). The background's seabed
-takes the same in its own shading. Nothing under the water is tinted by its own shader: the
-relief's seabed, a zone's or a layer's, all take it from the pass. No refraction: the bed is
-seen where it lies. The pass is drawn from above the water only, nowhere the water hides what
-lies under it, and costs some 0.6 ms of a 2440 × 2050 view of a coast (RTX A1000; the sky's
-own draw about as much). How strongly it shows is the water's optics: pure water absorbs red
-some twenty times as fast as blue ([water.md](./water.md)), so with the North Sea's
-(`#102c3a`, clarity 15 m) 2 m of water keeps some 48 % of red against all of blue, and sand
-there turns green-teal.
+**What lies under the water takes the water's colour**, one of two ways, by the sea's `tintBy`: see
+[How objects look in the water](./water-objects.md). With `'surface'` (the default) the surface is one
+layer over it, with one opacity by the water down to the seabed there; the background's seabed takes
+the same in its own shading, so the two meet without a seam. With `'depth'` the seabed, the relief,
+the layers and the objects each take it in their own shading (`scenerySeaTinted`, the patch's
+`waterBodyTint`), and the surface only reflects. No refraction: the bed is seen where it lies. (Until
+2026-12-28 a multiply pass of the stage's surface, `STAGE_SURFACE_TINT`, shifted the colour under it
+channel by channel; removed with the two modes.)
 
-However shallow, the water's own colour covers at least half of what lies under it
-(`SCENERY_SEA_VEIL`, 0.5; water-fog.glsl's `waterUnderSurfaceClearest`, its `veil`): the light
-the water scatters toward the eye, which no thin film of it is without. Before (2026-12-01)
-the see-through thinned to nothing at the waterline, so the seabed showed bare there in its
-own colour, a band along every coast whatever that colour was: a dark seabed (`#2d2b25`) drew
-a brown halo round every island. A clarity short enough to hide it only narrowed the band.
+However shallow, the water's own colour covers at least half of what lies under it with
+`'surface'` (`WATER_SURFACE_VEIL`, 0.5): the light the water scatters toward the eye, which no thin
+film of it is without. Before (2026-12-01) the see-through thinned to nothing at the waterline, so the
+seabed showed bare there in its own colour, a brown halo round every island.
 And the seabed is drawn wet under the water: its colour (the relief's `seabed.color`) is how
 it looks dry, as a dry sea (`water` off) draws it, and with water the sky's material draws it
 at 60 % of its saturation and 80 % of its light (`SceneryMaterial.seabedColor`), for the

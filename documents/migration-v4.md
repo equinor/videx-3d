@@ -49,8 +49,8 @@ React Three Fiber 8 and 9 already bring it in, so it may be installed. It still 
 The `Ocean` component is now called [`Water`](./water.md), and draws its waves in a new way.
 
 - **It is calmer.** The default `windSpeed` is 6.5 m/s, and was 10. Set `windSpeed={10}` for the same sea as before.
-- **One prop sets its colour and clarity**, `optics`. The walls of a block of water look denser than before. `optics="clear"` is
-  closest to the old look.
+- **One prop sets its colour and clarity**, `optics`. The walls of a block of water look denser than before.
+  `optics={{ clarity: 750 }}` is closest to the old look.
 - `deepColor` and `waterOpacity` are used to choose the optics if you do not give any. `shallowColor` has no effect.
 - `amplitude`, `waveCount`, `directionalSpread`, `detailStrength` and the `tonal…` props have no effect. The wind decides the waves.
 
