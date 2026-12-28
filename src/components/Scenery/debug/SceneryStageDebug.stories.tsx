@@ -67,8 +67,8 @@ import { GeoRelief } from '../../Layers/GeoRelief';
 import { orderControls } from '../../../storybook/components/order-controls';
 
 // How the sky, its stage and an occupant fit together: a stage of any size, synthetic
-// ground under it, an occupant's outline, spheres standing in for data, and debug views
-// that only change what is drawn.
+// ground under it, an occupant whose outline is the stage's boundary, spheres standing in for
+// data, and debug views that only change what is drawn.
 
 const LEVEL = 0;
 const DEPTH = 100;
@@ -90,13 +90,15 @@ const COAST = geoFrameLonLat(geoFrameAt(VOLVE.longitude, VOLVE.latitude))(
   200000,
   -50000,
 );
-// The panel's places, about a stage `halfWidth` wide (east-west), in the scene's `frame`.
+// The panel's places, about a stage whose boundary lies `edge` east of its middle, its ground
+// `halfWidth` wide (east-west), in the scene's `frame`.
 const stagePositions = (
+  edge: number,
   halfWidth: number,
   frame: GeoFrame,
 ): Record<string, [number, number]> => ({
   centre: [0, 0],
-  'stage edge': [halfWidth, 0],
+  'stage edge': [edge, 0],
   beyond: [halfWidth + 22000, 0],
   coast: geoFrameXZ(frame)(COAST[0], COAST[1]),
 });
@@ -265,9 +267,10 @@ const StageDebug = (storyArgs: StageDebugArgs) => {
     () => geoFrameAt(args.longitude, args.latitude),
     [args.longitude, args.latitude],
   );
+  const edge = occupant ? rimRadius(0) * sx : halfWidth;
   const positions = useMemo(
-    () => stagePositions(halfWidth, frame),
-    [halfWidth, frame],
+    () => stagePositions(edge, halfWidth, frame),
+    [edge, halfWidth, frame],
   );
   // The relief: the demo's, and the stage's synthetic ground over them.
   const relief = sceneryReliefFromArgs(
@@ -313,7 +316,7 @@ const StageDebug = (storyArgs: StageDebugArgs) => {
         />
         {args.stage && (
           <SceneryStage
-            boundary={bounds}
+            boundary={occupantOutline ?? bounds}
             occupants={
               occupantOutline ? [{ outline: occupantOutline }] : undefined
             }
@@ -422,7 +425,7 @@ const meta = {
         },
         stage: {
           description:
-            'A `SceneryStage` over the stage\u2019s rectangle, centred on the origin. Off, there is none.',
+            'A `SceneryStage` centred on the origin. Its `boundary` is the occupant\u2019s outline, or the rectangle `stageWidth` by `stageLength` without an occupant: the seabed is see-through (`reliefFieldOpacity`) inside it only. Off, there is none.',
           table: { category: 'Stage' },
         },
         stageWidth: {
@@ -445,7 +448,7 @@ const meta = {
         },
         occupant: {
           description:
-            'The stage has an occupant, a lobed outline stretched with the stage: with the relief, the cutaway takes the water over it but not the ground. It also bounds the spheres, and sizes the cutaway. Changes the stage, unlike the debug options.',
+            'The stage has an occupant, a lobed outline stretched with the stage, which is the stage\u2019s `boundary` too: with the relief, the cutaway takes the water over it but not the ground. It also bounds the spheres, and sizes the cutaway. Changes the stage, unlike the debug options.',
           table: { category: 'Stage' },
           if: { arg: 'stage' },
         },

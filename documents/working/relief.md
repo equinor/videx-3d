@@ -283,8 +283,10 @@ topography under its data, nothing of the sky in the way (world.md, step 7d-2).
     the tiles around are drawn opaque and those over the fields again, see-through, as with
     a sky.
   - Without a `boundary` or a field loaded, `fieldOpacity` has nowhere to apply.
-  - With a `Scenery`, `fieldOpacity` holds over the same fields, and the sky's seabed takes it
-    too; `opacity` is the sky's to decide.
+  - With a `Scenery`, `fieldOpacity` holds over the same fields; the seabed the sky itself draws,
+    far off, is solid. `opacity` is the sky's to decide. ⚠️ Without a `SceneryStage` the sky draws
+    all of the seabed seen from above the water: solid in colour, and since it lies on the far
+    plane it hides nothing drawn under it.
 - **Hidden** (`visible={false}`; with a `Scenery`, also while the sky is not drawn, its
   `background` off), nothing of it is drawn and it chooses and loads no tiles: it costs next
   to nothing. Its tiles stay in, so it shows again at once, and what lies on it keeps the
@@ -493,7 +495,7 @@ it, and draws at its own detail from every height, while a flat seabed stays coa
   drawn as it is, always: neighbours drawn with the same mesh meet exactly.
 - **Skirts** hang below the tiles' edges, as deep as the crack to what is drawn beside them can
   be, closing the cracks between neighbours drawn at different depths or meshes (`skirts`, a
-  debugging aid: off shows the cracks).
+  debugging aid: off shows the cracks). See-through ground has none: they would show through it.
 - **Draped layers** (`GeoTileLayer` with `drape`) are drawn on its own geometry into a
   screen-space overlay that it composites into its colour (`drape`: `water` 'clear' over the water
   and the air, 'fog' under them; `scale`; `shade` them as the ground, by a hillshade or the

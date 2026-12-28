@@ -17,7 +17,8 @@
 // neither: its own height always, so neighbours drawn with the same mesh meet whatever their
 // distances and swaps, and the cracks left (meshes or depths apart) stay still, within the meshes'
 // errors. A skirt vertex is its twin on the border, hung its side's depth below it (from below the
-// ground, RELIEF_FROM_BELOW, raised above it; `uDataSkirts` 0 collapses it onto its edge); every
+// ground, RELIEF_FROM_BELOW, raised above it; `uDataSkirts` 0 collapses it onto its edge, as a
+// see-through draw always has it, RELIEF_SEE_THROUGH); every
 // varying but how far below its edge it lies (`vReliefSkirt`, which the sea's tests read) is its
 // twin's, so a skirt is shaded as its edge is: under a pixel tall, the pixel's centre off it (4×
 // MSAA) reads the edge, not a point extrapolated past it.
@@ -98,9 +99,16 @@ void main() {
   #endif
   // A skirt's own place: its side's depth below its twin. From under the ground it stands up
   // behind the lid instead: no fin hangs under it, and through a crack, seen from below, it
-  // closes it as it does from above.
+  // closes it as it does from above. None see-through: it would show through the ground in front
+  // of it, a line along every tile's edge. The cracks left are a pixel wide, where neighbours
+  // differ in mesh or depth.
+  #ifdef RELIEF_SEE_THROUGH
+  bool skirted = false;
+  float hang = 0.0;
+  #else
   bool skirted = skirt > 0.5 && skirt < 4.5;
   float hang = uDataSkirts * dot(skirts, vec4(equal(vec4(skirt), vec4(1.0, 2.0, 3.0, 4.0))));
+  #endif
   #ifdef RELIEF_FROM_BELOW
   hang = -hang;
   #endif

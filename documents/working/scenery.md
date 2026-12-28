@@ -661,7 +661,9 @@ at 60 % of its saturation and 80 % of its light (`SceneryMaterial.seabedColor`),
 relief, the stage's seabed and the background alike.
 
 The relief's `fieldOpacity` (default 1)
-lets the subsurface, or the scene under a stage's seabed, show through it. Each of these only
+lets the subsurface, or the scene under a stage's seabed, show through it, inside the stage's
+`boundary` and the fields'. The seabed the background draws, past what a stage draws, is always
+solid (until 2026-12-28 it took the `fieldOpacity` too, wherever it lay). Each of these only
 changes uniforms, except that crossing a `fieldOpacity` of 1 makes a stage's seabed
 materials again (see Performance). The seabed's look (the relief's `seabed`, a
 `ReliefSeabed`) is lit with the model and options of a
@@ -1102,22 +1104,12 @@ wellbore is only a few pixels wide and nearly all edge. three.js writes a log de
 a value it interpolates at the pixel's centre, and at an edge that centre can lie off
 the triangle: the value is extrapolated, by kilometres along a steep side, and comes out
 in front of the water. It is the data's own materials, not the sky's, so the sky cannot
-mend it. A host can have three interpolate it inside the triangle instead, before any
-material compiles (measured: 16–18 such pixels at 40–600 km, none after; again 2026-12-28, three.js
-0.183, 128 plain objects under a closed seabed: 2–8 such pixels from 2 to 600 km up, none after):
-
-```ts
-import { ShaderChunk } from 'three';
-
-ShaderChunk.logdepthbuf_pars_vertex = ShaderChunk.logdepthbuf_pars_vertex.replace(
-  'varying float vFragDepth;',
-  'centroid varying float vFragDepth;',
-);
-ShaderChunk.logdepthbuf_pars_fragment = ShaderChunk.logdepthbuf_pars_fragment.replace(
-  'varying float vFragDepth;',
-  'centroid varying float vFragDepth;',
-);
-```
+mend it. A host can have three interpolate it inside the triangle instead
+(`applyCentroidLogDepth`, `sdk/utils/depth-buffer.ts`: `centroid` on the varying in three's two
+`logdepthbuf_pars_*` chunks), before any material is made. Measured: 16–18 such pixels at 40–600 km,
+none after; again 2026-12-28, three.js 0.183, 128 plain objects under a closed seabed: 2–8 such
+pixels from 2 to 600 km up, none after. The library never calls it: it changes three.js for the whole
+app, which is the host's to decide.
 
 ## Performance
 

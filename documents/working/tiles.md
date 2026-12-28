@@ -694,6 +694,11 @@ where it lies: a skirt's point under the sea's level is seabed there, behind the
 false collapses them onto their edges (the cracks seen), `'highlight'` paints them magenta, as
 `debug` `'tiles'` does.
 
+See-through ground has none (`RELIEF_SEE_THROUGH`, 2026-12-28). Drawn without depth writes, a skirt
+showed through the ground in front of it: a light line along every tile's edge, a grid over the
+field. What is left are the cracks, a pixel wide and dotted, darker where the subsurface shows,
+along the stretches where neighbours differ in mesh or depth.
+
 ### See-through, the occupants' outlines and cut
 
 - **See-through:** below the seabed's opacity of 1 (the sea's, or `fieldOpacity`), the draws over

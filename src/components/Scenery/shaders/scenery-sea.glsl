@@ -36,7 +36,7 @@ uniform vec3 uScenerySeaExtinction;
 uniform vec3 uScenerySeaWaterColor;
 uniform float uScenerySeaWater; // 0: no water, the seabed lies dry (SceneryMaterial.seaWater)
 uniform float uScenerySeabed; // 0: no seabed, the subsurface lies below the water; from the subsurface its lid still hides it (SceneryMaterial.seabed)
-uniform float uScenerySeabedOpacity; // how much of the subsurface beyond the seabed it hides (SceneryMaterial.seabedOpacity)
+uniform float uScenerySeabedOpacity; // how much of the subsurface beyond the seabed a stage and the relief hide over the fields; the background's hides it all (SceneryMaterial.seabedOpacity)
 // How the cutaway (scenery.glsl) is drawn on the sea's surface.
 uniform vec4 uScenerySeaCutawayRim; // colour, and width in pixels
 uniform vec2 uScenerySeaCutawayShadow; // opacity, and width in world units
@@ -352,10 +352,11 @@ vec3 scenerySeaVoid(vec3 dir, vec3 origin) {
   #endif
 }
 
-// How much of what lies beyond the seabed it hides at `bedPoint` where the cutaway covers
-// `cutaway` of it: none without one.
+// How much of what lies beyond the background's seabed it hides at `bedPoint` where the cutaway
+// covers `cutaway` of it: none without one. Not at the relief's `fieldOpacity`
+// (uScenerySeabedOpacity): that is the fields' alone, and this seabed lies outside them.
 float scenerySeaFloorShown(float cutaway, vec3 bedPoint) {
-  return uScenerySeabed > 0.5 ? scenerySeaCutawaySeabed(cutaway) * uScenerySeabedOpacity : 0.0;
+  return uScenerySeabed > 0.5 ? scenerySeaCutawaySeabed(cutaway) : 0.0;
 }
 
 // What a ray reaches at the seabed's level, at `bedPoint`, as a layer over the subsurface beyond
@@ -837,7 +838,7 @@ ScenerySeaStagedView scenerySeaStagedView(vec3 dir, vec3 origin) {
 }
 
 // Whether the subsurface shows along a view, under the sea the background draws (scenerySeaFloorOver:
-// no seabed, a see-through one or the cutaway taking it) or through a stage's gaps below the
+// no seabed, or the cutaway taking it) or through a stage's gaps below the
 // horizon (scenerySeaThroughCutawayOver), from a camera above the seabed: where the subsurface's layer
 // is drawn under the sea's (sceneryVoidLayer). The same tests as the sea's layers take.
 bool scenerySeaShowsVoid(vec3 dir, vec3 origin, ScenerySeaStagedView staged) {

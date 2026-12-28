@@ -222,8 +222,8 @@ export type GeoReliefProps = {
    * How much of what lies beneath the seabed it hides over the fields — the anchored stage's
    * area (the `World`'s `boundary`) and each field loaded in the `World` (a `UtmArea` with a
    * `boundary`), in its own frame, each of its own shape — 0 to 1, so the data under it there
-   * shows through: without a `Scenery` the lower of this and `opacity` there; with one, the
-   * sea's seabed, and a `SceneryStage`'s, at this too. Default 1
+   * shows through: without a `Scenery` the lower of this and `opacity` there. The seabed
+   * outside them is solid. Default 1
    */
   fieldOpacity?: number;
   /**
@@ -249,7 +249,8 @@ export type GeoReliefProps = {
   /**
    * The skirts hung below the tiles' edges, closing the cracks between neighbours drawn at
    * different depths or meshes, a debugging aid: false collapses them (the cracks seen),
-   * 'highlight' paints them magenta. Default true
+   * 'highlight' paints them magenta. See-through ground (`opacity`, `fieldOpacity`) has none: they
+   * would show through it. Default true
    */
   skirts?: boolean | 'highlight';
   /**
