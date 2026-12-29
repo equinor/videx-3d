@@ -12,6 +12,8 @@ correctly with subsurface geometry through the `OITRenderPass`.
 For an endless sea that is part of the sky — with a seabed, seen from above, in and
 below the water — see `<ScenerySea>` in [Scenery](./scenery.md).
 
+What to do next, and why: [Next: the sea from high up, and its colour](#next-the-sea-from-high-up-and-its-colour).
+
 ## Basic usage
 
 The simplest ocean is a flat plane at sea level:
@@ -466,3 +468,75 @@ build (its static Storybook) and the new in two tabs of one Chrome on the A1000,
   surface from the air, or the view in the water. Below the seabed, and over a dry sea (its
   water off: the seabed alone, no surface drawn), the bake waits while the sea's clock runs
   on. Over a dry sea from 1.8 Mm up it had cost 1.4 ms of main thread a frame.
+
+## Next: the sea from high up, and its colour
+
+Written 2026-12-30, nothing of it built. What the user saw, with `seaColor` set to pink to tell it
+apart; the causes are read out of the shaders, ⚠️ not measured or tried.
+
+### What was seen
+
+- **White noise from a medium to a great height.** A rough sea's whitecaps and surface make a
+  speckle of high contrast.
+- **The sea turns static and bluer on the way up,** and from about 600 km it is a fixed blue, whatever
+  `seaColor` is.
+- **In the water** `seaColor` fades to a bluish tint as the camera goes deeper.
+
+### Why
+
+The `Scenery`'s sea changes in three stages on the way up:
+
+| Where | What |
+|--|--|
+| 15–60 km from the camera (`uDetailFade`) | the waves fade to a flat surface, their slopes to its roughness (`waterFlatness`); the gusts and slicks fade with them |
+| 60–100 km up | flat, still `seaColor`, under an even tint of foam |
+| 100–1000 km up (`SKY_FROM_SPACE`) | blends into the sea from space (`skySpaceSea`): 13 % of the look at 300 km, 58 % at 600 km, 87 % at 800 km |
+
+- **The fixed blue:** `skySpaceSea` (`sky-gradient.glsl`) makes its blue out of the sky's
+  (`skyDeepZenith`). It knows neither `seaColor`, the foam nor the wind, and its glint has one width
+  (`SKY_SPACE_GLINT`). So a sea made rougher by the wind map (step 4b of [wind.md](./wind.md)) would
+  fade out on the way up and be gone at 1000 km.
+- **The white noise**, probably the foam. At 24 m/s whitecaps cover about 20 % of the sea, each a
+  patch some 6 m across (`WATER_FOAM_PATCH`): a pixel's size from 6 km up (a 50° view, 1000 pixels
+  high). From there on neighbouring pixels should look much the same, but `waterFoam` keeps half the
+  variance of the crests' pattern (`WATER_FOAM_PATCH_SHARE`) for as long as the 47 and 307 m layers
+  show: at 24 m/s a pixel then holds anything from no foam to 80 %. To check first: with the foam
+  off at that height, is the noise gone? If not, it is the waves' reflections. It is not the glitter:
+  `seaSparkle` is 0 in the stories.
+- **In the water** the tint is no colour but the fall of the daylight (`waterLightFallOf`): red goes
+  first, then blue, then green, in fixed shares (`WATER_EXTINCTION_SHARES`), whatever the colour. At
+  the darkest 3 % of the red is left, 33 % of the green and 22 % of the blue. Hardly seen with the
+  default colour, which has next to no red. Real water does shift so, but `WaterOptics` promises
+  otherwise: `color` is the colour of deep water, and it "darkens evenly".
+
+### Suggested steps
+
+1. **`seaColor` everywhere.**
+   - From space: `skySpaceSea` from the sea's own colour, the foam's even tint, and a glint as wide as
+     the waves' mean slope variance makes it, as the flat sea's below it is. Only `scenery-sea.glsl`
+     calls it; the relief's shader includes the file too, so hand it the colour rather than a uniform.
+   - In the water: the water's own light falls alike in all channels, so its colour only darkens.
+     What is seen through the water still loses its red first (`waterExtinctionOf`, as settled
+     2026-12-28). ⚠️ The default sea's brightness far down has to be tuned back to what it is
+     (`WATER_DARKEST`). The seabed and objects are dimmed by the same fall: decide whether they go
+     evenly too. Twins to change together: `waterLightFallOf`, `waterDeepColorInto`,
+     `water-fog.glsl`; `tests/water-optics.test.ts` holds them.
+2. **The foam from a medium height.** Fade its contrast by how many whitecaps a pixel holds, its mean
+   brightness kept. That alone may look bland, so give it what is seen from an aeroplane: foam in
+   streaks along the wind, and gust patches kilometres across.
+3. **From waves to flat.** See whether this change still shows after 1 and 2. It goes by distance, not
+   by a pixel's size, and takes the gusts with it, which may be what makes the sea look static.
+4. **Rougher from space where it blows harder** (4b of [wind.md](./wind.md)): paler where it storms,
+   with a wider and duller glint. Needs 1.
+
+**By quality** (the user's idea, to hold the cost of step 2):
+
+| What | Quality |
+|--|--|
+| The foam's contrast put right | every one that draws foam (all but `basic`): a fault, and some arithmetic on what the shader has |
+| The gusts kept to a greater height | `medium` and up, where they are drawn already |
+| Foam streaks along the wind | `high` and `ultra` |
+| The wind map's roughness, a read of a cube map more | `high` and `ultra` |
+
+⚠️ Measure step 2 before settling on a look ([Measuring](#measuring)): the sea's shader is heavy, and
+from a medium height it fills the view.

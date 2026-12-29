@@ -204,7 +204,9 @@ from the one value. Static, they take `weather.wind` as before; a sea's own wind
   seas' own settings as React renders them anew (`useSyncExternalStore`), only as it has changed.
 
 **Far off** (not built): rougher where it blows harder, by the surface map as a factor on the wind, as the
-gusts are. A read of a cube map more for each pixel of the sea, whose shader is heavy already.
+gusts are. A read of a cube map more for each pixel of the sea, whose shader is heavy already. The sea
+from space has to take the sea's own colour, foam and wind first, or it would not show there:
+[Next: the sea from high up, and its colour](./water.md#next-the-sea-from-high-up-and-its-colour).
 
 ## Checked
 
