@@ -741,7 +741,21 @@ A skirt vertex is its twin on the border hung its side's depth below it (from be
 raised above it). Every varying is its twin's but how far below its edge it lies (`vReliefSkirt`):
 a skirt is shaded as its edge, so one under a pixel tall reads the edge, not a point extrapolated
 past it (4× MSAA shades a sliver at the pixel's centre outside it), and the sea's tests take it
-where it lies: a skirt's point under the sea's level is seabed there, behind the sea. `skirts`
+where it lies: a skirt's point under the sea's level is seabed there, behind the sea.
+
+⚠️ **Its depth is no nearer than its edge's** (`reliefSkirtDepth`, 2026-12-29), from above, where it
+hangs behind the edge, and from below, where it stands up behind it. Its depth is the one value that is not
+its edge's, and with MSAA a skirt far thinner than a pixel is drawn at the pixel's centre, off it: the
+depth, extrapolated along its steep side, came out in front of the sea, and the seabed showed in dots along
+every tile's border far off. An old leak, plain to see only once the seabed kept its full colour under a sea with
+`tintBy` `'surface'` (2026-12-28; before, it darkened itself with its depth). Measured at 1630 × 1264, stray
+pixels on the open sea from 180 km up: 333, none after, with either `tintBy` and either `interpolation`; the
+cracks the skirts cover are covered as before. From below, where a skirt has the lid's own colour, up to 173
+pixels of skirt too many at 400 km down were gone with nothing else changed. Tried and left: the depth
+read inside the triangle (`centroid`), 19 strays left.
+
+⚠️ No automated test sees this. To check it, count pixels unlike those about them on the open sea with
+`skirts` on and off (the two should agree), and from below with `skirts` `'highlight'`. `skirts`
 false collapses them onto their edges (the cracks seen), `'highlight'` paints them magenta, as
 `debug` `'tiles'` does.
 

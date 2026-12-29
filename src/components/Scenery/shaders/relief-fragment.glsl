@@ -91,6 +91,23 @@ uniform mat4 projectionMatrix;
 float reliefDepthAt(vec3 dir, float t) {
   return depthOfView(projectionMatrix, mat3(viewMatrix) * dir * t);
 }
+
+// `depth`, the fragment's own, held no nearer than the edge a skirt hangs from, `dist` along `dir`:
+// it hangs behind it, seen from above, and stands up behind it from below. ⚠️ With MSAA a skirt far
+// thinner than a pixel is drawn at the pixel's centre, off it, its depth extrapolated along its
+// steep side: it came out in front of the sea, the seabed's colours in dots along every tile's edge
+// far off (2026-12-29). `dist` is its edge's, as all its varyings are but its own depth.
+float reliefSkirtDepth(float depth, vec3 dir, float dist) {
+  float held = depth;
+  if(abs(vReliefSkirt) > 1e-4) {
+    #ifdef USE_REVERSED_DEPTH_BUFFER
+    held = min(depth, reliefDepthAt(dir, dist));
+    #else
+    held = max(depth, reliefDepthAt(dir, dist));
+    #endif
+  }
+  return held;
+}
 #endif
 
 // `color` seen through the air from the camera, `dist` along `dir`, channel by channel:
@@ -139,10 +156,14 @@ vec3 reliefVoidPlain(vec3 world, float dist, float footprint, vec3 surface, vec3
 // the background draws there.
 void main() {
   #include <logdepthbuf_fragment>
+  #ifndef USE_LOGARITHMIC_DEPTH_BUFFER
+  gl_FragDepth = gl_FragCoord.z;
+  #endif
   vec3 world = vReliefWorld;
   vec3 toPoint = world - cameraPosition;
   float dist = length(toPoint);
   vec3 dir = toPoint / max(dist, 1e-6);
+  gl_FragDepth = reliefSkirtDepth(gl_FragDepth, dir, dist);
   float height = reliefTileHeight();
   // The way its underside faces: down its tile's normal, along true east, up and true south.
   vec3 tileNormal = reliefTileNormal();
@@ -220,6 +241,7 @@ void main() {
   float dist = length(world - cameraPosition);
   // Along the ray the stage's sea is met on, which decides with it which shows (sceneryViewRay).
   vec3 dir = sceneryViewRay();
+  gl_FragDepth = reliefSkirtDepth(gl_FragDepth, dir, dist);
   vec2 xz = vReliefPlane;
   #endif
   // How far a pixel spans here, for the clouds' shadow over its footprint: before any pixel
