@@ -31,11 +31,6 @@ uniform mat3 uSkyEnvRotation;
 // by world direction, and their lowest base over the sea.
 uniform samplerCube uSkyClouds;
 uniform float uSkyCloudBase;
-// The clouds' bake's coarsest level (its side is 128: scenery-clouds.ts), a texel's angle at its finest
-// (radians), and the least base its blur is reckoned from (world units).
-#define WATER_SKY_CLOUD_LODS 7.0
-#define WATER_SKY_CLOUD_TEXEL 0.0123
-#define WATER_SKY_CLOUD_BASE 100.0
 #endif
 
 uniform float uMasterOpacity; // master multiplier (CommonComponent opacity prop)
@@ -102,12 +97,8 @@ vec3 waterSky(vec3 dir, float roughness, float over) {
   sky += uSunColor * pow(sun, 64.0) * 0.6;
   #endif
   #ifdef WATER_SKY_CLOUDS
-  // Their bake read by direction alone blows them up by the height they are seen from against
-  // their base (as the Scenery's sea reads it, scenery-sea.glsl), and as blurred as the
-  // reflection's lobe (GGX alpha, in radians) is wide against a texel.
-  float lift = log2(max(over / max(uSkyCloudBase, WATER_SKY_CLOUD_BASE), 1.0));
-  float lobe = log2(max(roughness * roughness / WATER_SKY_CLOUD_TEXEL, 1.0));
-  vec4 clouds = textureLod(uSkyClouds, dir, clamp(max(lift, lobe), 0.0, WATER_SKY_CLOUD_LODS));
+  // Their bake, as the Scenery's sea reads it (scenery-sea.glsl).
+  vec4 clouds = textureLod(uSkyClouds, dir, waterCloudsLod(over, uSkyCloudBase, roughness * roughness));
   sky = sky * (1.0 - clouds.a) + clouds.rgb;
   #endif
   #ifdef WATER_SKY_ENV

@@ -551,10 +551,6 @@ bool scenerySeaSurfaceHides() {
   return uScenerySeaWater > 0.5 && uScenerySeaBuried < 0.5 && uScenerySeaCutawayShape.y <= 0.0 && scenerySeaCameraAltitude() > 0.0 && uScenerySeaDepth * min(e.x, min(e.y, e.z)) >= SCENERY_SEA_HIDDEN;
 }
 
-// The clouds' bake's (uScenerySeaClouds) coarsest level: its side, BAKE_SIZE in scenery-clouds.ts, is 128.
-#define SCENERY_SEA_CLOUD_LODS 7.0
-// The least cloud base its blur is reckoned from (world units).
-#define SCENERY_SEA_CLOUD_BASE 100.0
 // How much of the sky the weather far off hides where a level is all cloud: low, middle, and
 // high (thin, of ice).
 #define SCENERY_SEA_CLOUD_LEVELS vec3(0.9, 0.6, 0.25)
@@ -563,20 +559,20 @@ bool scenerySeaSurfaceHides() {
 // premultiplied, over `sky`, the sky it reflects there. Their bake (uScenerySeaClouds), read by
 // direction alone, shows them as from the scene: from over the sea point it blows them up by
 // its height over the point against their base, one cloud across half the sea from high up;
-// so read as blurred as that, on its mips. Far from the scene, where the weather is another's,
+// so read as blurred as that, on its mips, and as the waves the pixel does not show blur it,
+// their slope variance `rough` (waterCloudsLod). Far from the scene, where the weather is another's,
 // the cover the weather systems give there (uScenerySeaCloudMap), coloured as the baked clouds
 // overhead are on average (with none there, a grey as bright as the sky).
-vec4 scenerySeaReflectedClouds(vec3 r, vec3 sky, vec3 world, vec3 up, float texel) {
+vec4 scenerySeaReflectedClouds(vec3 r, vec3 sky, vec3 world, vec3 up, float texel, float rough) {
   float over = max(dot(cameraPosition - world, up), 0.0);
-  float lod = clamp(log2(max(over / max(uScenerySeaCloudBase, SCENERY_SEA_CLOUD_BASE), 1.0)), 0.0, SCENERY_SEA_CLOUD_LODS);
-  vec4 clouds = textureLod(uScenerySeaClouds, r, lod);
+  vec4 clouds = textureLod(uScenerySeaClouds, r, waterCloudsLod(over, uScenerySeaCloudBase, sqrt(max(rough, 0.0))));
   float weight = uScenerySeaCloudFar.x * smoothstep(uScenerySeaCloudFar.y, uScenerySeaCloudFar.z, length(up - uSceneryUp) * uGlobe.x);
   if(weight <= 0.0)
     return clouds;
   vec4 map = textureLod(uScenerySeaCloudMap, uScenerySeaCloudEarth * up, log2(max(2.0 * texel * uScenerySeaCloudFar.w, 1.0)));
   vec3 clear = 1.0 - map.rba * SCENERY_SEA_CLOUD_LEVELS;
   float cover = 1.0 - clear.x * clear.y * clear.z;
-  vec4 mean = textureLod(uScenerySeaClouds, globeCameraLook(), SCENERY_SEA_CLOUD_LODS);
+  vec4 mean = textureLod(uScenerySeaClouds, globeCameraLook(), WATER_SKY_CLOUD_LODS);
   vec3 grey = vec3(dot(sky, vec3(0.2126, 0.7152, 0.0722)));
   vec3 colour = mix(grey, mean.rgb / max(mean.a, 1e-4), smoothstep(0.02, 0.1, mean.a));
   return mix(clouds, vec4(colour * cover, cover), weight);
@@ -621,7 +617,7 @@ vec4 scenerySeaSurfaceOf(ScenerySeaWave wave, vec2 p, float texel, vec3 dir, flo
   vec3 reflected = scenerySurfaceAt(normalize(r), blend, 0.0);
   #endif
   if(uScenerySeaCloudsOn > 0.5) {
-    vec4 clouds = scenerySeaReflectedClouds(normalize(r), reflected, world, wave.up, texel);
+    vec4 clouds = scenerySeaReflectedClouds(normalize(r), reflected, world, wave.up, texel, wave.rough);
     reflected = reflected * (1.0 - clouds.a) + clouds.rgb;
   }
   // The glint is the scene's light's, which is the field's: far round the Earth only while it

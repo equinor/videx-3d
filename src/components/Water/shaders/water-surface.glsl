@@ -145,6 +145,23 @@ vec3 waterRoughReflect(vec3 r, vec3 up, float rough) {
   #endif
 }
 
+// The clouds' bake a sea reflects (scenery-clouds.ts, its side 128): its coarsest level, a texel's
+// angle at its finest (radians), and the least base its blur is reckoned from (world units).
+#define WATER_SKY_CLOUD_LODS 7.0
+#define WATER_SKY_CLOUD_TEXEL 0.0123
+#define WATER_SKY_CLOUD_BASE 100.0
+
+// The level the bake is read at, seen from `over` world units above the surface. By direction
+// alone it is blown up by that height against the clouds' `base`: as blurred as that. And as the
+// waves the pixel does not show throw it about, each its own way: over their reflection's lobe,
+// `alpha` (GGX's, radians: the root of their slope variance). Sharp there, far out where it shows
+// no wave at all, its texels stood along the horizon as steps.
+float waterCloudsLod(float over, float base, float alpha) {
+  float lift = over / max(base, WATER_SKY_CLOUD_BASE);
+  float lobe = alpha / WATER_SKY_CLOUD_TEXEL;
+  return clamp(log2(max(max(lift, lobe), 1.0)), 0.0, WATER_SKY_CLOUD_LODS);
+}
+
 // Smith's masking of a Beckmann surface of slope variance `rough` (both axes) seen at `ndv`.
 // ⚠️ Kept off 0 (a facet turned from the camera, ndv 0): the ratio of two is 0/0 there, NaN,
 // which draws black.

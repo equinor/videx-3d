@@ -414,7 +414,8 @@ const LIGHT_MARGIN = 25000;
 const CLOUD_LIGHT_STEPS = 16;
 // What the bakes of the air and the sea's reflection see of them (ScenerySkyOverlay.texture):
 // texels a face, each texel's view through each level read once and lit without a march toward
-// the light (cloud-march.glsl, CLOUD_BAKE), blurred in the bakes and the sea.
+// the light (cloud-march.glsl, CLOUD_BAKE), blurred in the bakes and the sea. ⚠️ The seas' shaders reckon with
+// it: WATER_SKY_CLOUD_LODS and _TEXEL (water-surface.glsl).
 const BAKE_SIZE = 128;
 // Baked again once the sun has turned this far since (1 − its cosine: half a degree).
 const BAKE_TURN = 4e-5;

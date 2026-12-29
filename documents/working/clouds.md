@@ -874,7 +874,13 @@ the zone, `background`, `debug.hide`).
   height over the point against their base (some 200 times from 400 km: one cloud across half
   the sea). The bake has its mipmaps, and the sea reads it as blurred as that
   (`scenerySeaReflectedClouds`, from `ScenerySkyReflection`): over the field from near the sea,
-  as baked. Far from the field (100 to 400 km off), in a global weather, it reflects the cloud
+  as baked, but for the waves smaller than a pixel. Those throw the clouds about each their own
+  way, which over a pixel is a blur: as wide as their slopes' spread, read on the mips as well
+  (`waterCloudsLod`, the same for every sea; the `Scenery`'s had none until 2026-12-29). Without
+  it the bake's texels, 0.7° or some 18 pixels each, stood as steps along the horizon, and in a
+  strong wind hard outlines ran through all that was reflected. No read more, and no cost to be
+  measured. A larger bake was weighed and left: four times the drawing at 256 a side (1.4 ms at
+  128, RTX A1000), for what shows only on the nearest water. Far from the field (100 to 400 km off), in a global weather, it reflects the cloud
   map's cover at the sea point instead (low, middle and high, as much as 0.9, 0.6 and 0.25 of
   the sky each), coloured as the baked clouds overhead are on average, with none a grey as
   bright as the sky. The bakes still light the sea with the field's light.
