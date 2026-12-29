@@ -18,6 +18,7 @@ export * from './GeoSymbols';
 export * from './GeoTileLayer';
 export * from './GeoTubes';
 export * from './GeoTracks';
+export * from './GeoWind';
 export { GRATICULE_DEFAULTS } from './graticule-options';
 export type {
   GeoGraticuleLabels,

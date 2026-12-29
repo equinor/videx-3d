@@ -3,10 +3,10 @@
 A wind field the weather owns, for whatever needs wind: a geographic layer of particles, the sea,
 the clouds. What is wanted, what there is, and the order it is built in.
 
-> **Status (2026-12-29):** step 2 of 4: `WeatherState.windField` chooses between the static wind and
-> the weather systems', `useWeatherWindField` answers for a place, and a second wind map holds the
-> wind at the surface in m/s. Nothing in the library reads either yet: the sea still takes
-> `weather.wind`. The maps are not public.
+> **Status (2026-12-29):** step 3 of 4: `WeatherState.windField` chooses between the static wind and
+> the weather systems', `useWeatherWindField` answers for a place, a second wind map holds the
+> wind at the surface in m/s, and `<GeoWind>` draws it as trails. The sea still takes `weather.wind`.
+> The maps are not public.
 
 - [What is wanted](#what-is-wanted)
 - [What there is](#what-there-is)
@@ -14,6 +14,7 @@ the clouds. What is wanted, what there is, and the order it is built in.
 - [Speeds](#speeds)
 - [Who reads it](#who-reads-it)
 - [The choice in the Weather](#the-choice-in-the-weather)
+- [The layer](#the-layer)
 - [Checked](#checked)
 - [Order of work](#order-of-work)
 - [History](#history)
@@ -39,6 +40,7 @@ One wind field, the weather's, which its readers take without knowing where it c
 | The wind maps | The simulated wind on the GPU, below: one for the clouds, one at the surface in m/s. |
 | `SystemsWind` | The surface wind at a place on the CPU, by the same formula, over the sea. |
 | `useWeatherWindField` | The weather's wind at a place, static or simulated. |
+| `GeoWind` | The layer: trails along either, coloured by speed. |
 
 A global weather's clouds and its sea do not agree today: the clouds follow the systems' wind, the
 sea `weather.wind`.
@@ -107,9 +109,7 @@ CPU's leaves out the ground, so over land it is the wind there would be over ope
 ## Who reads it
 
 - **The clouds:** as before, on the clouds' version.
-- **A geographic layer of particles:** the whole map, on the GPU. Each particle has a short life and
-  is followed along the field from where it starts, in the vertex shader; its trail a ribbon the
-  same way ([particles.md](./particles.md#not-built)).
+- **`GeoWind`:** the whole map, on the GPU ([The layer](#the-layer)).
 - **The sea** has one set of waves, with one wind: it takes the field where the scene lies, and eases
   toward it as the weather moves on (`SeaState` does already). Waves cannot run different ways in
   different places. Far off, the field can make it rougher where it blows harder, by the factor the
@@ -134,13 +134,48 @@ field?.at(latitude, longitude, wind); // { speed, from } into `wind`, or null wi
 - With a local weather too: its clouds under the whole Earth's wind.
 - Gusts are not in it: they vary the speed about the mean, whichever wind that is.
 
+## The layer
+
+`<GeoWind>`: short trails that run along the wind, coloured by its speed.
+
+- **A trail's way is worked out, not simulated** (`wind-trail.glsl`): the vertex shader follows it
+  from its start, in ten steps of a whole life, always the same ones, so a trail lies still as it
+  grows. No state to carry over to WebGPU.
+- **Where they start** is kept on the CPU (`WindTrails`): a ring, each at a random pixel of the view,
+  on the Earth there. The oldest start anew each frame, more of them as the view moves, and only
+  those are sent. A formula alone would not do: they must be as dense on screen from any height, and
+  yet stay on the Earth where they are as the camera moves. They fade by their place in the ring, so
+  they are gone by the time they start anew, however fast it turns.
+- **How fast they run** is set as each starts: three pixels a second for each m/s, times `speed`. The
+  real wind would stand still from space. By wall time, not the weather's clock: they run on where the
+  weather is held.
+- **The map in time** (`WindMapSeries`): blended between two, half an hour of the weather's apart, the
+  next drawn a face a frame. Further apart under a fast clock, so there is always time to draw it.
+- **Over the clouds**, on `LAYERS.OVERLAY` as the other geographic layers seen `'clear'`: the wind is
+  strongest where the clouds would hide it. So an `OITRenderPass` need not sort them.
+- **Not in it:** gusts, and the ground: the terrain's cube is the clouds' and the `Scenery`'s own.
+
 ## Checked
 
 - **The clouds as they were:** 108 of 108 faces of their wind, cover and type maps the same to the
   byte, six weathers with and without a ground.
 - **GPU against CPU:** the surface map against `SystemsWind` at every texel, three weathers and times:
   0.003 m/s apart on average, 0.023 at most. Some 10 µs a place on the CPU.
-- **By eye:** `Debug/Weather/Wind field`, its speeds as colours under the clouds: strong wind in a ring
+- **The trails' ways**, 1024 of them over the whole Earth, against the same ways followed on
+  `SystemsWind` in finer steps: 6.3° long on average, they end 0.08° off and point 0.6° off; the worst
+  of them, in the eyes of small lows, well more. A static wind: 0.002° off.
+- **The trails' cost**, RTX A1000, 1631 × 1264 at 1, 6000 of them: 0.24 ms from space, 0.5 to 1.1 ms
+  where the Earth fills the view (the GPU's clock changes). Nearly all of it is the pixels they cover,
+  not following the wind: with thin ones it is a fifth. On the CPU 0.05 ms, 0.1 ms with the camera
+  moving. ⚠️ Not measured on an integrated GPU.
+- **With an `OITRenderPass`** they change the picture some 15 to 25% less than without: thin lines
+  blended in linear light, and softened by its smoothing. The correction the particles' dust has made
+  it worse, so they have none.
+- **Each new map** costs some 3.5 ms on the CPU to place the 64 systems (`weatherSystemCentresAt`), for
+  the clouds' maps too: once in half an hour of the weather's, or twice a second at an hour a second.
+  Not looked into.
+- **By eye:** `Components/Geo layers/GeoWind`: they wind into the lows with the clouds' spirals. And
+  `Debug/Weather/Wind field`, its speeds as colours under the clouds: strong wind in a ring
   about the calm middle of the clouds' spirals, the calm belt by the equator, the systems moved on
   two days later; static, one colour.
 
@@ -157,6 +192,9 @@ The layer before the sea: it shows the field, and so whatever is wrong with it.
 
 ## History
 
+- **2026-12-29:** step 3. First 3000 trails, too few and thin to read; then 10 000, 2.6 ms where they
+  fill the view. Now 6000 with a second try for those that miss the Earth: as many from space, fewer
+  close by.
 - **2026-12-29:** step 2. The constants were settled on a model of the formula on the CPU, against the
   real Earth's mean speeds, before the shader was written.
 - **2026-12-29:** step 1. Asked for by the user, after the particles, for a wind layer. The first

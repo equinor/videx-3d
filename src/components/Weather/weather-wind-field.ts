@@ -26,6 +26,11 @@ export class WeatherWindField {
     return this.systems ? 'simulated' : 'static';
   }
 
+  /** @internal Which weather systems a simulated wind is of; null where it is static. */
+  get seed(): number | null {
+    return this.systems?.seed ?? null;
+  }
+
   /** @internal Take the weather's wind, or its systems'. */
   setWeather(weather: WeatherState): void {
     this.wind = weather.wind ?? null;

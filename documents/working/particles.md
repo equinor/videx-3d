@@ -30,7 +30,8 @@ first use is the subsurface: faint dust that tells which way is up.
 - **Easy to use, flexible, fast:** shapes, shaders and controls of one's own; good on a mid-level
   laptop.
 - **Works with** the `OITRenderPass`, the `Scenery` and the globe, and can move to WebGPU.
-- **Later:** perforations, wind as a geographic layer, rain and snow.
+- **Later:** perforations, rain and snow. Wind as a geographic layer is built, on its own:
+  `GeoWind`, [wind.md](./wind.md#the-layer).
 
 ## Decided
 
@@ -184,12 +185,6 @@ passes (a clear, their draw and the fullscreen composite).
 - **Rain and snow:** `<Particles extent={200} speed={-9}>` gives drops in a box about the camera
   (the `Rain` story). Missing: streaks along their way (stretched in the vertex shader), driven by
   the wind, the weather's amount, and nothing under a roof or in the sea.
-- **Wind as a geographic layer:** traced through a field of values. With short lives it needs no
-  state either: each particle followed from where it starts, along the field as it is now, in the
-  vertex shader, and its trail as a ribbon the same way. The `Weather`'s wind has one direction
-  everywhere, so it will not do; the clouds' over the whole Earth will (`wind-map.glsl`: a cube
-  map some 80 km a texel, about the weather systems). It needs speeds in m/s and a turn toward the
-  lows as at the surface: [wind.md](./wind.md).
 - **The seabed's shape:** they fade out under the sea's `depth`, flat. The scene's `GroundMap` has
   the relief's height in a shader (`ground-map.glsl`), for where it is far from that.
 - **Fading where they meet solid objects:** not to be seen at a few pixels across. Needed for

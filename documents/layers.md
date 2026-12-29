@@ -30,6 +30,7 @@ A [`Scenery`](./scenery.md) or a [relief](./relief.md) is optional.
 | [`GeoTubes`](#pipelines-and-facilities-in-3d), `GeoSymbols` | lines and points as 3D objects, sized in metres |
 | [`GeoLabels`](#names) | a name for each feature |
 | [`GeoTracks`](#ships-and-other-moving-things) | things that move |
+| [`GeoWind`](#wind) | the weather's wind, as moving trails |
 | [`GeoGraticule`](#latitude-longitude-and-zones) | lines of latitude and longitude, UTM zones and time zones |
 | [`GeoGridLayer`, `GeoPointHeatMap`](./heat-maps.md) | values as colours |
 
@@ -150,6 +151,44 @@ north and the `time` it was reported. Pass a new array when reports come in; eac
 `extrapolate={false}` keeps things where they were last seen. Your model must point along +X. For labels, `annotations`
 connects the tracks to an [annotations layer](./annotations.md).
 
+## Wind
+
+`GeoWind` draws the wind of the [`Weather`](./weather.md) around it as short trails that run along it, coloured by its
+speed:
+
+```tsx
+import { GeoWind, Scenery, SceneryClouds, ScenerySea, Weather, World } from '@equinor/videx-3d';
+import type { GeoFrame, WeatherState } from '@equinor/videx-3d/sdk';
+
+const weather: WeatherState = { windField: 'simulated', systems: { seed: 3 } };
+
+export const Winds = ({ frame }: { frame: GeoFrame }) => (
+  <World frame={frame}>
+    <Weather weather={weather} timeScale={600}>
+      <Scenery>
+        <ScenerySea />
+        <SceneryClouds />
+      </Scenery>
+      <GeoWind />
+    </Weather>
+  </World>
+);
+```
+
+The weather's `windField` says where the wind comes from:
+
+- **`'static'`**, the default: the weather's own `wind`, the same everywhere.
+- **`'simulated'`**: the wind around the weather systems over the whole Earth, the ones a global weather's clouds are
+  drawn from. It is made up, like the clouds, and is not a forecast.
+
+Two speeds are yours to set. The weather's `timeScale` moves the systems and their clouds. **`speed`** on the layer sets
+how fast the trails run: real wind would stand still seen from space, so they keep a pace that is easy to follow from any
+height, and still run faster where it blows harder. The colours show the real speed, in m/s, from `rampMin` to `rampMax`.
+
+`count`, `width` and `trail` set how many trails there are, how wide, and how many seconds of their way they show. Fewer and
+thinner trails are cheaper to draw. The wind has no detail below some 80 km, and over land it is what it would be over
+open sea.
+
 ## Latitude, longitude and zones
 
 ```tsx
@@ -208,4 +247,5 @@ has a working example.
   [GeoJSON of many kinds](https://equinor.github.io/videx-3d/?path=/story/components-geo-layers-geojsonlayer--sodir)
 - [Pipelines on the seabed](https://equinor.github.io/videx-3d/?path=/story/components-geo-layers-pipelines--on-the-seabed)
 - [Ships](https://equinor.github.io/videx-3d/?path=/story/components-geo-layers-tracks--ships)
+- [Wind](https://equinor.github.io/videx-3d/?path=/story/components-geo-layers-geowind--from-space)
 - [Graticule](https://equinor.github.io/videx-3d/?path=/story/components-geo-layers-graticule--default)

@@ -318,7 +318,8 @@ export type WeatherState = {
   /** The wind over the sea. */
   wind?: WeatherWind;
   /**
-   * where the wind at a place comes from, for what asks for it there (`useWeatherWindField`).
+   * where the wind at a place comes from, for a `GeoWind` and what else asks for it there
+   * (`useWeatherWindField`).
    * `'simulated'`, from the weather systems of `systems`' `seed`, with a local weather too.
    * ⚠️ The sea does not follow it yet: its waves are still {@link wind}'s. Default `'static'`
    */
