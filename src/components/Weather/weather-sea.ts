@@ -30,7 +30,7 @@ type Sea = {
  * wind and swells its input, on the weather's clock, and its layers' tiles (`SeaWaveBake`).
  * Every sea under the weather that takes its wind and swells from it draws these, so all of
  * them are one sea, moved and baked once a frame however many draw it (`WaterMaterial.sea`).
- * Its wind is the weather's `wind`, or a simulated one's where the scene lies
+ * Its wind is the weather's `wind`, or a simulated one's where the sea is seen
  * (`WeatherWindField.here`), eased toward as that changes. * In the default compass frame, as the weather's wind (`windToward`): X east, Z south.
  *
  * Its input is the weather's alone: a sea with a wind or swells of its own keeps a sea state
@@ -45,6 +45,8 @@ export class WeatherSea {
   private weather: WeatherState | null = null;
   // The field's wind the input was last made of.
   private here: WeatherWindField['here'] = null;
+  // And the times it had settled by then (WeatherWindField.settled).
+  private settled = 0;
 
   constructor(
     readonly clock: WeatherClock,
@@ -74,15 +76,21 @@ export class WeatherSea {
     this.takeInput();
   }
 
-  // The field's wind, where it has changed since. Set, not eased toward, where the clock jumped.
+  // The field's wind, where it has changed since: eased toward, or as if it had blown so all along.
   private takeWind() {
     const { field } = this;
-    if (!field || field.here === this.here) return;
-    this.here = field.here;
-    this.takeInput(field.hereJumped);
+    if (!field) return;
+    if (field.here !== this.here) {
+      this.here = field.here;
+      this.takeInput();
+    }
+    if (field.settled === this.settled) return;
+    this.settled = field.settled;
+    this.revision_++;
+    for (const sea of this.seas.values()) sea.state.settle();
   }
 
-  private takeInput(settle = false) {
+  private takeInput() {
     const { weather } = this;
     const wind = this.here ?? weather?.wind;
     const input: SeaSpectrumInput | null = wind
@@ -100,7 +108,7 @@ export class WeatherSea {
     this.revision_++;
     for (const sea of this.seas.values()) {
       // Not drawn yet: as if the wind had blown so all along.
-      const atOnce = settle || sea.time === null;
+      const atOnce = sea.time === null;
       sea.state.setInput(input, !atOnce);
       if (atOnce) sea.state.settle();
     }

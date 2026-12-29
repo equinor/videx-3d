@@ -31,6 +31,8 @@ import { useWorld } from '../../World/world-context';
 import { Weather } from '../Weather';
 import { useWeatherClock, useWeatherWindField } from '../weather-context';
 
+// The clock's rates, in weather seconds a second: held, real time, up to two hours a second.
+const RATES = [0, 1, 10, 60, 600, 3600, 7200];
 // Degrees between the places the wind is asked at: some 220 km.
 const CELL = 2;
 // How high over the sea its colours are drawn (metres): over the land, under the clouds.
@@ -211,8 +213,10 @@ const meta = {
       description: 'Jump the weather’s clock this many hours on.',
     },
     timeScale: {
-      control: { type: 'range', min: 0, max: 7200, step: 60 },
-      description: 'How many times faster than real the weather’s clock runs.',
+      control: { type: 'select' },
+      options: RATES,
+      description:
+        'How many times faster than real the weather’s clock runs (`timeScale`): 1 is real time, 3600 an hour a second, 0 holds it.',
     },
     clouds: { description: 'Draw the clouds of the same weather.' },
     speeds: { description: 'Draw the wind’s speeds as colours.' },

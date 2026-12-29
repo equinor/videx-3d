@@ -10,7 +10,7 @@ import { useWeather } from './weather-context';
  * The wind a sea is drawn with: `windSpeed`, `windDirection`, `gusts` and `swells` where
  * given, the enclosing `Weather`'s for what is left out (as `weatherWind`, in the default
  * compass frame: world X/Z, or a `Scenery`'s wave plane, east and south). Under a simulated wind
- * (`WeatherState.windField`) the speed and direction are those where the scene lies, inside a `World`
+ * (`WeatherState.windField`) the speed and direction are those where the sea is seen, inside a `World`
  * (`useWeatherSeaWind`). The direction and the swells are kept from render to render while the
  * weather's hold.
  */

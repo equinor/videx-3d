@@ -8,17 +8,28 @@ import {
 } from '../../sdk/weather/weather';
 import type { WeatherClock } from '../../sdk/weather/weather-clock';
 
-// How often, in milliseconds, the wind where the scene lies is asked anew as the clock runs.
+// How often, in milliseconds, the wind the scene's seas have is asked anew as the clock runs.
 const ASKED_EVERY = 1000;
 // How far it is to have changed, metres a second, for the scene's seas to be raised by it anew
 // (their waves are worked out again, some milliseconds), and as a share of its speed.
 const LEAST_CHANGE = 0.25;
 const LEAST_SHARE = 0.04;
 
+// A place this far, in degrees, from the last frame's was not travelled to: a cut to another view.
+const CUT = 0.5;
+
 const DEG = Math.PI / 180;
 
 /** A place on the Earth: WGS84, degrees. */
 type Place = { latitude: number; longitude: number };
+
+// How far two places are apart, degrees, roughly: enough to tell a cut.
+const placesApart = (a: Place, b: Place) =>
+  Math.hypot(
+    a.latitude - b.latitude,
+    (((a.longitude - b.longitude + 540) % 360) - 180) *
+      Math.cos(a.latitude * DEG),
+  );
 
 // How far two winds are apart, metres a second.
 const apart = (a: WeatherWindAt, b: WeatherWindAt) =>
@@ -37,12 +48,15 @@ const apart = (a: WeatherWindAt, b: WeatherWindAt) =>
 export class WeatherWindField {
   private wind: WeatherWind | null = null;
   private systems: SystemsWind | null = null;
-  // Where the scene lies, the wind there as its seas have it, and whether a jump of the clock
-  // brought it.
-  private place: Place | null = null;
+  // Where the scene's seas take their wind (as of the last frame), whether anything says, and
+  // whether the camera is too high up to see waves; and the wind there as they have it.
+  private readonly at_: Place = { latitude: 0, longitude: 0 };
+  private located = false;
+  private high = false;
   private current: Readonly<WeatherWindAt> | null = null;
-  private jumped = false;
-  // The clock's jumps and the wall time as it was last asked, and what was last told of.
+  private settled_ = 0;
+  // The clock's jumps as of the last frame, the wall time it was last asked at, and what was last
+  // told of.
   private jumps = 0;
   private asked = 0;
   private told: Readonly<WeatherWindAt> | null = null;
@@ -76,39 +90,47 @@ export class WeatherWindField {
   }
 
   /**
-   * @internal The wind the scene's seas are raised by: a simulated one's where the scene lies
+   * @internal The wind the scene's seas are raised by: a simulated one's where they are seen
    * ({@link follow}), changed only as it has changed enough to show, another object then. Null
-   * where it is static, or nothing says where the scene lies: it is the weather's `wind` then.
+   * where it is static, or nothing says where on the Earth the scene lies: it is the weather's
+   * `wind` then.
    */
   get here(): Readonly<WeatherWindAt> | null {
     return this.current;
   }
 
-  /** @internal Whether a jump of the clock brought {@link here}: the sea has had the time to answer it. */
-  get hereJumped(): boolean {
-    return this.jumped;
+  /**
+   * @internal Counts the times a sea is to be as {@link here} has it at once, not ease toward it: the
+   * clock jumped, or the view cut to another place, or came down from where no waves are seen.
+   */
+  get settled(): number {
+    return this.settled_;
   }
 
   /**
-   * @internal Keep {@link here} up with the clock, for the scene at `place` (null: nothing says):
-   * each frame, asked once a second or as the clock jumps. While rendering, `tell` false: what is
-   * subscribed is told by the next frame's.
+   * @internal Keep {@link here} up with the clock and with `place`, where the scene's sea is seen
+   * (null: nothing says), each frame: asked once a second, or at once where a sea is to
+   * settle. `high`: from too high up to see waves. While rendering, `tell` false: what is subscribed
+   * is told by the next frame's.
    */
-  follow(place: Place | null, tell = true): void {
-    const moved =
-      place?.latitude !== this.place?.latitude ||
-      place?.longitude !== this.place?.longitude;
-    if (moved)
-      this.place = place && {
-        latitude: place.latitude,
-        longitude: place.longitude,
-      };
-    if (
-      moved ||
+  follow(place: Place | null, high = false, tell = true): void {
+    const settles =
       this.clock.jumps !== this.jumps ||
-      performance.now() - this.asked >= ASKED_EVERY
-    )
-      this.ask();
+      (this.high && !high) ||
+      (!high && !!place && this.located && placesApart(place, this.at_) > CUT);
+    this.jumps = this.clock.jumps;
+    const due =
+      settles ||
+      this.located !== !!place ||
+      performance.now() - this.asked >= ASKED_EVERY;
+    this.located = !!place;
+    this.high = high;
+    if (place) {
+      this.at_.latitude = place.latitude;
+      this.at_.longitude = place.longitude;
+    }
+    if (due) this.ask();
+    if (settles && this.current) this.settled_++;
     if (!tell || this.told === this.current) return;
     this.told = this.current;
     for (const listener of this.listeners) listener();
@@ -121,22 +143,20 @@ export class WeatherWindField {
   };
 
   private ask() {
-    const { systems, place, now, current } = this;
-    const jumped = this.clock.jumps !== this.jumps;
-    this.jumps = this.clock.jumps;
+    const { systems, now, current } = this;
+    const { latitude, longitude } = this.at_;
     this.asked = performance.now();
-    if (!systems || !place) {
+    if (!systems || !this.located) {
       this.current = null;
       return;
     }
-    systems.at(place.latitude, place.longitude, this.clock.time, now);
+    systems.at(latitude, longitude, this.clock.time, now);
     if (
       current &&
       apart(current, now) < Math.max(LEAST_CHANGE, LEAST_SHARE * current.speed)
     )
       return;
     this.current = { speed: now.speed, from: now.from };
-    this.jumped = jumped;
   }
 
   /**

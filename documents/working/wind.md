@@ -172,15 +172,19 @@ How the trails are drawn:
 ## The sea
 
 Under a simulated wind the scene's seas (`ScenerySea`, `Water`, a `ZoneStack`'s) are raised by the wind
-where the scene lies, `WeatherWindField.here`: their waves, their gusts' way and how rough they are, all
+where they are seen, `WeatherWindField.here`: their waves, their gusts' way and how rough they are, all
 from the one value. Static, they take `weather.wind` as before; a sea's own wind props go first.
 
 - **One wind for the whole sea.** It has one set of waves, which cannot run different ways in different
-  places. So a sea across the Earth has the waves of the field's.
-- **Where the scene lies** is the origin of the `World` a sea is in: each sea says so
-  (`useWeatherSeaWind`), so the `World` may lie about the `Weather` or in it. Not where the camera is:
-  back from a flight round the Earth, the field's sea would be another's for a minute or two. Without a
-  `World`, `weather.wind`.
+  places. Waves show for some kilometres about the camera, where the wind is one.
+- **Where it is seen** (`seaSeen`, `useWeatherSeaWind`): under the camera, or at the origin of the `World`
+  the sea is in within 100 km of it, so that a field's sea does not hang on where one stands in it.
+  Without a `World`, `weather.wind`.
+- **Eased toward or at once.** As the camera travels low over the sea the waves ease toward the wind there,
+  as they do as the weather passes. They are set to it (`WeatherWindField.settled`) where the clock
+  jumped, where the view cut to another place (half a degree or more in a frame), and as the camera comes down
+  through 20 km. Higher up no waves are seen but how rough the sea is, which the short waves make: they ease
+  in seconds, so its glint does not jump, and the long ones are done by the time they show.
 - **As the weather passes** it is asked once a second, and taken only where it has changed by 0.25 m/s, or
   4%: at the demo field once in 0.6 to 1.6 hours of the weather's (ten days, five weathers). The waves
   ease toward it (`SeaState`), and are set to it where the clock jumped: they have had the time.
@@ -209,6 +213,8 @@ gusts are. A read of a cube map more for each pixel of the sea, whose shader is 
 - **Each new map** costs some 3.5 ms on the CPU to place the 64 systems (`weatherSystemCentresAt`), for
   the clouds' maps too: once in half an hour of the weather's, or twice a second at an hour a second.
   Not looked into.
+- **The sea far off:** cut from space to 2 m over the Atlantic (21° N, 55° W), 24.3 m/s and 12.6 m of waves at
+  once; cut home, 0.8 m/s and 0.01 m.
 - **The sea's wind** is the field's at the demo field, at once and after each jump: 15.5 m/s and 5.1 m of
   waves, then 6.7 and 0.95 two days on, 2.4 and 0.12 after nine. Under a clock of an hour a second no
   step of more than 0.5 m in a frame. A static one's stories have the winds they had.
@@ -241,6 +247,8 @@ The layer before the sea: it shows the field, and so whatever is wrong with it.
 
 - **2026-12-29:** the trails made general, and `GeoFlow` for data of one's own: the user saw that the
   wind layer was one of any vector field. With it, the kinks near the ground and the sea's stutter gone.
+- **2026-12-29:** the sea's wind under the camera, away from the field. At the field's everywhere, as step 4a
+  had it, the user came down in the Atlantic to 18 m/s in the trails on 5 cm of waves.
 - **2026-12-29:** step 4a. The wind at the scene and not at the camera: the user's choice.
 - **2026-12-29:** step 3. First 3000 trails, too few and thin to read; then 10 000, 2.6 ms where they
   fill the view. Now 6000 with a second try for those that miss the Earth: as many from space, fewer

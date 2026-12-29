@@ -1,6 +1,10 @@
+import { PerspectiveCamera } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WaterMaterial } from '../src/components/Water/water-material';
+import { seaPlace, seaSeen } from '../src/components/Weather/useWeatherSeaWind';
 import { WeatherSea } from '../src/components/Weather/weather-sea';
+import { geoFrameAt } from '../src/sdk/projection/geo-frame';
+import { Globe } from '../src/sdk/projection/globe';
 import { WeatherWindField } from '../src/components/Weather/weather-wind-field';
 import { SystemsWind } from '../src/sdk/weather/systems-wind';
 import { WeatherClock } from '../src/sdk/weather/weather-clock';
@@ -111,7 +115,7 @@ describe('WeatherSea under a wind field', () => {
     const { field, sea } = under(SIMULATED);
     // Nothing says where: the weather's own wind.
     expect(field.here).toBeNull();
-    field.follow(PLACE, false);
+    field.follow(PLACE, false, false);
     const wind = { speed: 0, from: 0 };
     new SystemsWind(5).at(PLACE.latitude, PLACE.longitude, 0, wind);
     expect(field.here).toEqual(wind);
@@ -152,6 +156,65 @@ describe('WeatherSea under a wind field', () => {
     expect(told).toHaveBeenCalledTimes(1 + changes);
     expect(sea.revision).toBe(revision + changes);
     end();
+  });
+
+  it('has the wind where it is seen: eased toward on the way, at once by a cut or from high up', () => {
+    const { field, sea } = under(SIMULATED);
+    const state = sea.state('low')!;
+    const height = () => state.stats().significantHeight;
+    const target = () => state.stats().targetHeight;
+    const go = (longitude: number, high = false) => {
+      vi.advanceTimersByTime(1000);
+      field.follow({ latitude: PLACE.latitude, longitude }, high);
+      sea.advance();
+    };
+    go(PLACE.longitude);
+    const start = height();
+    // Travelled a third of a degree at a time, the clock held: the waves asked for change, those there
+    // do not yet.
+    for (let i = 1; i <= 90; i++) go(PLACE.longitude - i / 3);
+    const { settled } = field;
+    expect(Math.abs(target() - start)).toBeGreaterThan(1);
+    expect(height()).toBeCloseTo(start, 9);
+    // Back in one go: at once.
+    go(PLACE.longitude);
+    expect(field.settled).toBe(settled + 1);
+    expect(height()).toBeCloseTo(start, 1);
+    // Far off again, high up: eased toward too, for what shows from there, and at once coming down.
+    go(PLACE.longitude, true);
+    go(PLACE.longitude - 30, true);
+    expect(field.settled).toBe(settled + 1);
+    expect(height()).toBeCloseTo(start, 1);
+    go(PLACE.longitude - 30);
+    expect(field.settled).toBe(settled + 2);
+    const there = new WeatherSea(clockAt());
+    there.setWeather({ wind: { ...field.here! } });
+    expect(height()).toBeCloseTo(
+      there.state('low')!.stats().significantHeight,
+      9,
+    );
+  });
+
+  it('is seen at the scene’s origin near it, and under the camera far off', () => {
+    const globe = new Globe();
+    globe.setFrame(geoFrameAt(2, 58));
+    const camera = new PerspectiveCamera();
+    const at = (latitude: number, longitude: number, height: number) => {
+      globe.geodetic(latitude, longitude, height, camera.position);
+      camera.updateMatrixWorld();
+      return seaSeen(globe, camera);
+    };
+    expect(at(58.5, 2.5, 300)).toBe(false);
+    expect(seaPlace.latitude).toBeCloseTo(58, 6);
+    expect(seaPlace.longitude).toBeCloseTo(2, 6);
+    expect(at(58, 2, 5e6)).toBe(true);
+    expect(seaPlace.latitude).toBeCloseTo(58, 6);
+    expect(at(21, -55.5, 2)).toBe(false);
+    expect(seaPlace.latitude).toBeCloseTo(21, 4);
+    expect(seaPlace.longitude).toBeCloseTo(-55.5, 4);
+    expect(at(21, -55.5, 30000)).toBe(true);
+    expect(seaSeen(undefined, camera)).toBeNull();
+    expect(seaSeen(new Globe(), camera)).toBeNull();
   });
 
   it('eases toward a wind that has changed, and is set to it where the clock jumped', () => {

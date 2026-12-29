@@ -128,9 +128,9 @@ const passing: WeatherState = {
 };
 ```
 
-- **The sea** takes the wind at the origin of the `<World>` it is in. The waves grow and die down as the
-  weather passes, and jump with the clock when you set its `time`. Fly to another ocean and the waves are
-  still those of your origin.
+- **The sea**, inside a `<World>`, takes the wind where you see it: at the origin of the `<World>` within
+  100 km of it, and below the camera further away. The waves grow and die down as the weather passes, and
+  jump with the clock when you set its `time`.
 - **`wind`** is not needed. If you give one, only its `gusts` are used, or all of it for a sea outside a
   `<World>`.
 - **A sea with a wind of its own** (`windSpeed`, `windDirection`) keeps it, as always.

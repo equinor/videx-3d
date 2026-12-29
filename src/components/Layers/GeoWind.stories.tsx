@@ -29,6 +29,8 @@ import { World } from '../World/World';
 import { GeoWind } from './GeoWind';
 
 const DEPTH = 100;
+// The clock's rates, in weather seconds a second: held, real time, up to two hours a second.
+const RATES = [0, 1, 10, 60, 600, 3600, 7200];
 
 type WindArgs = {
   windField: WeatherWindSource;
@@ -189,13 +191,13 @@ const meta = {
       'Weather',
       'Which weather (`systems.seed`), the clouds’ too.',
     ),
-    timeScale: range(
-      0,
-      7200,
-      60,
-      'Weather',
-      'How many times faster than real the weather’s clock runs (`timeScale`): 3600 is an hour a second, 0 holds it.',
-    ),
+    timeScale: {
+      control: { type: 'select' },
+      options: RATES,
+      description:
+        'How many times faster than real the weather’s clock runs (`timeScale`): 1 is real time, 3600 an hour a second, 0 holds it.',
+      table: { category: 'Weather' },
+    },
     hours: range(
       0,
       240,

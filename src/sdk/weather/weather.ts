@@ -320,8 +320,8 @@ export type WeatherState = {
   /**
    * where the wind at a place comes from: for a `GeoWind`, the seas and what else asks for it
    * there (`useWeatherWindField`). `'simulated'`, from the weather systems of `systems`' `seed`,
-   * with a local weather too. The seas then take the wind at the origin of the `World` they are in,
-   * as it changes with the weather's clock, in place of {@link wind}'s speed and bearing (its gusts
+   * with a local weather too. The seas then take the wind where they are seen — at the origin of the
+   * `World` they are in, or under the camera more than 100 km from it — as it changes with the weather's clock, in place of {@link wind}'s speed and bearing (its gusts
    * stay); with no `World`, {@link wind}. Default `'static'`
    */
   windField?: WeatherWindSource;
