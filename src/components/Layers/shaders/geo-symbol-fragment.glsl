@@ -42,7 +42,9 @@ void main() {
   gl_FragColor = vec4(rgb, 1.0);
 
   #include <tonemapping_fragment>
+  #ifdef GEO_SYMBOL_WATER
   gl_FragColor.rgb = sceneryWallFogged(gl_FragColor.rgb, sceneFogDepth(vSymbolWorld));
+  #endif
   #include <colorspace_fragment>
   #ifdef GEO_SYMBOL_WATER
   gl_FragColor.rgb = sceneFogged(gl_FragColor.rgb, sceneFogDepth(vSymbolWorld));

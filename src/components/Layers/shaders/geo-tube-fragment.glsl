@@ -49,7 +49,9 @@ void main() {
   gl_FragColor = vec4(rgb, alpha);
 
   #include <tonemapping_fragment>
+  #ifdef GEO_TUBE_WATER
   gl_FragColor.rgb = sceneryWallFogged(gl_FragColor.rgb, sceneFogDepth(vTubeWorld));
+  #endif
   #include <colorspace_fragment>
   #ifdef GEO_TUBE_WATER
   gl_FragColor.rgb = sceneFogged(gl_FragColor.rgb, sceneFogDepth(vTubeWorld));
