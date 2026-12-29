@@ -108,6 +108,25 @@ Where layers overlap, the finest wins. `feather` fades a layer in from its edge,
 no step between a survey and the coarser data around it. `priority` puts a layer over the others
 whatever its detail.
 
+### Seen from closer than the data
+
+Data for a large area is coarse: a value every few hundred metres is common. Seen from closer than that, the
+relief has to fill in the ground between the values, and `interpolation` says how:
+
+- **`'smooth'`** (default) draws soft curves through the values. The relief keeps every value, and never rises above
+  or falls below the four around it, so it shows no islands that are not in the data.
+- **`'linear'`** draws straight lines between them. Coasts, shallows, colour ramps and contour lines then show the
+  data's cells as blocks.
+
+```tsx
+<GeoRelief layers={layers} interpolation="linear" />
+```
+
+Neither adds detail: a small island of one or two values is a rounded or an angular blob, not its true shape. In tests
+that left out every other value, `'smooth'` came closer to the ones left out. It takes a little longer to
+load and draws more triangles on rough ground. Give a [`GeoMap`](./geo-map.md) the same `interpolation`
+as the relief, so that they can share what is loaded.
+
 ## Colour
 
 - **One colour**: `color="#4b5a4a"` for the land. The seabed has its own, `seabed={{ color: '#8c8573' }}`.

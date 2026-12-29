@@ -9,6 +9,7 @@ import type {
 import {
   buildGeoReliefTile,
   geoReliefTileHeightAt,
+  ReliefInterpolation,
   ReliefLayer,
   ReliefReader,
   ReliefTileSource,
@@ -652,10 +653,14 @@ describe('detail: heights finer than the triangles drawn', () => {
     const data = () => geoGrid('swell', swell, DATA, aroundTile(DATA));
     // At detail 2 a tile holds a height every half of its drawn cells: at depth 13 four to the
     // data's cell.
-    const buildOver = (key: number, cells: number) =>
+    const buildOver = (
+      key: number,
+      cells: number,
+      interpolation?: ReliefInterpolation,
+    ) =>
       buildGeoReliefTile(
         storeOf(data()).reader,
-        geoSource([{ id: 'swell' }]),
+        { ...geoSource([{ id: 'swell' }]), interpolation },
         key,
         2 * cells,
         false,
@@ -666,25 +671,32 @@ describe('detail: heights finer than the triangles drawn', () => {
       (u: number, v: number) =>
         DataUtils.fromHalfFloat(tile.normals[2 * (v * nodes + u)]);
 
-    it('lights it as a tile no finer than the data would be: no flat facet a data cell wide', async () => {
-      const tile = await buildOver(KEY, CELLS);
+    it.each(['smooth', 'linear'] as const)(
+      'lights it as a tile no finer than the data would be, read %s: no flat facet nor spot a data cell wide',
+      async interpolation => {
+        const tile = await buildOver(KEY, CELLS, interpolation);
+        const nodes = 2 * CELLS + 3;
+        const east = eastOf(tile, nodes);
+        // Read bilinearly, the heights' slope holds across each data cell and turns a cell's
+        // worth at its edges: taken a node apart, the light turned at once there, by up to
+        // twice `smooth` between two nodes. The data's own slope, blended between its values,
+        // turns about as much from node to node as the swell's.
+        const smooth = (30 / 400 ** 2) * (STEP / 2) * EAST_M;
+        let worst = 0;
+        let where = '';
+        for (let v = 8; v < nodes - 8; v += 7)
+          for (let u = 8; u < nodes - 9; u++) {
+            const step = Math.abs(east(u + 1, v) - east(u, v));
+            if (step > worst) [worst, where] = [step, `${u}, ${v}`];
+          }
+        expect(worst, `at node ${where}`).toBeLessThan(1.5 * smooth);
+      },
+    );
+
+    it('reads it straight from value to value when asked to', async () => {
+      const tile = await buildOver(KEY, CELLS, 'linear');
       const nodes = 2 * CELLS + 3;
-      const east = eastOf(tile, nodes);
-      // Read bilinearly, the heights' slope holds across each data cell and turns a cell's
-      // worth at its edges: taken a node apart, the light turned at once there, by up to
-      // twice `smooth` between two nodes. The data's own slope, blended between its values,
-      // turns about as much from node to node as the swell's.
-      const smooth = (30 / 400 ** 2) * (STEP / 2) * EAST_M;
-      let worst = 0;
-      let where = '';
-      for (let v = 8; v < nodes - 8; v += 7)
-        for (let u = 8; u < nodes - 9; u++) {
-          const step = Math.abs(east(u + 1, v) - east(u, v));
-          if (step > worst) [worst, where] = [step, `${u}, ${v}`];
-        }
-      expect(worst, `at node ${where}`).toBeLessThan(1.5 * smooth);
-      // Its heights are the data's, read bilinearly as before: node (7, 10) lies 1.5 of the
-      // data's cells east of the tile's corner and 2.25 south.
+      // Node (7, 10) lies 1.5 of the data's cells east of the tile's corner and 2.25 south.
       const at = (u: number, v: number) => tile.heights[v * nodes + u];
       const value = (col: number, row: number) =>
         swell(WEST + col * DATA, NORTH - row * DATA);
@@ -692,6 +704,81 @@ describe('detail: heights finer than the triangles drawn', () => {
         (value(1, 2) * 0.5 + value(2, 2) * 0.5) * 0.75 +
         (value(1, 3) * 0.5 + value(2, 3) * 0.5) * 0.25;
       expect(at(7, 10)).toBeCloseTo(bilinear, 3);
+    });
+
+    // Rough ground about the sea's level, a value every four nodes: steps, single peaks and pits.
+    const rough = (lon: number, lat: number) => {
+      const i = Math.round((lon - WEST) / DATA);
+      const j = Math.round((NORTH - lat) / DATA);
+      return 30 * Math.sin(i * 12.9898 + j * 78.233) - 8;
+    };
+    const buildRough = (interpolation: ReliefInterpolation, key = KEY) =>
+      buildGeoReliefTile(
+        storeOf(geoGrid('rough', rough, DATA, aroundTile(DATA))).reader,
+        { ...geoSource([{ id: 'rough' }]), interpolation },
+        key,
+        2 * CELLS,
+        false,
+        2,
+      );
+
+    it('reads it smoothly: every value kept, never past the four about it, its slope turning gradually', async () => {
+      const nodes = 2 * CELLS + 3;
+      const smooth = (await buildRough('smooth')).heights;
+      const linear = (await buildRough('linear')).heights;
+      let kept = 0;
+      let past = 0;
+      const turns = { smooth: 0, linear: 0 };
+      for (let v = 5; v < nodes - 5; v++)
+        for (let u = 5; u < nodes - 5; u++) {
+          const k = v * nodes + u;
+          const col = Math.floor((u - 1) / 4);
+          const row = Math.floor((v - 1) / 4);
+          const four = [0, 1].flatMap(b =>
+            [0, 1].map(a =>
+              rough(WEST + (col + a) * DATA, NORTH - (row + b) * DATA),
+            ),
+          );
+          if ((u - 1) % 4 === 0 && (v - 1) % 4 === 0)
+            kept = Math.max(kept, Math.abs(smooth[k] - four[0]));
+          past = Math.max(
+            past,
+            smooth[k] - Math.max(...four),
+            Math.min(...four) - smooth[k],
+          );
+          // How much the slope turns at a node on an edge of the data's cells, east.
+          if ((u - 1) % 4 === 0)
+            for (const [name, h] of [
+              ['smooth', smooth],
+              ['linear', linear],
+            ] as const)
+              turns[name] = Math.max(
+                turns[name],
+                Math.abs(h[k + 1] - 2 * h[k] + h[k - 1]),
+              );
+        }
+      expect(kept).toBeLessThan(1e-3);
+      expect(past).toBeLessThan(1e-3);
+      expect(turns.smooth).toBeLessThan(0.75 * turns.linear);
+    });
+
+    it('reads one height at a point smoothly, whatever the tile and its depth', async () => {
+      const wide = await buildRough('smooth');
+      const west = geoTileKeyAt(14, WEST + SPAN / 4, NORTH - SPAN / 4);
+      const fine = await buildRough('smooth', west);
+      const nodes = 2 * CELLS + 3;
+      let apart = 0;
+      // Each node of the wide tile's north-west quarter is every other one of the fine tile's.
+      for (let v = 1; v <= CELLS + 1; v++)
+        for (let u = 1; u <= CELLS + 1; u++)
+          apart = Math.max(
+            apart,
+            Math.abs(
+              wide.heights[v * nodes + u] -
+                fine.heights[(2 * v - 1) * nodes + 2 * u - 1],
+            ),
+          );
+      expect(apart).toBeLessThan(1e-3);
     });
 
     it('lights two tiles alike where they meet', async () => {

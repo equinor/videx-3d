@@ -43,7 +43,10 @@ import {
   type SceneryStars,
   type ScenerySun,
 } from '../../components/Scenery/scenery-model';
-import type { ReliefLayer } from '../../sdk/geometries/relief-tiles';
+import type {
+  ReliefInterpolation,
+  ReliefLayer,
+} from '../../sdk/geometries/relief-tiles';
 import {
   GeoFrame,
   geoFrameAt,
@@ -1565,6 +1568,8 @@ export type SceneryReliefArgs = SceneryReliefLookArgs & {
   relief: boolean;
   /** the demo reliefs merged, by id (see {@link SCENERY_DEMO_RELIEF_LAYERS}) */
   reliefLayers: string[];
+  /** how its ground runs between the data's values */
+  reliefInterpolation: ReliefInterpolation;
   /** how much of what lies under the seabed it hides over the fields (`fieldOpacity`) */
   reliefFieldOpacity: number;
 };
@@ -1600,6 +1605,16 @@ export function sceneryReliefBaseArgTypes(
     },
   };
 }
+
+/** The control for how a relief runs between its data's values (`GeoRelief`'s `interpolation`). */
+export const reliefInterpolationArgType = (category: string) =>
+  ({
+    control: { type: 'inline-radio' },
+    options: ['smooth', 'linear'] satisfies ReliefInterpolation[],
+    description:
+      'How the ground runs between the data\u2019s values (`interpolation`): SMOOTH, along curves through them; LINEAR, straight from one to the next, which shows the data\u2019s cells as blocks from close up. A change loads every tile again.',
+    table: { category },
+  }) as const;
 
 /** Story args for how a relief looks (see {@link sceneryReliefLookFromArgs}). */
 export type SceneryReliefLookArgs = {
@@ -1969,6 +1984,7 @@ export const sceneryOutlineArgType = {
 export const sceneryReliefArgs: SceneryReliefArgs = {
   relief: true,
   reliefLayers: SCENERY_GLOBAL_RELIEF.map(layer => layer.id),
+  reliefInterpolation: 'smooth',
   reliefFieldOpacity: 1,
   ...sceneryReliefLookArgs,
 };
@@ -1991,6 +2007,10 @@ export function sceneryReliefArgTypes(
       description:
         'The demo reliefs merged, the finest wins where it has data, whatever the order ticked, faded in over 3, 1.5 and 0.5 km from where its data ends. None ticked: the flat seabed alone, no tiles. A story may add layers of its own over them. Changing them builds every tile again.',
       table: { category: RELIEF },
+      if: { arg: 'relief' },
+    },
+    reliefInterpolation: {
+      ...reliefInterpolationArgType(RELIEF),
       if: { arg: 'relief' },
     },
     reliefFieldOpacity: {
@@ -2038,6 +2058,8 @@ export const sceneryReliefFromArgs = (
   ];
   return {
     layers,
+    interpolation:
+      args.reliefInterpolation ?? sceneryReliefArgs.reliefInterpolation,
     ...sceneryReliefLookFromArgs(args, layers),
     fieldOpacity:
       args.reliefFieldOpacity ?? sceneryReliefArgs.reliefFieldOpacity,

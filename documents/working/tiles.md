@@ -242,7 +242,9 @@ in the sdk (`buildGeoReliefTile`, `sdk/geometries/relief-tiles.ts`) where the ge
    border of one.
 2. **Per layer:** pick the coarsest level no coarser than the tile's cell; fetch the blocks
    under it (kept in the worker's reader, least recently used first out, under a budget);
-   resample bilinearly, counting only values that are not `NaN`, into a height and a coverage.
+   resample, counting only values that are not `NaN`, into a height and a coverage: the levels of
+   averages bilinearly, the data itself by the relief's `interpolation`
+   ([Between the data's values](#between-the-datas-values)).
    A layer in longitude and latitude on WGS84, as every layer is once read, is read without
    projecting.
 3. **Feather:** each layer's coverage fades in over its `feather` (metres) from where its data
@@ -329,12 +331,61 @@ closer than a layer's own values (`LayerRead.across` under 1: the deepest tiles,
 data's resolution). There it is the layer's own slope (`LevelWindow.slope`): at each of the
 layer's values across its neighbours, blended bilinearly between them, as a tile no finer than
 the data is lit between its nodes; turned into the tile's by how the layer's grid runs along it
-(`Lattice.along`), and eased in by the layers' weights as the heights are (`GridSlopes`). The
-heights between the data's values are bilinear, so across a cell their slope holds and at its
-edges turns at once: taken from the heights, the light showed every data cell as a flat facet.
-The layer's own slope is the same for every tile, so two meet without a seam. The heights stay
-bilinear: the coast, the contours and a colour ramp keep to the data (a ramp shows the data's
-cells as blocks once a pixel is far finer than they are).
+(`Lattice.along`), and eased in by the layers' weights as the heights are (`GridSlopes`). The layer's
+own slope is the same for every tile, so two meet without a seam.
+
+⚠️ Needed with both interpolations. Taken from the heights a node apart, the light shows how they run
+between the values: read bilinearly, their slope holds across a data cell and turns at once at its
+edges, every cell a flat facet; read smoothly, they lie flat wherever a row or a column of the data
+turns, a grid of flat spots. Light is far more telling of slope than a colour by height is.
+
+### Between the data's values
+
+The deepest tiles hold 8 or more nodes to a data cell (`final`), so how the heights run between the
+values is what their coast, shallows, colour ramp and contours show. `GeoRelief`'s and `GeoMap`'s
+`interpolation` (`ReliefInterpolation`, in the source and its key, so a zone column built on the relief
+follows; built 2026-12-29) picks one, in `LevelWindow.sample` at level 0 only:
+
+- **`'smooth'`** (default): cubic Hermite curves through the values, their slopes the harmonic mean of
+  the steps either side and none where they turn (Fritsch–Butland), the result held within the four
+  values about it. A layer's coverage is eased the same way, so where one ends another takes over
+  gradually. Along each axis on its own, so a cell's edge depends on that edge's values alone: cells,
+  windows and tiles meet.
+- **`'linear'`**: bilinear, all there was until then.
+
+It is worked out once, as a tile is built: the tint, the coast, the contours, the triangles and the ground
+maps all read the tile.
+
+**Which is truer.** Every other value of the demo's reliefs left out, and read back between the rest
+(2026-12-29):
+
+| Mean error | Linear | Smooth | Catmull-Rom |
+|--|--|--|--|
+| ETOPO 15″, land | 20.5 m | 19.1 m | 19.0 m |
+| EMODnet, 0–30 m deep | 2.7 m | 2.4 m | 2.4 m |
+| EMODnet, all | 0.31 m | 0.26 m | 0.26 m |
+| On the wrong side of the sea's level, where the two values about it straddle it (ETOPO) | 47.5 % | 43.6 % | 44.9 % |
+
+An island of a value or two can still swell: one of two values (2.0 and 2.1 m) went from 5.2 to 8.9 ha, flat
+between the two.
+
+**What it costs.** Over 192 builds taken in turn, weighted toward rough ground: a tile's relief 13.3 → 15.3
+ms, its meshes 9.2 → 11.4 ms, its finest mesh 519 → 868 triangles, its bytes 160 → 166 KB. In five views at
+1630 × 1264 the frame and the relief's draw were the same within the GPU's own swings (0.3 ms), with
+5 to 43 % more triangles drawn.
+
+**Tried and left:**
+
+- **Catmull-Rom:** as true on average, but it overshoots. A 150 m step dipped 10.5 m past its foot, and in one
+  coastal tile it put 402 points of land where the data about them is all sea.
+- **Normals from the smooth heights** instead of the layer's own slope: the grid of flat spots above.
+  That was how a monotone cubic was first tried (2026-12-01), and why it was dropped then.
+- **Widening each node's slope across the data's cell** instead: the same light, but a band along each
+  tile's edges, where it holds a node past them only.
+- **Smoothing only the depth the water's tint reads**, the ground left bilinear: not built. The shallows would
+  no longer follow the coast.
+- **Smoothing the ground map's own texels too** (a B-spline over the 60 m map, for the sea's surface): no
+  difference to see from 1.7 km down to 250 m, the tiles it is drawn from being smooth.
 
 ### Sampling the same ground elsewhere
 

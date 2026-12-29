@@ -94,14 +94,29 @@ export function plainReliefLayer({
 }
 
 /**
- * What a relief's tiles are merged from, as a key: its layers (`plainReliefLayer`) and its base.
- * Stores of the same key hold the same ground (the `World`'s data tiles, a map's own).
+ * How a relief's heights run between its data's values, where it is drawn finer than the data:
+ * - `'smooth'` (the default): along smooth curves through them. Every value is kept, and
+ *   between them the height never passes the four about it, so no land rises where the data has
+ *   sea all round. The closer to the ground as measured of the two.
+ * - `'linear'`: straight from one to the next. The ground's slope turns at once along every cell
+ *   of the data, which shows as blocks from close up: in the coast, the shallows, a colour ramp and
+ *   the contour lines. A little faster to build, with fewer triangles on rough ground.
+ *
+ * @group Geometries
+ */
+export type ReliefInterpolation = 'smooth' | 'linear';
+
+/**
+ * What a relief's tiles are merged from, as a key: its layers (`plainReliefLayer`), its base and
+ * how it reads between their values. Stores of the same key hold the same ground (the `World`'s
+ * data tiles, a map's own).
  */
 export function reliefSourceKey(
   layers: readonly ReliefLayer[],
   base: number,
+  interpolation: ReliefInterpolation = 'smooth',
 ): string {
-  return `${JSON.stringify(layers.map(plainReliefLayer))}:${base}`;
+  return `${JSON.stringify(layers.map(plainReliefLayer))}:${base}:${interpolation}`;
 }
 
 /**
@@ -117,6 +132,8 @@ export type ReliefLayersSource = {
   layers: ReliefLayer[];
   /** the height where no layer has data, metres above mean sea level (negative: below) */
   base: number;
+  /** how the heights run between the data's values ({@link ReliefInterpolation}). Default `'smooth'` */
+  interpolation?: ReliefInterpolation;
 };
 
 /**
@@ -421,7 +438,8 @@ export class ReliefReader {
   /**
    * `level` over columns `i0`–`i1` and rows `j0`–`j1` (inclusive, clamped to the level).
    * With `wrap` (a layer's columns round the Earth, `reliefWrapColumns`) the columns are
-   * not clamped but taken round: past the last, the first again.
+   * not clamped but taken round: past the last, the first again. With `smooth`, the data itself is
+   * read along smooth curves (`ReliefInterpolation`).
    */
   async window(
     id: string,
@@ -432,6 +450,7 @@ export class ReliefReader {
     i1: number,
     j1: number,
     wrap = 0,
+    smooth = false,
   ): Promise<LevelWindow | null> {
     const [w, h] = reliefLevelSize(meta, level);
     if (!wrap) {
@@ -472,7 +491,7 @@ export class ReliefReader {
       start = end + 1;
     }
     await Promise.all(reads);
-    return new LevelWindow(level, i0, j0, width, height, values);
+    return new LevelWindow(level, i0, j0, width, height, values, smooth);
   }
 
   // Columns `c0`–`c1` and rows `j0`–`j1` of `level` into `values` (`width` a row), the
@@ -670,8 +689,24 @@ export class ReliefReader {
   }
 }
 
-/** A window of one level of a relief, read bilinearly where it holds data. */
+// The slope a smooth curve takes at a value from the steps to it and from it (NaN where the data
+// ends), per value: their harmonic mean, none where they turn. No more than three times either, so
+// the curve between two values stays between them; even steps, a plane's, are kept as they are.
+function smoothSlope(before: number, after: number): number {
+  if (!(before === before)) return after === after ? after : 0;
+  if (!(after === after)) return before;
+  return before * after > 0 ? (2 * before * after) / (before + after) : 0;
+}
+
+/**
+ * A window of one level of a relief, read where it holds data: bilinearly, or with `smooth` the data
+ * itself (level 0) along smooth curves through its values ({@link LevelWindow.sample}).
+ */
 class LevelWindow {
+  // Per value, the slope the curves through it take, per value along its columns and its rows.
+  private slopeC: Float32Array | null = null;
+  private slopeR: Float32Array | null = null;
+
   constructor(
     readonly level: number,
     readonly i0: number,
@@ -679,14 +714,95 @@ class LevelWindow {
     readonly width: number,
     readonly height: number,
     readonly values: Float32Array,
+    readonly smooth = false,
   ) {}
 
   /**
    * The height at fractional value (`col`, `row`) of the level, from the values around it
    * that hold data, into `out[0]`, and how much of the 2 x 2 around it holds data into
    * `out[1]`.
+   *
+   * With `smooth`, at level 0, along smooth curves through the values (cubic, {@link smoothSlope}),
+   * and the share eased alike: tiles past the data's resolution have many nodes to a cell of it, and
+   * read bilinearly its slope turns at once along every cell's edge. Every value is kept, and between
+   * them the height never passes the four about it. ⚠️ It lies flat where the values turn, which the
+   * light would show as a grid of flat spots: a node is lit by the data's own slope instead
+   * ({@link slope}).
    */
   sample(col: number, row: number, out: Float64Array) {
+    if (this.smooth && this.level === 0) this.sampleSmooth(col, row, out);
+    else this.sampleLinear(col, row, out);
+  }
+
+  private sampleSmooth(col: number, row: number, out: Float64Array) {
+    const { values, width, height } = this;
+    if (!this.slopeC || !this.slopeR) this.findSlopes();
+    const slopeC = this.slopeC!;
+    const slopeR = this.slopeR!;
+    const c = col - this.i0;
+    const r = row - this.j0;
+    const c0 = Math.floor(c);
+    const r0 = Math.floor(r);
+    const tc = c - c0;
+    const tr = r - r0;
+    // The cubic Hermite weights of the two values along each axis, and of their slopes.
+    const ec = tc * tc * (3 - 2 * tc);
+    const er = tr * tr * (3 - 2 * tr);
+    const c0s = tc * (1 - tc) * (1 - tc);
+    const c1s = -tc * tc * (1 - tc);
+    const r0s = tr * (1 - tr) * (1 - tr);
+    const r1s = -tr * tr * (1 - tr);
+    let sum = 0;
+    let weight = 0;
+    let low = Infinity;
+    let high = -Infinity;
+    for (let b = 0; b < 2; b++) {
+      const y = r0 + b;
+      if (y < 0 || y >= height) continue;
+      const wr = b ? er : 1 - er;
+      for (let a = 0; a < 2; a++) {
+        const x = c0 + a;
+        if (x < 0 || x >= width) continue;
+        const k = y * width + x;
+        const value = values[k];
+        if (value !== value) continue;
+        const wc = a ? ec : 1 - ec;
+        sum +=
+          wc * wr * value +
+          (a ? c1s : c0s) * wr * slopeC[k] +
+          wc * (b ? r1s : r0s) * slopeR[k];
+        weight += wc * wr;
+        if (value < low) low = value;
+        if (value > high) high = value;
+      }
+    }
+    // Within a cell the two axes' curves together may pass its corners by a little.
+    out[0] = weight > 0 ? Math.min(Math.max(sum / weight, low), high) : 0;
+    out[1] = weight;
+  }
+
+  private findSlopes() {
+    const { values, width, height } = this;
+    const slopeC = (this.slopeC = new Float32Array(values.length));
+    const slopeR = (this.slopeR = new Float32Array(values.length));
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const k = y * width + x;
+        const value = values[k];
+        if (value !== value) continue;
+        slopeC[k] = smoothSlope(
+          x > 0 ? value - values[k - 1] : NaN,
+          x < width - 1 ? values[k + 1] - value : NaN,
+        );
+        slopeR[k] = smoothSlope(
+          y > 0 ? value - values[k - width] : NaN,
+          y < height - 1 ? values[k + width] - value : NaN,
+        );
+      }
+    }
+  }
+
+  private sampleLinear(col: number, row: number, out: Float64Array) {
     const c = col - this.i0;
     const r = row - this.j0;
     const c0 = Math.floor(c);
@@ -1449,6 +1565,7 @@ async function readReliefLayers(
         i1,
         j1,
         layer.wrap,
+        source.interpolation !== 'linear',
       );
     };
     const [window, halfWindow] = await Promise.all([
@@ -2020,10 +2137,10 @@ async function buildTile(
   );
   // Each node's slope across its neighbours. Where its height came from a layer read finer
   // than its own values (detail over 1, at the deepest tiles), the layer's own slope there
-  // instead, as a tile no finer than the data would be lit between its nodes (`slopes`): the
-  // heights between its values are read bilinearly, so across each of its cells their slope
-  // holds and at the cells' edges it turns at once, and taken a node apart the light showed
-  // every data cell as a flat facet (until 2026-12-02). The layer's own slope is the same
+  // instead, as a tile no finer than the data would be lit between its nodes (`slopes`). Taken a
+  // node apart, the light showed how the heights run between its values: bilinearly, a slope that
+  // holds across each of its cells and turns at once at their edges, every data cell a flat facet
+  // (until 2026-12-02); smooth, a flat spot at every value a row or column turns at, in a grid. The layer's own slope is the same
   // for every tile, so two tiles meet without a seam.
   const normals = new Uint16Array(heightsOnly ? 0 : nodes * nodes * 2);
   for (let v = 0; v < (heightsOnly ? 0 : nodes); v++) {

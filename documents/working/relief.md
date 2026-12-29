@@ -502,8 +502,10 @@ it, and draws at its own detail from every height, while a flat seabed stays coa
   scene's lights; its `contours` over them; `debug`). See
   [layers.md](./layers.md#composited-by-the-relief-the-overlay).
 - **The coast moves only as finer data comes in:** each tile reads the data at its own depth, the
-  heights between its values bilinear. Where its heights lie closer than a layer's own values,
-  they are lit by the layer's own slope, so coarse data is not shaded in facets a data cell wide.
+  heights between its values by the relief's `interpolation` ([tiles.md, Between the data's
+  values](./tiles.md#between-the-datas-values)). Where its heights lie closer than a layer's own
+  values, they are lit by the layer's own slope, so coarse data is not shaded in facets a data cell
+  wide, nor in a grid of flat spots.
 - Tiles load a few at a time (`loads`), the most wanted first, and the least recently used go
   first under the `World`'s `tileBudget`. The rules are in [tiles.md](./tiles.md#6-choosing);
   `onStats` reports what is drawn and held.

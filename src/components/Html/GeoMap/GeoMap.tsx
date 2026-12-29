@@ -23,6 +23,7 @@ import {
 import {
   plainReliefLayer,
   reliefSourceKey,
+  type ReliefInterpolation,
   type ReliefLayer,
   type ReliefLayersSource,
 } from '../../../sdk/geometries/relief-tiles';
@@ -72,6 +73,11 @@ export type ReliefSourceProps = {
   layers?: ReliefLayer[];
   /** the flat seabed where no layer has data, metres below the sea */
   depth?: number;
+  /**
+   * how the ground runs between the data's values: `'smooth'` (the default) or `'linear'`
+   * ({@link ReliefInterpolation})
+   */
+  interpolation?: ReliefInterpolation;
 };
 
 /**
@@ -257,6 +263,7 @@ function useOwnReliefStore(
   key: string,
   layers: readonly ReliefLayer[],
   base: number,
+  interpolation: ReliefInterpolation,
 ): TileStore<DataTile> | null {
   const provided = useContext(GeneratorsContext) !== null;
   const generate = useGenerator<DataTile>(dataTile);
@@ -267,6 +274,7 @@ function useOwnReliefStore(
     const source: ReliefLayersSource = {
       layers: JSON.parse(layerKey) as ReliefLayer[],
       base,
+      interpolation,
     };
     const made = new TileStore<DataTile>(
       {
@@ -286,7 +294,7 @@ function useOwnReliefStore(
       setStore(was => (was === made ? null : was));
       made.dispose();
     };
-  }, [key, provided, generate, layerKey, base]);
+  }, [key, provided, generate, layerKey, base, interpolation]);
   return store && store.key === key ? store : null;
 }
 
@@ -295,11 +303,13 @@ function useOwnReliefStore(
 function useGeoMapTileSource(
   layers: readonly ReliefLayer[],
   base: number,
+  interpolation: ReliefInterpolation,
 ): GeoMapTileSource | null {
   const world = useTileStore<TileStore<DataTile>>(RELIEF_TILES);
-  const key = layers.length > 0 ? reliefSourceKey(layers, base) : '';
+  const key =
+    layers.length > 0 ? reliefSourceKey(layers, base, interpolation) : '';
   const shared = !!world && !!key && world.key === key;
-  const own = useOwnReliefStore(shared ? '' : key, layers, base);
+  const own = useOwnReliefStore(shared ? '' : key, layers, base, interpolation);
   const store = shared ? world : own;
   return useMemo<GeoMapTileSource | null>(
     () => (store ? { store, own: !shared, base } : null),
@@ -339,6 +349,7 @@ export const GeoMap = forwardRef<GeoMapHandle, GeoMapProps>(
     {
       layers = NO_LAYERS,
       depth = 100,
+      interpolation = 'smooth',
       cellPixels = 2,
       frame,
       projection = 'auto',
@@ -435,7 +446,7 @@ export const GeoMap = forwardRef<GeoMapHandle, GeoMapProps>(
     }, [zoneKey, frameKey]);
 
     // The relief: its tiles and its looks, as a `GeoRelief`'s.
-    const source = useGeoMapTileSource(layers, -depth);
+    const source = useGeoMapTileSource(layers, -depth, interpolation);
     const idsKey = JSON.stringify(layers.map(layer => layer.id));
     const layerIds = useMemo(() => JSON.parse(idsKey) as string[], [idsKey]);
     const { looks, version } = useReliefLooks(

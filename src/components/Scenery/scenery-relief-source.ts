@@ -20,7 +20,9 @@ import { sceneryDefaults, ScenerySeaProps } from './scenery-model';
  * @group Components
  */
 export function reliefSource(
-  relief: Pick<GeoReliefProps, 'layers' | 'depth'> & { frame: GeoFrame },
+  relief: Pick<GeoReliefProps, 'layers' | 'depth' | 'interpolation'> & {
+    frame: GeoFrame;
+  },
   sea: Pick<ScenerySeaProps, 'level' | 'depth'> = {},
   margin?: number,
 ): ReliefSource | undefined {
@@ -30,6 +32,7 @@ export function reliefSource(
     layers: relief.layers.map(plainReliefLayer),
     // As the stage's tiles: the flat seabed where no layer has data.
     base: -(relief.depth ?? sea.depth ?? sceneryDefaults.sea.depth),
+    interpolation: relief.interpolation ?? 'smooth',
     level: sea.level ?? sceneryDefaults.sea.level,
     margin,
   };

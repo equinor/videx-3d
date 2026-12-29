@@ -26,6 +26,7 @@ import {
   geoReliefTileHeightAt,
   plainReliefLayer,
   reliefSourceKey,
+  type ReliefInterpolation,
   type ReliefLayer,
 } from '../../sdk/geometries/relief-tiles';
 import { DATA_TILE_TRANSITION } from '../../sdk/tiles/data-tile-draws';
@@ -136,6 +137,13 @@ export type GeoReliefProps = {
    * comes in
    */
   depth?: number;
+  /**
+   * How the ground runs between the data's values, seen from closer than they lie apart
+   * ({@link ReliefInterpolation}): `'smooth'` (the default), along smooth curves through them;
+   * `'linear'`, straight from one to the next, which shows the data's cells as blocks. A map given
+   * the same shares its tiles. A change loads every tile again
+   */
+  interpolation?: ReliefInterpolation;
   /** The most a tile's mesh may lie off its data on screen, at its nearest point, in pixels. Default 2 */
   pixelError?: number;
   /**
@@ -336,6 +344,7 @@ export type GeoReliefProps = {
 export const GeoRelief = ({
   layers = NO_LAYERS,
   depth,
+  interpolation = 'smooth',
   pixelError = 2,
   cellPixels = 4,
   maxDepth = 20,
@@ -462,7 +471,7 @@ export const GeoRelief = ({
     if (sceneryDepth !== undefined) setSeaDepth(sceneryDepth);
   }, [sceneryDepth]);
   const base = -(depth ?? sceneryDepth ?? seaDepth);
-  const sourceKey = reliefSourceKey(layers, base);
+  const sourceKey = reliefSourceKey(layers, base, interpolation);
   const layerKey = JSON.stringify(layers.map(plainReliefLayer));
   // No deeper than the deepest tile chosen.
   const baseLevel = Math.max(0, Math.min(Math.round(baseDepth), maxDepth));
@@ -482,7 +491,11 @@ export const GeoRelief = ({
   // The World's relief store, the camera's selection of it, and their drawing: anew for new tiles.
   const tiles = useMemo(() => {
     if (!globe || !mounted || !registry) return null;
-    const source = { layers: JSON.parse(layerKey) as ReliefLayer[], base };
+    const source = {
+      layers: JSON.parse(layerKey) as ReliefLayer[],
+      base,
+      interpolation,
+    };
     const store = new TileStore<DataTile>(
       {
         key: sourceKey,
@@ -530,6 +543,7 @@ export const GeoRelief = ({
     generateMeshes,
     layerKey,
     base,
+    interpolation,
     sourceKey,
     gl,
     slotCount,

@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useMemo } from 'react';
+import type { ReliefInterpolation } from '../../sdk/geometries/relief-tiles';
 import {
+  reliefInterpolationArgType,
   reportReliefProgress,
   reportSceneryProgress,
   SCENERY_DEMO_RELIEF_LABELS,
@@ -31,6 +33,7 @@ type ReliefArgs = {
   contours: boolean;
   water: boolean;
   pixelError: number;
+  interpolation: ReliefInterpolation;
 } & ProgressArgs;
 
 const ReliefStory = ({
@@ -39,6 +42,7 @@ const ReliefStory = ({
   contours,
   water,
   pixelError,
+  interpolation,
 }: ReliefArgs) => {
   // Coarse to fine, whatever the order ticked.
   const reliefLayers = useMemo(
@@ -61,6 +65,7 @@ const ReliefStory = ({
           color={color === 'ramp' ? 'ramp' : undefined}
           contours={contours}
           pixelError={pixelError}
+          interpolation={interpolation}
           onProgress={reportReliefProgress}
         />
       </SceneryGenerators>
@@ -104,6 +109,7 @@ const meta = {
     contours: false,
     water: true,
     pixelError: 2,
+    interpolation: 'smooth',
   },
   argTypes: {
     ...sceneryHiddenArgTypes(sceneryProgressArgs),
@@ -127,6 +133,7 @@ const meta = {
         'Contour lines over it, from the sea\u2019s level (`contours`): every 100 m, a heavier one every 500 m.',
       table: { category: 'Relief' },
     },
+    interpolation: reliefInterpolationArgType('Relief'),
     pixelError: {
       control: { type: 'range', min: 0.5, max: 16, step: 0.5 },
       description:

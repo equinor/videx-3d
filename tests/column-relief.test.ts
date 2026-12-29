@@ -108,6 +108,13 @@ describe('reliefSource', () => {
     );
     expect(b!.key).not.toBe(a!.key);
     expect(reliefSource({ frame, layers: [] }, {})).toBeUndefined();
+    // Read otherwise between its data's values, it is another ground.
+    const linear = reliefSource(
+      { frame, layers: [{ id: 'slope' }], interpolation: 'linear' },
+      {},
+    )!;
+    expect(linear.interpolation).toBe('linear');
+    expect(linear.key).not.toBe(a!.key);
   });
 });
 
