@@ -759,6 +759,12 @@ depth, never where it is drawn nor its colour (`relief-fragment.glsl`):
 
 - **Land met in front of the sea, however near, comes in front of it**: its depth is taken
   1e-5 of the distance nearer (`RELIEF_DEPTH_TIE`).
+  ⚠️ Only where the view meets the sea. One that misses it is told where it passes nearest the
+  globe's centre instead (`globeReach`, a second value says it missed): 0 for a view looking up.
+  Until 2026-12-29 the rule took that for the sea, so land over the horizon was written at the
+  camera: from low over land, with the ground under the camera, a near hill and a far one all in
+  one tile, the two hills had one depth and the far one showed through in patches, by the order of
+  the triangles. A miss is now a sea infinitely far off, for every rule that asks.
 - **Seabed met in front of the sea, or behind it by less than 1e-4 of the distance, lies
   behind it**: its depth is taken as the point 1e-4 behind where the view meets the sea. Along
   the view that is water shallower than some 1e-4 of the camera's height: 15 m from 150 km up,
@@ -803,8 +809,12 @@ at the water's edge (relief.md, "Colour and contours").
 
 Ground met below the camera's level from under the ground is the lid sloping down, or the globe
 curving it away. On the globe the background's lid goes on below the horizon, curving down all
-round (`sceneryVoidLidCurves`), and ground higher than the camera met there only as the globe
-curves it away is left to it. On a flat world the background is black there, and all of it
+round (`sceneryVoidLidCurves`), in the same shading as the relief's, so the relief draws all of its
+own. ⚠️ It must not leave out ground by where it lies against the camera's level. A rule that left
+out ground higher than the camera met below its level (`159d6e00`, when the background was black
+there) cut a dashed slit along the camera's level, a pixel or two tall, wherever the lid slopes down
+through it: fixed on 2026-11-27 by keeping the rule to where the lid curved, back on 2026-12-09 as it
+came to curve everywhere, and removed on 2026-12-29. On a flat world the background is black there, and all of it
 recedes into the black by its distance (`sceneryVoidLidNear`), eased in over three pixels under
 the horizon so the horizon shows no step. The debug tint (amber relief, red background) shows the
 line, and `debug` the tiles from below too.

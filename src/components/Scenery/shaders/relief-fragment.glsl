@@ -158,18 +158,17 @@ void main() {
   if(reliefOnOccupant(vReliefPlane))
     seabed = 1.0;
   #endif
-  // Below the horizon. On the globe the background's lid goes on there, curving down all round:
-  // ground higher than the camera, met below its level only as the globe curves it away, is
-  // left to it. Flat, the background is black there, and all of the lid below the horizon
-  // recedes into it by its distance, eased in over a few pixels under the horizon. No cut by
-  // height: a slope down through the camera's level is one surface, and a cut at the camera's
-  // height left a seam along it as wide as the globe's drop there.
-  bool lidCurves = sceneryVoidLidCurves();
-  bool curvedAway = lidCurves && dot(dir, globeCameraUp()) <= 0.0 && height > scenerySeaCameraAltitude();
-  if(seabed < 1e-3 || curvedAway || reliefTileLeftToOther(vReliefWorld) || reliefCutAway())
+  // ⚠️ Never cut by where it lies against the camera's level: a slope down through that level is
+  // one surface, and leaving out what the globe's curve puts under it while still higher than the
+  // camera left a slit along it as tall as the globe's drop there, the background in it (until
+  // 2026-11-27, and again from 2026-12-09, as the lid came to curve all round).
+  if(seabed < 1e-3 || reliefTileLeftToOther(vReliefWorld) || reliefCutAway())
     discard;
   vec3 color = reliefVoidPlain(world, dist, lidFootprint, surface, up);
-  if(!lidCurves) {
+  // Below the horizon the background's lid goes on, on the globe, curving down all round in the
+  // same shading (sceneryVoidCeilingOver). Flat, it is black there, and the lid recedes into it by
+  // its distance, eased in over a few pixels under the horizon.
+  if(!sceneryVoidLidCurves()) {
     float below = clamp(-dot(dir, globeCameraLook()) / max(3.0 * pixelAngle, 1e-9), 0.0, 1.0);
     color *= 1.0 - (1.0 - sceneryVoidLidNear(dist)) * below;
   }
@@ -275,9 +274,13 @@ void main() {
   // The sea along the view, from above the water: both for the stage's test below and for
   // which of the sea and the ground shows; z 1 where the view only grazes it (scenerySeaReach).
   vec3 seaHit = uScenerySeaWater > 0.5 && altitude > 0.0 ? scenerySeaReach(cameraPosition, dir, altitude) : vec3(0.0, 0.0, 1.0);
-  float sea = seaHit.x;
+  // How far off the sea is met: never, where the view misses it. ⚠️ A miss reports where the view
+  // only passes nearest the sphere's centre (globeReach), 0 for one looking up: taken for the sea,
+  // it put all land over the camera's horizon at the camera in the tests below (its depth), a far
+  // hill as near as the one before it, the two in patches (until 2026-12-29).
+  float sea = seaHit.z > 0.5 ? 1e30 : seaHit.x;
   // Only taken from above the water, with water: where the stage's test reaches the sea.
-  bool staged = scenerySeaStagedAlong(dir, cameraPosition, sea, 1.0, false);
+  bool staged = scenerySeaStagedAlong(dir, cameraPosition, seaHit.x, 1.0, false);
   // The tile's normal, along true east, up and true south where it lies on the globe.
   vec3 tileNormal = reliefTileNormal();
   vec3 up = normalize(vReliefUp);
@@ -465,7 +468,7 @@ void main() {
     // horizon used to keep its own depth for the stage's sea to hide, but the stage leaves a
     // few pixels at the horizon to the background, and none far off or from space.
     if(water) {
-      float ground = reliefTileGroundAt(cameraPosition + dir * sea);
+      float ground = sea < dist ? reliefTileGroundAt(cameraPosition + dir * sea) : -1.0;
       bool clears = height >= 0.0 && (sea >= dist || ground > 0.5 || dist - sea < 2.0 * reliefTileCell());
       // Land whose triangle sags under the sea by no more than it may lie off the data clears
       // it too: under the sea's level itself (land past the horizon is not: it lies over it,
