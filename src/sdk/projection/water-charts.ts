@@ -26,6 +26,10 @@ const FREQUENCY = 4;
 // seen, within some tens of kilometres, no more than three meet.
 const FIXED_IN_VIEW = 3;
 const DEG = Math.PI / 180;
+// The steps, metres, an anchor lies on, and how far from it, of a step, the camera goes before it takes
+// the next.
+const ANCHOR_STEP = 8192;
+const ANCHOR_HELD = 0.75;
 // What the charts are made for (WaterCharts.refresh): on, radius, chi0, lambda0 and six vectors.
 const MADE_VALUES = 22;
 
@@ -45,10 +49,12 @@ export type WaterChartUniforms = {
   uWaterChartX: Uniform<Vector3[]>;
   /** per chart: the wave plane's Z there, unit */
   uWaterChartZ: Uniform<Vector3[]>;
-  /** per chart: the camera's coordinates in it */
+  /** per chart: the camera's coordinates in it; in its own, from {@link WaterCharts.anchor} */
   uWaterChartCamera: Uniform<Vector2[]>;
   /** the slot of the chart every pixel takes, while the waves meet no other near the camera; −1 for each its own */
   uWaterChartOnly: Uniform<number>;
+  /** the slot of the camera's own chart, whose coordinates are from {@link WaterCharts.anchor} */
+  uWaterChartAnchored: Uniform<number>;
 };
 
 /**
@@ -151,15 +157,21 @@ const north = new Vector3();
  * {@link WATER_CHART_CALM} wide, and the charts switch on its middle: drawn twice to
  * cross-fade, the waves cost a stage 1.4–2 ms more at the field, where no strip lies. The
  * shaders (`water-charts.glsl`) take them from the camera's coordinates, worked out here in
- * 64-bit floats ({@link setCamera}), plus the offset from the camera, so the waves are as
- * precise far round the Earth as over the field. With the globe off, only the field's
- * plane.
+ * 64-bit floats ({@link setCamera}), plus the offset from the camera; and in the camera's own
+ * chart from an {@link anchor} near it, not its centre, up to 1000 km away, where a 32-bit float
+ * steps by 6 cm. So the waves are as precise far round the Earth as over the field. With the globe
+ * off, only the field's plane.
  *
  * @group Utils
  */
 export class WaterCharts {
   /** bound by reference; kept up to date by {@link setCamera} */
   readonly uniforms: WaterChartUniforms;
+  /**
+   * The point of the camera's own chart its coordinates are given from (metres), near the camera: 0 about
+   * the field. What is read by them there takes it in (`WaterMaterial.setAnchor`).
+   */
+  readonly anchor = new Vector2();
 
   private readonly planeX = new Vector3(1, 0, 0);
   private readonly planeZ = new Vector3(0, 0, 1);
@@ -193,6 +205,7 @@ export class WaterCharts {
         Array.from({ length: 1 + FIXED_IN_VIEW }, () => new Vector2()),
       ),
       uWaterChartOnly: new Uniform(0),
+      uWaterChartAnchored: new Uniform(0),
     };
     earthChartsCache ??= earthCharts(FREQUENCY);
     for (let i = 0; i < earthChartsCache.length; i++) {
@@ -344,7 +357,9 @@ export class WaterCharts {
     xs[0].copy(this.planeX);
     zs[0].copy(this.planeZ);
     u.uWaterChartOnly.value = 0;
+    u.uWaterChartAnchored.value = 0;
     if (!globe.enabled) {
+      this.anchor.set(0, 0);
       u.uWaterCharts.value.set(globe.radius, 0, WATER_CHART_CALM, 0);
       return;
     }
@@ -381,12 +396,23 @@ export class WaterCharts {
     // farther than the waves show: over the ground, a point within `waves` of the camera
     // lies no farther than that from the camera's foot.
     const { chart, margin } = this.locate(position);
-    u.uWaterChartOnly.value =
-      margin > waves + WATER_CHART_CALM / 2
-        ? chart === 0
-          ? 0
-          : 1 + nearest.indexOf(chart - 1)
-        : -1;
+    const own = chart === 0 ? 0 : 1 + nearest.indexOf(chart - 1);
+    u.uWaterChartOnly.value = margin > waves + WATER_CHART_CALM / 2 ? own : -1;
+    // Its coordinates from an anchor near it. Another chart's stay from its centre: its waves show
+    // no nearer than half the calm strip, where 6 cm is far below a pixel.
+    u.uWaterChartAnchored.value = own;
+    const { anchor } = this;
+    const camera = cameras[own];
+    if (
+      Math.abs(camera.x - anchor.x) > ANCHOR_HELD * ANCHOR_STEP ||
+      Math.abs(camera.y - anchor.y) > ANCHOR_HELD * ANCHOR_STEP
+    )
+      anchor
+        .copy(camera)
+        .divideScalar(ANCHOR_STEP)
+        .round()
+        .multiplyScalar(ANCHOR_STEP);
+    camera.sub(anchor);
     u.uWaterCharts.value.set(R, WATER_FIELD_CHART_REACH, WATER_CHART_CALM, 1);
   }
 

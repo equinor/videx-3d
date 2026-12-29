@@ -58,3 +58,26 @@ export function seaHexTiles(u: number, v: number, layer: number): SeaHexTiles {
     weights: [w1, w2, w3],
   };
 }
+
+/**
+ * Where the point (`x`, `z`) of the wave plane lies in a layer's tiling, for `sea-hex.glsl` to be given
+ * its points from there: into `within`, its place in the tile (x, y) and in its cell of the skewed grid
+ * (z, w), each 0 to 1; and into `cell`, which cell. `layer` as the shaders have it (`uSeaLayers`):
+ * 1 / its size, and its turn's cosine and sine.
+ */
+export function seaAnchorIn(
+  layer: { x: number; y: number; z: number },
+  x: number,
+  z: number,
+  within: { set(x: number, y: number, z: number, w: number): unknown },
+  cell: { set(x: number, y: number): unknown },
+): void {
+  const u = (layer.y * x + layer.z * z) * layer.x;
+  const v = (-layer.z * x + layer.y * z) * layer.x;
+  const a = u * SEA_HEX_SCALE;
+  const b = -0.57735027 * a + 1.15470054 * v * SEA_HEX_SCALE;
+  const i = Math.floor(a);
+  const j = Math.floor(b);
+  within.set(u - Math.floor(u), v - Math.floor(v), a - i, b - j);
+  cell.set(i, j);
+}

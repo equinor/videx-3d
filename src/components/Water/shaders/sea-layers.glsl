@@ -25,7 +25,28 @@ uniform float uSeaBreakDepth;
 // The depth from which the bottom changes no layer's waves (seaDeepDepth): deeper, all 1.
 uniform float uSeaDeepDepth;
 
+// The point of the wave plane its points `p` are given from (m), near the camera where that is far
+// from the plane's origin (WaterCharts.anchor), else 0 (WaterMaterial.setAnchor): p itself, in 32
+// bits, would step by centimetres there. Per layer, and last the detail octave: where the anchor lies
+// in its tile (xy) and in its cell of the hex tiling's skewed grid (zw), and which cell that is.
+uniform vec2 uSeaAnchor;
+uniform vec4 uSeaAnchors[SEA_LAYERS + 1];
+uniform vec2 uSeaAnchorCells[SEA_LAYERS + 1];
+// Whether the points read are from it: not those of a chart the camera is not in (water-charts.glsl).
+bool seaAnchored = true;
+
+vec2 seaAnchor() {
+  return seaAnchored ? uSeaAnchor : vec2(0.0);
+}
+
 #include ./sea-hex.glsl
+
+// Layer `index`'s hex tiles at tile point `uv` from the anchor, made from the tile's corner.
+void seaTilesAt(inout vec2 uv, int index, out vec2 o1, out vec2 o2, out vec2 o3, out vec3 w) {
+  vec4 anchor = seaAnchored ? uSeaAnchors[index] : vec4(0.0);
+  seaHexTiles(uv, anchor.zw, seaAnchored ? uSeaAnchorCells[index] : vec2(0.0), index, o1, o2, o3, w);
+  uv += anchor.xy;
+}
 
 // sea-shallow.ts's seaShoaling: how many times its deep-water height a wave of deep-water
 // wavenumber `k` stands in water `depth` deep.
@@ -90,7 +111,7 @@ vec4 seaLayerReadShifted(sampler2D map, vec4 layer, vec2 stats, int index, vec2 
     return vec4(0.0, 0.0, 0.0, stats.x);
   vec2 o1, o2, o3;
   vec3 w;
-  seaHexTiles(uv, index, o1, o2, o3, w);
+  seaTilesAt(uv, index, o1, o2, o3, w);
   uv += shift;
   return seaHexBlend(textureLod(map, uv + o1, lod), textureLod(map, uv + o2, lod), textureLod(map, uv + o3, lod), w);
 }
@@ -110,7 +131,7 @@ vec4 seaLayerReadGrad(sampler2D map, vec4 layer, vec2 stats, int index, vec2 uv,
     return vec4(0.0, 0.0, 0.0, stats.x);
   vec2 o1, o2, o3;
   vec3 w;
-  seaHexTiles(uv, index, o1, o2, o3, w);
+  seaTilesAt(uv, index, o1, o2, o3, w);
   uv += shift;
   return seaHexBlend(textureGrad(map, uv + o1, dx, dy), textureGrad(map, uv + o2, dx, dy), textureGrad(map, uv + o3, dx, dy), w);
 }

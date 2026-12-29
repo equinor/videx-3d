@@ -307,7 +307,7 @@ vec3 waterWaves(vec2 p, float flatness, float depth, out vec2 slope, out float h
   #ifndef WATER_NO_GUSTS
   if(uWeatherGusts.x > 0.0 || uWeatherGusts.z > 0.0) {
     float slick;
-    float g = weatherWindAt(p, wind, uWeatherGustTravel, uWeatherGusts, sqrt(pixel2), slick);
+    float g = weatherWindAt(p + seaAnchor(), wind, uWeatherGustTravel, uWeatherGusts, sqrt(pixel2), slick);
     waterGust = mix(1.0, g, detail);
     waterSlick = slick * detail;
     gustRough = waterGustRough(waterGust) * (1.0 - WATER_SLICK_DAMPING * waterSlick) / (1.0 - WATER_SLICK_DAMPING * WEATHER_SLICK_MEAN * uWeatherGusts.z);
@@ -660,7 +660,7 @@ uniform vec4 uFoamLifeArea;
 // square's middle, fading out over its outer 30 %, where the whitecaps' mean takes over, and as
 // much as the texel has come into its life since the square moved onto it (b, SeaFoamLife).
 vec3 waterFoamLifeAt(vec2 p) {
-  vec2 uv = (p - uFoamLifeArea.xy) / uFoamLifeArea.z;
+  vec2 uv = (p - (uFoamLifeArea.xy - seaAnchor())) / uFoamLifeArea.z;
   vec2 edge = min(uv, 1.0 - uv);
   float hold = uFoamLifeArea.w * smoothstep(0.0, 0.3, min(edge.x, edge.y));
   if(hold <= 0.0)

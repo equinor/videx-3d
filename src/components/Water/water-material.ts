@@ -36,6 +36,7 @@ import {
   SeaState,
   type WaterQuality,
 } from '../../sdk/weather/sea-state';
+import { seaAnchorIn } from '../../sdk/weather/sea-hex';
 import type { SeaSwell } from '../../sdk/weather/sea-spectrum';
 import { SEA_BREAK_DEPTH, seaDeepDepth } from '../../sdk/weather/sea-shallow';
 import {
@@ -243,6 +244,9 @@ export const SEA_LAYER_UNIFORMS = [
   'uSeaSurface2',
   'uSeaSurface3',
   'uSeaLayers',
+  'uSeaAnchor',
+  'uSeaAnchors',
+  'uSeaAnchorCells',
   'uSeaLayerStats',
   'uSeaResidual',
   'uSeaDetailLayer',
@@ -390,6 +394,9 @@ export const WATER_SURFACE_UNIFORMS = [
  */
 /** The most layers a sea draws (`WATER_QUALITY`): the uniforms for them are always there. */
 const WATER_MAX_SEA_LAYERS = 4;
+// One for each of them, and the detail octave.
+const perSeaLayer = <T>(make: () => T): T[] =>
+  Array.from({ length: WATER_MAX_SEA_LAYERS + 1 }, make);
 // Its sun where neither it nor its scene's sky has one.
 const WATER_SUN_DIRECTION = new Vector3(-0.3, 0.8, -0.5).normalize();
 const WATER_SUN_COLOR = new Color('#fff6e0');
@@ -636,6 +643,10 @@ export class WaterMaterial extends ShaderMaterial {
               ),
           ),
         ),
+        // Where its shaders' points are from (setAnchor): the plane's origin.
+        uSeaAnchor: new Uniform(new Vector2()),
+        uSeaAnchors: new Uniform(perSeaLayer(() => new Vector4(0, 0, 0, 0))),
+        uSeaAnchorCells: new Uniform(perSeaLayer(() => new Vector2())),
         uSeaLayerStats: new Uniform(sea.layers.map(() => new Vector2())),
         uSeaResidual: new Uniform(0),
         uSeaDetailLayer: new Uniform(
@@ -942,6 +953,29 @@ export class WaterMaterial extends ShaderMaterial {
    */
   step(seconds: number): void {
     this.time = this.time + seconds;
+  }
+
+  /**
+   * @internal The point (`x`, `z`) of the wave plane, metres, its shaders are given their points from:
+   * near the camera where that is far from the plane's origin (`WaterCharts.anchor`), so they are
+   * precise in 32 bits. Where it lies in each layer's tile is worked out here in 64: the waves stay
+   * where they are. Default the origin.
+   */
+  setAnchor(x: number, z: number): void {
+    const { uSeaAnchor, uSeaAnchors, uSeaAnchorCells } = this.uniforms;
+    const at = uSeaAnchor.value as Vector2;
+    if (at.x === x && at.y === z) return;
+    at.set(x, z);
+    const layers = this.uniforms.uSeaLayers.value as Vector4[];
+    const detail = this.uniforms.uSeaDetailLayer.value as Vector4;
+    for (let i = 0; i <= layers.length; i++)
+      seaAnchorIn(
+        i < layers.length ? layers[i] : detail,
+        x,
+        z,
+        uSeaAnchors.value[i],
+        uSeaAnchorCells.value[i],
+      );
   }
 
   /**

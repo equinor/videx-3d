@@ -102,6 +102,11 @@ export class WaterVolumeMaterial extends ShaderMaterial {
         uSeaSurface2: new Uniform(null),
         uSeaSurface3: new Uniform(null),
         uSeaLayers: new Uniform([new Vector4(), new Vector4(), new Vector4()]),
+        uSeaAnchor: new Uniform(new Vector2()),
+        uSeaAnchors: new Uniform(
+          [0, 1, 2, 3].map(() => new Vector4(0, 0, 0, 0)),
+        ),
+        uSeaAnchorCells: new Uniform([0, 1, 2, 3].map(() => new Vector2())),
         uSeaLayerStats: new Uniform([
           new Vector2(),
           new Vector2(),

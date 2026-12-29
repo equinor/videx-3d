@@ -28,15 +28,17 @@ uniform float uFoamEase;
 varying vec2 vUv;
 
 void main() {
-  vec2 p = uFoamNow.xy + vUv * uFoamNow.z;
+  // From the anchor, as the waves are read: both lie on whole metres, so nothing is lost.
+  vec2 p = uFoamNow.xy - seaAnchor() + vUv * uFoamNow.z;
+  vec2 whole = p + seaAnchor();
   // Where its foam lay a step ago: back along the drift, and across the wind from the streak
   // line it gathers toward (where the pull's sine crosses down through 0), the lines wandering
   // along the wind so they never run ruler-straight.
   vec2 across = uFoamStreaks.xy;
   vec2 along = vec2(-across.y, across.x);
-  float s = dot(p, across) * uFoamStreaks.z + uFoamStreaks.w + 0.35 * sin(dot(p, along) * uFoamStreaks.z * 0.11 + uFoamStreaks.w);
+  float s = dot(whole, across) * uFoamStreaks.z + uFoamStreaks.w + 0.35 * sin(dot(whole, along) * uFoamStreaks.z * 0.11 + uFoamStreaks.w);
   vec2 from = p - uFoamDrift + across * uFoamStep.w * sin(6.2831853 * s);
-  vec2 uv = (from - uFoamPrevArea.xy) / uFoamPrevArea.z;
+  vec2 uv = (from - (uFoamPrevArea.xy - seaAnchor())) / uFoamPrevArea.z;
   vec3 before = vec3(0.0);
   if(uv.x > 0.0 && uv.y > 0.0 && uv.x < 1.0 && uv.y < 1.0)
     before = textureLod(uFoamPrev, uv, 0.0).rgb;

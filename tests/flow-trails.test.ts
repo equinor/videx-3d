@@ -184,7 +184,7 @@ describe('FlowTrails', () => {
     let turned = 0;
     for (let i = 0; i < trails.count; i++) {
       if (trails.looks.getX(i) === 0) continue;
-      at.fromBufferAttribute(trails.places, i);
+      at.fromBufferAttribute(trails.places, i).add(trails.anchor);
       off = Math.max(off, Math.abs(view.globe.altitude(at) - 100));
       if (Math.abs(at.y - 100) < 0.01) flat++;
       const way = at.clone().sub(view.globe.centre).normalize();
@@ -196,6 +196,52 @@ describe('FlowTrails', () => {
     expect(flat).toBeGreaterThan(1000);
     expect(off).toBeLessThan(1);
     expect(turned).toBeLessThan(1e-6);
+  });
+
+  it('are placed as precisely far from the world’s origin, and anew as the camera moves on', () => {
+    const view = scene([0, 0, 0], new Vector3());
+    const { camera, globe } = view;
+    const eye = globe.geodetic(21, -55.5, 2, new Vector3());
+    const ahead = globe.geodetic(21.001, -55.499, 0, new Vector3());
+    camera.position.copy(eye);
+    camera.up.copy(globe.upAt(eye, new Vector3()));
+    camera.lookAt(ahead);
+    camera.updateMatrixWorld();
+    const trails = new FlowTrails(3000);
+    const spread = () => {
+      trails.update(view);
+      const heights = new Set<number>();
+      let off = 0;
+      let live = 0;
+      const at = new Vector3();
+      for (let i = 0; i < trails.count; i++) {
+        if (trails.looks.getX(i) === 0) continue;
+        live++;
+        at.fromBufferAttribute(trails.places, i);
+        // As the shader has it: about the camera.
+        heights.add(at.x);
+        at.add(trails.anchor);
+        off = Math.max(
+          off,
+          Math.abs(globe.altitude(at) - trails.looks.getY(i)),
+        );
+      }
+      expect(trails.uniforms.uTrailAnchor.value.length()).toBeLessThan(1100);
+      return { live, places: heights.size, off };
+    };
+    const first = spread();
+    // Half a metre apart, a few hundred of them would share each place.
+    expect(first.live).toBeGreaterThan(1000);
+    expect(first.places).toBeGreaterThan(0.95 * first.live);
+    expect(first.off).toBeLessThan(0.05);
+    // 20 km on, a hundred metres at a time.
+    for (let i = 1; i <= 200; i++) {
+      globe.geodetic(21 + i * 0.0009, -55.5, 2, camera.position);
+      camera.updateMatrixWorld();
+      trails.update(view);
+    }
+    expect(trails.anchor.distanceTo(eye)).toBeGreaterThan(15000);
+    expect(spread().off).toBeLessThan(0.05);
   });
 
   it('lie on a flat Earth too', () => {

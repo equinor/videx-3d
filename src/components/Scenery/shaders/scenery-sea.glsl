@@ -500,7 +500,7 @@ struct ScenerySeaWave {
   float flatness;
   float rough;
   vec3 up; // the sea's own up there, which the globe tilts
-  vec2 p; // where it lies in its chart
+  vec2 p; // where it lies in its chart (from the anchor, in the camera's)
   float keep; // how much of the waves its chart keeps there (WaterChart): 0 where two meet
 };
 
@@ -515,6 +515,7 @@ ScenerySeaWave scenerySeaWave(vec3 delta, vec3 up, float texel, float dist) {
   wave.keep = chart.keep;
   wave.up = up;
   wave.p = waterChartCoords(chart.index, delta);
+  seaAnchored = waterChartAnchored(chart.index);
   wave.depth = scenerySeaDepthAt(cameraPosition + delta);
   vec3 n = waterWaves(wave.p, 1.0 - (1.0 - wave.flatness) * chart.keep, wave.depth, wave.slope, wave.height, wave.crest, wave.rough);
   // The scene's ground has no grid to step across: the bed's slope from the depth's derivatives.
@@ -626,7 +627,7 @@ vec4 scenerySeaSurfaceOf(ScenerySeaWave wave, vec2 p, float texel, vec3 dir, flo
   // The glint is the scene's light's, which is the field's: far round the Earth only while it
   // stands over the sea's horizon there (skyLightFrom).
   float glint = skyLightFrom(normalize(uSunDirection), uSceneryUp, wave.up) * shade;
-  vec4 surface = vec4(reflected * uReflectionIntensity * roughFresnel + waterGlint(normal, V, glint, wave.rough, p, texel), fresnel);
+  vec4 surface = vec4(reflected * uReflectionIntensity * roughFresnel + waterGlint(normal, V, glint, wave.rough, wave.p, texel), fresnel);
   vec4 water = scenerySeaWaterUnder(wave.depth, wave.up, dir, wave.flatness);
   water.rgb *= waterShade;
   surface = waterLayerOver(surface, water);

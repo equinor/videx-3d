@@ -7,6 +7,10 @@
 // are the camera's, worked out in 64-bit floats on the CPU, plus the offset from the camera
 // (`delta`, precise), so they hold as well far round the Earth as over the field. With
 // them off (the globe off), the field's plane. Needs globe.glsl.
+//
+// In the camera's own chart they are from an anchor near the camera (WaterCharts.anchor), not from the
+// chart's centre: up to 1000 km from it a 32-bit float steps by 6 cm, blocks up close. What reads
+// them there takes the anchor in (waterChartAnchored, sea-layers.glsl).
 
 uniform vec4 uWaterCharts; // the sphere's radius, the field's chart's reach, the calm strip's width; w: 1 while on
 uniform vec3 uWaterChartOrigin; // the camera, from the sphere's centre
@@ -19,6 +23,8 @@ uniform vec2 uWaterChartCamera[4];
 // The slot of the chart every pixel takes, while the waves meet no other near the camera;
 // −1 for each its own.
 uniform float uWaterChartOnly;
+// The slot of the camera's own chart.
+uniform float uWaterChartAnchored;
 
 // The chart a point takes, and how much of the waves it keeps there.
 struct WaterChart {
@@ -67,6 +73,11 @@ WaterChart waterChartAt(vec3 delta) {
   chart.index = i1;
   chart.keep = smoothstep(0.0, fade, min(fieldFrom - uWaterCharts.y, 0.5 * R * (a2 - a1)));
   return chart;
+}
+
+// Whether chart `i`'s coordinates are from the anchor.
+bool waterChartAnchored(int i) {
+  return i == int(uWaterChartAnchored + 0.5);
 }
 
 // The coordinates in chart `i` of the point `delta` from the camera (WaterCharts.coords):

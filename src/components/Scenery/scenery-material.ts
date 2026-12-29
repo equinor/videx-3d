@@ -198,6 +198,8 @@ export class SceneryMaterial extends ShaderMaterial {
    * camera ({@link syncCamera}).
    */
   readonly seaCharts: WaterCharts;
+  // The water the sea is drawn with (linkWater).
+  private linkedWater: WaterMaterial | null = null;
   /**
    * The ground's maps (`GroundMap`): how deep the sea is under its surface where they cover.
    * None until a `Scenery`'s ground draws them (`SceneryGround`); its uniforms are the sky's.
@@ -1187,6 +1189,7 @@ export class SceneryMaterial extends ShaderMaterial {
    * bakes its layers each frame (`WaterMaterial.renderWaves`).
    */
   linkWater(water: WaterMaterial) {
+    this.linkedWater = water;
     for (const name of WATER_SURFACE_UNIFORMS) {
       this.uniforms[name] = water.uniforms[name];
     }
@@ -1530,6 +1533,8 @@ export class SceneryMaterial extends ShaderMaterial {
     // Out to where the sea's detail has faded (WaterMaterial.detailFadeDistance).
     const fade = this.uniforms.uDetailFade?.value as Vector2 | undefined;
     this.seaCharts.setCamera(cameraAt, fade ? fade.y : Infinity);
+    const { anchor } = this.seaCharts;
+    this.linkedWater?.setAnchor(anchor.x, anchor.y);
     this.claimStage(cameraAt);
   }
 

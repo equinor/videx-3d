@@ -45,6 +45,9 @@ const PACE = 75;
 // they would run round it.
 const REACH_MOST = 0.3125;
 
+// How far the camera goes, metres and its height besides, before their places are from where it is then.
+const ANCHOR_HELD = 1000;
+
 const ray = new Raycaster();
 const spot = new Vector2();
 const ahead = new Vector3();
@@ -69,13 +72,20 @@ export class FlowTrails {
     uTrailTime: new Uniform(new Vector3(0, 1, 1)),
     /** x the ring's oldest, y how many there are */
     uTrailRing: new Uniform(new Vector2(0, 1)),
+    /** what {@link places} are from, the anchor, from the camera */
+    uTrailAnchor: new Uniform(new Vector3()),
     /** directions fixed on the Earth into the world */
     uTrailToWorld: new Uniform(new Matrix3()),
   };
   /** Where each starts (xyz, unit, fixed on the Earth), and when (w). */
   readonly starts: InstancedBufferAttribute;
-  /** That place in the world, at the height they lie. */
+  /**
+   * That place in the world, at the height they lie, from {@link anchor}: far from the world's origin a
+   * 32-bit float steps by half a metre, and close by they stood in clusters.
+   */
   readonly places: InstancedBufferAttribute;
+  /** Where the camera was as they were last placed from it. */
+  readonly anchor = new Vector3();
   /**
    * How far each travels (x, radians a second for each unit of speed; 0: not drawn), how high it lies (y,
    * metres over the sea) and a number of its own (z, 0 to 1).
@@ -93,6 +103,8 @@ export class FlowTrails {
   /** How high over the sea they lie, metres; lower with the camera less than four times as high. */
   height = 12000;
 
+  // The places in the world, in 64 bits.
+  private readonly landed: Float64Array;
   private readonly random: () => number;
   private head = 0;
   private now = 0;
@@ -112,6 +124,7 @@ export class FlowTrails {
     seed = 1,
   ) {
     this.random = randomFrom(seed);
+    this.landed = new Float64Array(count * 3);
     this.starts = new InstancedBufferAttribute(new Float32Array(count * 4), 4);
     this.places = new InstancedBufferAttribute(new Float32Array(count * 3), 3);
     this.looks = new InstancedBufferAttribute(new Float32Array(count * 3), 3);
@@ -140,9 +153,12 @@ export class FlowTrails {
     const height = Math.min(this.height, altitude * NEAR_SHARE);
     const delta = Math.min(view.delta, 0.1);
     this.now = (this.now + delta) % PERIOD;
-    const { uTrailTime, uTrailRing, uTrailToWorld } = this.uniforms;
+    const { uTrailTime, uTrailRing, uTrailToWorld, uTrailAnchor } =
+      this.uniforms;
     uTrailToWorld.value.copy(toEarth).transpose();
 
+    ahead.setFromMatrixPosition(camera.matrixWorld);
+    const away = ahead.distanceTo(this.anchor);
     const moved = this.placed ? this.movedBy(view, height) : 1;
     this.due += this.count * (delta / this.life + moved);
     const all = moved >= 1;
@@ -165,7 +181,15 @@ export class FlowTrails {
       );
     this.upload(this.starts, 0, born);
     this.upload(this.looks, 2, born);
-    this.upload(this.places, 4, born);
+    if (away > ANCHOR_HELD + altitude) {
+      this.anchor.setFromMatrixPosition(camera.matrixWorld);
+      for (let i = 0; i < this.count; i++) this.place(i);
+      this.places.updateRanges.length = 0;
+      this.places.needsUpdate = true;
+    } else this.upload(this.places, 4, born);
+    uTrailAnchor.value
+      .copy(this.anchor)
+      .sub(ahead.setFromMatrixPosition(camera.matrixWorld));
     this.head = (this.head + born) % this.count;
     this.placed = true;
 
@@ -231,13 +255,26 @@ export class FlowTrails {
       direction.z,
       (this.now - age + PERIOD) % PERIOD,
     );
-    this.places.setXYZ(index, landed.x, landed.y, landed.z);
+    landed.toArray(this.landed, 3 * index);
+    this.place(index);
     this.looks.setXYZ(
       index,
       Math.min((PACE * this.speed * scale) / globe.radius, REACH_MOST) /
         Math.max(this.top, 1e-9),
       height,
       own,
+    );
+  }
+
+  // The `index`-th's place from the anchor.
+  private place(index: number) {
+    const { landed: all, anchor } = this;
+    const at = 3 * index;
+    this.places.setXYZ(
+      index,
+      all[at] - anchor.x,
+      all[at + 1] - anchor.y,
+      all[at + 2] - anchor.z,
     );
   }
 

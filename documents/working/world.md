@@ -932,8 +932,15 @@ that followed the camera would have made the sea depend on the camera's path.
     1.4–2 ms at the field, even where no pixel ran it (D3D), so the strip it is;
   - **precision:** the camera's coordinates in each chart are worked out on the CPU in 64
     bits (`setCamera`, from `SceneryMaterial.syncCamera`), and a pixel's from its offset from the
-    camera, in terms that subtract nothing near-equal. Emulated in 32-bit floats, a point
-    at the antipode lands within 0.15 m of its exact place;
+    camera, in terms that subtract nothing near-equal. In the camera's own chart they are from
+    an anchor near the camera (`WaterCharts.anchor`, on steps of 8 km), not from the chart's
+    centre: up to 1000 km from it a 32-bit float steps by 6 cm, and from 2 m up the waves, the
+    foam and what they reflect showed as blocks (2026-12-29, off the Lesser Antilles). Where the
+    anchor lies in each layer's tile and hex cell is worked out in 64 bits
+    (`WaterMaterial.setAnchor`, `seaAnchorIn`), so the waves are the same waves, and the
+    shaders add the pixel's offset. Emulated in 32-bit floats, a point by the camera lands within
+    2 mm of its exact place anywhere. About the field the anchor is 0, and its sea the same to
+    the pixel; the cost is not to be measured;
   - **one chart for the frame:** while no line where two charts meet lies within the waves'
     fade (`detailFadeDistance`, 60 km) of the camera, every pixel takes the camera's chart
     (`uWaterChartOnly`) and none looks for its own. That is always so at the field.

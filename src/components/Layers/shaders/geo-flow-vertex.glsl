@@ -14,6 +14,8 @@ uniform vec3 uTrailTime;
 // x the ring's oldest, y how many there are.
 uniform vec2 uTrailRing;
 uniform mat3 uTrailToWorld;
+// The anchor, near the camera, from the camera.
+uniform vec3 uTrailAnchor;
 uniform vec2 resolution;
 // Pixels across.
 uniform float uTrailWidth;
@@ -22,7 +24,7 @@ uniform vec4 uFlowRamp;
 
 // Where it starts (xyz, fixed on the Earth) and when (w).
 attribute vec4 trailStart;
-// That place in the world.
+// That place in the world, from the anchor.
 attribute vec3 trailPlace;
 // How far it travels, how high it lies, a number of its own.
 attribute vec3 trailLook;
@@ -63,10 +65,10 @@ void main() {
     float there;
     vec3 gone = flowFollow(trailStart.xyz, max(age - (1.0 - position.y) * uTrailTime.z, 0.0), trailLook.x, uTrailTime.y, flow, there);
     vec3 way = trailGone(uTrailToWorld * trailStart.xyz, uTrailToWorld * gone, trailLook.y);
-    // About the camera: far from the world's origin its places are good to half a metre, but as far
-    // off for all of a trail.
+    // About the camera: far from the world's origin places in it are good to half a metre.
+    vec3 fromCamera = trailPlace + uTrailAnchor + way;
     mat3 turn = mat3(viewMatrix);
-    vec4 clip = projectionMatrix * vec4(turn * ((trailPlace - cameraPosition) + way), 1.0);
+    vec4 clip = projectionMatrix * vec4(turn * fromCamera, 1.0);
     // Its way on screen, in pixels, from the flow's.
     vec4 along = projectionMatrix * vec4(turn * (uTrailToWorld * flow), 0.0);
     vec2 ahead = (along.xy * clip.w - clip.xy * along.w) * resolution;
@@ -79,7 +81,7 @@ void main() {
 
     vTrailColor = colorRampAt(uFlowRamps, uFlowRamp, length(flow));
     vTrailLook = vec3(shown * position.y * smoothstep(0.2, 0.8, there), across, halfWide);
-    vTrailSeen = globeHorizonSide(cameraPosition, trailPlace + way, trailLook.y);
+    vTrailSeen = globeHorizonSide(cameraPosition, cameraPosition + fromCamera, trailLook.y);
     // ⚠️ Far off, clip z rounds past w in fp32 and clips vertices at random.
     gl_Position = depthInsideFarClip(clip, 1e-7);
   }

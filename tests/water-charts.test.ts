@@ -47,10 +47,11 @@ function shaderCoords(charts: WaterCharts, slot: number, delta: Vector3) {
   const Dc = dot(d, c);
   const k = f(f(2 * R) / f(B * f(B + Dc)));
   const cam = u.uWaterChartCamera.value[slot];
-  return new Vector2(
+  const at = new Vector2(
     f(f(cam.x) + f(k * f(f(B * dot(d, X)) - f(dot(o, X) * Dc)))),
     f(f(cam.y) + f(k * f(f(B * dot(d, Z)) - f(dot(o, Z) * Dc)))),
   );
+  return slot === u.uWaterChartAnchored.value ? at.add(charts.anchor) : at;
 }
 
 describe('WaterCharts', () => {
@@ -180,7 +181,7 @@ describe('WaterCharts', () => {
     expect(WATER_FIELD_CHART_REACH).toBeGreaterThan(WATER_CHART_CALM);
   });
 
-  it('gives the shaders the same coordinates, from the camera, to a centimetre far off', () => {
+  it('gives the shaders the same coordinates, to millimetres by the camera, anywhere', () => {
     const { globe, charts } = earth();
     for (const [lat, lon] of [
       [58.5, 1.9],
@@ -210,8 +211,11 @@ describe('WaterCharts', () => {
         expect(slot).toBeGreaterThanOrEqual(0);
         const exact = charts.coords(chart, point, new Vector2());
         const shader = shaderCoords(charts, slot, point.clone().sub(camera));
-        // The camera's own coordinates are 32-bit: up to 1.2e6 m, 0.06 m apart there.
-        expect(shader.distanceTo(exact)).toBeLessThan(0.15);
+        // From the anchor, some kilometres off: from the chart's centre, up to 1.2e6 m, the camera's
+        // own were 0.06 m apart. Farther off by a millionth of how far.
+        expect(shader.distanceTo(exact)).toBeLessThan(
+          0.002 + 1e-6 * point.distanceTo(camera),
+        );
       }
     }
   });
