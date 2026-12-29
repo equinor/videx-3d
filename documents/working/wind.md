@@ -3,9 +3,10 @@
 A wind field the weather owns, for whatever needs wind: a geographic layer of particles, the sea,
 the clouds. What is wanted, what there is, and the order it is built in.
 
-> **Status (2026-12-29):** step 1 of 4: the weather systems' wind taken out of the clouds into a map
-> of its own (`sdk/weather/wind-map.ts`), the clouds drawn from it as before. Not public, and no
-> choice in the `Weather` yet.
+> **Status (2026-12-29):** step 2 of 4: `WeatherState.windField` chooses between the static wind and
+> the weather systems', `useWeatherWindField` answers for a place, and a second wind map holds the
+> wind at the surface in m/s. Nothing in the library reads either yet: the sea still takes
+> `weather.wind`. The maps are not public.
 
 - [What is wanted](#what-is-wanted)
 - [What there is](#what-there-is)
@@ -13,6 +14,7 @@ the clouds. What is wanted, what there is, and the order it is built in.
 - [Speeds](#speeds)
 - [Who reads it](#who-reads-it)
 - [The choice in the Weather](#the-choice-in-the-weather)
+- [Checked](#checked)
 - [Order of work](#order-of-work)
 - [History](#history)
 
@@ -34,7 +36,9 @@ One wind field, the weather's, which its readers take without knowing where it c
 |--|--|
 | `WeatherWind` (`weather.wind`) | A speed, a bearing and gusts. The seas take their waves from it, the clouds their streets and a local weather's drift. |
 | `weatherWindAt`, `weather-wind.glsl` | The gusts: how strong the wind is at a place over the mean, in patches of up to 3 km. Never its direction. |
-| The wind map | The simulated wind, below. Read by the clouds' map alone. |
+| The wind maps | The simulated wind on the GPU, below: one for the clouds, one at the surface in m/s. |
+| `SystemsWind` | The surface wind at a place on the CPU, by the same formula, over the sea. |
+| `useWeatherWindField` | The weather's wind at a place, static or simulated. |
 
 A global weather's clouds and its sea do not agree today: the clouds follow the systems' wind, the
 sea `weather.wind`.
@@ -55,10 +59,12 @@ over a relief it is slower on land and turned along the ridges.
   `earth-map.ts` (the pass, its scene and camera) and `earth-map.glsl` (a texel's place, and noise
   by integers, the same on every GPU).
 - `Weather` draws nothing and has no renderer: the map is made by its first reader.
+- **Two kinds** (`WindMapKind`) of the same pressure, each with its own program and maps: `'clouds'`,
+  what the clouds trace their air through, and `'surface'` (`WIND_MAP_SURFACE`). See below.
 
 ## Speeds
 
-⚠️ **The map is not in metres a second, and one factor does not make it so.** It is in radians a
+⚠️ **The clouds' map is not in metres a second, and one factor does not make it so.** It is in radians a
 trace step, scaled so that the clouds' air winds round a low about once, and limited for that: 0.02 a
 step at most, and near a low's centre no faster than a solid body turns.
 
@@ -74,10 +80,29 @@ within some 10% of it), at 3185 s a step, by which the limit is 40 m/s:
 
 Over the real sea the mean is about 7 m/s. Scaled to that, the limit would be some 13 m/s, and no storm
 stronger than a fresh breeze; and the trades would blow harder than the storm tracks. So what shows
-or uses real speeds needs its own drawing of the same pressure, before the clouds' limits: scaled to
-m/s, the trades weighed down, and turned some 20° toward the lows, as friction does at the surface
-(more over land). The pass is small, so a second map costs little. The clouds keep theirs, or they
+or uses real speeds has its own drawing of the same pressure, and the clouds keep theirs, or they
 would change.
+
+**The surface wind** (`'surface'`, `surfaceWind` in `wind-map.glsl`) has none of the clouds' limits:
+
+- half the climate's share of the pressure, so the systems make the weather and not the belts;
+- in the tropics 0.4 of the wind the pressure gives, all of it from 40° on. The same pressures
+  drive a stronger wind the nearer the equator, which made the trades blow harder than the storms;
+- trades of 5.5 m/s of their own;
+- turned 20° toward the low, as friction does at the surface, and 15° more over land, where it also
+  blows 0.35 slower, and along the ridges as the clouds' does.
+
+Modelled over the whole Earth without a ground (weighed by area, three weathers):
+
+| | mean | 95% under | most | |
+|--|--|--|--|--|
+| all | 7.3 m/s | 15.8 | 35 | |
+| trades, 8–20° | 8.2 | 13.9 | | 97% from the east |
+| storm tracks, 40–60° | 9.1 | 18.6 | 32 | 85% from the west |
+| by the equator, under 4° | 2.3 | | | |
+
+The formula is in two places, `wind-map.glsl` and `systems-wind.ts` (`SystemsWind`): change both. The
+CPU's leaves out the ground, so over land it is the wind there would be over open sea.
 
 ## Who reads it
 
@@ -88,19 +113,36 @@ would change.
 - **The sea** has one set of waves, with one wind: it takes the field where the scene lies, and eases
   toward it as the weather moves on (`SeaState` does already). Waves cannot run different ways in
   different places. Far off, the field can make it rougher where it blows harder, by the factor the
-  gusts use. The value is needed on the CPU: by the same formula there (over the sea no ground
-  steers it), rather than read back from the GPU.
+  gusts use. The value is needed on the CPU: `WeatherWindField.at`, by the same formula there (over
+  the sea no ground steers it), rather than read back from the GPU.
 - **Data** would fill the same map, and answer for a place and a time on the CPU.
 
 Within a single field the map is close to even, at 80 km a texel: the gusts are what varies there.
 
 ## The choice in the Weather
 
-To be settled in step 2; as it stands:
+```tsx
+<Weather weather={{ windField: 'simulated', systems: { seed: 3 } }}>…</Weather>
 
-- `weather.wind` stays as it is. A setting beside it says `'static'` (default) or `'simulated'`.
+const field = useWeatherWindField(); // the same object for the Weather's life
+field?.at(latitude, longitude, wind); // { speed, from } into `wind`, or null without one
+```
+
+- `weather.wind` stays as it is. `windField` beside it says `'static'` (default) or `'simulated'`.
 - Simulated, the systems' `seed` is the global weather's, so the wind always goes with the clouds.
+  Its time is the weather's clock, the systems placed anew every ten minutes of it.
 - With a local weather too: its clouds under the whole Earth's wind.
+- Gusts are not in it: they vary the speed about the mean, whichever wind that is.
+
+## Checked
+
+- **The clouds as they were:** 108 of 108 faces of their wind, cover and type maps the same to the
+  byte, six weathers with and without a ground.
+- **GPU against CPU:** the surface map against `SystemsWind` at every texel, three weathers and times:
+  0.003 m/s apart on average, 0.023 at most. Some 10 µs a place on the CPU.
+- **By eye:** `Debug/Weather/Wind field`, its speeds as colours under the clouds: strong wind in a ring
+  about the calm middle of the clouds' spirals, the calm belt by the equator, the systems moved on
+  two days later; static, one colour.
 
 ## Order of work
 
@@ -115,6 +157,8 @@ The layer before the sea: it shows the field, and so whatever is wrong with it.
 
 ## History
 
+- **2026-12-29:** step 2. The constants were settled on a model of the formula on the CPU, against the
+  real Earth's mean speeds, before the shader was written.
 - **2026-12-29:** step 1. Asked for by the user, after the particles, for a wind layer. The first
   thought of one factor to m/s (3185 s a step, from the trades' own term alone) did not hold: see
   [Speeds](#speeds).

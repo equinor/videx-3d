@@ -35,17 +35,27 @@ const DEG = Math.PI / 180;
 const EARTH_KM = 6371;
 
 /**
- * The weather systems' wind over the whole Earth (`wind-map.glsl`): a cube map, in the frame fixed
- * to it. Drawn on the GPU a face at a time ({@link bakeWindMap}), once per renderer, seed, time and
- * ground, and shared by everything that reads it.
+ * Which of the weather systems' winds a map holds, of the same pressure:
  *
- * ⚠️ Scaled and limited for the clouds to trace their air through, not in metres a second: see
- * `documents/working/wind.md`, "Speeds".
+ * - `'clouds'`: what the clouds trace their air through, along the isobars, in radians a trace
+ *   step, and limited for that;
+ * - `'surface'`: the wind near the surface, in metres a second, turned toward the lows
+ *   (`systems-wind.ts` is its twin on the CPU, over the sea).
+ *
+ * See `documents/working/wind.md`, "Speeds".
+ */
+export type WindMapKind = 'clouds' | 'surface';
+
+/**
+ * The weather systems' wind over the whole Earth (`wind-map.glsl`): a cube map, in the frame fixed
+ * to it. Drawn on the GPU a face at a time ({@link bakeWindMap}), once per renderer, kind, seed,
+ * time and ground, and shared by everything that reads it.
  */
 export type WindMap = {
   readonly target: WebGLCubeRenderTarget;
-  /** the wind (xyz, fixed on the Earth, radians a trace step) and the pressure (w) */
+  /** the wind (xyz, fixed on the Earth, in its {@link kind}'s measure) and the pressure (w) */
   readonly texture: CubeTexture;
+  readonly kind: WindMapKind;
   /** which weather systems (`WeatherSystems.seed`) */
   readonly seed: number;
   /** the weather's time it is drawn at (seconds): the systems as they are then (`weatherSystemCentresAt`) */
@@ -69,15 +79,18 @@ type Shared = {
   holders: number;
 };
 
-const shared = new WeakMap<WebGLRenderer, Shared>();
+const shared: Record<WindMapKind, WeakMap<WebGLRenderer, Shared>> = {
+  clouds: new WeakMap(),
+  surface: new WeakMap(),
+};
 
-// `renderer`'s generator and maps, the generator made the first time.
-function sharedOf(renderer: WebGLRenderer): Shared {
-  let own = shared.get(renderer);
+// `renderer`'s generator and maps of `kind`, the generator made the first time.
+function sharedOf(renderer: WebGLRenderer, kind: WindMapKind): Shared {
+  let own = shared[kind].get(renderer);
   if (!own) {
     own = {
       generator: createEarthMapGenerator(
-        'wind-map',
+        `wind-map-${kind}`,
         windMapShader,
         {
           uMapSystems: new Uniform(
@@ -87,32 +100,41 @@ function sharedOf(renderer: WebGLRenderer): Shared {
           uMapTerrain: new Uniform<Texture | null>(null),
           uMapTerrainOn: new Uniform(0),
         },
-        { MAP_SYSTEMS: WEATHER_SYSTEM_COUNT },
+        {
+          MAP_SYSTEMS: WEATHER_SYSTEM_COUNT,
+          ...(kind === 'surface' ? { WIND_MAP_SURFACE: 1 } : {}),
+        },
       ),
       maps: new Map(),
       holders: 0,
     };
-    shared.set(renderer, own);
+    shared[kind].set(renderer, own);
   }
   return own;
 }
 
 /**
- * What draws `renderer`'s wind maps, made the first time and kept, compiled, while held, maps or
- * none. Let go with {@link releaseWindMapGenerator}.
+ * What draws `renderer`'s wind maps of `kind`, made the first time and kept, compiled, while
+ * held, maps or none. Let go with {@link releaseWindMapGenerator}.
  */
-export function acquireWindMapGenerator(renderer: WebGLRenderer): Mesh {
-  const own = sharedOf(renderer);
+export function acquireWindMapGenerator(
+  renderer: WebGLRenderer,
+  kind: WindMapKind = 'clouds',
+): Mesh {
+  const own = sharedOf(renderer, kind);
   own.holders++;
   return own.generator;
 }
 
 /** Let go of `renderer`'s wind map generator: disposed of once no map nor anything else holds it. */
-export function releaseWindMapGenerator(renderer: WebGLRenderer) {
-  const own = shared.get(renderer);
+export function releaseWindMapGenerator(
+  renderer: WebGLRenderer,
+  kind: WindMapKind = 'clouds',
+) {
+  const own = shared[kind].get(renderer);
   if (!own || own.holders === 0) return;
   own.holders--;
-  disposeUnheld(renderer, own);
+  disposeUnheld(renderer, kind, own);
 }
 
 /**
@@ -124,8 +146,9 @@ export function acquireWindMap(
   seed: number,
   terrain: EarthMapTerrain | null = null,
   time = 0,
+  kind: WindMapKind = 'clouds',
 ): WindMap {
-  const own = sharedOf(renderer);
+  const own = sharedOf(renderer, kind);
   const ground = terrain ? `:${earthMapTerrainKey(terrain)}` : '';
   const key = `${seed}${ground}@${time}`;
   let map = own.maps.get(key);
@@ -141,6 +164,7 @@ export function acquireWindMap(
     map = {
       target,
       texture: target.texture,
+      kind,
       seed,
       time,
       terrain: terrain?.texture ?? null,
@@ -160,18 +184,22 @@ export function acquireWindMap(
 
 /** Let go of `map`: disposed of once nothing else holds it, and the generator with the last. */
 export function releaseWindMap(renderer: WebGLRenderer, map: WindMap) {
-  const own = shared.get(renderer);
+  const own = shared[map.kind].get(renderer);
   const held = own?.maps.get(map.key);
   if (!own || !held || --held.users > 0) return;
   own.maps.delete(map.key);
   held.target.dispose();
-  disposeUnheld(renderer, own);
+  disposeUnheld(renderer, map.kind, own);
 }
 
 // The generator disposed of once neither a map nor anything else holds it.
-function disposeUnheld(renderer: WebGLRenderer, own: Shared) {
+function disposeUnheld(
+  renderer: WebGLRenderer,
+  kind: WindMapKind,
+  own: Shared,
+) {
   if (own.maps.size > 0 || own.holders > 0) return;
-  shared.delete(renderer);
+  shared[kind].delete(renderer);
   own.generator.geometry.dispose();
   own.generator.material.dispose();
 }
@@ -207,7 +235,7 @@ export function bakeWindMap(
   faces = WIND_MAP_FACES,
 ): boolean {
   if (map.ready || faces <= 0) return map.ready;
-  const { generator } = sharedOf(renderer);
+  const { generator } = sharedOf(renderer, map.kind);
   const { uniforms } = generator.material;
   uniforms.uMapSeed.value = map.seed;
   uniforms.uMapSize.value = WIND_MAP_SIZE;

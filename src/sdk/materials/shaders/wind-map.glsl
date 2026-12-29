@@ -12,6 +12,10 @@
 // south), fading toward the equator, where the trade winds blow from the east instead.
 //
 // xyz: the wind, fixed on the Earth, in radians a trace step (FLOW_SCALE); w: the pressure.
+//
+// With WIND_MAP_SURFACE, the wind near the surface instead, in metres a second: of the same
+// pressure, its limits left out, and turned toward the lows as friction does there. Its twin on
+// the CPU, over the sea, is systems-wind.ts: change both.
 
 #include ../shaderLib/earth-map.glsl
 
@@ -42,6 +46,23 @@ uniform float uMapTerrainOn;
 #define FLOW_BLOCK vec4(20.0, 250.0, 300.0, 1500.0)
 #define FLOW_STEEP vec2(0.004, 0.025)
 
+// The surface wind (WIND_MAP_SURFACE), settled on the mean speeds over the Earth, in the trades and
+// in the storm tracks (documents/working/wind.md, "Speeds"): metres a second for a gradient of one
+// a radian; the share of the climate's pressure; how far the Coriolis effect's fall toward the
+// equator is held off (sin of latitude); the share of the pressure's wind in the tropics, up to
+// all of it from SURFACE_TROPICS.y degrees on, or the same pressures would blow harder there than
+// in the storm tracks; the trades; and the turn toward the low (radians), over the sea and what
+// land adds.
+#define SURFACE_SCALE 1.6
+#define SURFACE_CLIMATE 0.5
+#define SURFACE_EQUATOR 0.25
+#define SURFACE_TROPICS_SHARE 0.4
+#define SURFACE_TROPICS vec2(15.0, 40.0)
+#define SURFACE_TRADES 5.5
+#define SURFACE_TURN 0.349
+#define SURFACE_TURN_LAND 0.262
+#define SURFACE_FRICTION 0.35
+
 // The climate's pressure at `latitude` (degrees).
 float flowClimate(float latitude) {
   float away = abs(latitude);
@@ -50,7 +71,11 @@ float flowClimate(float latitude) {
 
 float flowPressure(vec3 d) {
   float latitude = degrees(asin(clamp(d.z, -1.0, 1.0)));
+  #ifdef WIND_MAP_SURFACE
+  float p = SURFACE_CLIMATE * flowClimate(latitude) + 0.12 * mapFbm(d * 2.2, 3, 30u);
+  #else
   float p = flowClimate(latitude) + 0.12 * mapFbm(d * 2.2, 3, 30u);
+  #endif
   for(int i = 0; i < MAP_SYSTEMS; i++) {
     if(i >= uMapSystemCount)
       break;
@@ -61,6 +86,37 @@ float flowPressure(vec3 d) {
       p += system.w * exp(-x * x);
   }
   return p;
+}
+
+#ifdef WIND_MAP_SURFACE
+// The wind near the surface at `d`, m/s, by the pressure's `gradient` (per radian) there; `land`
+// how much of the ground is land.
+vec3 surfaceWind(vec3 d, vec3 east, vec3 north, vec3 gradient, float latitude, float land) {
+  float s = sin(radians(latitude));
+  float share = mix(SURFACE_TROPICS_SHARE, 1.0, smoothstep(SURFACE_TROPICS.x, SURFACE_TROPICS.y, abs(latitude)));
+  vec3 wind = cross(d, gradient) * (SURFACE_SCALE * share * s / (s * s + SURFACE_EQUATOR * SURFACE_EQUATOR));
+  // Toward the low, on the left in the north. None of it at the equator, where the side changes.
+  float turn = sign(latitude) * (SURFACE_TURN + SURFACE_TURN_LAND * land);
+  wind = wind * cos(turn) + cross(d, wind) * sin(turn);
+  float trades = exp(-mapSquare((abs(latitude) - 13.0) / 9.0));
+  float inward = clamp((latitude - 6.0) / 3.0, -1.0, 1.0) * exp(-mapSquare((abs(latitude - 6.0) - 7.0) / 6.0));
+  wind -= SURFACE_TRADES * (east * trades + north * 0.35 * inward);
+  return wind * (1.0 - SURFACE_FRICTION * land);
+}
+#endif
+
+// `wind` turned along high, steep ground it would blow up (its part up the slope taken away), so
+// the air goes round the ranges.
+vec3 flowRound(vec3 wind, vec3 east, vec3 north, vec4 ground) {
+  vec3 slope = east * ground.g + north * ground.b;
+  float steep = length(slope);
+  if(steep > 1e-6) {
+    vec3 uphill = slope / steep;
+    float into = dot(wind, uphill);
+    if(into > 0.0)
+      wind -= uphill * into * smoothstep(FLOW_BLOCK.z, FLOW_BLOCK.w, ground.r) * smoothstep(FLOW_STEEP.x, FLOW_STEEP.y, steep);
+  }
+  return wind;
 }
 
 void main() {
@@ -77,6 +133,11 @@ void main() {
     north * (flowPressure(normalize(d + north * h)) - flowPressure(normalize(d - north * h)));
   gradient /= 2.0 * h;
 
+  #ifdef WIND_MAP_SURFACE
+  vec4 under = uMapTerrainOn > 0.5 ? textureLod(uMapTerrain, d, FLOW_GROUND_LOD) : vec4(0.0);
+  float land = smoothstep(FLOW_BLOCK.x, FLOW_BLOCK.y, under.r);
+  gl_FragColor = vec4(flowRound(surfaceWind(d, east, north, gradient, latitude, land), east, north, under), p);
+  #else
   // Along the isobars, low pressure on the left in the north, on the right in the south.
   float s = sin(radians(latitude));
   float coriolis = s / (s * s + FLOW_EQUATOR * FLOW_EQUATOR);
@@ -90,14 +151,7 @@ void main() {
   if(uMapTerrainOn > 0.5) {
     vec4 ground = textureLod(uMapTerrain, d, FLOW_GROUND_LOD);
     wind *= 1.0 - FLOW_FRICTION * smoothstep(FLOW_BLOCK.x, FLOW_BLOCK.y, ground.r);
-    vec3 slope = east * ground.g + north * ground.b;
-    float steep = length(slope);
-    if(steep > 1e-6) {
-      vec3 uphill = slope / steep;
-      float into = dot(wind, uphill);
-      if(into > 0.0)
-        wind -= uphill * into * smoothstep(FLOW_BLOCK.z, FLOW_BLOCK.w, ground.r) * smoothstep(FLOW_STEEP.x, FLOW_STEEP.y, steep);
-    }
+    wind = flowRound(wind, east, north, ground);
   }
   // About a low's centre the air turns no faster than FLOW_TURN a step, as a solid body: the
   // small, deep lows of the tropics wound their moisture into rings otherwise.
@@ -115,4 +169,5 @@ void main() {
     wind *= most / speed;
 
   gl_FragColor = vec4(wind, p);
+  #endif
 }

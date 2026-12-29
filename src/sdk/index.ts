@@ -224,6 +224,8 @@ export type {
   WeatherSystems,
   WeatherSystemsPreset,
   WeatherWind,
+  WeatherWindAt,
+  WeatherWindSource,
 } from './weather/weather';
 export {
   WeatherClock,

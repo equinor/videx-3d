@@ -5,8 +5,10 @@ import {
   WeatherClockContext,
   WeatherContext,
   WeatherSeaContext,
+  WeatherWindFieldContext,
 } from './weather-context';
 import { WeatherSea } from './weather-sea';
+import { WeatherWindField } from './weather-wind-field';
 
 /**
  * Weather props
@@ -63,9 +65,11 @@ export const Weather = ({
 }: WeatherProps) => {
   const [clock] = useState(() => new WeatherClock({ time, timeScale, paused }));
   const [sea] = useState(() => new WeatherSea(clock));
+  const [windField] = useState(() => new WeatherWindField(clock));
   // In render, before the seas under it read it in their layout effects (which run before
   // this component's): idempotent, it changes only with the wind and swells.
   sea.setWeather(weather);
+  windField.setWeather(weather);
   useEffect(() => () => sea.dispose(), [sea]);
   useLayoutEffect(() => {
     // Read once at the old pace, so a new pace starts from now.
@@ -80,7 +84,9 @@ export const Weather = ({
     <WeatherClockContext.Provider value={clock}>
       <WeatherContext.Provider value={weather}>
         <WeatherSeaContext.Provider value={sea}>
-          {children}
+          <WeatherWindFieldContext.Provider value={windField}>
+            {children}
+          </WeatherWindFieldContext.Provider>
         </WeatherSeaContext.Provider>
       </WeatherContext.Provider>
     </WeatherClockContext.Provider>

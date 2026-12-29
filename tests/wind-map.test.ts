@@ -59,13 +59,25 @@ describe('wind maps', () => {
     expect(new Set([map, ...others]).size).toBe(5);
   });
 
+  it('of the surface are maps of their own, drawn by their own program', () => {
+    const { renderer, drawn } = mockRenderer();
+    const clouds = acquireWindMap(renderer, 1);
+    const surface = acquireWindMap(renderer, 1, null, 0, 'surface');
+    expect(surface).not.toBe(clouds);
+    bakeWindMap(renderer, surface);
+    expect(clouds.ready).toBe(false);
+    expect(new Set(drawn.map(d => d.split(' ')[0]))).toEqual(
+      new Set(['wind-map-surface']),
+    );
+  });
+
   it('are drawn a face at a time, each once', () => {
     const { renderer, drawn } = mockRenderer();
     const map = acquireWindMap(renderer, 0);
     expect(bakeWindMap(renderer, map, 4)).toBe(false);
     expect(bakeWindMap(renderer, map, 4)).toBe(true);
     expect(bakeWindMap(renderer, map)).toBe(true);
-    expect(drawn).toEqual([0, 1, 2, 3, 4, 5].map(f => `wind-map ${f}`));
+    expect(drawn).toEqual([0, 1, 2, 3, 4, 5].map(f => `wind-map-clouds ${f}`));
   });
 
   it('go with their last user, and what draws them once nothing holds it', () => {

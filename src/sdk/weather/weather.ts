@@ -173,6 +173,29 @@ export type WeatherWind = {
 };
 
 /**
+ * Where a weather's wind comes from ({@link WeatherState.windField}):
+ *
+ * - `'static'`: the weather's own {@link WeatherWind}, the same everywhere;
+ * - `'simulated'`: the wind about the weather systems over the whole Earth
+ *   ({@link WeatherSystems}), which a global weather's clouds are drawn from.
+ *
+ * @group Weather
+ */
+export type WeatherWindSource = 'static' | 'simulated';
+
+/**
+ * The wind at one place: as a {@link WeatherWind}, its gusts left out.
+ *
+ * @group Weather
+ */
+export type WeatherWindAt = {
+  /** metres a second, 10 m over the sea */
+  speed: number;
+  /** compass bearing it blows from, in degrees (0 north, 90 east) */
+  from: number;
+};
+
+/**
  * The weather away from the scene: weather systems — fronts and cyclones, clear highs, fields of
  * cellular convection — over the whole Earth: a global weather's cloud, everywhere (see
  * [Weather](/videx-3d/docs/documents/weather.html)).
@@ -294,6 +317,12 @@ export type WeatherAir = {
 export type WeatherState = {
   /** The wind over the sea. */
   wind?: WeatherWind;
+  /**
+   * where the wind at a place comes from, for what asks for it there (`useWeatherWindField`).
+   * `'simulated'`, from the weather systems of `systems`' `seed`, with a local weather too.
+   * ⚠️ The sea does not follow it yet: its waves are still {@link wind}'s. Default `'static'`
+   */
+  windField?: WeatherWindSource;
   /** swells from weather far away, in any order */
   swell?: WeatherSwell[];
   /** How clear the air is. */
