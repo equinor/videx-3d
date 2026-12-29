@@ -12,6 +12,7 @@ import {
   type WeatherState,
 } from '../../sdk/weather/weather';
 import { SeaWaveBake } from '../Water/sea-wave-bake';
+import type { WeatherWindField } from './weather-wind-field';
 
 type Sea = {
   state: SeaState;
@@ -29,7 +30,8 @@ type Sea = {
  * wind and swells its input, on the weather's clock, and its layers' tiles (`SeaWaveBake`).
  * Every sea under the weather that takes its wind and swells from it draws these, so all of
  * them are one sea, moved and baked once a frame however many draw it (`WaterMaterial.sea`).
- * In the default compass frame, as the weather's wind (`windToward`): X east, Z south.
+ * Its wind is the weather's `wind`, or a simulated one's where the scene lies
+ * (`WeatherWindField.here`), eased toward as that changes. * In the default compass frame, as the weather's wind (`windToward`): X east, Z south.
  *
  * Its input is the weather's alone: a sea with a wind or swells of its own keeps a sea state
  * of its own.
@@ -40,11 +42,18 @@ export class WeatherSea {
   private inputKey = '';
   // Counts input changes, so a tile baked before one is baked again.
   private revision_ = 0;
+  private weather: WeatherState | null = null;
+  // The field's wind the input was last made of.
+  private here: WeatherWindField['here'] = null;
 
-  constructor(readonly clock: WeatherClock) {}
+  constructor(
+    readonly clock: WeatherClock,
+    private readonly field: WeatherWindField | null = null,
+  ) {}
 
   /** whether the weather gives a wind: without one there is no sea to share */
   get active(): boolean {
+    this.takeWind();
     return this.input !== null;
   }
 
@@ -60,7 +69,22 @@ export class WeatherSea {
 
   /** Take the weather's wind and swells as the sea's input: eased toward as the clock runs. */
   setWeather(weather: WeatherState | null): void {
-    const wind = weather?.wind;
+    this.weather = weather;
+    this.here = this.field?.here ?? null;
+    this.takeInput();
+  }
+
+  // The field's wind, where it has changed since. Set, not eased toward, where the clock jumped.
+  private takeWind() {
+    const { field } = this;
+    if (!field || field.here === this.here) return;
+    this.here = field.here;
+    this.takeInput(field.hereJumped);
+  }
+
+  private takeInput(settle = false) {
+    const { weather } = this;
+    const wind = this.here ?? weather?.wind;
     const input: SeaSpectrumInput | null = wind
       ? {
           windSpeed: wind.speed,
@@ -77,7 +101,7 @@ export class WeatherSea {
     for (const sea of this.seas.values()) {
       sea.state.setInput(input);
       // Not drawn yet: as if the wind had blown so all along.
-      if (sea.time === null) sea.state.settle();
+      if (settle || sea.time === null) sea.state.settle();
     }
   }
 
@@ -102,6 +126,7 @@ export class WeatherSea {
    * set there. Once a time, however many ask.
    */
   advance(): void {
+    this.takeWind();
     const time = this.clock.time;
     for (const sea of this.seas.values()) {
       if (sea.time === time) continue;
@@ -153,6 +178,7 @@ export class WeatherSea {
   }
 
   private seaOf(quality: WaterQuality): Sea | null {
+    this.takeWind();
     if (!this.input) return null;
     let sea = this.seas.get(quality);
     if (!sea) {

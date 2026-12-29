@@ -318,10 +318,11 @@ export type WeatherState = {
   /** The wind over the sea. */
   wind?: WeatherWind;
   /**
-   * where the wind at a place comes from, for a `GeoWind` and what else asks for it there
-   * (`useWeatherWindField`).
-   * `'simulated'`, from the weather systems of `systems`' `seed`, with a local weather too.
-   * ⚠️ The sea does not follow it yet: its waves are still {@link wind}'s. Default `'static'`
+   * where the wind at a place comes from: for a `GeoWind`, the seas and what else asks for it
+   * there (`useWeatherWindField`). `'simulated'`, from the weather systems of `systems`' `seed`,
+   * with a local weather too. The seas then take the wind at the origin of the `World` they are in,
+   * as it changes with the weather's clock, in place of {@link wind}'s speed and bearing (its gusts
+   * stay); with no `World`, {@link wind}. Default `'static'`
    */
   windField?: WeatherWindSource;
   /** swells from weather far away, in any order */

@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WaterMaterial } from '../src/components/Water/water-material';
 import { WeatherSea } from '../src/components/Weather/weather-sea';
+import { WeatherWindField } from '../src/components/Weather/weather-wind-field';
+import { SystemsWind } from '../src/sdk/weather/systems-wind';
 import { WeatherClock } from '../src/sdk/weather/weather-clock';
 import type { WeatherState } from '../src/sdk/weather/weather';
 
@@ -64,6 +66,119 @@ describe('WeatherSea', () => {
     sea.advance();
     expect(update).toHaveBeenCalledTimes(1);
     expect(state.time).toBe(5);
+  });
+});
+
+describe('WeatherSea under a wind field', () => {
+  const PLACE = { latitude: 58.44, longitude: 1.89 };
+  const HOUR = 3600;
+  const SIMULATED: WeatherState = {
+    ...WEATHER,
+    windField: 'simulated',
+    systems: { seed: 5 },
+  };
+  // As a `Weather` holds them.
+  const under = (weather: WeatherState, clock = clockAt()) => {
+    const field = new WeatherWindField(clock);
+    const sea = new WeatherSea(clock, field);
+    field.setWeather(weather);
+    sea.setWeather(weather);
+    return { clock, field, sea };
+  };
+  const heights = (sea: WeatherSea) => {
+    const state = sea.state('low')!;
+    return [0, 1, 2, 3].map(i => state.heightAt(37 * i, -11 * i));
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is the sea it was under a static one, wherever the scene lies', () => {
+    const { field, sea } = under(WEATHER);
+    field.follow(PLACE);
+    expect(field.here).toBeNull();
+    const alone = new WeatherSea(clockAt());
+    alone.setWeather(WEATHER);
+    expect(heights(sea)).toEqual(heights(alone));
+    expect(sea.revision).toBe(alone.revision);
+  });
+
+  it('is raised by a simulated one where the scene lies, from the first', () => {
+    const { field, sea } = under(SIMULATED);
+    // Nothing says where: the weather's own wind.
+    expect(field.here).toBeNull();
+    field.follow(PLACE, false);
+    const wind = { speed: 0, from: 0 };
+    new SystemsWind(5).at(PLACE.latitude, PLACE.longitude, 0, wind);
+    expect(field.here).toEqual(wind);
+    const same = new WeatherSea(clockAt());
+    same.setWeather({ wind });
+    expect(heights(sea)).toEqual(heights(same));
+    // Without a wind of the weather's own too.
+    const bare = under({ windField: 'simulated', systems: { seed: 5 } });
+    expect(bare.sea.active).toBe(false);
+    bare.field.follow(PLACE);
+    expect(bare.sea.active).toBe(true);
+  });
+
+  it('is raised anew only as the wind has changed enough, and tells of it once', () => {
+    const { clock, field, sea } = under(SIMULATED);
+    const told = vi.fn<() => void>();
+    const end = field.subscribe(told);
+    field.follow(PLACE);
+    sea.advance();
+    expect(told).toHaveBeenCalledTimes(1);
+    const { revision } = sea;
+    const first = field.here;
+    // Half a day in twelve minutes, a frame a second (the clock takes a longer one as 0.1 s).
+    const winds = [first!];
+    clock.paused = false;
+    clock.timeScale = 300;
+    for (let i = 0; i < 12 * 60; i++) {
+      vi.advanceTimersByTime(100);
+      void clock.time;
+      vi.advanceTimersByTime(900);
+      field.follow(PLACE);
+      sea.advance();
+      if (field.here !== winds[winds.length - 1]) winds.push(field.here!);
+    }
+    const changes = winds.length - 1;
+    expect(changes).toBeGreaterThan(0);
+    expect(changes).toBeLessThan(40);
+    expect(told).toHaveBeenCalledTimes(1 + changes);
+    expect(sea.revision).toBe(revision + changes);
+    end();
+  });
+
+  it('eases toward a wind that has changed, and is set to it where the clock jumped', () => {
+    const { clock, field, sea } = under(SIMULATED);
+    field.follow(PLACE);
+    const state = sea.state('low')!;
+    sea.advance();
+    const before = state.stats().significantHeight;
+    // Nine days on it blows far less: at once by a jump.
+    clock.setTime(216 * HOUR);
+    field.follow(PLACE);
+    sea.advance();
+    const { significantHeight } = state.stats();
+    const calm = new WeatherSea(clockAt());
+    calm.setWeather({ wind: { ...field.here! } });
+    expect(significantHeight).toBeCloseTo(
+      calm.state('low')!.stats().significantHeight,
+      9,
+    );
+    expect(significantHeight).toBeLessThan(0.5 * before);
+    // Another weather's wind, the clock as it is: eased toward.
+    const other = { ...SIMULATED, systems: { seed: 1 } };
+    field.setWeather(other);
+    sea.setWeather(other);
+    sea.advance();
+    expect(state.stats().significantHeight).toBeCloseTo(significantHeight, 9);
+    expect(state.stats().targetHeight).toBeGreaterThan(significantHeight);
   });
 });
 

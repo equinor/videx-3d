@@ -34,6 +34,7 @@ they leave out.
 | [`<Water>`](./water.md), [`<ScenerySea>`](./scenery.md#the-sea) and a [`<ZoneStack>`'s sea](./zones.md#the-sea) | wind, gusts and swell |
 | [`<Scenery>`](./scenery.md#the-air) | visibility and haze |
 | [`<SceneryClouds>`](./clouds.md) | the clouds, and the wind they drift with |
+| [`<GeoWind>`](./layers.md#wind) | the wind, drawn as moving trails |
 
 Keep the `weather` object stable between renders (a constant, or `useMemo`): a new object is a new
 weather.
@@ -113,6 +114,29 @@ const global: WeatherState = {
 
 `seed` picks another arrangement of systems, and `preset` (`'low'`, `'medium'`, `'high'`) how much of
 the Earth they cover.
+
+### Wind from the weather systems
+
+The `wind` you give is the same everywhere and never changes. With `windField: 'simulated'` it comes from
+the weather systems instead, the ones a global weather's clouds are drawn from: it blows around the lows
+and highs, and changes as they pass.
+
+```ts
+const passing: WeatherState = {
+  windField: 'simulated',
+  systems: { seed: 5 },
+};
+```
+
+- **The sea** takes the wind at the origin of the `<World>` it is in. The waves grow and die down as the
+  weather passes, and jump with the clock when you set its `time`. Fly to another ocean and the waves are
+  still those of your origin.
+- **`wind`** is not needed. If you give one, only its `gusts` are used, or all of it for a sea outside a
+  `<World>`.
+- **A sea with a wind of its own** (`windSpeed`, `windDirection`) keeps it, as always.
+
+The weather systems are made up from the `seed`, and are not a forecast. In your own components,
+`useWeatherWindField()` gives the wind at any latitude and longitude, wherever it comes from.
 
 ## Time
 

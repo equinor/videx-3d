@@ -3,10 +3,10 @@
 A wind field the weather owns, for whatever needs wind: a geographic layer of particles, the sea,
 the clouds. What is wanted, what there is, and the order it is built in.
 
-> **Status (2026-12-29):** step 3 of 4: `WeatherState.windField` chooses between the static wind and
+> **Status (2026-12-29):** step 4, its first half: `WeatherState.windField` chooses between the static wind and
 > the weather systems', `useWeatherWindField` answers for a place, a second wind map holds the
-> wind at the surface in m/s, and `<GeoWind>` draws it as trails. The sea still takes `weather.wind`.
-> The maps are not public.
+> wind at the surface in m/s, `<GeoWind>` draws it as trails, and the seas are raised by it where the
+> scene lies. Left: the sea far off, rougher where it blows harder. The maps are not public.
 
 - [What is wanted](#what-is-wanted)
 - [What there is](#what-there-is)
@@ -15,6 +15,7 @@ the clouds. What is wanted, what there is, and the order it is built in.
 - [Who reads it](#who-reads-it)
 - [The choice in the Weather](#the-choice-in-the-weather)
 - [The layer](#the-layer)
+- [The sea](#the-sea)
 - [Checked](#checked)
 - [Order of work](#order-of-work)
 - [History](#history)
@@ -110,11 +111,8 @@ CPU's leaves out the ground, so over land it is the wind there would be over ope
 
 - **The clouds:** as before, on the clouds' version.
 - **`GeoWind`:** the whole map, on the GPU ([The layer](#the-layer)).
-- **The sea** has one set of waves, with one wind: it takes the field where the scene lies, and eases
-  toward it as the weather moves on (`SeaState` does already). Waves cannot run different ways in
-  different places. Far off, the field can make it rougher where it blows harder, by the factor the
-  gusts use. The value is needed on the CPU: `WeatherWindField.at`, by the same formula there (over
-  the sea no ground steers it), rather than read back from the GPU.
+- **The sea:** the wind where the scene lies, on the CPU ([The sea](#the-sea)): by the same formula there
+  (over the sea no ground steers it), rather than read back from the GPU.
 - **Data** would fill the same map, and answer for a place and a time on the CPU.
 
 Within a single field the map is close to even, at 80 km a texel: the gusts are what varies there.
@@ -155,6 +153,27 @@ field?.at(latitude, longitude, wind); // { speed, from } into `wind`, or null wi
   strongest where the clouds would hide it. So an `OITRenderPass` need not sort them.
 - **Not in it:** gusts, and the ground: the terrain's cube is the clouds' and the `Scenery`'s own.
 
+## The sea
+
+Under a simulated wind the scene's seas (`ScenerySea`, `Water`, a `ZoneStack`'s) are raised by the wind
+where the scene lies, `WeatherWindField.here`: their waves, their gusts' way and how rough they are, all
+from the one value. Static, they take `weather.wind` as before; a sea's own wind props go first.
+
+- **One wind for the whole sea.** It has one set of waves, which cannot run different ways in different
+  places. So a sea across the Earth has the waves of the field's.
+- **Where the scene lies** is the origin of the `World` a sea is in: each sea says so
+  (`useWeatherSeaWind`), so the `World` may lie about the `Weather` or in it. Not where the camera is:
+  back from a flight round the Earth, the field's sea would be another's for a minute or two. Without a
+  `World`, `weather.wind`.
+- **As the weather passes** it is asked once a second, and taken only where it has changed by 0.25 m/s, or
+  4%: at the demo field once in 0.6 to 1.6 hours of the weather's (ten days, five weathers). The waves
+  ease toward it (`SeaState`), and are set to it where the clock jumped: they have had the time.
+- **The seas draw it in two ways:** the shared waves (`WeatherSea`) read it as they are moved, and the
+  seas' own settings as React renders them anew (`useSyncExternalStore`), only as it has changed.
+
+**Far off** (not built): rougher where it blows harder, by the surface map as a factor on the wind, as the
+gusts are. A read of a cube map more for each pixel of the sea, whose shader is heavy already.
+
 ## Checked
 
 - **The clouds as they were:** 108 of 108 faces of their wind, cover and type maps the same to the
@@ -174,6 +193,13 @@ field?.at(latitude, longitude, wind); // { speed, from } into `wind`, or null wi
 - **Each new map** costs some 3.5 ms on the CPU to place the 64 systems (`weatherSystemCentresAt`), for
   the clouds' maps too: once in half an hour of the weather's, or twice a second at an hour a second.
   Not looked into.
+- **The sea's wind** is the field's at the demo field, at once and after each jump: 15.5 m/s and 5.1 m of
+  waves, then 6.7 and 0.95 two days on, 2.4 and 0.12 after nine. Under a clock of an hour a second no
+  step of more than 0.5 m in a frame. A static one's stories have the winds they had.
+- ⚠️ **A wind taken by the sea** holds one frame up by some 20 ms (`SeaState.setInput`: 8.5 ms in Node,
+  at `medium`): once an hour at the real pace, once a second at an hour a second.
+- ⚠️ **Trails near the ground** kink: they are placed in 32 bits from the Earth's centre, good to half a
+  metre. It shows from some hundreds of metres up and lower.
 - **By eye:** `Components/Geo layers/GeoWind`: they wind into the lows with the clouds' spirals. And
   `Debug/Weather/Wind field`, its speeds as colours under the clouds: strong wind in a ring
   about the calm middle of the clouds' spirals, the calm belt by the equator, the systems moved on
@@ -186,12 +212,14 @@ field?.at(latitude, longitude, wind); // { speed, from } into `wind`, or null wi
 | 1 | The wind map out of the clouds | the clouds' maps the same to the byte |
 | 2 | The choice in the `Weather`, and a map of surface wind in m/s | speeds near the real ones: mean, storms, trades |
 | 3 | The wind layer: particles with short trails, coloured by speed | going with the clouds seen from space |
-| 4 | The sea: the wind where the scene lies, then its roughness far off | — |
+| 4a | The sea: raised by the wind where the scene lies | its wind the field's there, static as it was |
+| 4b | Its roughness far off, by the map | worth what it costs |
 
 The layer before the sea: it shows the field, and so whatever is wrong with it.
 
 ## History
 
+- **2026-12-29:** step 4a. The wind at the scene and not at the camera: the user's choice.
 - **2026-12-29:** step 3. First 3000 trails, too few and thin to read; then 10 000, 2.6 ms where they
   fill the view. Now 6000 with a second try for those that miss the Earth: as many from space, fewer
   close by.

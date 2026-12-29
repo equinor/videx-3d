@@ -1,6 +1,6 @@
 import { useFrame } from '@react-three/fiber';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GeoGrid } from '../../../sdk/layers/geo-value-tiles';
 import type {
   WeatherState,
@@ -19,11 +19,15 @@ import { Canvas3dDecorator } from '../../../storybook/decorators/canvas-3d-decor
 import { DataProviderDecorator } from '../../../storybook/decorators/data-provider-decorator';
 import { GeneratorsProviderDecorator } from '../../../storybook/decorators/generators-provider-decorator';
 import type { ProgressArgs } from '../../../storybook/decorators/progress-decorator';
+import { Overlay } from '../../Html/Overlay/Overlay';
+import { OverlayItem } from '../../Html/Overlay/OverlayItem';
 import { GeoGridLayer } from '../../Layers/GeoGridLayer';
+import { GeoWind } from '../../Layers/GeoWind';
 import { Scenery } from '../../Scenery/Scenery';
 import { SceneryClouds } from '../../Scenery/SceneryClouds';
 import { ScenerySea } from '../../Scenery/ScenerySea';
 import { World } from '../../World/World';
+import { useWorld } from '../../World/world-context';
 import { Weather } from '../Weather';
 import { useWeatherClock, useWeatherWindField } from '../weather-context';
 
@@ -38,7 +42,10 @@ type WindFieldArgs = {
   windField: WeatherWindSource;
   seed: number;
   hours: number;
+  timeScale: number;
   clouds: boolean;
+  speeds: boolean;
+  trails: boolean;
   opacity: number;
   most: number;
 } & ProgressArgs;
@@ -79,11 +86,51 @@ const WindSpeeds = ({ opacity, most }: { opacity: number; most: number }) => {
   );
 };
 
+// The wind at the scene's place now, in words.
+const WindHere = () => {
+  const field = useWeatherWindField();
+  const clock = useWeatherClock();
+  const place = useWorld()?.globe.location;
+  const text = useRef<HTMLSpanElement>(null);
+  const at = useRef<WeatherWindAt>({ speed: 0, from: 0 });
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const wind =
+        place && field?.at(place.latitude, place.longitude, at.current);
+      if (text.current)
+        text.current.textContent = `${((clock?.time ?? 0) / 3600).toFixed(1)} h: ${
+          wind
+            ? `${wind.speed.toFixed(1)} m/s from ${wind.from.toFixed(0)}°`
+            : 'no wind'
+        }`;
+    }, 250);
+    return () => clearInterval(timer);
+  }, [field, clock, place]);
+  return (
+    <Overlay>
+      <OverlayItem anchor="top-left">
+        <span
+          ref={text}
+          style={{
+            padding: '4px 8px',
+            background: 'rgba(0, 0, 0, 0.5)',
+            color: '#fff',
+            font: '14px monospace',
+          }}
+        />
+      </OverlayItem>
+    </Overlay>
+  );
+};
+
 const WindFieldStory = ({
   windField,
   seed,
   hours,
+  timeScale,
   clouds,
+  speeds,
+  trails,
   opacity,
   most,
 }: WindFieldArgs) => {
@@ -93,17 +140,21 @@ const WindFieldStory = ({
   );
   return (
     <World frame={demoFrame}>
-      <Weather weather={weather} time={hours * 3600}>
+      <Weather weather={weather} time={hours * 3600} timeScale={timeScale}>
         <Scenery onProgress={reportSceneryProgress}>
           <ScenerySea level={0} depth={100} />
           {clouds && <SceneryClouds />}
-          <WindSpeeds
-            key={`${windField}/${seed}`}
-            opacity={opacity}
-            most={most}
-          />
+          {speeds && (
+            <WindSpeeds
+              key={`${windField}/${seed}`}
+              opacity={opacity}
+              most={most}
+            />
+          )}
         </Scenery>
         <SceneryGlobalRelief depth={100} />
+        {trails && <GeoWind />}
+        <WindHere />
       </Weather>
     </World>
   );
@@ -137,7 +188,10 @@ const meta = {
     windField: 'simulated',
     seed: 0,
     hours: 0,
+    timeScale: 1,
     clouds: true,
+    speeds: true,
+    trails: false,
     opacity: 0.6,
     most: 25,
   },
@@ -156,7 +210,13 @@ const meta = {
       control: { type: 'range', min: 0, max: 240, step: 3 },
       description: 'Jump the weather’s clock this many hours on.',
     },
+    timeScale: {
+      control: { type: 'range', min: 0, max: 7200, step: 60 },
+      description: 'How many times faster than real the weather’s clock runs.',
+    },
     clouds: { description: 'Draw the clouds of the same weather.' },
+    speeds: { description: 'Draw the wind’s speeds as colours.' },
+    trails: { description: 'Draw the wind as trails (`GeoWind`).' },
     opacity: { control: { type: 'range', min: 0, max: 1, step: 0.05 } },
     most: {
       control: { type: 'range', min: 5, max: 40, step: 1 },
@@ -170,3 +230,15 @@ type Story = StoryObj<typeof meta>;
 
 /** Its speeds from space, the clouds over them. */
 export const Speeds: Story = {};
+
+/**
+ * The sea at the field from 60 m up, raised by the wind there: jump the clock on (`hours`), or run it (`timeScale`), and it rises and calms as the weather systems
+ * pass. In the corner, the wind there now.
+ */
+export const Sea: Story = {
+  args: { seed: 5, speeds: false },
+  parameters: {
+    cameraPosition: [0, 60, 250],
+    cameraTarget: [0, 0, 0],
+  },
+};

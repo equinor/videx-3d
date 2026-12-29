@@ -64,12 +64,12 @@ export const Weather = ({
   children,
 }: WeatherProps) => {
   const [clock] = useState(() => new WeatherClock({ time, timeScale, paused }));
-  const [sea] = useState(() => new WeatherSea(clock));
   const [windField] = useState(() => new WeatherWindField(clock));
+  const [sea] = useState(() => new WeatherSea(clock, windField));
   // In render, before the seas under it read it in their layout effects (which run before
   // this component's): idempotent, it changes only with the wind and swells.
-  sea.setWeather(weather);
   windField.setWeather(weather);
+  sea.setWeather(weather);
   useEffect(() => () => sea.dispose(), [sea]);
   useLayoutEffect(() => {
     // Read once at the old pace, so a new pace starts from now.
