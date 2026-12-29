@@ -71,11 +71,17 @@ export async function generateDataTileMeshes(
   source: ReliefLayersSource,
   key: number,
   final: boolean,
+  spacing: number,
   heights: Float32Array,
 ): Promise<DataTileMeshPart> {
-  const part = await buildDataTileMeshes(readerOf(this), source, key, final, {
-    heights,
-  });
+  const part = await buildDataTileMeshes(
+    readerOf(this),
+    source,
+    key,
+    final,
+    spacing,
+    { heights },
+  );
   return transfer(part, [
     part.coords.buffer,
     part.heights.buffer,

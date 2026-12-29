@@ -21,8 +21,24 @@ export const DATA_TILE_DETAIL = 2;
  * reach (every 2^7-th of 128 cells: its corners alone).
  */
 export const DATA_TILE_EDGE_LEVELS = Math.log2(DATA_TILE_CELLS);
-/** The least error a mesh is refined to, metres: past it, a tile only follows the data's interpolation. */
+/** The least error a mesh is refined to, metres, however dense the data ({@link dataTileErrorFloor}). */
 export const DATA_TILE_ERROR_FLOOR = 0.5;
+// The least error a mesh is refined to, as a share of the metres between its data's points.
+const FLOOR_SHARE = 1 / 800;
+
+/**
+ * The error a tile holding all the data there is has its meshes refined to, metres, its finest data
+ * `spacing` metres apart: past it, a mesh only follows the curves drawn between the data's points,
+ * which lie far more off the ground than this. Data denser than every 400 m keeps
+ * `DATA_TILE_ERROR_FLOOR`: refined to that whatever the data, a mountain tile with a point every
+ * 1.8 km had 11 meshes, up to 20 000 triangles, and took 70 to 90 ms (2026-12-29).
+ */
+export function dataTileErrorFloor(spacing: number): number {
+  const floor = spacing * FLOOR_SHARE;
+  return Number.isFinite(floor)
+    ? Math.max(floor, DATA_TILE_ERROR_FLOOR)
+    : DATA_TILE_ERROR_FLOOR;
+}
 /**
  * A tile holds all the data there is (`final`) once a mesh of this many cells along its side
  * would be twice as dense as its finest data, and its grid follows the globe's curve
@@ -109,7 +125,7 @@ export type DataTile = {
    * (a fill, a swap's start), over its error; NaN without meshes
    */
   smoothing: number;
-  /** coarsest first; a final tile's down to `DATA_TILE_ERROR_FLOOR` */
+  /** coarsest first; a final tile's down to its data's floor (`dataTileErrorFloor`) */
   meshes: DataTileMesh[];
   /**
    * the tile as the relief's tiles hold it (`buildGeoReliefTile`, `DATA_TILE_CELLS` cells at
@@ -352,7 +368,14 @@ export async function buildDataTile(
   const tile = await buildDataTileRelief(reader, source, key);
   return dataTileWithMeshes(
     tile,
-    await buildDataTileMeshes(reader, source, key, tile.final, tile.relief),
+    await buildDataTileMeshes(
+      reader,
+      source,
+      key,
+      tile.final,
+      tile.spacing,
+      tile.relief,
+    ),
   );
 }
 
@@ -429,9 +452,9 @@ export function dataTileWithMeshes(
 
 /**
  * A data tile's meshes, made from its relief's heights (`relief`, {@link buildDataTileRelief};
- * `final` as it says): its border's heights read by position alone (the same in every tile
+ * `final` and `spacing` as it says): its border's heights read by position alone (the same in every tile
  * holding a point, so neighbours at the same depth meet), refined with the rest; meshes from two
- * of its cells' error, halving down to half a cell (`DATA_TILE_ERROR_FLOOR` where it is
+ * of its cells' error, halving down to half a cell ({@link dataTileErrorFloor} where it is
  * `final`), on its heights less the sphere's drop, seeded with a lattice where the tile is wide
  * enough for the globe's curve to matter (`dataTileLattice`), each stating how far it lies off
  * the data in space (`dataTileSpatialError`); and what sizes its skirts (`edgeDetail`,
@@ -442,6 +465,7 @@ export async function buildDataTileMeshes(
   source: ReliefLayersSource,
   key: number,
   final: boolean,
+  spacing: number,
   relief: Pick<ReliefTile, 'heights'>,
 ): Promise<DataTileMeshPart> {
   const cells = DATA_TILE_CELLS;
@@ -511,10 +535,10 @@ export async function buildDataTileMeshes(
     delatin.seed(lattice);
   }
   // Metres between its grid's nodes along a meridian. Its meshes from two of them, halving: a
-  // final tile's to the floor, another's to half a cell, as fine as it is drawn before it splits.
+  // final tile's to its data's floor, another's to half a cell, as fine as it is drawn before it splits.
   const cell = (span * DEG * EARTH_RADIUS) / cells;
   const least = final
-    ? DATA_TILE_ERROR_FLOOR
+    ? dataTileErrorFloor(spacing)
     : Math.max(cell / 2, DATA_TILE_ERROR_FLOOR);
   const errors = [2 * cell];
   while (errors[errors.length - 1] / 2 >= least)

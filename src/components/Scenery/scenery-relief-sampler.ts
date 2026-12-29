@@ -193,7 +193,7 @@ const finestTriangles = new WeakMap<
 /**
  * A {@link ReliefSampler} over the data tiles of `store` (a `GeoRelief`'s): from the finest tile
  * in with its meshes at a point, on its finest mesh's triangles. Close up that is the mesh
- * drawn, within `DATA_TILE_ERROR_FLOOR` of the data where the tile holds all there is; farther
+ * drawn, within its finest mesh's error of the data where the tile holds all there is; farther
  * off, the mesh drawn lies within the relief's `pixelError` of it. At world X/Z on the level
  * plane, as `globe` places it, heights from the globe's sea `level` along up, the Earth's curve
  * left out (as a `HeightFieldClip`'s); `cellAt` the tile's cell. Its pins held by `pins`.

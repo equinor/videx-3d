@@ -428,8 +428,14 @@ What it holds besides:
 
 - **Delatin** over its 129² heights less the sphere's drop from its middle (`dataTileDrop`), one
   refinement run kept at a few errors (`meshes`, coarsest first): down to half its cell, a final
-  tile's down to `DATA_TILE_ERROR_FLOOR` (0.5 m), past which it only follows the data's
-  interpolation. A finer mesh's vertices are a coarser one's and more (Delatin only adds
+  tile's down to its data's floor (`dataTileErrorFloor`: an 800th of the metres between its points,
+  at least `DATA_TILE_ERROR_FLOOR`, 0.5 m), past which it only follows the data's interpolation.
+  Data denser than every 400 m is refined to 0.5 m. Until 2026-12-29 all was: a mountain tile with
+  a point every 1.8 km had 11 meshes and up to 20 000 triangles. Over 131 tiles about the field and
+  the Norwegian coast (Node, warm) the meshes went from 8.5 to 4.1 ms a tile, the slowest from 76 to
+  32 ms, beside 10 ms for the relief; a 400th saved 0.7 ms more a tile, its error 7 m for 4.
+  The coarser meshes are the same, the finest left out. Over 577 final tiles across Norway the finest
+  states 2.6 m at the median where it was 0.8 (one in ten over 4.8 m, was 2.0). A finer mesh's vertices are a coarser one's and more (Delatin only adds
   points), so the vertices are the tile's, shared (`coords`, x east and y south on its grid, and
   `heights`); each mesh's triangles are its own, not nested in the coarser one's.
 - **A morph toward the coarser mesh** (`coarser`, per vertex): the surface there of the mesh
@@ -1023,7 +1029,7 @@ type ReliefSampler = SurfaceSampler & {
   `createDataTileReliefSampler` (`scenery-relief-sampler.ts`): from the finest tile in with its
   meshes at a point, on its finest mesh's triangles, at world X/Z on the level plane, heights
   from the globe's sea `level` along up, the Earth's curve left out (as a `HeightFieldClip`'s).
-  Close up that is the mesh drawn, within `DATA_TILE_ERROR_FLOOR` of the data where the tile holds
+  Close up that is the mesh drawn, within its finest mesh's error of the data where the tile holds
   all there is; farther off the mesh drawn lies within `pixelError` of it. `surfaces` is
   `['relief']`; `solidAt` is below the relief. No context of its own: the host hands it on through
   `SurfaceSamplerContext`, which `useSurfacePlacement`, `LevelledBase` and `Pipeline` read, and to

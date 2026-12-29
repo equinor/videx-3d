@@ -12,9 +12,11 @@ import type {
 } from '../src/sdk/data/types/ReliefMeta';
 import {
   buildDataTile,
+  buildDataTileMeshes,
   buildDataTileRelief,
   DATA_TILE_CELLS,
   DATA_TILE_ERROR_FLOOR,
+  dataTileErrorFloor,
   dataTileDrop,
   dataTileMeshClip,
   dataTileMeshLocator,
@@ -286,6 +288,31 @@ describe.skipIf(!HAS_DATA)(
       // From two cells' error to half a cell: three meshes.
       expect(coarse.meshes.length).toBe(3);
       expect(coarse.meshes[2].error).toBeLessThanOrEqual(coarse.cell / 2);
+    });
+    it('leaves out the finest meshes of a tile of coarse data, the rest as they were', async () => {
+      expect(dataTileErrorFloor(120)).toBe(DATA_TILE_ERROR_FLOOR);
+      expect(dataTileErrorFloor(Infinity)).toBe(DATA_TILE_ERROR_FLOOR);
+      // Mountains inland of the detailed layers, a point every 1.8 km or so.
+      const key = geoTileKeyAt(9, 8, 61.5);
+      const tile = await buildDataTile(reader(), SOURCE, key);
+      expect(tile.final).toBe(true);
+      expect(tile.spacing).toBeGreaterThan(1000);
+      // As dense data would have it: down to DATA_TILE_ERROR_FLOOR.
+      const dense = await buildDataTileMeshes(
+        reader(),
+        SOURCE,
+        key,
+        true,
+        1,
+        tile.relief,
+      );
+      const kept = tile.meshes.length;
+      expect(kept).toBeGreaterThan(3);
+      expect(dense.meshes.length).toBe(kept + 2);
+      expect(tile.meshes).toEqual(dense.meshes.slice(0, kept));
+      expect(tile.meshes[kept - 1].triangles.length).toBeLessThan(
+        dense.meshes[kept + 1].triangles.length / 2,
+      );
     });
 
     it('states how far each mesh lies off the data in space, the coarsest depths too', async () => {

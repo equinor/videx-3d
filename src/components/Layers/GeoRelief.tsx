@@ -507,6 +507,7 @@ export const GeoRelief = ({
                   source,
                   key,
                   have.final,
+                  have.spacing,
                   have.relief.heights,
                 ) as Promise<DataTileMeshPart | null>
               ).then(meshes => meshes && dataTileWithMeshes(have, meshes))

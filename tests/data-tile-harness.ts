@@ -106,6 +106,7 @@ async function buildMeshes(tile: DataTile): Promise<DataTile> {
       SOURCE,
       tile.key,
       tile.final,
+      tile.spacing,
       tile.relief,
     );
     buildTimes.meshes.push(performance.now() - start);
