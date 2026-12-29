@@ -42,6 +42,7 @@ One wind field, the weather's, which its readers take without knowing where it c
 | `SystemsWind` | The surface wind at a place on the CPU, by the same formula, over the sea. |
 | `useWeatherWindField` | The weather's wind at a place, static or simulated. |
 | `GeoWind` | The layer: trails along either, coloured by speed. |
+| `GeoFlow` | The same trails along any flow, from a grid of one's own. |
 
 A global weather's clouds and its sea do not agree today: the clouds follow the systems' wind, the
 sea `weather.wind`.
@@ -113,7 +114,8 @@ CPU's leaves out the ground, so over land it is the wind there would be over ope
 - **`GeoWind`:** the whole map, on the GPU ([The layer](#the-layer)).
 - **The sea:** the wind where the scene lies, on the CPU ([The sea](#the-sea)): by the same formula there
   (over the sea no ground steers it), rather than read back from the GPU.
-- **Data** would fill the same map, and answer for a place and a time on the CPU.
+- **Data** can be drawn now, by `GeoFlow`, but the weather does not have it: for the sea and `GeoWind` it would
+  be a third `windField`, that answers for a place and a time on the CPU.
 
 Within a single field the map is close to even, at 80 km a texel: the gusts are what varies there.
 
@@ -134,17 +136,31 @@ field?.at(latitude, longitude, wind); // { speed, from } into `wind`, or null wi
 
 ## The layer
 
-`<GeoWind>`: short trails that run along the wind, coloured by its speed.
+`<GeoWind>`: short trails that run along the wind, coloured by its speed. The trails are of any flow
+(`GeoFlowTrails`, not public), which is read by a `FlowField`: its uniforms, and which of
+`flow-trail.glsl`'s ways to read one. There are two, each with a layer:
 
-- **A trail's way is worked out, not simulated** (`wind-trail.glsl`): the vertex shader follows it
+- **`GeoWind`**: the weather's wind maps, or its static wind. It has what is the weather's: its clock, the maps drawn
+  and compiled, 25 m/s at full pace.
+- **`GeoFlow`**: a grid of longitude and latitude (`GeoFlowGrid`, `FlowGrid`), of a region or the whole Earth, in any
+  unit. By true latitude (`globeGeographicAt`), not the conformal sphere's, up to 0.2° away: a coast's current
+  must lie by the coast. Where it has none, no trail starts (`FlowField.covers`) and those that come there
+  fade. One grid at a time: two blended in time would be a second texture, as the maps have.
+
+How the trails are drawn:
+
+- **A trail's way is worked out, not simulated** (`flow-trail.glsl`): the vertex shader follows it
   from its start, in ten steps of a whole life, always the same ones, so a trail lies still as it
-  grows. No state to carry over to WebGPU.
-- **Where they start** is kept on the CPU (`WindTrails`): a ring, each at a random pixel of the view,
+  grows. No state to carry over to WebGPU. It is followed as how far it is from its start, and drawn
+  about the camera: a place from the Earth's centre in 32 bits is good to half a metre, and near the
+  ground the trails kinked by it.
+- **Where they start** is kept on the CPU (`FlowTrails`): a ring, each at a random pixel of the view,
   on the Earth there. The oldest start anew each frame, more of them as the view moves, and only
   those are sent. A formula alone would not do: they must be as dense on screen from any height, and
   yet stay on the Earth where they are as the camera moves. They fade by their place in the ring, so
   they are gone by the time they start anew, however fast it turns.
-- **How fast they run** is set as each starts: three pixels a second for each m/s, times `speed`. The
+- **How fast they run** is set as each starts: 75 pixels a second at the top speed, three for each m/s of
+  wind, times `speed`. The
   real wind would stand still from space. By wall time, not the weather's clock: they run on where the
   weather is held.
 - **The map in time** (`WindMapSeries`): blended between two, half an hour of the weather's apart, the
@@ -196,10 +212,14 @@ gusts are. A read of a cube map more for each pixel of the sea, whose shader is 
 - **The sea's wind** is the field's at the demo field, at once and after each jump: 15.5 m/s and 5.1 m of
   waves, then 6.7 and 0.95 two days on, 2.4 and 0.12 after nine. Under a clock of an hour a second no
   step of more than 0.5 m in a frame. A static one's stories have the winds they had.
-- ⚠️ **A wind taken by the sea** holds one frame up by some 20 ms (`SeaState.setInput`: 8.5 ms in Node,
-  at `medium`): once an hour at the real pace, once a second at an hour a second.
-- ⚠️ **Trails near the ground** kink: they are placed in 32 bits from the Earth's centre, good to half a
-  metre. It shows from some hundreds of metres up and lower.
+- **A wind taken by the sea** held one frame up by some 20 ms (`SeaState.setInput`, at `medium`), once a
+  second at an hour a second. Now a layer of the waves takes it each frame, and the 256 a layer draws are
+  found without sorting its 3000: a sixth of it at most in one. Over 24 s at an hour a second no frame over
+  50 ms, 11 before, and the longest 45, not 190. The waves are the same to the bit.
+- **Trails near the ground**, 45 m over them: a trail's points were up to 10 pixels off each other's line;
+  now nothing to be measured.
+- **A grid's place**: one that holds its own longitudes and latitudes is read within 0.0014° of them, near
+  the scene and across the Earth: what half floats hold.
 - **By eye:** `Components/Geo layers/GeoWind`: they wind into the lows with the clouds' spirals. And
   `Debug/Weather/Wind field`, its speeds as colours under the clouds: strong wind in a ring
   about the calm middle of the clouds' spirals, the calm belt by the equator, the systems moved on
@@ -219,6 +239,8 @@ The layer before the sea: it shows the field, and so whatever is wrong with it.
 
 ## History
 
+- **2026-12-29:** the trails made general, and `GeoFlow` for data of one's own: the user saw that the
+  wind layer was one of any vector field. With it, the kinks near the ground and the sea's stutter gone.
 - **2026-12-29:** step 4a. The wind at the scene and not at the camera: the user's choice.
 - **2026-12-29:** step 3. First 3000 trails, too few and thin to read; then 10 000, 2.6 ms where they
   fill the view. Now 6000 with a second try for those that miss the Earth: as many from space, fewer

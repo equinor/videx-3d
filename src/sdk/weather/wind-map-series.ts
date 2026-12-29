@@ -16,7 +16,7 @@ const SPAN_FRAMES = 12;
 /**
  * The weather systems' surface wind over the whole Earth as the weather's clock runs: two wind maps
  * (`wind-map.ts`, `'surface'`) it blends between, and the next, drawn a face a frame meanwhile. Read by
- * `wind-trail.glsl` through its {@link uniforms}.
+ * `flow-trail.glsl` through its {@link uniforms}.
  */
 export class WindMapSeries {
   readonly uniforms = {

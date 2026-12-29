@@ -30,7 +30,8 @@ A [`Scenery`](./scenery.md) or a [relief](./relief.md) is optional.
 | [`GeoTubes`](#pipelines-and-facilities-in-3d), `GeoSymbols` | lines and points as 3D objects, sized in metres |
 | [`GeoLabels`](#names) | a name for each feature |
 | [`GeoTracks`](#ships-and-other-moving-things) | things that move |
-| [`GeoWind`](#wind) | the weather's wind, as moving trails |
+| [`GeoFlow`](#currents-and-other-flows) | an ocean current or another flow, as moving trails |
+| [`GeoWind`](#wind) | the weather's wind, as the same trails |
 | [`GeoGraticule`](#latitude-longitude-and-zones) | lines of latitude and longitude, UTM zones and time zones |
 | [`GeoGridLayer`, `GeoPointHeatMap`](./heat-maps.md) | values as colours |
 
@@ -151,10 +152,41 @@ north and the `time` it was reported. Pass a new array when reports come in; eac
 `extrapolate={false}` keeps things where they were last seen. Your model must point along +X. For labels, `annotations`
 connects the tracks to an [annotations layer](./annotations.md).
 
+## Currents and other flows
+
+`GeoFlow` draws a flow as short trails that run along it, coloured by its speed: an ocean current, drifting ice, or
+the wind of a forecast. You give it the speeds toward the east and the north, on a grid of longitude and latitude:
+
+```tsx
+import { useMemo } from 'react';
+import { GeoFlow } from '@equinor/videx-3d';
+import type { GeoFlowGrid } from '@equinor/videx-3d/sdk';
+
+type CurrentProps = { eastward: Float32Array; northward: Float32Array };
+
+export const Current = ({ eastward, northward }: CurrentProps) => {
+  const field = useMemo<GeoFlowGrid>(
+    () => ({ west: 0, north: 60, cell: 0.1, nx: 41, ny: 31, eastward, northward }),
+    [eastward, northward],
+  );
+  return <GeoFlow field={field} rampMax={0.8} />;
+};
+```
+
+- **The grid** starts at its north-western corner (`west`, `north`), with `cell` degrees between the values. They go
+  row by row from the north, each row from the west. A negative value runs to the west or the south.
+- **No data** is `NaN`, on land for instance. No trail starts there, and those that reach it fade out.
+- **`rampMax`** is the speed the colours end at, in the unit of your data. Left out, it is the greatest in the grid. Trails
+  run at full pace at that speed, and slower where it is slower, so a slow current is as easy to follow as a storm.
+  `speed` makes them all faster or slower.
+- **`count`**, **`width`** and **`trail`** set how many trails there are, how wide, and how many seconds of their way they
+  show. Fewer and thinner trails are cheaper to draw.
+
+It draws one grid at a time. For another hour of a forecast, pass a new one; the trails then start over.
+
 ## Wind
 
-`GeoWind` draws the wind of the [`Weather`](./weather.md) around it as short trails that run along it, coloured by its
-speed:
+`GeoWind` draws the wind of the [`Weather`](./weather.md) around it in the same way:
 
 ```tsx
 import { GeoWind, Scenery, SceneryClouds, ScenerySea, Weather, World } from '@equinor/videx-3d';
@@ -185,8 +217,7 @@ Two speeds are yours to set. The weather's `timeScale` moves the systems and the
 how fast the trails run: real wind would stand still seen from space, so they keep a pace that is easy to follow from any
 height, and still run faster where it blows harder. The colours show the real speed, in m/s, from `rampMin` to `rampMax`.
 
-`count`, `width` and `trail` set how many trails there are, how wide, and how many seconds of their way they show. Fewer and
-thinner trails are cheaper to draw. The wind has no detail below some 80 km, and over land it is what it would be over
+`count`, `width` and `trail` are as for `GeoFlow`. The wind has no detail below some 80 km, and over land it is what it would be over
 open sea.
 
 ## Latitude, longitude and zones
@@ -247,5 +278,6 @@ has a working example.
   [GeoJSON of many kinds](https://equinor.github.io/videx-3d/?path=/story/components-geo-layers-geojsonlayer--sodir)
 - [Pipelines on the seabed](https://equinor.github.io/videx-3d/?path=/story/components-geo-layers-pipelines--on-the-seabed)
 - [Ships](https://equinor.github.io/videx-3d/?path=/story/components-geo-layers-tracks--ships)
-- [Wind](https://equinor.github.io/videx-3d/?path=/story/components-geo-layers-geowind--from-space)
+- [A current](https://equinor.github.io/videx-3d/?path=/story/components-geo-layers-geoflow--current), made up for the
+  story, and [wind](https://equinor.github.io/videx-3d/?path=/story/components-geo-layers-geowind--from-space)
 - [Graticule](https://equinor.github.io/videx-3d/?path=/story/components-geo-layers-graticule--default)

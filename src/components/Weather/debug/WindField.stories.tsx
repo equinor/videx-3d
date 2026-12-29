@@ -232,11 +232,11 @@ type Story = StoryObj<typeof meta>;
 export const Speeds: Story = {};
 
 /**
- * The sea at the field from 60 m up, raised by the wind there: jump the clock on (`hours`), or run it (`timeScale`), and it rises and calms as the weather systems
+ * The sea at the field from 60 m up, raised by the wind there, with the wind's trails over it: jump the clock on (`hours`), or run it (`timeScale`), and it rises and calms as the weather systems
  * pass. In the corner, the wind there now.
  */
 export const Sea: Story = {
-  args: { seed: 5, speeds: false },
+  args: { seed: 5, speeds: false, trails: true },
   parameters: {
     cameraPosition: [0, 60, 250],
     cameraTarget: [0, 0, 0],

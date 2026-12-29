@@ -1,7 +1,7 @@
 import { Matrix3, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { earthFrame } from '../src/components/Scenery/scenery-ground';
-import { WindTrails } from '../src/sdk/layers/wind-trails';
+import { FlowTrails } from '../src/sdk/layers/flow-trails';
 import { geoFrameAt } from '../src/sdk/projection/geo-frame';
 import { Globe } from '../src/sdk/projection/globe';
 
@@ -19,7 +19,7 @@ function scene(position: [number, number, number], target: Vector3) {
 }
 
 /** The trails drawn: where on screen each starts, how high, and how far it is from the camera. */
-function drawn(trails: WindTrails, view: ReturnType<typeof scene>) {
+function drawn(trails: FlowTrails, view: ReturnType<typeof scene>) {
   const toWorld = view.toEarth.clone().transpose();
   const all = [];
   for (let i = 0; i < trails.count; i++) {
@@ -36,7 +36,7 @@ function drawn(trails: WindTrails, view: ReturnType<typeof scene>) {
   return all;
 }
 
-describe('WindTrails', () => {
+describe('FlowTrails', () => {
   it('start evenly over the view, on the near side of the Earth, from space and close by', () => {
     for (const [position, target] of [
       [[0, 9e6, 13e6], new Vector3(0, -6371000, 0)],
@@ -44,7 +44,7 @@ describe('WindTrails', () => {
       [[0, 8000, 0], new Vector3(3000, 0, 40000)],
     ] as [[number, number, number], Vector3][]) {
       const view = scene(position, target);
-      const trails = new WindTrails(20000);
+      const trails = new FlowTrails(20000);
       expect(trails.update(view)).toBe(true);
       const all = drawn(trails, view);
       expect(all.length).toBeGreaterThan(2000);
@@ -77,7 +77,7 @@ describe('WindTrails', () => {
   it('travel as fast on screen from any height', () => {
     for (const altitude of [2000, 200000, 8000000]) {
       const view = scene([0, altitude, 0], new Vector3(1, 0, 0));
-      const trails = new WindTrails(4000);
+      const trails = new FlowTrails(4000);
       trails.update(view);
       const near = drawn(trails, view)
         .filter(({ screen }) => Math.hypot(screen.x, screen.y) < 0.1)
@@ -97,7 +97,7 @@ describe('WindTrails', () => {
 
   it('start anew oldest first, a life round the ring, and only those are sent', () => {
     const view = scene([0, 1e6, 1e6], new Vector3());
-    const trails = new WindTrails(1000);
+    const trails = new FlowTrails(1000);
     trails.update(view);
     const before = trails.starts.array.slice();
     const oldest = trails.uniforms.uTrailRing.value.x;
@@ -123,7 +123,7 @@ describe('WindTrails', () => {
 
   it('fill a view that moves sooner, and one that jumps at once', () => {
     const view = scene([0, 1e6, 1e6], new Vector3());
-    const trails = new WindTrails(1000);
+    const trails = new FlowTrails(1000);
     const born = () => {
       trails.starts.updateRanges.length = 0;
       trails.update(view);
@@ -144,17 +144,64 @@ describe('WindTrails', () => {
 
   it('none are drawn looking past the Earth, nor from under the sea', () => {
     const view = scene([0, 1e6, 0], new Vector3(0, 3e6, 1));
-    const trails = new WindTrails(500);
+    const trails = new FlowTrails(500);
     trails.update(view);
     expect(drawn(trails, view)).toHaveLength(0);
     const under = scene([0, -500, 0], new Vector3(0, -900, 1));
     expect(trails.update(under)).toBe(false);
   });
 
+  it('start only where the flow is', () => {
+    const view = scene([0, 1.5e6, 1e5], new Vector3());
+    const flow = {
+      uniforms: {},
+      defines: {},
+      covers: (latitude: number, longitude: number) =>
+        latitude > 57 && latitude < 60 && longitude > 1 && longitude < 5,
+    };
+    const trails = new FlowTrails(2000);
+    trails.update({ ...view, flow });
+    const outside = drawn(trails, view).filter(({ at }) => {
+      const { latitude, longitude } = view.globe.geographic(at);
+      return !flow.covers(latitude, longitude);
+    });
+    expect(outside).toHaveLength(0);
+    // Tried at more places than one that is everywhere, so a small one is not left bare.
+    expect(drawn(trails, view).length).toBeGreaterThan(200);
+  });
+
+  it('are placed where they start, in the world, on the disc the field lies flat on too', () => {
+    const view = scene([0, 4000, 6000], new Vector3());
+    view.globe.setDisc({ centre: [0, 0], radius: 20000 });
+    view.toEarth = earthFrame(view.globe, new Matrix3());
+    const trails = new FlowTrails(2000);
+    trails.height = 100;
+    trails.update(view);
+    const at = new Vector3();
+    const toWorld = view.toEarth.clone().transpose();
+    let flat = 0;
+    let off = 0;
+    let turned = 0;
+    for (let i = 0; i < trails.count; i++) {
+      if (trails.looks.getX(i) === 0) continue;
+      at.fromBufferAttribute(trails.places, i);
+      off = Math.max(off, Math.abs(view.globe.altitude(at) - 100));
+      if (Math.abs(at.y - 100) < 0.01) flat++;
+      const way = at.clone().sub(view.globe.centre).normalize();
+      const start = new Vector3()
+        .fromBufferAttribute(trails.starts, i)
+        .applyMatrix3(toWorld);
+      turned = Math.max(turned, way.distanceTo(start));
+    }
+    expect(flat).toBeGreaterThan(1000);
+    expect(off).toBeLessThan(1);
+    expect(turned).toBeLessThan(1e-6);
+  });
+
   it('lie on a flat Earth too', () => {
     const view = scene([0, 1e5, 1e5], new Vector3());
     view.globe.enabled = false;
-    const trails = new WindTrails(500);
+    const trails = new FlowTrails(500);
     expect(trails.update(view)).toBe(true);
     let live = 0;
     for (let i = 0; i < 500; i++) if (trails.looks.getX(i) > 0) live++;

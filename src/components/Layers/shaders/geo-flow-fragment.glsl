@@ -1,4 +1,4 @@
-// GeoWind (geo-wind-vertex.glsl): a trail's colour by the wind's speed, unlit, fading to its tail.
+// GeoFlow, GeoWind (geo-flow-vertex.glsl): a trail's colour by the flow's speed, unlit, fading to its tail.
 
 #include <common>
 #include <logdepthbuf_pars_fragment>

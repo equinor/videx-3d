@@ -90,6 +90,7 @@ export {
   type WellborePath,
 } from './geometries/wellbore-outline';
 
+export type { GeoFlowGrid } from './layers/flow-field';
 export * from './layers/geo-features';
 export * from './layers/geo-lines';
 export * from './layers/geo-value-tiles';

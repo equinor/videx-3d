@@ -2,6 +2,8 @@ export { GeoGraticule } from './GeoGraticule';
 export type { GeoGraticuleProps } from './GeoGraticule';
 export { GEO_LABEL_MAX_PIXELS, GeoLabels } from './GeoLabels';
 export type { GeoLabelPlace, GeoLabelsProps } from './GeoLabels';
+export * from './GeoFlow';
+export type { GeoFlowTrailsProps } from './GeoFlowTrails';
 export * from './GeoGridLayer';
 export type {
   GeoValueContours,
