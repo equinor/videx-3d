@@ -141,6 +141,7 @@ export const GeoWind = ({
       onFrame={onFrame}
       rampMax={rampMax}
       height={height}
+      lowers
       renderOrder={renderOrder}
     />
   );

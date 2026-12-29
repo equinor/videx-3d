@@ -17,6 +17,8 @@ uniform mat3 uTrailToWorld;
 // The anchor, near the camera, from the camera.
 uniform vec3 uTrailAnchor;
 uniform vec2 resolution;
+// How near the camera they are gone, metres, for how far each travels (trailLook.x); 0: drawn however near.
+uniform float uTrailNear;
 // Pixels across.
 uniform float uTrailWidth;
 uniform sampler2D uFlowRamps;
@@ -80,6 +82,9 @@ void main() {
     clip.xy += vec2(ahead.y, -ahead.x) * (across * 2.0 * clip.w) / resolution;
 
     vTrailColor = colorRampAt(uFlowRamps, uFlowRamp, length(flow));
+    // The camera come up to it: gone before it stands across the view.
+    if(uTrailNear > 0.0)
+      shown *= smoothstep(1.0, 2.0, clip.w / (trailLook.x * uTrailNear));
     vTrailLook = vec3(shown * position.y * smoothstep(0.2, 0.8, there), across, halfWide);
     vTrailSeen = globeHorizonSide(cameraPosition, cameraPosition + fromCamera, trailLook.y);
     // ⚠️ Far off, clip z rounds past w in fp32 and clips vertices at random.

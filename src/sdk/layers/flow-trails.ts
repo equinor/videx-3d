@@ -35,8 +35,10 @@ const MARGIN = 1.15;
 const TRIES = 2;
 // And along a flow that is not everywhere.
 const TRIES_COVERED = 6;
-// They lie no higher over the sea than this share of the camera's height.
+// Lowered by the camera, they lie no higher over the sea than this share of its height.
 const NEAR_SHARE = 0.25;
+// How near the camera they fade out as it comes to them, of how far off they started.
+const NEAR_FADE = 0.15;
 // The most of them placed anew in one frame, as a share: the others fade out meanwhile.
 const BORN_MOST = 0.125;
 // How far a trail travels on screen where the flow runs at the top speed (`top`), pixels a second.
@@ -47,6 +49,18 @@ const REACH_MOST = 0.3125;
 
 // How far the camera goes, metres and its height besides, before their places are from where it is then.
 const ANCHOR_HELD = 1000;
+
+// Where on the view it is judged how much of it is new: its middle, and half way to its corners, some of
+// which see the trails from among them too, where the middle looks level past them all.
+const LOOKS = [
+  [0, 0],
+  [-0.5, -0.5],
+  [0.5, -0.5],
+  [-0.5, 0.5],
+  [0.5, 0.5],
+] as const;
+// How much of it new is a cut to another view: all of them placed anew.
+const CUT = 0.8;
 
 const ray = new Raycaster();
 const spot = new Vector2();
@@ -70,6 +84,11 @@ export class FlowTrails {
   readonly uniforms = {
     /** x the clock, y the seconds a step of a trail takes, z how many seconds of its way show */
     uTrailTime: new Uniform(new Vector3(0, 1, 1)),
+    /**
+     * how near the camera they are gone, metres, for how far each travels (`looks`' x); 0: they are
+     * drawn however near
+     */
+    uTrailNear: new Uniform(0),
     /** x the ring's oldest, y how many there are */
     uTrailRing: new Uniform(new Vector2(0, 1)),
     /** what {@link places} are from, the anchor, from the camera */
@@ -100,8 +119,15 @@ export class FlowTrails {
   speed = 1;
   /** How many seconds of its way each trail shows. */
   trail = 2;
-  /** How high over the sea they lie, metres; lower with the camera less than four times as high. */
-  height = 12000;
+  /** Between which heights over the sea they lie, metres, each at one of its own; negative, under it. */
+  low = 0;
+  high = 0;
+  /**
+   * Whether they come down with the camera, to a quarter of its height where that is lower: seen from
+   * above from anywhere over the sea, at no height of their own. Else they lie where they are, seen
+   * from above, from below or from among them.
+   */
+  lowers = false;
 
   // The places in the world, in 64 bits.
   private readonly landed: Float64Array;
@@ -110,9 +136,9 @@ export class FlowTrails {
   private now = 0;
   private due = 0;
   private placed = false;
-  // What the camera looked at, in the world, and a pixel's metres there (0: nothing).
-  private readonly aim = new Vector3();
-  private aimScale = 0;
+  // What the camera saw at each of LOOKS, in the world, and a pixel's metres there (0: nothing).
+  private readonly aims = LOOKS.map(() => new Vector3());
+  private readonly aimScales = new Float64Array(LOOKS.length);
   // Kept, so that uploading a part of the ring makes nothing.
   private readonly ranges = [0, 1, 2, 3, 4, 5].map(() => ({
     start: 0,
@@ -146,22 +172,25 @@ export class FlowTrails {
     const altitude = globe.altitude(
       point.setFromMatrixPosition(camera.matrixWorld),
     );
-    if (!(altitude > 1)) {
+    if (this.lowers && !(altitude > 1)) {
       this.placed = false;
       return false;
     }
-    const height = Math.min(this.height, altitude * NEAR_SHARE);
+    const most = this.lowers ? altitude * NEAR_SHARE : Infinity;
+    const low = Math.min(this.low, most);
+    const high = Math.max(Math.min(this.high, most), low);
     const delta = Math.min(view.delta, 0.1);
     this.now = (this.now + delta) % PERIOD;
-    const { uTrailTime, uTrailRing, uTrailToWorld, uTrailAnchor } =
+    const { uTrailTime, uTrailRing, uTrailToWorld, uTrailAnchor, uTrailNear } =
       this.uniforms;
     uTrailToWorld.value.copy(toEarth).transpose();
 
     ahead.setFromMatrixPosition(camera.matrixWorld);
     const away = ahead.distanceTo(this.anchor);
-    const moved = this.placed ? this.movedBy(view, height) : 1;
+    const seen = this.look(view, low, high);
+    const moved = this.placed ? seen : 1;
     this.due += this.count * (delta / this.life + moved);
-    const all = moved >= 1;
+    const all = moved > CUT;
     const born = all
       ? this.count
       : Math.min(Math.floor(this.due), Math.ceil(this.count * BORN_MOST));
@@ -170,7 +199,8 @@ export class FlowTrails {
       this.start(
         (this.head + i) % this.count,
         view,
-        height,
+        low,
+        high,
         // All at once, as if they had come one after the other; into a moving view, with some of
         // their way behind them.
         all
@@ -181,7 +211,7 @@ export class FlowTrails {
       );
     this.upload(this.starts, 0, born);
     this.upload(this.looks, 2, born);
-    if (away > ANCHOR_HELD + altitude) {
+    if (away > ANCHOR_HELD + Math.abs(altitude)) {
       this.anchor.setFromMatrixPosition(camera.matrixWorld);
       for (let i = 0; i < this.count; i++) this.place(i);
       this.places.updateRanges.length = 0;
@@ -193,47 +223,69 @@ export class FlowTrails {
     this.head = (this.head + born) % this.count;
     this.placed = true;
 
-    // What it looks at now, for how far the view moves by the next frame.
-    spot.set(0, 0);
-    this.aimScale = this.hit(view, height);
-    if (this.aimScale > 0) this.aim.copy(landed);
-
     uTrailTime.value.set(
       this.now,
       this.life / FLOW_TRAIL_STEPS,
       Math.max(this.trail, 1e-3),
     );
     uTrailRing.value.x = this.head;
+    // Back from how far each travels to how far off it started (`start`, `hit`).
+    const projection = camera.projectionMatrix.elements;
+    uTrailNear.value =
+      this.lowers || projection[15] !== 0
+        ? 0
+        : (NEAR_FADE * globe.radius * this.top * projection[5] * view.height) /
+          (2 * PACE * Math.max(this.speed, 1e-9));
     return true;
   }
 
-  // How much of the view is new since the last frame (0 to 1): how far what it looked at has moved
-  // on screen, and how much nearer or farther it is.
-  private movedBy(view: FlowTrailsView, height: number): number {
+  // How much of the view is new since the last frame (0 to 1), over what it shows of them at LOOKS: how
+  // far what it saw there has moved on screen, and how much nearer or farther it is. What it sees now
+  // is kept for the next.
+  private look(view: FlowTrailsView, low: number, high: number): number {
     const { camera } = view;
-    spot.set(0, 0);
-    const scale = this.hit(view, height);
-    // Looking past the Earth, before or now.
-    if (scale <= 0 || this.aimScale <= 0) return scale > 0 ? 0.5 : 0;
-    ahead.copy(this.aim).applyMatrix4(camera.matrixWorldInverse);
-    if (ahead.z >= 0) return 1;
-    ahead.applyMatrix4(camera.projectionMatrix);
-    const moved =
-      Math.hypot(ahead.x, ahead.y) / 2 +
-      Math.abs(Math.log2(scale / this.aimScale));
-    // Under a pixel's share, the rounding of a camera at rest.
-    return moved < 1e-4 ? 0 : Math.min(moved, 1);
+    let sum = 0;
+    let seen = 0;
+    for (let i = 0; i < LOOKS.length; i++) {
+      const [x, y] = LOOKS[i];
+      spot.set(x, y);
+      const scale = this.hit(view, low) || this.hit(view, high);
+      const was = this.aimScales[i];
+      const aim = this.aims[i];
+      this.aimScales[i] = scale;
+      if (scale > 0) {
+        seen++;
+        let moved = 1;
+        if (was > 0) {
+          ahead.copy(aim).applyMatrix4(camera.matrixWorldInverse);
+          if (ahead.z < 0) {
+            ahead.applyMatrix4(camera.projectionMatrix);
+            moved = Math.min(
+              Math.hypot(ahead.x - x, ahead.y - y) / 2 +
+                Math.abs(Math.log2(scale / was)),
+              1,
+            );
+          }
+        }
+        // Under a pixel's share, the rounding of a camera at rest.
+        if (moved >= 1e-4) sum += moved;
+        aim.copy(landed);
+      }
+    }
+    return seen > 0 ? sum / seen : 0;
   }
 
   // The `index`-th placed anew at a random pixel of the view, `age` seconds ago.
   private start(
     index: number,
     view: FlowTrailsView,
-    height: number,
+    low: number,
+    high: number,
     age: number,
   ) {
     const { random } = this;
     const own = random();
+    const height = low + (high - low) * random();
     let scale = 0;
     const { flow, globe } = view;
     const tries = flow?.covers ? TRIES_COVERED : TRIES;
@@ -278,7 +330,7 @@ export class FlowTrails {
     );
   }
 
-  // The place on the Earth, `height` over the sea, seen at `spot` of the view: in the world into
+  // The place `height` over the sea seen at `spot` of the view, from above or below: in the world into
   // `landed`, and its direction (unit, fixed on the Earth) into `direction`. How many metres a pixel
   // spans there, across the view; 0 past the Earth.
   private hit(
@@ -289,9 +341,9 @@ export class FlowTrails {
     const { origin, direction: way } = ray.ray;
     const { up, discRadius } = globe;
     let far = 0;
-    // The level plane: over the disc, and everywhere with the globe off.
+    // The level plane, from above or below: over the disc, and everywhere with the globe off.
     const down = -way.dot(up);
-    if ((discRadius > 0 || !globe.enabled) && down > 1e-4) {
+    if ((discRadius > 0 || !globe.enabled) && Math.abs(down) > 1e-4) {
       point.subVectors(origin, globe.discCentre);
       far = Math.max((point.dot(up) - height) / down, 0);
       across.copy(point).addScaledVector(way, far);
@@ -311,9 +363,20 @@ export class FlowTrails {
         const radius = globe.radius + height;
         point.subVectors(origin, globe.centre);
         const toward = point.dot(way);
-        const inside = toward * toward - point.lengthSq() + radius * radius;
-        if (toward >= 0 || inside < 0) return 0;
-        far = -toward - Math.sqrt(inside);
+        const square = point.lengthSq();
+        const inside = toward * toward - square + radius * radius;
+        if (square > radius * radius) {
+          if (toward >= 0 || inside < 0) return 0;
+          far = -toward - Math.sqrt(inside);
+        } else {
+          // From below: up to it, unless the Earth is in the way.
+          const ground =
+            globe.radius +
+            Math.min(0, height, Math.sqrt(square) - globe.radius);
+          if (toward < 0 && square - toward * toward < ground * ground - 1)
+            return 0;
+          far = -toward + Math.sqrt(inside);
+        }
       }
       direction
         .copy(origin)

@@ -31,6 +31,8 @@ type FlowArgs = {
   trail: number;
   speed: number;
   opacity: number;
+  heightMin: number;
+  heightMax: number;
   colorRamp: string;
   rampMax: number;
 } & Pick<ParticleStoryArgs, 'pipeline' | 'antialias'> &
@@ -42,6 +44,8 @@ const FlowStory = ({
   trail,
   speed,
   opacity,
+  heightMin,
+  heightMax,
   colorRamp,
   rampMax,
   pipeline,
@@ -61,6 +65,7 @@ const FlowStory = ({
         trail={trail}
         speed={speed}
         opacity={opacity}
+        height={[heightMin, heightMax]}
         colorRamp={colorRamp}
         rampMax={rampMax}
       />
@@ -110,6 +115,8 @@ const meta = {
     trail: 2,
     speed: 1,
     opacity: 0.9,
+    heightMin: 0,
+    heightMax: 0,
     colorRamp: 'portland',
     rampMax: 0.7,
     pipeline: 'default',
@@ -132,6 +139,18 @@ const meta = {
       'How fast they run on screen: at 1, 75 pixels a second at `rampMax`.',
     ),
     opacity: range(0, 1, 0.05, 'How solid they are.'),
+    heightMin: range(
+      -90,
+      5000,
+      10,
+      'The least height they lie at, metres over the sea (`height`); negative, under it.',
+    ),
+    heightMax: range(
+      -90,
+      5000,
+      10,
+      'The greatest: each trail lies at a height of its own between the two.',
+    ),
     colorRamp: {
       control: { type: 'select' },
       options: ['portland', 'rainbow', 'jet', 'plasma', 'salinity', 'gray'],

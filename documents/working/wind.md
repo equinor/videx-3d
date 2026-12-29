@@ -144,7 +144,8 @@ field?.at(latitude, longitude, wind); // { speed, from } into `wind`, or null wi
   and compiled, 25 m/s at full pace.
 - **`GeoFlow`**: a grid of longitude and latitude (`GeoFlowGrid`, `FlowGrid`), of a region or the whole Earth, in any
   unit. By true latitude (`globeGeographicAt`), not the conformal sphere's, up to 0.2° away: a coast's current
-  must lie by the coast. Where it has none, no trail starts (`FlowField.covers`) and those that come there
+  must lie by the coast. A flow of three dimensions (tracers, a reservoir's) would be a layer of its own, in
+  the field's coordinates and cells: not built until it is asked for. Where it has none, no trail starts (`FlowField.covers`) and those that come there
   fade. One grid at a time: two blended in time would be a second texture, as the maps have.
 
 How the trails are drawn:
@@ -167,6 +168,14 @@ How the trails are drawn:
   next drawn a face a frame. Further apart under a fast clock, so there is always time to draw it.
 - **Over the clouds**, on `LAYERS.OVERLAY` as the other geographic layers seen `'clear'`: the wind is
   strongest where the clouds would hide it. So an `OITRenderPass` need not sort them.
+- **At which height** differs between the two. `GeoWind`'s come down with the camera (`FlowTrails.lowers`), to a
+  quarter of its height: over the clouds from afar, seen from above close by. `GeoFlow`'s lie at the height
+  given, or each at its own between two, as data of a level must. So the camera may be under them, among
+  them or in the water: they are placed where the view meets their height from either side, unless the
+  Earth is in the way, and fade out before the camera is up to them.
+- **How much of the view is new**, by which they start anew sooner, is judged at five points of it. At its
+  middle alone it was none at all for a level view from among them, and after a jump they came in over
+  their life, four seconds.
 - **Not in it:** gusts, and the ground: the terrain's cube is the clouds' and the `Scenery`'s own.
 
 ## The sea
@@ -245,6 +254,7 @@ The layer before the sea: it shows the field, and so whatever is wrong with it.
 
 ## History
 
+- **2026-12-29:** `GeoFlow`'s height made exact, or a range.
 - **2026-12-29:** the trails made general, and `GeoFlow` for data of one's own: the user saw that the
   wind layer was one of any vector field. With it, the kinks near the ground and the sea's stutter gone.
 - **2026-12-29:** the sea's wind under the camera, away from the field. At the field's everywhere, as step 4a

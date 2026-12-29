@@ -102,7 +102,8 @@ function createFlowMaterial(globe: Globe, trails: FlowTrails, flow: FlowField) {
 
 /**
  * @internal
- * Trails along `flow`, coloured by its speed up to `rampMax`; `top` runs at full pace. `onFrame`,
+ * Trails along `flow`, coloured by its speed up to `rampMax`; `top` runs at full pace. They lie at
+ * `height`, or between two, or come down with the camera (`lowers`, `FlowTrails`). `onFrame`,
  * before they are drawn in a frame they show in, sets the flow for it, and says whether there is any.
  */
 export const GeoFlowTrails = ({
@@ -119,6 +120,7 @@ export const GeoFlowTrails = ({
   reverseRamp,
   opacity = 0.9,
   height,
+  lowers = false,
   renderOrder,
   frame,
   visible = true,
@@ -131,13 +133,17 @@ export const GeoFlowTrails = ({
   onFrame?: (renderer: WebGLRenderer) => boolean;
   speed?: number;
   rampMax: number;
-  height: number;
+  height: number | readonly [number, number];
+  lowers?: boolean;
   renderOrder: number;
 }) => {
   useSharedTextures();
   const globe = useLayerGlobe(frame)?.globe ?? null;
   const cameraSite = useCameraSite();
   const gl = useThree(state => state.gl);
+  const [from, to] = typeof height === 'number' ? [height, height] : height;
+  const low = Math.min(from, to);
+  const high = Math.max(from, to);
 
   const trails = useMemo(
     () => new FlowTrails(Math.max(Math.round(count), 1)),
@@ -155,8 +161,14 @@ export const GeoFlowTrails = ({
     trails.top = top;
     trails.speed = speed;
     trails.trail = trail;
-    trails.height = height;
-  }, [trails, top, speed, trail, height]);
+  }, [trails, top, speed, trail]);
+  useLayoutEffect(() => {
+    trails.low = low;
+    trails.high = high;
+    trails.lowers = lowers;
+    // Those at the heights before: at the new ones at once.
+    return () => trails.restart();
+  }, [trails, low, high, lowers]);
   useLayoutEffect(() => {
     if (!material) return;
     const { uTrailWidth, uFlowRamp } = material.uniforms;
@@ -192,7 +204,7 @@ export const GeoFlowTrails = ({
     const { toEarth, visibility } = kept.current;
     const shown =
       globe?.frame && material
-        ? layerShownAt(cameraSite.get(state.camera), globe, visibility, height)
+        ? layerShownAt(cameraSite.get(state.camera), globe, visibility, high)
         : 0;
     if (!globe || !material || shown <= 0 || (onFrame && !onFrame(gl))) {
       group.current.visible = false;

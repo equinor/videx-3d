@@ -142,12 +142,126 @@ describe('FlowTrails', () => {
     expect(born()).toBe(1000);
   });
 
-  it('none are drawn looking past the Earth, nor from under the sea', () => {
+  it('none are drawn looking past the Earth', () => {
     const view = scene([0, 1e6, 0], new Vector3(0, 3e6, 1));
     const trails = new FlowTrails(500);
     trails.update(view);
     expect(drawn(trails, view)).toHaveLength(0);
+  });
+
+  /** A camera `altitude` over the sea looking `pitch` degrees up, and trails between two heights. */
+  const between = (
+    low: number,
+    high: number,
+    altitude: number,
+    pitch: number,
+  ) => {
+    const slope = Math.tan((pitch * Math.PI) / 180);
+    const view = scene(
+      [0, altitude, 0],
+      new Vector3(1000, altitude + 1000 * slope, 0),
+    );
+    const trails = new FlowTrails(3000);
+    trails.low = low;
+    trails.high = high;
+    expect(trails.update(view)).toBe(true);
+    const all = drawn(trails, view).map(({ at, far }) => ({
+      height: view.globe.altitude(at),
+      far,
+    }));
+    return { view, trails, all };
+  };
+
+  it('lie at exactly the height asked for, seen from above and from below, over the sea and under it', () => {
+    for (const [height, altitude, pitch] of [
+      [3000, 20000, -60],
+      [3000, 5000, -60],
+      [3000, 1000, 60],
+      [3000, 1000, 0],
+      [-200, 1000, -60],
+      [-200, -50, -60],
+      [0, -50, 60],
+    ]) {
+      const { all } = between(height, height, altitude, pitch);
+      const label = `${height} m from ${altitude} m, ${pitch}° up`;
+      expect(all.length, label).toBeGreaterThan(1000);
+      const off = Math.max(...all.map(a => Math.abs(a.height - height)));
+      expect(off, label).toBeLessThan(1);
+      // None through the Earth: no farther than where both see the horizon.
+      const horizon = (h: number) => Math.sqrt(2 * 6.4e6 * Math.abs(h));
+      expect(Math.max(...all.map(a => a.far)), label).toBeLessThan(
+        1.05 * (horizon(altitude) + horizon(height)) + 1000,
+      );
+    }
+  });
+
+  it('lie at heights of their own between two, all about a camera among them', () => {
+    const above = between(500, 3000, 20000, -60).all.map(a => a.height);
+    expect(Math.min(...above)).toBeGreaterThan(499);
+    expect(Math.min(...above)).toBeLessThan(550);
+    expect(Math.max(...above)).toBeLessThan(3001);
+    expect(Math.max(...above)).toBeGreaterThan(2950);
+    const mean = above.reduce((s, h) => s + h, 0) / above.length;
+    expect(Math.abs(mean - 1750)).toBeLessThan(60);
+    const among = between(500, 3000, 1500, 0).all.map(a => a.height);
+    expect(among.filter(h => h < 1500).length).toBeGreaterThan(300);
+    expect(among.filter(h => h > 1500).length).toBeGreaterThan(300);
+  });
+
+  it('fill a level view from among them at once too, and sooner as it turns', () => {
+    const { trails, view } = between(500, 3000, 1500, 0);
+    const born = () => {
+      trails.starts.updateRanges.length = 0;
+      trails.update(view);
+      return trails.starts.updateRanges.reduce((n, r) => n + r.count / 4, 0);
+    };
+    born();
+    expect(born()).toBeLessThan(20);
+    view.camera.rotateY(0.02);
+    view.camera.updateMatrixWorld();
+    const turned = born();
+    expect(turned).toBeGreaterThan(30);
+    expect(turned).toBeLessThan(400);
+    view.camera.position.x += 500000;
+    view.camera.position.y = view.camera.position.y - 19000;
+    view.camera.rotateY(2);
+    view.camera.updateMatrixWorld();
+    expect(born()).toBe(3000);
+  });
+
+  it('are gone before the camera is up to them, but not where they come down with it', () => {
+    const { trails, view, all } = between(0, 0, 1000, -90);
+    // Straight down, all as far ahead: gone at a share of that.
+    const near = trails.uniforms.uTrailNear.value * trails.looks.getX(0);
+    expect(near / 1000).toBeCloseTo(0.15, 2);
+    expect(all.length).toBe(3000);
+    trails.lowers = true;
+    trails.update(view);
+    expect(trails.uniforms.uTrailNear.value).toBe(0);
+  });
+
+  it('come down with the camera where asked to: the wind’s, and none from under the sea', () => {
+    const heights = (altitude: number) => {
+      const view = scene([0, altitude, 0], new Vector3(1, 0, 0));
+      const trails = new FlowTrails(500);
+      trails.low = trails.high = 12000;
+      trails.lowers = true;
+      trails.update(view);
+      return drawn(trails, view).map(({ at }) => view.globe.altitude(at));
+    };
+    for (const [altitude, height] of [
+      [100000, 12000],
+      [48000, 12000],
+      [5000, 1250],
+      [60, 15],
+    ])
+      expect(
+        Math.max(...heights(altitude).map(h => Math.abs(h - height))),
+        `from ${altitude} m`,
+      ).toBeLessThan(1);
     const under = scene([0, -500, 0], new Vector3(0, -900, 1));
+    const trails = new FlowTrails(500);
+    trails.lowers = true;
     expect(trails.update(under)).toBe(false);
   });
 
@@ -175,7 +289,7 @@ describe('FlowTrails', () => {
     view.globe.setDisc({ centre: [0, 0], radius: 20000 });
     view.toEarth = earthFrame(view.globe, new Matrix3());
     const trails = new FlowTrails(2000);
-    trails.height = 100;
+    trails.low = trails.high = 100;
     trails.update(view);
     const at = new Vector3();
     const toWorld = view.toEarth.clone().transpose();

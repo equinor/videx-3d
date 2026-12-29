@@ -182,6 +182,13 @@ export const Current = ({ eastward, northward }: CurrentProps) => {
 - **`count`**, **`width`** and **`trail`** set how many trails there are, how wide, and how many seconds of their way they
   show. Fewer and thinner trails are cheaper to draw.
 
+- **`height`** is where they lie, in metres over the sea, or under it when negative. `height={3000}` puts them all at
+  3000 m. `height={[0, 3000]}` spreads them between two heights, each trail at one of its own. The flow is the same at
+  every height, so this gives the layer depth, not more data. You can look at them from above, from below or from among
+  them. The sea does not dim those under it.
+
+`minHeight` and `maxHeight` are something else: the [camera heights](#where-a-layer-lies) the layer shows at.
+
 It draws one grid at a time. For another hour of a forecast, pass a new one; the trails then start over.
 
 ## Wind

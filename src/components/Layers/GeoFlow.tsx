@@ -17,8 +17,13 @@ export type GeoFlowProps = GeoFlowTrailsProps & {
   speed?: number;
   /** the speed at the ramp's high end, in the field's units. Default the greatest in it */
   rampMax?: number;
-  /** metres over the sea they are drawn at; with the camera less than four times as high, a quarter of its height. Default 0 */
-  height?: number;
+  /**
+   * metres over the sea they lie at, under it if negative; or between two, `[min, max]`, each at a height
+   * of its own: the same flow at all of them, as deep a layer as that. They are seen from above, from
+   * below and from among them. For the camera heights it shows at, see `minHeight` and `maxHeight`.
+   * Default 0
+   */
+  height?: number | readonly [min: number, max: number];
   /** the order among see-through objects drawn without an `OITRenderPass`. Default 999, over the sea and under a `SceneryClouds` */
   renderOrder?: number;
 };
@@ -29,8 +34,8 @@ export type GeoFlowProps = GeoFlowTrailsProps & {
  * the east and the north on a grid of longitude and latitude, in any unit (`GeoFlowGrid`), of a region
  * or the whole Earth. There are none where it has no data, and they fade out as they come there.
  *
- * Drawn over the sea and all else see-through, behind what is solid, as a map's layer. For the weather's
- * own wind, see {@link GeoWind}.
+ * Drawn over the sea and all else see-through, behind what is solid, as a map's layer: under the sea the
+ * water does not dim them. For the weather's own wind, see {@link GeoWind}.
  *
  * ⚠️ One camera at a time: the trails lie where the camera drawing looks.
  *
