@@ -264,6 +264,9 @@ export class SeaState {
   private readonly gains: number[];
   private readonly strongest: number[];
   private readonly orders: number[][];
+  // The layers that have not taken the spectrum yet (setInput, gradually), and the next to.
+  private untaken = 0;
+  private nextTaken = 0;
   // Counts the changes to the waves' amplitudes, so their statistics are worked out once a
   // change (heightAtDepth's, per point).
   private revision = 0;
@@ -310,6 +313,7 @@ export class SeaState {
    * drawn, or a clock set rather than run.
    */
   settle(): void {
+    while (this.untaken > 0) this.takeLayer();
     this.revision++;
     this.detailRatio = this.detailTarget;
     this.layers.forEach((_, l) => {
@@ -371,26 +375,41 @@ export class SeaState {
     };
   }
 
-  /** What the sea develops toward from now on: the wind and swells. */
-  setInput(input: SeaSpectrumInput): void {
+  /**
+   * What the sea develops toward from now on: the wind and swells. `gradually`, a layer of its waves
+   * at each {@link update}: some milliseconds in all, spread over as many frames, where the waves
+   * ease toward it anyway.
+   */
+  setInput(input: SeaSpectrumInput, gradually = false): void {
     this.revision++;
-    const spectrum = seaSpectrum(input);
-    this.spectrum = spectrum;
-    this.layers.forEach((layer, l) => {
-      const cand = this.candidates[l];
-      const dk = (2 * Math.PI) / layer.size;
-      const cell = dk * dk;
-      let strongest = 0;
-      for (let i = 0; i < cand.kx.length; i++) {
-        const variance = spectrum.density(cand.kx[i], cand.kz[i]) * cell;
-        // a²/2 = variance, times the wave's own Rayleigh factor.
-        const a = Math.sqrt(2 * variance) * cand.rayleigh[i];
-        cand.target[i] = a;
-        if (a > strongest) strongest = a;
-      }
-      this.strongest[l] = strongest;
-      this.select(l, spectrum);
-    });
+    this.spectrum = seaSpectrum(input);
+    this.untaken = this.layers.length;
+    if (!gradually) while (this.untaken > 0) this.takeLayer();
+  }
+
+  // The next layer's waves develop toward the spectrum from now on.
+  private takeLayer() {
+    const spectrum = this.spectrum!;
+    const l = this.nextTaken;
+    this.nextTaken = (l + 1) % this.layers.length;
+    this.untaken--;
+    const cand = this.candidates[l];
+    const dk = (2 * Math.PI) / this.layers[l].size;
+    const cell = dk * dk;
+    let strongest = 0;
+    for (let i = 0; i < cand.kx.length; i++) {
+      const variance = spectrum.density(cand.kx[i], cand.kz[i]) * cell;
+      // a²/2 = variance, times the wave's own Rayleigh factor.
+      const a = Math.sqrt(2 * variance) * cand.rayleigh[i];
+      cand.target[i] = a;
+      if (a > strongest) strongest = a;
+    }
+    this.strongest[l] = strongest;
+    this.select(l, spectrum);
+    if (this.untaken === 0) this.takeDetail(spectrum);
+  }
+
+  private takeDetail(spectrum: SeaSpectrum) {
     // The detail octave's band, over the slope variance its finest layer draws once eased.
     const detail = this.detail;
     if (!detail) {
@@ -427,10 +446,17 @@ export class SeaState {
     const layer = this.layers[l];
     const cand = this.candidates[l];
     const pool = this.pools[l];
-    const order = Array.from(cand.target.keys())
-      .filter(i => cand.target[i] > 0)
-      .sort((a, b) => cand.target[b] * cand.k[b] - cand.target[a] * cand.k[a])
-      .slice(0, layer.waves);
+    // Those as steep as the last there is room for: the numbers alone sort many times faster than
+    // the waves by them, and only these are.
+    const slopes = cand.target.map((a, i) => a * cand.k[i]);
+    const least = slopes.slice().sort()[
+      Math.max(slopes.length - layer.waves, 0)
+    ];
+    const order: number[] = [];
+    for (let i = 0; i < slopes.length; i++)
+      if (slopes[i] >= least && cand.target[i] > 0) order.push(i);
+    order.sort((a, b) => slopes[b] - slopes[a]);
+    order.length = Math.min(order.length, layer.waves);
     this.orders[l] = order;
     const wanted = new Set(order);
     // The band's height variance kept by the waves wanted, against the spectrum's own: their
@@ -468,6 +494,7 @@ export class SeaState {
   /** Run the sea's clock `dt` seconds on: amplitudes ease toward their targets. */
   update(dt: number): void {
     if (!(dt > 0)) return;
+    if (this.untaken > 0) this.takeLayer();
     this.time += dt;
     this.revision++;
     // The detail octave eases as its band's waves would, over `response` of their periods.

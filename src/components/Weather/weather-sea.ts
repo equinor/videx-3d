@@ -99,9 +99,10 @@ export class WeatherSea {
     if (!input) return;
     this.revision_++;
     for (const sea of this.seas.values()) {
-      sea.state.setInput(input);
       // Not drawn yet: as if the wind had blown so all along.
-      if (settle || sea.time === null) sea.state.settle();
+      const atOnce = settle || sea.time === null;
+      sea.state.setInput(input, !atOnce);
+      if (atOnce) sea.state.settle();
     }
   }
 

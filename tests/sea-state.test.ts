@@ -105,6 +105,45 @@ describe('SeaState', () => {
     );
   });
 
+  it('takes a wind gradually, a layer an update, and develops toward the same sea', () => {
+    const { layers } = WATER_QUALITY.medium;
+    const at = (input: SeaSpectrumInput) => new SeaState(input, { layers });
+    const sea = at(wind(5));
+    const held = at(wind(5));
+    const straight = at(wind(14, SOUTH));
+    sea.setInput(wind(14, SOUTH), true);
+    // Asked for at once; its waves the old wind's until each layer has taken it.
+    expect(sea.stats().targetHeight).toBe(straight.stats().targetHeight);
+    const grown = () => {
+      const old = held.stats().layers;
+      return sea
+        .stats()
+        .layers.filter(
+          (l, i) => Math.abs(l.variance / old[i].variance - 1) > 1e-6,
+        ).length;
+    };
+    const steps = layers.map(() => {
+      sea.update(1 / 60);
+      held.update(1 / 60);
+      return grown();
+    });
+    expect(steps).toEqual(layers.map((_, i) => i + 1));
+    sea.settle();
+    straight.time = sea.time;
+    // The same waves, in other slots: summed in another order.
+    const apart = (other: SeaState) => {
+      const heights = field(straight);
+      return Math.max(...field(other).map((h, i) => Math.abs(h - heights[i])));
+    };
+    expect(apart(sea)).toBeLessThan(1e-9);
+    // Settled before they all have: they do then.
+    const early = at(wind(5));
+    early.setInput(wind(14, SOUTH), true);
+    early.settle();
+    early.time = sea.time;
+    expect(apart(early)).toBeLessThan(1e-9);
+  });
+
   it('turns with the wind over time, not at once', () => {
     const sea = new SeaState(wind(10, EAST));
     expect(Math.abs(meanDirection(sea))).toBeLessThan(0.05);
