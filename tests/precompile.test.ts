@@ -144,6 +144,25 @@ describe('precompile', () => {
     setPipelinePasses(scene, null);
   });
 
+  test('through an OIT pipeline: a blend-only material without its min-depth variant', () => {
+    const { renderer, compiled } = mockRenderer();
+    const scene = new Scene();
+    setPipelinePasses(scene, [new OITRenderPass(scene, camera)]);
+    const dust = attachOitVariants(
+      new ShaderMaterial({
+        transparent: true,
+        uniforms: { opacity: { value: 0.2 } },
+      }),
+      { blendOnly: true },
+    );
+    const root = new Group().add(new Mesh(new BufferGeometry(), dust));
+
+    precompile(renderer, root, camera, scene);
+    expect(compiled.map(c => c.material)).toEqual([
+      dust.getOitVariants().accum,
+    ]);
+    setPipelinePasses(scene, null);
+  });
   test('through an OIT pipeline: a transparent material at full opacity as forced opaque', () => {
     const { renderer, compiled } = mockRenderer();
     const scene = new Scene();

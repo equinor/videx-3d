@@ -53,9 +53,11 @@ const GroundSide = ({
  * anywhere in the scene, inside the Scenery or not. What it holds is compiled while hidden,
  * so it shows without a stall.
  *
- * ⚠️ Only what lies wholly below the ground: a wellbore, which runs down from the surface
- * through the water, belongs to neither side. A stage's own debug views that draw the ground
- * see-through (a wireframe) are not seen.
+ * ⚠️ For what lies wholly below the ground. A wellbore, which runs down from the surface through
+ * the water, belongs to neither side: put it here only where its top may go too, seen from above.
+ * A field's wells seen from afar are worth it: drawn no thinner than a pixel, and the sea holding
+ * no depth to hide them by, they otherwise show from space as a dot, through the Earth as well.
+ * A stage's own debug views that draw the ground see-through (a wireframe) are not seen.
  *
  * @group Components
  */

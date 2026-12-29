@@ -30,6 +30,11 @@ export type OitMaterialProps = {
    */
   syncProperties?: string[];
   /**
+   * Never the nearest see-through layer: for faint things such as dust. See
+   * {@link OitMaterialOptions.blendOnly}. Default false
+   */
+  blendOnly?: boolean;
+  /**
    * - `inject` (default): patch the material's shaders at compile time (stock or
    *   inline materials whose shader does not already include `oit.glsl`).
    * - `attach`: the material's shader already `#include`s `oit.glsl` and calls
@@ -68,6 +73,7 @@ export function OitMaterial({
   side,
   shareUniforms,
   syncProperties,
+  blendOnly,
   mode = 'inject',
 }: OitMaterialProps) {
   const ref = useRef<Object3D>(null!);
@@ -87,9 +93,15 @@ export function OitMaterial({
           side,
           shareUniforms,
           syncProperties,
+          blendOnly,
         });
       } else {
-        makeOitCompatible(m, { side, shareUniforms, syncProperties });
+        makeOitCompatible(m, {
+          side,
+          shareUniforms,
+          syncProperties,
+          blendOnly,
+        });
       }
     }
   });

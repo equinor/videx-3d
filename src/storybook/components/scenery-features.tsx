@@ -8,6 +8,7 @@ import { SceneryCutaway } from '../../components/Scenery/SceneryCutaway';
 import { BackgroundGradient } from '../../components/Scenery/BackgroundGradient';
 import { GeoGraticule } from '../../components/Layers/GeoGraticule';
 import { GeoRelief } from '../../components/Layers/GeoRelief';
+import { SceneryBelowGround } from '../../components/Scenery/SceneryGroundSides';
 import { ScenerySea } from '../../components/Scenery/ScenerySea';
 import { ScenerySubsurface } from '../../components/Scenery/ScenerySubsurface';
 import type {
@@ -174,17 +175,21 @@ const wellColors = scaleOrdinal([
  * The demo field for a scenery story, in its own `UtmArea`: every wellbore, a trajectory
  * `wellSize` times as thick as a plain one (0.1 m), coloured by well; and with `reservoir`,
  * the top of its reservoir (the Hugin Fm.), some 3 km down, coloured by depth along
- * `reservoirRamp`. Inside the story's `World` (its frame the field's, `demoFrame`), beside the
- * `Scenery`.
+ * `reservoirRamp`, see-through with a `reservoirOpacity` under 1. Inside the story's `World` (its
+ * frame the field's, `demoFrame`), beside the `Scenery`. Left out while the closed seabed hides it
+ * (`SceneryBelowGround`), the wells' tops with it: never thinner than a pixel, the wells showed
+ * from space as a dot, through the Earth too.
  */
 export const SceneryDemoField = ({
   wellSize = 50,
   reservoir = false,
   reservoirRamp = 3,
+  reservoirOpacity = 1,
 }: {
   wellSize?: number;
   reservoir?: boolean;
   reservoirRamp?: ColorRampRef;
+  reservoirOpacity?: number;
 }) => {
   const wellbores = useWellboreHeaders();
   const surfaces = useSurfaceMeta();
@@ -193,36 +198,42 @@ export const SceneryDemoField = ({
     ? surfaces.find(d => d.id === DEMO_RESERVOIR_TOP)
     : undefined;
   return (
-    <UtmArea crsInstance={demoCrs} origin={demoCrs.originUtm}>
-      {surface && (
-        <UtmPosition
-          easting={surface.header.xori}
-          northing={surface.header.yori}
-        >
-          <Surface
-            meta={surface}
-            useColorRamp
-            colorRamp={reservoirRamp}
-            rampMin={surface.displayMin}
-            rampMax={surface.displayMax}
-            contours={{ interval: 25, major: 0 }}
-          />
-        </UtmPosition>
-      )}
-      <Wells
-        wellbores={wellbores}
-        included={included}
-        renderWellbore={(wellbore, fromMsl) => (
-          <UtmPosition easting={wellbore.easting} northing={wellbore.northing}>
-            <Wellbore id={wellbore.id} fromMsl={fromMsl}>
-              <Trajectory
-                radius={0.1 * wellSize}
-                color={wellColors(wellbore.well)}
-              />
-            </Wellbore>
+    <SceneryBelowGround>
+      <UtmArea crsInstance={demoCrs} origin={demoCrs.originUtm}>
+        {surface && (
+          <UtmPosition
+            easting={surface.header.xori}
+            northing={surface.header.yori}
+          >
+            <Surface
+              meta={surface}
+              useColorRamp
+              colorRamp={reservoirRamp}
+              opacity={reservoirOpacity}
+              rampMin={surface.displayMin}
+              rampMax={surface.displayMax}
+              contours={{ interval: 25, major: 0 }}
+            />
           </UtmPosition>
         )}
-      />
-    </UtmArea>
+        <Wells
+          wellbores={wellbores}
+          included={included}
+          renderWellbore={(wellbore, fromMsl) => (
+            <UtmPosition
+              easting={wellbore.easting}
+              northing={wellbore.northing}
+            >
+              <Wellbore id={wellbore.id} fromMsl={fromMsl}>
+                <Trajectory
+                  radius={0.1 * wellSize}
+                  color={wellColors(wellbore.well)}
+                />
+              </Wellbore>
+            </UtmPosition>
+          )}
+        />
+      </UtmArea>
+    </SceneryBelowGround>
   );
 };

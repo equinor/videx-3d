@@ -70,7 +70,6 @@ import { GeoTubes } from '../../Layers/GeoTubes';
 import { World } from '../../World/World';
 import { RELIEF_TILES_MAIN } from '../../World/world-tiles';
 import { Scenery } from '../Scenery';
-import { SceneryBelowGround } from '../SceneryGroundSides';
 import { SceneryStage } from '../SceneryStage';
 import { RELIEF_STORE_SLOTS } from '../scenery-relief-store';
 import type { SceneryReliefTileDebug } from '../scenery-relief-tiles';
@@ -434,12 +433,7 @@ const ReliefTilesDebug = (storyArgs: ReliefTilesArgs) => {
           onStats={args.tileStats ? onStats : undefined}
         />
       </SceneryGenerators>
-      {/* Under the seabed: left out while the closed seabed hides it, the wells' tops too. */}
-      {args.field && (
-        <SceneryBelowGround>
-          <SceneryDemoField reservoir reservoirRamp="rainbow" />
-        </SceneryBelowGround>
-      )}
+      {args.field && <SceneryDemoField reservoir reservoirRamp="rainbow" />}
       {args.minimap && (
         <SceneryArgsMinimap
           frame={demoFrame}

@@ -78,6 +78,8 @@ export interface OitCapableMaterial {
   getOitVariants(): OitVariants;
   /** Returns the OIT uniforms object the pass updates each frame. */
   getOitUniforms(): OitUniforms;
+  /** Never the nearest see-through layer: {@link OitMaterialOptions.blendOnly}. */
+  readonly oitBlendOnly?: boolean;
 }
 
 /** Options for making a material OIT-compatible. */
@@ -123,6 +125,16 @@ export type OitMaterialOptions = {
    * ```
    */
   syncProperties?: string[];
+  /**
+   * For what is faint and in the way of everything: dust, haze, particles. The nearest
+   * see-through layer of a pixel is drawn exactly, and those behind it blended together. A
+   * faint speck in front of a surface would take that place from it, and the surface would
+   * change look around each one. Blend-only, it never does: in front of the nearest surface it
+   * is blended with it, by how solid each is, and behind it with the rest. It is left out of
+   * the nearest layer's own pass too, so it is drawn once a frame instead of twice, and hides
+   * no annotations. Default false
+   */
+  blendOnly?: boolean;
 };
 
 /**
@@ -152,6 +164,18 @@ export function isOitCapable(
     typeof (material as Partial<OitCapableMaterial>).getOitUniforms ===
       'function'
   );
+}
+
+/**
+ * Whether what is drawn with `material` is never a pixel's nearest see-through layer
+ * ({@link OitMaterialOptions.blendOnly}): with several materials, where all that are OIT-capable
+ * are so.
+ */
+export function isOitBlendOnly(material: Material | Material[]): boolean {
+  const own = (m: Material) =>
+    (m as Partial<OitCapableMaterial>).oitBlendOnly === true;
+  if (!Array.isArray(material)) return own(material);
+  return material.some(own) && material.every(m => !isOitCapable(m) || own(m));
 }
 
 function isShaderMaterial(material: Material): material is ShaderMaterial {
@@ -405,6 +429,8 @@ function installOitVariants<T extends Material>(
       : [];
 
   capable.getOitUniforms = () => uniforms;
+  if (options?.blendOnly)
+    (capable as { oitBlendOnly?: boolean }).oitBlendOnly = true;
 
   capable.getOitVariants = () => {
     if (!variants) {

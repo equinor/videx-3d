@@ -34,6 +34,7 @@ The rest:
   [a reference with what was measured](./oit-reference.md)
 - [Depth buffers](./depth-buffers.md): code that works with depth by hand
 - [Procedural normals](./procedural-normal.md): the shader library behind fine surface detail
+- [Particles](./particles.md): dust in the subsurface, and the field behind it
 
 ## Design logs
 

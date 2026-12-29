@@ -10,7 +10,12 @@ import {
 import { LAYERS } from '../layers/layers';
 import { renderAside } from '../sdk/utils/render-aside';
 import { setOitDepthOccluders } from './oit-depth-occluders';
-import { isOitCapable, OitCapableMaterial, OitPass } from './oit-material';
+import {
+  isOitBlendOnly,
+  isOitCapable,
+  OitCapableMaterial,
+  OitPass,
+} from './oit-material';
 import type { Pass } from './Pass';
 import { OITRenderPass } from './passes/OITRenderPass';
 
@@ -428,7 +433,10 @@ function start(renderer: WebGLRenderer, job: Job): Set<Material> {
       );
       for (const m of forced) m.transparent = false;
       if (route === 'variants') {
+        const blendOnly = isOitBlendOnly(original);
         for (const pass of passes) {
+          if (blendOnly && (pass === 'depthMin' || pass === 'occlusion'))
+            continue;
           object.material = Array.isArray(original)
             ? original.map(m => variantOf(m, pass, occluders))
             : variantOf(original, pass, occluders);

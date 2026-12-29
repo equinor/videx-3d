@@ -35,6 +35,7 @@ import { hideIdleBranches } from '../idle-branches';
 import { setOitDepthOccluders } from '../oit-depth-occluders';
 import {
   DEFAULT_OIT_FRONT_TOLERANCE,
+  isOitBlendOnly,
   isOitCapable,
   OitCapableMaterial,
   OitPass,
@@ -218,6 +219,8 @@ type RenderableEntry = {
   opaqueSwap: Material | Material[];
   /** Material(s) per OIT pass (opaque groups replaced with no-op). */
   passSwaps: Record<OitPass, Material | Material[]>;
+  /** Never the nearest layer (`OitMaterialOptions.blendOnly`): left out of the depth passes. */
+  blendOnly: boolean;
 };
 
 /**
@@ -605,6 +608,7 @@ export class OITRenderPass extends Pass {
     const overlay: Renderable[] = [];
     const oitOpaque: RenderableEntry[] = [];
     const invisibleOit: Renderable[] = [];
+    const blendOnly: Renderable[] = [];
     const lights: Object3D[] = [];
     const hiddenOit: Renderable[] = [];
     const idle: Object3D[] = [];
@@ -616,6 +620,7 @@ export class OITRenderPass extends Pass {
       overlay,
       oitOpaque,
       invisibleOit,
+      blendOnly,
       lights,
       hiddenOit,
       idle,
@@ -627,6 +632,7 @@ export class OITRenderPass extends Pass {
         overlay,
         oitOpaque,
         invisibleOit,
+        blendOnly,
         lights,
         hiddenOit,
         idle,
@@ -840,6 +846,7 @@ export class OITRenderPass extends Pass {
         original: material,
         opaqueSwap,
         passSwaps,
+        blendOnly: isOitBlendOnly(material),
       };
     } else {
       const oit = isOitCapable(material);
@@ -859,6 +866,7 @@ export class OITRenderPass extends Pass {
         original: material,
         opaqueSwap: oit ? NOOP_MATERIAL : material,
         passSwaps,
+        blendOnly: isOitBlendOnly(material),
       };
     }
 
@@ -1456,14 +1464,22 @@ export class OITRenderPass extends Pass {
       // Only needed for the exact front-layer partition; skipped when the front
       // peel is disabled (every fragment resolves through the WBOIT tail and
       // oitMinDepthTexture is never sampled).
+      // Blend-only objects are left out: nearer than the nearest layer, they then blend
+      // into it (oit.glsl takes all up to that depth for the front), not in its place.
+      const blendOnly = lists.blendOnly;
+      for (const e of oitList) if (e.blendOnly) blendOnly.push(e.object);
       if (!this.skipFront) {
-        this.applyPassSwap(oitList, 'depthMin');
         renderer.setRenderTarget(this.minDepthTarget);
         renderer.setClearColor(WHITE, 1); // 1.0 == far
         renderer.clear(true, false, false);
-        timer?.begin('minDepth');
-        renderer.render(scene, camera);
-        timer?.end();
+        if (blendOnly.length < oitList.length) {
+          this.applyPassSwap(oitList, 'depthMin');
+          this.setVisible(blendOnly, false);
+          timer?.begin('minDepth');
+          renderer.render(scene, camera);
+          timer?.end();
+          this.setVisible(blendOnly, true);
+        }
       }
 
       // ---- step 3: weighted-blended OIT tail ------------------------------
@@ -1518,8 +1534,10 @@ export class OITRenderPass extends Pass {
           this.writeOccluderDepth(renderer, dst, camera, slices);
         } else {
           this.applyPassSwap(oitList, 'occlusion');
+          this.setVisible(blendOnly, false);
           renderer.setRenderTarget(dst);
           renderer.render(scene, camera);
+          this.setVisible(blendOnly, true);
         }
         timer?.end();
       }

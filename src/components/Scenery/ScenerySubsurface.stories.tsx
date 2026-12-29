@@ -97,7 +97,7 @@ const meta = {
     scale: 1000,
     // Out to the lid's far side, across the Earth.
     far: 50000000,
-    // Over the field from some 6 km, looking down past its wellbores.
+    // Over the field from some 6 km, looking down at the seabed that hides it.
     cameraPosition: [-10000, 6000, 9000],
     cameraTarget: [0, -2500, 0],
     ownLighting: () => true,

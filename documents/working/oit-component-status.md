@@ -23,6 +23,7 @@ _Verified against source on 2026-06-17._
 | `WellboreFormationColumn` | inline `ShaderMaterial` | `makeOitCompatible` | `vViewPosition` auto-injected |
 | `Perimeter` | `ShaderMaterial` | `makeOitCompatible` | `DoubleSide` |
 | `Grid` / `BoxGrid` | inline `<shaderMaterial>` | `<OitMaterial>` | only when actually transparent (`opacity<1`) |
+| `Particles` / `SubsurfaceParticles` | `dust-material` (`ShaderMaterial`) | `attachOitVariants` | `blendOnly`: never the front layer, left out of the min-depth pass ([particles.md](./particles.md#see-through-objects)) |
 
 ## ✅ Integrated via special OIT layers (OIT-aware, not peeled/averaged)
 

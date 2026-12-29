@@ -13,6 +13,7 @@ export * from './components/Html';
 export * from './components/Labels';
 export * from './components/Layers';
 export * from './components/ObservableGroup/ObservableGroup';
+export * from './components/Particles';
 export * from './components/Water';
 export * from './components/Pipeline';
 export * from './components/Progress';

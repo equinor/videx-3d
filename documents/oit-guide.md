@@ -44,7 +44,7 @@ If all you have is opaque, use `RenderPass` in place of `OITRenderPass`.
 
 | | |
 | --- | --- |
-| Drawn in the right order | `Surface`, `Zone`, `Water`, the sea of a `Scenery`, `Trajectory`, `BasicTrajectory`, `Casings`, `CompletionTools`, `WellboreFormationColumn`, `WellboreSeismicSection`, `Perimeter`, `Grid`, `BoxGrid` |
+| Drawn in the right order | `Surface`, `Zone`, `Water`, the sea of a `Scenery`, `Trajectory`, `BasicTrajectory`, `Casings`, `CompletionTools`, `WellboreFormationColumn`, `WellboreSeismicSection`, `Perimeter`, `Grid`, `BoxGrid`, `Particles`, `SubsurfaceParticles` |
 | Glow, drawn before the see-through objects | `Perforations`, `Highlighter` |
 | Drawn on top | `CameraTargetMarker`, and [geographic layers](./layers.md#in-a-sea) with `water="clear"` |
 | Not prepared | `PositionMarkers`, `WellboreRibbon` |
@@ -97,6 +97,18 @@ It works for the materials of three.js and for your own `ShaderMaterial`. For a 
   `['color', 'metalness']`. Textures cannot be listed.
 - **`ShaderMaterial`**: everything you change through its uniforms shows. Name the uniform for its opacity `opacity`, or
   keep `material.opacity` equal to it, since that is how the pass knows the material is see-through.
+
+### Dust, haze and other faint things
+
+The nearest see-through object in each pixel is drawn exactly, and those behind it are blended together. A faint speck
+in front of a surface would take that place, and the surface would change look around it. Give such a material
+`blendOnly`:
+
+```ts
+makeOitCompatible(material, { blendOnly: true });
+```
+
+It never counts as the nearest then, and is cheaper to draw. `Particles` and `SubsurfaceParticles` do this themselves.
 
 ### Deciding how an object is drawn
 

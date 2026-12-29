@@ -139,6 +139,8 @@ export {
 } from './managers/camera-bindings';
 export * from './managers/WellboreManager';
 
+export * from './particles/particle-field';
+
 export * from './projection/crs';
 export * from './projection/geo-frame';
 export * from './projection/globe';
@@ -235,6 +237,7 @@ export {
 } from './weather/water-optics';
 
 export * from './materials/apply-globe';
+export * from './materials/apply-particles';
 export {
   applyWaterTint,
   sceneWaterBody,
