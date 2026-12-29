@@ -245,6 +245,9 @@ export const GeoSymbols = <P,>({
     time: 0,
     symbols: null as unknown,
     view: '',
+    // The mesh they were last placed in: `Symbols` makes another, with none of them placed, for a
+    // new material or geometry.
+    mesh: null as InstancedMesh | null,
   });
   const group = useRef<Group>(null);
   const visibility = useRef<LayerVisibility>({});
@@ -298,8 +301,14 @@ export const GeoSymbols = <P,>({
       ? `${camera.position.x},${camera.position.y},${camera.position.z}|${size.height}|${minPixels}`
       : '';
     const viewKey = `${seen}|${exaggeration}|${lifted}|${globe.version}`;
-    if (!changed && viewKey === state.current.view) return;
+    if (
+      !changed &&
+      viewKey === state.current.view &&
+      mesh === state.current.mesh
+    )
+      return;
     state.current.view = viewKey;
+    state.current.mesh = mesh;
     const perUnit = pixelsPerUnit(camera, size.height);
     for (let i = 0; i < at.length; i++) {
       const standsOn = lifted ? Math.max(ground[i], 0) : ground[i];
