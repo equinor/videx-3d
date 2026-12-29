@@ -6,16 +6,12 @@ import type { WeatherWindAt } from '../../sdk/weather/weather';
 import { useWorld } from '../World/world-context';
 import { useWeatherWindField } from './weather-context';
 
-// Within this of the scene's origin, metres, a sea has the wind there, however the camera moves
-// about it: a simulated wind has no more detail than that.
-const AT_ORIGIN = 100e3;
 // The camera this high over the sea, metres, sees its roughness but no waves.
 const HIGH = 20e3;
 
 const never = () => () => {};
 const none = () => null;
 const eye = new Vector3();
-const origin = new Vector3();
 const place = { latitude: 0, longitude: 0 };
 
 /** Where {@link seaSeen} finds the sea seen. */
@@ -23,33 +19,23 @@ export const seaPlace: Readonly<typeof place> = place;
 
 /**
  * @internal
- * Where the sea `camera` sees lies, into {@link seaPlace}: under it, or the scene's origin close
- * by. Whether it sees it from too high up for waves; null where nothing says where on the Earth that is.
+ * Where the sea under `camera` lies, into {@link seaPlace}. Whether it sees it from too high up for
+ * waves; null where nothing says where on the Earth that is.
  */
 export function seaSeen(
   globe: Globe | undefined,
   camera: Camera,
 ): boolean | null {
-  const { location } = globe ?? {};
-  if (!globe || !location) return null;
+  if (!globe?.location) return null;
   eye.setFromMatrixPosition(camera.matrixWorld);
-  const altitude = globe.altitude(eye);
-  globe.upAt(eye, eye);
-  globe.upAt(globe.discCentre, origin);
-  if (eye.angleTo(origin) * globe.radius > AT_ORIGIN)
-    globe.geographic(origin.setFromMatrixPosition(camera.matrixWorld), place);
-  else {
-    place.latitude = location.latitude;
-    place.longitude = location.longitude;
-  }
-  return altitude > HIGH;
+  globe.geographic(eye, place);
+  return globe.altitude(eye) > HIGH;
 }
 
 /**
  * @internal
  * The wind of the enclosing `Weather`'s field where the scene's sea is seen, for that sea to be raised by
- * (`WeatherWindField.here`): under the camera, or at the origin of the enclosing `World` within 100 km
- * of it. Another as the camera travels and the weather systems pass. Null under a static one, with
+ * (`WeatherWindField.here`): under the camera. Another as the camera travels and the weather systems pass. Null under a static one, with
  * no `World`, or without a `Weather`. Renders its component only as it has changed enough to show, at
  * most once a second.
  */

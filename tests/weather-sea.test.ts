@@ -195,24 +195,23 @@ describe('WeatherSea under a wind field', () => {
     );
   });
 
-  it('is seen at the scene’s origin near it, and under the camera far off', () => {
+  it('is seen under the camera, near the scene’s origin and far off', () => {
     const globe = new Globe();
     globe.setFrame(geoFrameAt(2, 58));
     const camera = new PerspectiveCamera();
-    const at = (latitude: number, longitude: number, height: number) => {
+    for (const [latitude, longitude, height, high] of [
+      [58, 2, 300, false],
+      [58.2, 2.1, 300, false],
+      [58, 2, 5e6, true],
+      [21, -55.5, 2, false],
+      [21, -55.5, 30000, true],
+    ] as const) {
       globe.geodetic(latitude, longitude, height, camera.position);
       camera.updateMatrixWorld();
-      return seaSeen(globe, camera);
-    };
-    expect(at(58.5, 2.5, 300)).toBe(false);
-    expect(seaPlace.latitude).toBeCloseTo(58, 6);
-    expect(seaPlace.longitude).toBeCloseTo(2, 6);
-    expect(at(58, 2, 5e6)).toBe(true);
-    expect(seaPlace.latitude).toBeCloseTo(58, 6);
-    expect(at(21, -55.5, 2)).toBe(false);
-    expect(seaPlace.latitude).toBeCloseTo(21, 4);
-    expect(seaPlace.longitude).toBeCloseTo(-55.5, 4);
-    expect(at(21, -55.5, 30000)).toBe(true);
+      expect(seaSeen(globe, camera)).toBe(high);
+      expect(seaPlace.latitude).toBeCloseTo(latitude, 4);
+      expect(seaPlace.longitude).toBeCloseTo(longitude, 4);
+    }
     expect(seaSeen(undefined, camera)).toBeNull();
     expect(seaSeen(new Globe(), camera)).toBeNull();
   });

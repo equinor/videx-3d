@@ -733,6 +733,20 @@ CPU, by where the march reads its patterns: the march's own work is the same.
   patterns moves back by its wind × time, turned about the Earth's centre so it drifts along the
   surface (`uCloudWinds`, `uCloudTurns`, `updateCamera`); the lumps drift with it. No wind, no
   drift.
+- **Carried by a changing wind** (`CloudDrift`, `CloudsRenderer.follow`; 2026-12-30): a global weather's,
+  under `WeatherState.windField` `'simulated'`. A formula of wind × time would send every cloud
+  elsewhere at once as the wind turns, so how far each level has been carried, how far it has formed and
+  faded, and how far its shadows have gone are added up each frame. The wind is the one under the camera
+  (`WeatherWindField.here`, as the sea's), with height as above but never more over the sea's than in a wind
+  of 10 m/s (`cloudWindAloft`): at three times a storm's 24 m/s the cirrus would go at 73.
+  - **One wind for all in view:** each level is one pattern carried whole. Carried by the wind at each
+    place it would be drawn out without end; two of it, each carried for a while and faded over the other,
+    would circle a cyclone, for a second read of the pattern at each step of the march. Not built.
+  - **Drawn out along the wind they began with:** turned with the wind, the pattern would swim far from the
+    camera.
+  - **Checked** from pictures seconds apart, straight down: over the field from 316° under a sea wind from
+    301° (15° with height), 255° under `weather.wind`'s 240°, as before; in the cyclone at 23° N, 55° W from
+    85° under 55°, where they had come from 223°.
 - **They form and fade** (`lifetime`: cumulus 20 min, altocumulus 40, stratocumulus and cirrus
   an hour, nimbostratus an hour and a half, the sheets two): the cover is read on through its
   noise along up, a cloud's size (1.5 km, `LIFE_SIZE`) a lifetime, so clouds grow out of clear

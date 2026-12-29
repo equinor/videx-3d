@@ -5,8 +5,8 @@ the clouds. What is wanted, what there is, and the order it is built in.
 
 > **Status (2026-12-29):** step 4, its first half: `WeatherState.windField` chooses between the static wind and
 > the weather systems', `useWeatherWindField` answers for a place, a second wind map holds the
-> wind at the surface in m/s, `<GeoWind>` draws it as trails, and the seas are raised by it where the
-> scene lies. Left: the sea far off, rougher where it blows harder. The maps are not public.
+> wind at the surface in m/s, `<GeoWind>` draws it as trails, and the seas are raised by it, and a
+> global weather's clouds carried by it, where the camera is. Left: the sea far off, rougher where it blows harder. The maps are not public.
 
 - [What is wanted](#what-is-wanted)
 - [What there is](#what-there-is)
@@ -110,9 +110,11 @@ CPU's leaves out the ground, so over land it is the wind there would be over ope
 
 ## Who reads it
 
-- **The clouds:** as before, on the clouds' version.
+- **The clouds:** where the weather puts them, from the clouds' version of the map, as before. Which way they
+  drift there, a global weather's: by the surface wind under the camera, as the sea
+  ([clouds.md](./clouds.md), "Motion"). A local weather's by `weather.wind`.
 - **`GeoWind`:** the whole map, on the GPU ([The layer](#the-layer)).
-- **The sea:** the wind where the scene lies, on the CPU ([The sea](#the-sea)): by the same formula there
+- **The sea:** the wind under the camera, on the CPU ([The sea](#the-sea)): by the same formula there
   (over the sea no ground steers it), rather than read back from the GPU.
 - **Data** can be drawn now, by `GeoFlow`, but the weather does not have it: for the sea and `GeoWind` it would
   be a third `windField`, that answers for a place and a time on the CPU.
@@ -186,9 +188,10 @@ from the one value. Static, they take `weather.wind` as before; a sea's own wind
 
 - **One wind for the whole sea.** It has one set of waves, which cannot run different ways in different
   places. Waves show for some kilometres about the camera, where the wind is one.
-- **Where it is seen** (`seaSeen`, `useWeatherSeaWind`): under the camera, or at the origin of the `World`
-  the sea is in within 100 km of it, so that a field's sea does not hang on where one stands in it.
-  Without a `World`, `weather.wind`.
+- **Where it is seen** (`seaSeen`, `useWeatherSeaWind`): under the camera, everywhere. For a day it was the
+  field's within 100 km of it, so a field's sea would not hang on where one stands: not needed (the simulated
+  wind is some 0.7 m/s off over that way, 4.6 at most), and wrong for data that has more detail. Without
+  a `World`, `weather.wind`.
 - **Eased toward or at once.** As the camera travels low over the sea the waves ease toward the wind there,
   as they do as the weather passes. They are set to it (`WeatherWindField.settled`) where the clock
   jumped, where the view cut to another place (half a degree or more in a frame), and as the camera comes down
@@ -247,13 +250,16 @@ gusts are. A read of a cube map more for each pixel of the sea, whose shader is 
 | 1 | The wind map out of the clouds | the clouds' maps the same to the byte |
 | 2 | The choice in the `Weather`, and a map of surface wind in m/s | speeds near the real ones: mean, storms, trades |
 | 3 | The wind layer: particles with short trails, coloured by speed | going with the clouds seen from space |
-| 4a | The sea: raised by the wind where the scene lies | its wind the field's there, static as it was |
+| 4a | The sea: raised by the wind where it is seen | its wind the field's there, static as it was |
 | 4b | Its roughness far off, by the map | worth what it costs |
 
 The layer before the sea: it shows the field, and so whatever is wrong with it.
 
 ## History
 
+- **2026-12-30:** a global weather's clouds carried by the simulated wind: the user saw them go against the
+  waves in a cyclone. They had drifted by `weather.wind`. And the sea's wind under the camera near the
+  field too.
 - **2026-12-29:** `GeoFlow`'s height made exact, or a range.
 - **2026-12-29:** the trails made general, and `GeoFlow` for data of one's own: the user saw that the
   wind layer was one of any vector field. With it, the kinks near the ground and the sea's stutter gone.

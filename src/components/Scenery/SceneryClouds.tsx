@@ -24,7 +24,13 @@ import {
   type CloudType,
 } from '../../sdk/weather/weather';
 import { WeatherClock } from '../../sdk/weather/weather-clock';
-import { useWeather, useWeatherClock } from '../Weather/weather-context';
+import { seaPlace, seaSeen } from '../Weather/useWeatherSeaWind';
+import {
+  useWeather,
+  useWeatherClock,
+  useWeatherWindField,
+} from '../Weather/weather-context';
+import { useWorld } from '../World/world-context';
 import {
   CLOUDS_LOOKS,
   cloudsChainLayer,
@@ -394,11 +400,19 @@ export const SceneryClouds = ({
   // drift and change on the Weather's clock, without one on their own.
   const weatherClock = useWeatherClock();
   const [ownClock] = useState(() => new WeatherClock());
+  const windField = useWeatherWindField();
+  const world = useWorld();
   useFrame((state, delta) => {
     if (!volume || !registry) return;
     const clock = weatherClock ?? ownClock;
     volume.time = clock.time;
     volume.rate = clock.paused ? 0 : clock.timeScale;
+    // A global weather's carried by its systems' wind, where it has one: as the sea under them.
+    if (windField) {
+      const high = seaSeen(world?.globe, state.camera);
+      windField.follow(high === null ? null : seaPlace, high ?? false);
+    }
+    volume.follow(windField?.here ?? null, state.camera);
     volume.composite.renderOrder = registry.view.renderOrder + AFTER_SURFACE;
     // With no sky, nothing: not drawn, baked or lit by.
     const drawn = ready && enabled && volume.cloudy && registry.view.sky;

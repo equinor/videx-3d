@@ -128,11 +128,13 @@ const passing: WeatherState = {
 };
 ```
 
-- **The sea**, inside a `<World>`, takes the wind where you see it: at the origin of the `<World>` within
-  100 km of it, and below the camera further away. The waves grow and die down as the weather passes, and
-  jump with the clock when you set its `time`.
-- **`wind`** is not needed. If you give one, only its `gusts` are used, or all of it for a sea outside a
-  `<World>`.
+- **The sea** takes the wind below the camera, inside a `<World>`. The waves grow and die down as the
+  weather passes and as you travel, and jump with the clock when you set its `time`.
+- **The clouds** of a global weather drift with that wind too, turned and stronger higher up. All those in
+  view drift one way, so they do not circle a cyclone seen from afar. The clouds of a `local` weather
+  still drift with `wind`.
+- **`wind`** is not needed. If you give one, its `gusts` are used for the sea, it sets how ragged the clouds
+  are, and all of it is used outside a `<World>`.
 - **A sea with a wind of its own** (`windSpeed`, `windDirection`) keeps it, as always.
 
 The weather systems are made up from the `seed`, and are not a forecast. In your own components,

@@ -57,7 +57,13 @@ import {
   type CloudLevel,
   type CloudType,
   type WeatherWind,
+  type WeatherWindAt,
 } from '../../sdk/weather/weather';
+import {
+  CloudDrift,
+  type CloudDriftLevel,
+  cloudWindAloft,
+} from './scenery-cloud-drift';
 import {
   acquireCloudNoiseVolumes,
   CloudNoiseVolumes,
@@ -403,6 +409,9 @@ const VOLUME_LUMP_TILES = 100 / 6;
 // this much in a lifetime, so a cloud this size comes and goes in it, a broader one lasts as
 // much longer as it is broader.
 const LIFE_SIZE = 1500;
+// How fast a level's cover is read on through its noise as its clouds form and fade, m/s.
+const lifePace = (scale: number, look: CloudsLook) =>
+  (LIFE_SIZE * scale * look.scale) / Math.max(look.lifetime, 1);
 // A local weather's cover maps reach this far past its radius: its clouds keep within it.
 const COVER_MARGIN = 1.02;
 // A global weather's map about the camera reaches as far as clouds this high show (m).
@@ -664,6 +673,8 @@ const lightMapWay = new Vector3();
 const readAt = new Vector3();
 const lumpAt = new Vector3();
 const drift = new Matrix4();
+const driftUp = new Vector3();
+const fromEarth = new Matrix3();
 const carried = new Matrix3();
 const stretched = new Matrix3();
 const volumeTurn = new Matrix3().fromArray(VOLUME_TURN);
@@ -772,6 +783,16 @@ export class CloudsRenderer implements ScenerySkyOverlay {
     { length: CLOUDS_LEVELS },
     () => new Vector2(),
   );
+  // The clouds of a global weather carried by its systems' wind (follow), while they are.
+  private readonly drift = new CloudDrift(CLOUDS_LEVELS);
+  private following = false;
+  private readonly driftLevels: CloudDriftLevel[] = [];
+  // What the winds in driftLevels were worked out from.
+  private readonly driftFor = {
+    wind: null as Readonly<WeatherWindAt> | null,
+    south: false,
+    settings: -1,
+  };
   private readonly coverTable = createCoverTable();
   private coverTableKey = '';
   private settings: CloudsSettings | null = null;
@@ -952,6 +973,7 @@ export class CloudsRenderer implements ScenerySkyOverlay {
     centre: new Vector3(),
     reach: 0,
     time: 0,
+    swept: new Vector3(),
   };
   // The shadows handed out (shadow), one object for good: the scenery's uniforms hold its
   // vectors.
@@ -1481,6 +1503,57 @@ void main() {
     this.frameM.set(cosChi * cosL, cosChi * sinL, sinChi).applyMatrix3(toWorld);
   }
 
+  /**
+   * Carry a global weather's clouds with `wind`, the one over the sea where `camera` is, from where they
+   * are, up to {@link time}: each frame, once it is set. Null, or a local weather: by their settings'
+   * wind, the same since the clock's 0.
+   */
+  follow(wind: Readonly<WeatherWindAt> | null, camera: Camera): void {
+    const { settings, driftFor } = this;
+    const following = !!wind && !!settings?.global;
+    if (following !== this.following) {
+      // Another weather: what was drawn of the clouds is due again.
+      this.following = following;
+      this.drift.reset();
+      this.version++;
+    }
+    if (!following) return;
+    const { globe } = this.scenery;
+    this.updateFrame(globe);
+    const up = driftUp;
+    if (globe.enabled)
+      up.setFromMatrixPosition(camera.matrixWorld)
+        .sub(globe.centre)
+        .normalize();
+    else up.copy(this.frameM);
+    up.applyMatrix3(this.earth);
+    const south = up.z < 0;
+    if (
+      driftFor.wind !== wind ||
+      driftFor.south !== south ||
+      driftFor.settings !== this.settingsSerial
+    ) {
+      driftFor.wind = wind;
+      driftFor.south = south;
+      driftFor.settings = this.settingsSerial;
+      this.driftLevels.length = 0;
+      for (const { layer, look } of settings.levels.slice(0, CLOUDS_LEVELS))
+        this.driftLevels.push({
+          wind:
+            layer.wind ??
+            cloudWindAloft(wind, cloudLevelOf(layer.type), south ? -1 : 1),
+          pace: lifePace(settings.scale, look),
+          rise: look.rise,
+        });
+    }
+    this.drift.step(
+      this.time,
+      up,
+      globe.enabled ? globe.radius : null,
+      this.driftLevels,
+    );
+  }
+
   // Where `camera` lies on the field's frame (64-bit, then the shader's single precision), each
   // level's map on the field (turned with its wind, stretched along it) and how far its wind has
   // carried it at `time`; and the angle a pixel of the image `height` texels high spans.
@@ -1539,9 +1612,11 @@ void main() {
     middleUp.set(0, 0, 1).applyMatrix3(toWorld);
     const places = u.uCloudPlaces.value as Vector3[];
     settings.levels.slice(0, CLOUDS_LEVELS).forEach(({ layer, look }, k) => {
+      // Followed (`follow`): as they have been carried.
+      const followed = this.following ? this.drift.levels[k] : null;
       const wind = cloudLayerWind(layer, settings.wind, latitude);
       const toward = (((wind?.from ?? 0) + 180) * Math.PI) / 180;
-      const speed = wind?.speed ?? 0;
+      const speed = followed?.speed ?? wind?.speed ?? 0;
       const ae = Math.sin(toward);
       const an = Math.cos(toward);
       this.levelWinds[k].set(ae * speed, an * speed);
@@ -1552,7 +1627,8 @@ void main() {
       // moved along the plane), stretched along the wind, the volume's lattice turned; and
       // where the camera lies in it, in the cover, its broad read and the lumps' two tilings.
       const tile = VOLUME_TILE * settings.scale * look.scale;
-      wayEarth.set(ae, an, 0).applyMatrix3(toWorld);
+      if (followed) wayEarth.copy(followed.way);
+      else wayEarth.set(ae, an, 0).applyMatrix3(toWorld);
       (u.uCloudWinds.value[k] as Vector4).set(
         wayEarth.x,
         wayEarth.y,
@@ -1560,7 +1636,10 @@ void main() {
         speed,
       );
       moved.set(0, 0, 0);
-      if (globe.enabled) {
+      if (followed) {
+        carried.copy(followed.turn);
+        wayEarth.copy(followed.stretch);
+      } else if (globe.enabled) {
         drift.makeRotationAxis(
           axis.crossVectors(middleUp, wayEarth).normalize(),
           -(speed * time) / radius,
@@ -1606,10 +1685,17 @@ void main() {
       // the clock runs; far round the Earth, where that up lies along the ground, a drift of
       // `pace`. Read on along each column's own up instead, the pattern grew as the sphere it
       // is read on shrank; faded between two reads so read, it cost a third more.
-      const pace =
-        (LIFE_SIZE * settings.scale * look.scale) / Math.max(look.lifetime, 1);
+      const pace = lifePace(settings.scale, look);
       upTurned.copy(middleUp).applyMatrix3(turn);
-      const read = readAt.copy(at).addScaledVector(upTurned, -pace * time);
+      const read = readAt.copy(at);
+      if (followed)
+        read.add(
+          moved
+            .copy(followed.formed)
+            .applyMatrix3(stretched)
+            .divideScalar(tile),
+        );
+      else read.addScaledVector(upTurned, -pace * time);
       const p = 4 * k;
       wrap(places[p], read, 0);
       wrap(
@@ -1620,7 +1706,12 @@ void main() {
           .divideScalar(CLOUD_COVER_PATCHES.broader),
         1,
       );
-      lumpAt.copy(at).addScaledVector(upTurned, -look.rise * time);
+      lumpAt.copy(at);
+      if (followed)
+        lumpAt.add(
+          moved.copy(followed.risen).applyMatrix3(stretched).divideScalar(tile),
+        );
+      else lumpAt.addScaledVector(upTurned, -look.rise * time);
       wrap(
         places[p + 2],
         broad.copy(lumpAt).multiplyScalar(VOLUME_LUMP_TILES),
@@ -2383,10 +2474,18 @@ void main() {
     const light = this.lightWayAt(up, shadowLight);
     // The lowest level's drift (world, m/s), and how much of a cloud has formed and faded since.
     const wind = this.levelWinds[0];
-    shadowDrift
-      .copy(this.frameE)
-      .multiplyScalar(wind.x)
-      .addScaledVector(this.frameN, wind.y);
+    const { following } = this;
+    if (following) {
+      const { way, speed } = this.drift.levels[0];
+      shadowDrift
+        .copy(way)
+        .multiplyScalar(speed)
+        .applyMatrix3(fromEarth.copy(this.earth).transpose());
+    } else
+      shadowDrift
+        .copy(this.frameE)
+        .multiplyScalar(wind.x)
+        .addScaledVector(this.frameN, wind.y);
     // On a whole cell (SHADOW_SNAP) along east and north of the lowest level's clouds where their
     // wind has carried them (the map is carried with them between drawings, below), so a map
     // drawn again, about a new middle or later, reads them at the points it read before, and its
@@ -2396,7 +2495,9 @@ void main() {
     // each drawing (up to 0.4 of the light, 2026-11-28).
     const shadowSize = this.shadowTarget.width;
     const cell = 2 * reach * SHADOW_SNAP;
-    const swept = shadowCarried.copy(shadowDrift).multiplyScalar(this.time);
+    const swept = shadowCarried;
+    if (following) swept.copy(this.drift.swept).applyMatrix3(fromEarth);
+    else swept.copy(shadowDrift).multiplyScalar(this.time);
     const alongEast = centre.dot(eastward) - swept.dot(eastward);
     const alongNorth = centre.dot(north) - swept.dot(north);
     centre
@@ -2459,6 +2560,7 @@ void main() {
       drawn.centre.copy(centre);
       drawn.reach = reach;
       drawn.time = this.time;
+      drawn.swept.copy(this.drift.swept);
       this.shadowState.east.copy(eastward);
       this.shadowState.north.copy(north);
     }
@@ -2466,9 +2568,15 @@ void main() {
     // Carried with the wind since drawn; in place, for the scenery's uniforms read it by
     // reference (ScenerySkyShadow).
     const shadow = (this.shadow = this.shadowState);
-    shadowCarried
-      .copy(drawn.centre)
-      .addScaledVector(shadowDrift, this.time - drawn.time);
+    if (following)
+      shadowCarried
+        .subVectors(this.drift.swept, drawn.swept)
+        .applyMatrix3(fromEarth)
+        .add(drawn.centre);
+    else
+      shadowCarried
+        .copy(drawn.centre)
+        .addScaledVector(shadowDrift, this.time - drawn.time);
     shadow.place.set(
       shadowCarried.x,
       shadowCarried.y,
