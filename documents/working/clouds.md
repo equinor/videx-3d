@@ -317,7 +317,8 @@ cyclones, commas, fronts and cells as shapes about the nearest of a set of centr
 with straight seams where the nearest centre changed and no blending between them. It is drawn
 in two passes, from the air's motion:
 
-1. **The wind** (`shaders/cloud-map-flow.glsl`, a 128² cube map, half floats): the pressure of
+1. **The wind** (`wind-map.glsl`, a 128² cube map of its own, half floats, shared with whatever else
+   reads the systems' wind: [wind.md](./wind.md)): the pressure of
    the weather systems (`createWeatherSystemCentres`, `sdk/weather/weather-systems.ts`: 64 lows
    and highs where the climate has them, lows in the storm tracks some 50° out and a few small
    deep ones in the tropics, highs over the subtropics and the poles; plain data, so an
@@ -361,7 +362,8 @@ high up, so the range stops at 2^−1.5.
 
 - **Made once per weather** (`WeatherSystems.seed`, else the clouds' `seed`; its cover and
   decks) and terrain on the GPU:
-  the wind's six faces whole, then the cloud a strip of 32 rows of a face at a time (some 1–2 ms
+  the wind's six faces whole (once for a seed, a time and a terrain: another cover or other decks
+  share them), then the cloud a strip of 32 rows of a face at a time (some 1–2 ms
   of GPU each): 16 strips a frame for the first map, which the clouds wait for (some half a
   second, after the terrain's Earth when there is a relief), and one a frame for another seed's,
   cover's or decks', or a new drawing of the terrain's, drawn while the clouds still show the old

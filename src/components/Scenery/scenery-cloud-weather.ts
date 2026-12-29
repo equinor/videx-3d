@@ -6,6 +6,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
+import type { EarthMapTerrain } from '../../sdk/materials/earth-map';
 import {
   acquireCloudMap,
   acquireCloudMapGenerators,
@@ -13,7 +14,6 @@ import {
   CLOUD_MAP_STRIPS,
   type CloudMap,
   cloudMapKey,
-  type CloudMapTerrain,
   type CloudMapWeather,
   releaseCloudMap,
   releaseCloudMapGenerators,
@@ -96,7 +96,7 @@ export class CloudWeather {
     renderer: WebGLRenderer,
     weather: CloudMapWeather,
     time: number,
-    terrain: CloudMapTerrain | null = null,
+    terrain: EarthMapTerrain | null = null,
   ): boolean {
     this.ensure(renderer);
     // The clock's pace, and a frame's wall time, eased over some half a second.

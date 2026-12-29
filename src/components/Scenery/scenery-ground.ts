@@ -26,6 +26,7 @@ import {
 } from 'three';
 import { createClipSpaceCamera } from '../../sdk/utils/depth-buffer';
 import { renderAside } from '../../sdk/utils/render-aside';
+import type { EarthMapTerrain } from '../../sdk/materials/earth-map';
 import { GroundMap } from '../../sdk/materials/ground-map';
 import {
   conformalOffset,
@@ -38,7 +39,6 @@ import {
   geoTileCoverIndex,
   type GeoTileCoverIndex,
 } from '../../sdk/tiles/tile-cover';
-import type { CloudMapTerrain } from './scenery-cloud-map';
 import { createSceneryGeometry } from './scenery-material';
 import fragmentShader from './shaders/ground-terrain.glsl';
 
@@ -285,7 +285,7 @@ export class SceneryGround {
   }
 
   /** What the cloud map is drawn over: the Earth's map, once drawn; null without one. */
-  get mapTerrain(): CloudMapTerrain | null {
+  get mapTerrain(): EarthMapTerrain | null {
     return this.fed && this.earthDrawn
       ? { texture: this.earth.texture, version: this.version }
       : null;
@@ -682,7 +682,7 @@ export class CloudGround {
   }
 
   /** What the cloud map is drawn over (see `SceneryGround.mapTerrain`). */
-  get mapTerrain(): CloudMapTerrain | null {
+  get mapTerrain(): EarthMapTerrain | null {
     return this.ground?.mapTerrain ?? null;
   }
 

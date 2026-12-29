@@ -1,8 +1,8 @@
-// The weather systems' wind and pressure over the whole Earth (scenery-cloud-map.ts): the first
-// of the cloud map's two passes, small (a texel some 80 km), which the second traces the air
-// back through (cloud-map.glsl). Fixed on the Earth, z toward the north pole. Over the ground
+// The weather systems' wind and pressure over the whole Earth (wind-map.ts), small (a texel some
+// 80 km): what the clouds' map traces the air back through (cloud-map.glsl), and scaled and
+// limited for that. Fixed on the Earth, z toward the north pole. Over the ground
 // (uMapTerrainOn) the wind is steered by it: slowed over land, and what of
-// it would blow up high, steep ground turned along it, so the air the second pass traces flows
+// it would blow up high, steep ground turned along it, so the air traced through it flows
 // round the mountain ranges and the fronts bend about them.
 //
 // The pressure: the climate's by latitude (subtropical highs, subpolar lows, the equatorial
@@ -13,7 +13,7 @@
 //
 // xyz: the wind, fixed on the Earth, in radians a trace step (FLOW_SCALE); w: the pressure.
 
-#include ./cloud-map-noise.glsl
+#include ../shaderLib/earth-map.glsl
 
 // Each weather system: xyz its centre (unit) times its radius (radians), w its pressure.
 uniform vec4 uMapSystems[MAP_SYSTEMS];

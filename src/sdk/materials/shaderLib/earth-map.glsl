@@ -1,5 +1,6 @@
-// What both of the cloud map's passes (scenery-cloud-map.ts) draw with: where a texel of a face
-// lies, and integer-hashed noise, so every GPU makes the same weather.
+// What the cube maps of the Earth are drawn with, a face at a time (earth-map.ts: the wind's, the
+// clouds', the ground's): where a texel of a face lies, and integer-hashed noise, so every GPU
+// makes the same weather.
 
 precision highp float;
 precision highp int;

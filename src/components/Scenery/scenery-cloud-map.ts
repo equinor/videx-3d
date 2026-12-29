@@ -1,12 +1,9 @@
 import {
   CubeTexture,
-  HalfFloatType,
   LinearFilter,
   LinearMipmapLinearFilter,
   Mesh,
-  NoBlending,
   RGBAFormat,
-  Scene,
   ShaderMaterial,
   Texture,
   Uniform,
@@ -15,15 +12,23 @@ import {
   WebGLCubeRenderTarget,
   WebGLRenderer,
 } from 'three';
-import { createClipSpaceCamera } from '../../sdk/utils/depth-buffer';
+import {
+  createEarthMapGenerator,
+  earthMapCamera,
+  earthMapScene,
+  type EarthMapTerrain,
+  earthMapTerrainKey,
+} from '../../sdk/materials/earth-map';
 import { renderAside } from '../../sdk/utils/render-aside';
 import {
-  WEATHER_SYSTEM_COUNT,
-  weatherSystemCentresAt,
-  WeatherSystemCentre,
-} from '../../sdk/weather/weather-systems';
-import { createSceneryGeometry } from './scenery-material';
-import flowShader from './shaders/cloud-map-flow.glsl';
+  acquireWindMap,
+  acquireWindMapGenerator,
+  bakeWindMap,
+  releaseWindMap,
+  releaseWindMapGenerator,
+  WIND_MAP_FACES,
+  type WindMap,
+} from '../../sdk/weather/wind-map';
 import fragmentShader from './shaders/cloud-map.glsl';
 
 /** Texels along a side of each of the cloud map's faces: some 10 km to a texel. */
@@ -33,25 +38,16 @@ export const CLOUD_MAP_SIZE = 1024;
  * texel. The types change over the weather systems' breadth, not their edges'.
  */
 const CLOUD_TYPE_MAP_SIZE = 512;
-// Texels along a side of each of the wind's faces (cloud-map-flow.glsl): some 80 km to a texel.
-const FLOW_SIZE = 128;
 // Rows of a face of the cloud map drawn at a time (bakeCloudMap): some 1–2 ms of a mid-range
-// GPU's time. The wind's faces are drawn whole, one a strip, first.
+// GPU's time.
 const STRIP_ROWS = 32;
-const STRIPS = 6 + 6 * (CLOUD_MAP_SIZE / STRIP_ROWS);
-const DEG = Math.PI / 180;
-const EARTH_KM = 6371;
-
-const vertexShader = /* glsl */ `
-void main() {
-  gl_Position = vec4(position.xy, 0.0, 1.0);
-}`;
+const STRIPS = 6 * (CLOUD_MAP_SIZE / STRIP_ROWS);
 
 /**
  * The 3D clouds' weather far off (`cloud-map.glsl`): a cube map over the whole Earth, in the
  * frame fixed to it, of the share of the ground the weather systems lay low cloud over (r) and
  * how thick it is (g), and cloud at the middle level (b) and the high (a), traced back along
- * their wind (`cloud-map-flow.glsl`, its own smaller cube map), and lifted and dried by the
+ * their wind (the `wind`'s map, shared with whatever else reads it), and lifted and dried by the
  * ground they cross (`terrain`, a `CloudTerrain`'s Earth map). Drawn on the GPU a strip at a
  * time ({@link bakeCloudMap}), once per renderer, weather ({@link CloudMapWeather}) and terrain,
  * and shared by everything drawing with them.
@@ -66,8 +62,8 @@ export type CloudMap = {
    */
   readonly typesTarget: WebGLCubeRenderTarget;
   readonly types: CubeTexture;
-  /** the weather systems' wind (xyz, fixed on the Earth) and pressure (w) */
-  readonly flow: WebGLCubeRenderTarget;
+  /** the weather systems' wind and pressure it is traced back along, drawn before it */
+  readonly wind: WindMap;
   readonly seed: number;
   /** the share of the full weather's cloud it lays (`WeatherSystems.cover`) */
   readonly cover: number;
@@ -78,7 +74,7 @@ export type CloudMap = {
    * the share of the cells' and the trades' weight cut (w): {@link cloudMapLiftOf}
    */
   readonly lift: Vector4;
-  /** the weather's time it is drawn at (seconds): the systems as they are then (`weatherSystemCentresAt`) */
+  /** the weather's time it is drawn at (seconds): the systems as they are then */
   readonly time: number;
   /** the ground's height and slopes over the Earth (`CloudTerrain`), null for none */
   readonly terrain: Texture | null;
@@ -86,24 +82,12 @@ export type CloudMap = {
   readonly key: string;
   /** its weather's and its terrain's: maps of the same weather at other times share it */
   readonly base: string;
-  /** the weather systems it is drawn about */
-  readonly systems: readonly WeatherSystemCentre[];
   /** what draws it: compile them first (`precompile`), then {@link bakeCloudMap} */
   readonly generators: readonly Mesh[];
-  /** strips drawn so far */
+  /** strips drawn so far, its wind's faces not counted */
   strips: number;
   /** whether all of it is drawn, with its mipmaps */
   readonly ready: boolean;
-};
-
-/**
- * What a cloud map is drawn over: a `CloudTerrain`'s Earth map, and which drawing of it. It
- * steers the weather systems' wind (`cloud-map-flow.glsl`): slower over land, turned along the
- * ridges it would blow up.
- */
-export type CloudMapTerrain = {
-  texture: Texture;
-  version: number;
 };
 
 /** The weather a cloud map is drawn of: its systems' seed, cover and decks (`WeatherSystems`). */
@@ -116,10 +100,10 @@ export type CloudMapWeather = {
 /** The key the cloud maps of `weather` over `terrain` share, at any time. */
 export const cloudMapKey = (
   { seed, cover, decks }: CloudMapWeather,
-  terrain: CloudMapTerrain | null,
+  terrain: EarthMapTerrain | null,
 ) => {
   const own = `${seed}/${cover}/${decks}`;
-  return terrain ? `${own}:${terrain.texture.uuid}:${terrain.version}` : own;
+  return terrain ? `${own}:${earthMapTerrainKey(terrain)}` : own;
 };
 
 // How far each level's lift (cloud-map.glsl) is lowered for a cover (WeatherSystems.cover): rows
@@ -162,11 +146,14 @@ function cloudMapLiftOf(cover: number, target = new Vector4()): Vector4 {
   );
 }
 
-/** The strips a cloud map is drawn in (`bakeCloudMap`): the wind's six faces, then the cloud's. */
-export const CLOUD_MAP_STRIPS = STRIPS;
+/**
+ * The most strips a cloud map is drawn in (`bakeCloudMap`): the wind's six faces, unless they
+ * are drawn already, then the cloud's.
+ */
+export const CLOUD_MAP_STRIPS = WIND_MAP_FACES + STRIPS;
 
 type Shared = {
-  flowGenerator: Mesh;
+  windGenerator: Mesh;
   generator: Mesh;
   typesGenerator: Mesh;
   maps: Map<string, CloudMap & { users: number }>;
@@ -177,8 +164,9 @@ type Shared = {
 const shared = new WeakMap<WebGLRenderer, Shared>();
 
 function createMap(
+  renderer: WebGLRenderer,
   weather: CloudMapWeather,
-  terrain: CloudMapTerrain | null,
+  terrain: EarthMapTerrain | null,
   time: number,
   own: Shared,
 ) {
@@ -198,20 +186,12 @@ function createMap(
     minFilter: LinearMipmapLinearFilter,
     magFilter: LinearFilter,
   });
-  const flow = new WebGLCubeRenderTarget(FLOW_SIZE, {
-    format: RGBAFormat,
-    type: HalfFloatType,
-    depthBuffer: false,
-    generateMipmaps: false,
-    minFilter: LinearFilter,
-    magFilter: LinearFilter,
-  });
   return {
     target,
     texture: target.texture,
     typesTarget,
     types: typesTarget.texture,
-    flow,
+    wind: acquireWindMap(renderer, weather.seed, terrain, time),
     seed: weather.seed,
     cover: weather.cover,
     decks: weather.decks,
@@ -220,8 +200,7 @@ function createMap(
     terrain: terrain?.texture ?? null,
     key: `${cloudMapKey(weather, terrain)}@${time}`,
     base: cloudMapKey(weather, terrain),
-    systems: weatherSystemCentresAt(weather.seed, time),
-    generators: [own.flowGenerator, own.generator, own.typesGenerator],
+    generators: [own.windGenerator, own.generator, own.typesGenerator],
     strips: 0,
     get ready() {
       return this.strips >= STRIPS;
@@ -230,58 +209,20 @@ function createMap(
   };
 }
 
-const createGenerator = (
-  name: string,
-  shader: string,
-  uniforms: Record<string, Uniform>,
-  defines: Record<string, number> = {},
-) => {
-  const material = new ShaderMaterial({
-    name,
-    vertexShader,
-    fragmentShader: shader,
-    defines,
-    uniforms: {
-      uMapFace: new Uniform(0),
-      uMapSize: new Uniform(1),
-      uMapSeed: new Uniform(0),
-      ...uniforms,
-    },
-    depthTest: false,
-    depthWrite: false,
-    blending: NoBlending,
-  });
-  const mesh = new Mesh(createSceneryGeometry(), material);
-  mesh.frustumCulled = false;
-  return mesh;
-};
-
 // `renderer`'s generators and maps, the generators made the first time.
 function sharedOf(renderer: WebGLRenderer): Shared {
   let own = shared.get(renderer);
   if (!own) {
     own = {
-      flowGenerator: createGenerator(
-        'scenery-cloud-map-flow',
-        flowShader,
-        {
-          uMapSystems: new Uniform(
-            Array.from({ length: WEATHER_SYSTEM_COUNT }, () => new Vector4()),
-          ),
-          uMapSystemCount: new Uniform(0),
-          uMapTerrain: new Uniform<Texture | null>(null),
-          uMapTerrainOn: new Uniform(0),
-        },
-        { MAP_SYSTEMS: WEATHER_SYSTEM_COUNT },
-      ),
-      generator: createGenerator('scenery-cloud-map', fragmentShader, {
+      windGenerator: acquireWindMapGenerator(renderer),
+      generator: createEarthMapGenerator('scenery-cloud-map', fragmentShader, {
         uMapFlow: new Uniform<CubeTexture | null>(null),
         uMapTerrain: new Uniform<Texture | null>(null),
         uMapTerrainOn: new Uniform(0),
         uMapLift: new Uniform(new Vector4()),
         uMapDecks: new Uniform(1),
       }),
-      typesGenerator: createGenerator(
+      typesGenerator: createEarthMapGenerator(
         'scenery-cloud-map-types',
         fragmentShader,
         {
@@ -311,7 +252,7 @@ export function acquireCloudMapGenerators(
 ): readonly Mesh[] {
   const own = sharedOf(renderer);
   own.holders++;
-  return [own.flowGenerator, own.generator, own.typesGenerator];
+  return [own.windGenerator, own.generator, own.typesGenerator];
 }
 
 /** Let go of `renderer`'s cloud map generators: disposed of once no map nor anything else holds them. */
@@ -329,14 +270,14 @@ export function releaseCloudMapGenerators(renderer: WebGLRenderer) {
 export function acquireCloudMap(
   renderer: WebGLRenderer,
   weather: CloudMapWeather,
-  terrain: CloudMapTerrain | null = null,
+  terrain: EarthMapTerrain | null = null,
   time = 0,
 ): CloudMap {
   const own = sharedOf(renderer);
   const key = `${cloudMapKey(weather, terrain)}@${time}`;
   let map = own.maps.get(key);
   if (!map) {
-    map = createMap(weather, terrain, time, own);
+    map = createMap(renderer, weather, terrain, time, own);
     own.maps.set(key, map);
   }
   map.users++;
@@ -354,7 +295,7 @@ export function releaseCloudMap(renderer: WebGLRenderer, map: CloudMap) {
   own.maps.delete(map.key);
   held.target.dispose();
   held.typesTarget.dispose();
-  held.flow.dispose();
+  releaseWindMap(renderer, held.wind);
   disposeUnheld(renderer, own);
 }
 
@@ -362,45 +303,18 @@ export function releaseCloudMap(renderer: WebGLRenderer, map: CloudMap) {
 function disposeUnheld(renderer: WebGLRenderer, own: Shared) {
   if (own.maps.size > 0 || own.holders > 0) return;
   shared.delete(renderer);
-  for (const generator of [
-    own.flowGenerator,
-    own.generator,
-    own.typesGenerator,
-  ]) {
+  releaseWindMapGenerator(renderer);
+  for (const generator of [own.generator, own.typesGenerator]) {
     generator.geometry.dispose();
     (generator.material as ShaderMaterial).dispose();
   }
 }
 
-// The systems as the wind's pass takes them: each one's centre (unit, fixed on the Earth) times
-// its radius (radians), and its pressure.
-function setSystems(
-  uniforms: ShaderMaterial['uniforms'],
-  systems: readonly WeatherSystemCentre[],
-) {
-  const values = uniforms.uMapSystems.value as Vector4[];
-  const count = Math.min(systems.length, values.length);
-  for (let i = 0; i < count; i++) {
-    const { latitude, longitude, pressure, radius } = systems[i];
-    const r = radius / EARTH_KM;
-    values[i].set(
-      Math.cos(latitude * DEG) * Math.cos(longitude * DEG) * r,
-      Math.cos(latitude * DEG) * Math.sin(longitude * DEG) * r,
-      Math.sin(latitude * DEG) * r,
-      pressure,
-    );
-  }
-  uniforms.uMapSystemCount.value = count;
-}
-
-const scene = new Scene();
-const camera = createClipSpaceCamera();
-
 /**
- * Draw up to `strips` more strips of `map` with `renderer`: the wind's faces first, a face a
- * strip, then the cloud map's a face's rows at a time, and its mipmaps after the last. Whether it
- * is all drawn. May be called while `renderer` draws a scene: its target and settings are left as
- * they were.
+ * Draw up to `strips` more strips of `map` with `renderer`: its wind's faces first, a face a
+ * strip, those not drawn yet, then the cloud map's a face's rows at a time, and its mipmaps after
+ * the last. Whether it is all drawn. May be called while `renderer` draws a scene: its target and
+ * settings are left as they were.
  */
 export function bakeCloudMap(
   renderer: WebGLRenderer,
@@ -408,33 +322,31 @@ export function bakeCloudMap(
   strips = 1,
 ): boolean {
   if (map.ready) return true;
-  renderAside(renderer, () => drawCloudMapStrips(renderer, map, strips));
+  const faces = Math.min(strips, WIND_MAP_FACES - map.wind.faces);
+  if (!bakeWindMap(renderer, map.wind, faces) || strips <= faces) return false;
+  renderAside(renderer, () =>
+    drawCloudMapStrips(renderer, map, strips - faces),
+  );
   return map.ready;
 }
 
-// `strips` more of `map`'s strips: its wind's faces first, then the cloud map's and the type
-// map's rows (bakeCloudMap).
+// `strips` more of `map`'s strips, its wind drawn: the cloud map's and the type map's rows
+// (bakeCloudMap).
 function drawCloudMapStrips(
   renderer: WebGLRenderer,
   map: CloudMap,
   strips: number,
 ) {
-  const [flowGenerator, generator, typesGenerator] = map.generators;
-  const flowUniforms = (flowGenerator.material as ShaderMaterial).uniforms;
+  const [, generator, typesGenerator] = map.generators;
   const uniforms = (generator.material as ShaderMaterial).uniforms;
   const typesUniforms = (typesGenerator.material as ShaderMaterial).uniforms;
-  flowUniforms.uMapSeed.value = map.seed;
-  flowUniforms.uMapSize.value = FLOW_SIZE;
-  flowUniforms.uMapTerrain.value = map.terrain;
-  flowUniforms.uMapTerrainOn.value = map.terrain ? 1 : 0;
-  setSystems(flowUniforms, map.systems);
   for (const [u, size] of [
     [uniforms, CLOUD_MAP_SIZE],
     [typesUniforms, CLOUD_TYPE_MAP_SIZE],
   ] as const) {
     u.uMapSeed.value = map.seed;
     u.uMapSize.value = size;
-    u.uMapFlow.value = map.flow.texture;
+    u.uMapFlow.value = map.wind.texture;
     u.uMapTerrain.value = map.terrain;
     u.uMapTerrainOn.value = map.terrain ? 1 : 0;
     (u.uMapLift.value as Vector4).copy(map.lift);
@@ -445,16 +357,7 @@ function drawCloudMapStrips(
   // The type map's rows a strip of the cloud map's spans.
   const typeRows = (STRIP_ROWS * CLOUD_TYPE_MAP_SIZE) / CLOUD_MAP_SIZE;
   for (let n = 0; n < strips && map.strips < STRIPS; n++, map.strips++) {
-    if (map.strips < 6) {
-      const face = map.strips;
-      flowUniforms.uMapFace.value = face;
-      scene.add(flowGenerator);
-      renderer.setRenderTarget(map.flow, face);
-      renderer.render(scene, camera);
-      scene.remove(flowGenerator);
-      continue;
-    }
-    const strip = map.strips - 6;
+    const strip = map.strips;
     const face = Math.floor(strip / perFace);
     const row = (strip % perFace) * STRIP_ROWS;
     // Their mipmaps once, after the last strip.
@@ -463,10 +366,10 @@ function drawCloudMapStrips(
     target.scissor.set(0, row, CLOUD_MAP_SIZE, STRIP_ROWS);
     target.scissorTest = true;
     target.texture.generateMipmaps = last;
-    scene.add(generator);
+    earthMapScene.add(generator);
     renderer.setRenderTarget(target, face);
-    renderer.render(scene, camera);
-    scene.remove(generator);
+    renderer.render(earthMapScene, earthMapCamera);
+    earthMapScene.remove(generator);
     // The same rows of the type map.
     typesUniforms.uMapFace.value = face;
     typesTarget.scissor.set(
@@ -477,10 +380,10 @@ function drawCloudMapStrips(
     );
     typesTarget.scissorTest = true;
     typesTarget.texture.generateMipmaps = last;
-    scene.add(typesGenerator);
+    earthMapScene.add(typesGenerator);
     renderer.setRenderTarget(typesTarget, face);
-    renderer.render(scene, camera);
-    scene.remove(typesGenerator);
+    renderer.render(earthMapScene, earthMapCamera);
+    earthMapScene.remove(typesGenerator);
   }
   target.texture.generateMipmaps = false;
   target.scissorTest = false;

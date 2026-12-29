@@ -35,6 +35,7 @@ The rest:
 - [Depth buffers](./depth-buffers.md): code that works with depth by hand
 - [Procedural normals](./procedural-normal.md): the shader library behind fine surface detail
 - [Particles](./particles.md): dust in the subsurface, and the field behind it
+- [Wind](./wind.md): a wind field the weather owns, being built
 
 ## Design logs
 

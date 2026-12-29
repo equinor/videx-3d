@@ -4,8 +4,8 @@
 // cloud), and the share under cloud at the middle level (b) and the high (a). With
 // CLOUD_MAP_TYPES, the same weather's types instead: where each level's cloud lies along its
 // chain of types (r low, g middle, b high), for a smaller cube map drawn alongside.
-// The second of two passes: the first draws the weather systems' wind and pressure
-// (cloud-map-flow.glsl), and this one traces each place's air back along that wind, some
+// Drawn from the weather systems' wind and pressure (wind-map.glsl, a map of its own): this one
+// traces each place's air back along that wind, some
 // 2000 km, and reads where it came from.
 //
 // Nothing is drawn as a shape. The air brings its moisture, a broad noise drawn out into
@@ -21,9 +21,9 @@
 // has rained out (gaps in their lee), and the cells keep to the sea. Every part is weighed in
 // smoothly, so they blend, with soft edges some texels wide.
 
-#include ./cloud-map-noise.glsl
+#include ../../../sdk/materials/shaderLib/earth-map.glsl
 
-// The first pass: xyz the wind (radians a trace step), w the pressure.
+// The wind's map: xyz the wind (radians a trace step), w the pressure.
 uniform samplerCube uMapFlow;
 // The ground (scenery-cloud-terrain.ts), while uMapTerrainOn: its height over the sea (r,
 // metres; the sea's level under the sea) and its slope east and north (g, b).

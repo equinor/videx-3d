@@ -6,7 +6,7 @@
 // camera (1: the height never under the sea's level, r; the height, g), a square on the plane
 // touching the Earth at its middle, seen from the Earth's centre.
 
-#include ./cloud-map-noise.glsl
+#include ../../../sdk/materials/shaderLib/earth-map.glsl
 #include ../../../sdk/materials/shaderLib/precise-angles.glsl
 
 // Degrees between the Earth map's nodes, for its slopes.

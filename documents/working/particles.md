@@ -187,9 +187,9 @@ passes (a clear, their draw and the fullscreen composite).
 - **Wind as a geographic layer:** traced through a field of values. With short lives it needs no
   state either: each particle followed from where it starts, along the field as it is now, in the
   vertex shader, and its trail as a ribbon the same way. The `Weather`'s wind has one direction
-  everywhere, so it will not do; the clouds' over the whole Earth will (`cloud-map-flow.glsl`: a cube
-  map some 80 km a texel, about the weather systems). It would need a map of its own, speeds in
-  m/s, and a turn toward the lows as at the surface.
+  everywhere, so it will not do; the clouds' over the whole Earth will (`wind-map.glsl`: a cube
+  map some 80 km a texel, about the weather systems). It needs speeds in m/s and a turn toward the
+  lows as at the surface: [wind.md](./wind.md).
 - **The seabed's shape:** they fade out under the sea's `depth`, flat. The scene's `GroundMap` has
   the relief's height in a shader (`ground-map.glsl`), for where it is far from that.
 - **Fading where they meet solid objects:** not to be seen at a few pixels across. Needed for
